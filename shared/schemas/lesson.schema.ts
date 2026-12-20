@@ -1,0 +1,81 @@
+import { z } from 'zod'
+
+// 1. 知识梳理卡片
+export const KnowledgePointBlockSchema = z.object({
+  block_id: z.string(),
+  type: z.literal('KNOWLEDGE_POINT'),
+  title: z.string(),
+  content: z.object({
+    definition: z.string(), // 核心概念定义（支持 LaTeX）
+    tips: z.array(z.string()).max(3), // 温馨提示（做题隐含规则）
+    preset_questions: z.array(z.string()).max(2), // 卡片底部“猜你想问”快捷胶囊
+  }),
+  voice_script: z.string(), // 纯口语化讲课稿（严禁出现 LaTeX 源码符号）
+})
+
+// 2. 典例精讲卡片
+export const ExampleProblemBlockSchema = z.object({
+  block_id: z.string(),
+  type: z.literal('EXAMPLE_PROBLEM'),
+  title: z.string(),
+  content: z.object({
+    question: z.string(),
+    analysis: z.string(), // 破题思路
+    solution: z.string(), // 规范解答步骤（含单位）
+  }),
+  voice_script: z.string(),
+})
+
+// 3. 易错剖析卡片
+export const PitfallAnalysisBlockSchema = z.object({
+  block_id: z.string(),
+  type: z.literal('PITFALL_ANALYSIS'),
+  title: z.string(),
+  content: z.object({
+    pitfall_name: z.string(), // 易错点命名（如：忽略 0 的特殊性）
+    trap_question: z.string(), // 针对性陷阱例题
+    answer: z.string(),
+    attention: z.string(), // 一句话避坑注意
+  }),
+  voice_script: z.string(),
+})
+
+// 4. 同步小测卡片（前端默认隐藏 correct_answer 与 analysis）
+export const InteractiveQuizBlockSchema = z.object({
+  block_id: z.string(),
+  type: z.literal('INTERACTIVE_QUIZ'),
+  title: z.string(),
+  difficulty: z.enum(['BASIC', 'APPLICATION', 'TRAP']), // 基础题 / 应用题 / 易错陷阱题
+  content: z.object({
+    question: z.string(),
+    options: z
+      .array(
+        z.object({
+          key: z.enum(['A', 'B', 'C', 'D']),
+          text: z.string(),
+        })
+      )
+      .length(4),
+    correct_answer: z.enum(['A', 'B', 'C', 'D']),
+    hint: z.string(), // 点击“我需要一点提示”时播报的启发线索
+    analysis: z.string(), // 答错或交卷后展开的解析
+    attention: z.string(), // 易错提醒
+  }),
+  voice_script: z.string(),
+})
+
+export const LessonBlockSchema = z.discriminatedUnion('type', [
+  KnowledgePointBlockSchema,
+  ExampleProblemBlockSchema,
+  PitfallAnalysisBlockSchema,
+  InteractiveQuizBlockSchema,
+])
+
+// 大模型输出协议的对外包装：每节课由若干张卡片组成（数组由流式解析器逐块产出）
+export const LessonBlockArraySchema = z.array(LessonBlockSchema)
+
+export type KnowledgePointBlock = z.infer<typeof KnowledgePointBlockSchema>
+export type ExampleProblemBlock = z.infer<typeof ExampleProblemBlockSchema>
+export type PitfallAnalysisBlock = z.infer<typeof PitfallAnalysisBlockSchema>
+export type InteractiveQuizBlock = z.infer<typeof InteractiveQuizBlockSchema>
+export type LessonBlock = z.infer<typeof LessonBlockSchema>

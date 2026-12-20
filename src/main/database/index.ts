@@ -1,0 +1,64 @@
+import Database from 'better-sqlite3'
+import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
+import { app } from 'electron'
+import { join } from 'path'
+import * as schema from './schema'
+
+export type AppDb = BetterSQLite3Database<typeof schema>
+
+let sqlite: Database.Database | null = null
+let appDb: AppDb | null = null
+
+// 建表语句与 drizzle schema 保持一致；使用 IF NOT EXISTS 保证重复启动幂等
+const CREATE_TABLES_SQL = `
+CREATE TABLE IF NOT EXISTS app_settings (
+  id INTEGER PRIMARY KEY,
+  base_url TEXT NOT NULL DEFAULT '',
+  encrypted_api_key TEXT NOT NULL DEFAULT '',
+  model_name TEXT NOT NULL DEFAULT '',
+  speech_rate REAL NOT NULL DEFAULT 1.0,
+  auto_play_audio INTEGER NOT NULL DEFAULT 1,
+  tts_voice TEXT NOT NULL DEFAULT 'zh-CN-XiaoxiaoNeural'
+);
+CREATE TABLE IF NOT EXISTS learning_sessions (
+  id TEXT PRIMARY KEY,
+  subject TEXT NOT NULL DEFAULT '',
+  chapter TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'IN_PROGRESS',
+  blocks_json TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mistake_records (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  chapter TEXT NOT NULL,
+  question_json TEXT NOT NULL,
+  wrong_key TEXT NOT NULL,
+  retry_count INTEGER NOT NULL DEFAULT 0,
+  is_resolved INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+`
+
+export function initDatabase(): AppDb {
+  const dbFile = join(app.getPath('userData'), 'ai-tutor.db')
+  sqlite = new Database(dbFile)
+  sqlite.pragma('journal_mode = WAL')
+  sqlite.exec(CREATE_TABLES_SQL)
+  appDb = drizzle(sqlite, { schema })
+  return appDb
+}
+
+export function getDb(): AppDb {
+  if (!appDb) {
+    throw new Error('数据库尚未初始化')
+  }
+  return appDb
+}
+
+export function closeDatabase(): void {
+  sqlite?.close()
+  sqlite = null
+  appDb = null
+}

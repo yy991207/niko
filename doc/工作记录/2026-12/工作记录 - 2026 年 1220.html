@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>工作记录 - 2026 年 1220</title>
+<style>
+body{font-family:system-ui,"Microsoft YaHei",sans-serif;max-width:860px;margin:24px auto;padding:0 16px;line-height:1.7;color:#1f2937;background:#fff}
+h1{font-size:20px}h2{font-size:16px;margin-top:20px}li{margin:4px 0}code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
+</style>
+</head>
+<body>
+<h1>工作记录 - 2026 年 12 月 20 日</h1>
+<h2>改动背景</h2>
+<p>按 PRD / TDD 启动 AI-Tutor Demo 开发：搭建 Electron 工程骨架、定义共享契约，并完成大模型（LLM）与语音（TTS）配置面板。</p>
+<h2>主要修改点</h2>
+<ul>
+<li>初始化 electron-vite + React 18 + TypeScript + Tailwind + SQLite(Drizzle) + Zod 工程（<code>package.json</code>、<code>electron.vite.config.ts</code>、<code>tsconfig.json</code>）。</li>
+<li>定义共享契约：<code>shared/schemas/lesson.schema.ts</code>、<code>event.schema.ts</code>、<code>settings.schema.ts</code>、<code>ipc.ts</code>。</li>
+<li>主进程：SQLite 建 3 张表（<code>app_settings</code>、<code>learning_sessions</code>、<code>mistake_records</code>）；设置服务（safeStorage 加密存 Key）；LLM 连通性测试；TTS 合成与试听。</li>
+<li>预加载桥接：<code>window.tutorApi</code> 完整强类型接口。</li>
+<li>渲染进程：设置弹窗（LLM 地址/Key/模型名/测试连通性；TTS 音色/语速/自动朗读/测试朗读），首页状态概览。</li>
+</ul>
+<h2>异常处理</h2>
+<ul>
+<li>Key 无效、余额不足/限流、地址或模型错误、超时、网络失败均转为中文提示返回界面。</li>
+<li>保存设置时 Key 留空表示保持原密钥不变；系统加密不可用时明确报错。</li>
+</ul>
+<h2>涉及模块</h2>
+<p>shared/schemas、src/main（database / ipc / services / providers）、src/preload、src/renderer（settings 组件 / stores / utils）</p>
+<h2>影响范围</h2>
+<p>仅新增 Demo 工程与配置模块，不影响已有文档与 skill 目录。</p>
+<h2>测试或检查情况</h2>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
+<li>启动 <code>npm run dev</code> 成功创建窗口与 <code>ai-tutor.db</code>，3 张表存在。</li>
+</ul>
+<h2>未验证项</h2>
+<ul>
+<li>设置弹窗在界面上的实际点击交互、真实 LLM 接口与 TTS 合成效果（需配置真实 Key / 联网手工验证）。</li>
+<li>课程生成、语音同步、小测、错题本尚未开发（后续里程碑）。</li>
+</ul>
+</body>
+</html>

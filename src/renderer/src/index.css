@@ -1,0 +1,18 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    'Microsoft YaHei',
+    sans-serif;
+  background-color: #f6f7f9;
+  color: #1f2937;
+}
+
+.katex {
+  font-size: 1.05em;
+}

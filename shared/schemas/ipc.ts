@@ -1,0 +1,162 @@
+import { z } from 'zod'
+import { InteractiveQuizBlockSchema, LessonBlockSchema } from './lesson.schema'
+import type { InteractiveQuizBlock, LessonBlock } from './lesson.schema'
+import { InteractionResultSchema, UserEventSchema } from './event.schema'
+import type { InteractionResult, UserEvent } from './event.schema'
+import {
+  AppSettingsDTOSchema,
+  SaveSettingsInputSchema,
+  TestConnectionInputSchema,
+  TestTtsInput,
+  TestTtsInputSchema,
+} from './settings.schema'
+import type { AppSettingsDTO, SaveSettingsInput, TestConnectionInput } from './settings.schema'
+
+// ========== IPC 通道名（invoke：Renderer -> Main） ==========
+export const IpcInvoke = {
+  settingsGet: 'settings:get',
+  settingsSave: 'settings:save',
+  settingsTest: 'settings:test',
+  speechTest: 'speech:test',
+  lessonStart: 'lesson:start',
+  lessonInteraction: 'teaching:handle-event',
+  sessionsList: 'sessions:list',
+  sessionGet: 'sessions:get',
+  mistakesList: 'mistakes:list',
+  mistakesGetQuiz: 'mistakes:get-quiz',
+  mistakesAnswer: 'mistakes:answer',
+} as const
+
+// ========== IPC 事件名（send：Main -> Renderer 流式推送） ==========
+export const IpcEvent = {
+  lessonBlockReady: 'lesson:block-ready',
+  lessonAudioReady: 'lesson:audio-ready',
+  lessonStreamEnd: 'lesson:stream-end',
+  lessonError: 'lesson:error',
+} as const
+
+// ========== 下行流式事件载荷 ==========
+export const AudioReadyPayloadSchema = z.object({
+  audio_id: z.string(),
+  block_id: z.string().nullable(), // 关联的卡片 ID，用于音画同步高亮；交互回复为 null
+  mime_type: z.literal('audio/mpeg'),
+  data_base64: z.string(),
+  rate: z.number().min(0.8).max(1.5),
+})
+export type AudioReadyPayload = z.infer<typeof AudioReadyPayloadSchema>
+
+export const StreamEndPayloadSchema = z.object({
+  session_id: z.string(),
+})
+export type StreamEndPayload = z.infer<typeof StreamEndPayloadSchema>
+
+export const LessonErrorCodeSchema = z.enum([
+  'INVALID_API_KEY',
+  'INSUFFICIENT_BALANCE',
+  'TIMEOUT',
+  'NETWORK_ERROR',
+  'MODEL_ERROR',
+  'PARSE_ERROR',
+  'UNKNOWN',
+])
+export type LessonErrorCode = z.infer<typeof LessonErrorCodeSchema>
+
+export const LessonErrorPayloadSchema = z.object({
+  code: LessonErrorCodeSchema,
+  message: z.string(), // 中文友好提示
+  session_id: z.string().nullable(),
+})
+export type LessonErrorPayload = z.infer<typeof LessonErrorPayloadSchema>
+
+// ========== 本地学情 / 错题本 DTO ==========
+export const LearningSessionDTOSchema = z.object({
+  id: z.string(),
+  subject: z.string(),
+  chapter: z.string(),
+  status: z.enum(['IN_PROGRESS', 'MASTERED']),
+  created_at: z.number(),
+  updated_at: z.number(),
+  accuracy: z.number().nullable(), // 本节正确率（0~1），无答题记录时为 null
+})
+export type LearningSessionDTO = z.infer<typeof LearningSessionDTOSchema>
+
+export const LearningSessionDetailDTOSchema = LearningSessionDTOSchema.extend({
+  blocks: z.array(LessonBlockSchema),
+})
+export type LearningSessionDetailDTO = z.infer<typeof LearningSessionDetailDTOSchema>
+
+export const MistakeRecordDTOSchema = z.object({
+  id: z.string(),
+  session_id: z.string(),
+  chapter: z.string(),
+  question: InteractiveQuizBlockSchema,
+  wrong_key: z.enum(['A', 'B', 'C', 'D']),
+  retry_count: z.number(),
+  is_resolved: z.boolean(),
+  created_at: z.number(),
+})
+export type MistakeRecordDTO = z.infer<typeof MistakeRecordDTOSchema>
+
+export const TestTtsResultSchema = z.object({
+  ok: z.boolean(),
+  message: z.string(),
+  audio: AudioReadyPayloadSchema.nullable(),
+})
+export type TestTtsResult = z.infer<typeof TestTtsResultSchema>
+
+export const AnswerMistakeResultSchema = z.object({
+  correct: z.boolean(),
+  is_resolved: z.boolean(),
+  question: InteractiveQuizBlockSchema,
+})
+export type AnswerMistakeResult = z.infer<typeof AnswerMistakeResultSchema>
+
+// ========== preload 暴露给渲染进程的强类型桥接 API ==========
+export interface TutorBridgeApi {
+  // 1. 配置管理
+  getSettings: () => Promise<AppSettingsDTO>
+  saveSettings: (input: SaveSettingsInput) => Promise<{ success: boolean }>
+  testConnection: (input: TestConnectionInput) => Promise<{ ok: boolean; message: string }>
+  testTts: (input: TestTtsInput) => Promise<TestTtsResult>
+
+  // 2. 教学指令（触发主进程流式生成）
+  startLesson: (chapter: string) => Promise<{ sessionId: string }>
+  sendInteraction: (event: UserEvent) => Promise<InteractionResult>
+
+  // 3. 流式下行事件监听（Main -> Renderer），返回取消监听函数
+  onBlockReady: (callback: (block: LessonBlock) => void) => () => void
+  onAudioReady: (callback: (payload: AudioReadyPayload) => void) => () => void
+  onStreamEnd: (callback: (payload: StreamEndPayload) => void) => () => void
+  onLessonError: (callback: (payload: LessonErrorPayload) => void) => () => void
+
+  // 4. 本地学情与错题本
+  listSessions: () => Promise<LearningSessionDTO[]>
+  getSession: (id: string) => Promise<LearningSessionDetailDTO | null>
+  listMistakes: () => Promise<MistakeRecordDTO[]>
+  getMistakeQuiz: (id: string) => Promise<InteractiveQuizBlock | null>
+  answerMistake: (id: string, selectedKey: 'A' | 'B' | 'C' | 'D') => Promise<AnswerMistakeResult>
+}
+
+// 运行时校验用的输入 Schema（主进程 IPC 入口统一用它们校验）
+export const StartLessonInputSchema = z.object({
+  chapter: z.string().trim().min(1),
+})
+
+export const AnswerMistakeInputSchema = z.object({
+  id: z.string(),
+  selectedKey: z.enum(['A', 'B', 'C', 'D']),
+})
+
+export const InteractionInputSchema = UserEventSchema
+
+export const IpcSchemas = {
+  settingsGet: z.undefined(),
+  settingsSave: SaveSettingsInputSchema,
+  settingsTest: TestConnectionInputSchema,
+  speechTest: TestTtsInputSchema,
+  lessonStart: StartLessonInputSchema,
+  lessonInteraction: InteractionInputSchema,
+  mistakesAnswer: AnswerMistakeInputSchema,
+  interactionResult: InteractionResultSchema,
+  appSettingsDTO: AppSettingsDTOSchema,
+}
