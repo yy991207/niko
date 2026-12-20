@@ -14,6 +14,7 @@ import {
 import {
   InteractiveQuizBlockSchema,
   LessonBlockSchema,
+  splitVoiceScript,
   type InteractiveQuizBlock,
   type LessonBlock,
 } from '@shared/schemas/lesson.schema'
@@ -52,7 +53,8 @@ function sendAudio(
   sender: WebContents,
   runtime: SessionRuntime,
   voiceScript: string,
-  blockId: string | null
+  blockId: string | null,
+  section: string | null = null
 ): void {
   if (!voiceScript.trim()) return
   void (async () => {
@@ -62,7 +64,8 @@ function sendAudio(
         voiceScript,
         settings.ttsVoice,
         settings.speechRate,
-        blockId
+        blockId,
+        section
       )
       if (!sender.isDestroyed()) {
         sender.send(IpcEvent.lessonAudioReady, audio)
@@ -76,6 +79,44 @@ function sendAudio(
           session_id: runtime.sessionId,
           block_id: blockId,
           retry_text: voiceScript,
+        }
+        sender.send(IpcEvent.lessonError, payload)
+      }
+    }
+  })()
+}
+
+// 重听整张卡片：按讲稿分段依次合成，播放时逐段高亮
+function sendBlockAudio(
+  sender: WebContents,
+  runtime: SessionRuntime,
+  block: LessonBlock | InteractiveQuizBlock
+): void {
+  const segments = splitVoiceScript(block.voice_script)
+  if (segments.length === 0) return
+  void (async () => {
+    try {
+      const settings = await getSettingsDTO()
+      for (const segment of segments) {
+        const audio: AudioReadyPayload = await synthesizeSpeech(
+          segment.text,
+          settings.ttsVoice,
+          settings.speechRate,
+          block.block_id,
+          segment.section || null
+        )
+        if (!sender.isDestroyed()) {
+          sender.send(IpcEvent.lessonAudioReady, audio)
+        }
+      }
+    } catch (err) {
+      logger.error('Speech', '卡片重听语音合成失败', err)
+      if (!sender.isDestroyed()) {
+        const payload: LessonErrorPayload = {
+          code: 'TTS_FAILED',
+          message: '语音暂时没合成出来，不影响看文字，点「重试语音」再试一次',
+          session_id: runtime.sessionId,
+          block_id: block.block_id,
         }
         sender.send(IpcEvent.lessonError, payload)
       }
@@ -380,8 +421,14 @@ async function handleInteractionCore(
 
     case 'BLOCK_REPLAY': {
       if (!block) throw new LessonError('UNKNOWN', '未找到要重听的卡片')
-      sendAudio(sender, runtime, block.voice_script, block.block_id)
-      return { kind: 'REPLAY', text: block.title, voice_script: block.voice_script }
+      sendBlockAudio(sender, runtime, block)
+      return {
+        kind: 'REPLAY',
+        text: block.title,
+        voice_script: splitVoiceScript(block.voice_script)
+          .map((s) => s.text)
+          .join('\n'),
+      }
     }
 
     case 'TEXT_SELECTION_ASK': {

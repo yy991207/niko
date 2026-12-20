@@ -1,5 +1,20 @@
 import { z } from 'zod'
 
+// 语音讲稿分段：section 与页面区块一一对应，兼容旧数据的整段字符串
+export const VoiceSegmentSchema = z.object({
+  section: z.string(),
+  text: z.string(),
+})
+export const VoiceScriptSchema = z.union([z.string(), z.array(VoiceSegmentSchema)])
+export type VoiceSegment = z.infer<typeof VoiceSegmentSchema>
+
+export function splitVoiceScript(voiceScript: z.infer<typeof VoiceScriptSchema>): VoiceSegment[] {
+  if (typeof voiceScript === 'string') {
+    return voiceScript.trim() ? [{ section: '', text: voiceScript }] : []
+  }
+  return voiceScript.filter((seg) => seg.text.trim().length > 0)
+}
+
 // 1. 知识梳理卡片
 export const KnowledgePointBlockSchema = z.object({
   block_id: z.string(),
@@ -10,7 +25,7 @@ export const KnowledgePointBlockSchema = z.object({
     tips: z.array(z.string()).max(3), // 温馨提示（做题隐含规则）
     preset_questions: z.array(z.string()).max(2), // 卡片底部“猜你想问”快捷胶囊
   }),
-  voice_script: z.string(), // 纯口语化讲课稿（严禁出现 LaTeX 源码符号）
+  voice_script: VoiceScriptSchema, // 分段口语化讲课稿（严禁出现 LaTeX 源码符号）
 })
 
 // 2. 典例精讲卡片
@@ -23,7 +38,7 @@ export const ExampleProblemBlockSchema = z.object({
     analysis: z.string(), // 破题思路
     solution: z.string(), // 规范解答步骤（含单位）
   }),
-  voice_script: z.string(),
+  voice_script: VoiceScriptSchema,
 })
 
 // 3. 易错剖析卡片
@@ -37,7 +52,7 @@ export const PitfallAnalysisBlockSchema = z.object({
     answer: z.string(),
     attention: z.string(), // 一句话避坑注意
   }),
-  voice_script: z.string(),
+  voice_script: VoiceScriptSchema,
 })
 
 // 4. 同步小测卡片（前端默认隐藏 correct_answer 与 analysis）
@@ -61,7 +76,7 @@ export const InteractiveQuizBlockSchema = z.object({
     analysis: z.string(), // 答错或交卷后展开的解析
     attention: z.string(), // 易错提醒
   }),
-  voice_script: z.string(),
+  voice_script: VoiceScriptSchema,
 })
 
 export const LessonBlockSchema = z.discriminatedUnion('type', [

@@ -14,7 +14,7 @@ class AudioQueue {
   private paused = false
   private expectUserAudio = false
 
-  onActiveBlock: ((blockId: string | null) => void) | null = null
+  onActive: ((blockId: string | null, section: string | null) => void) | null = null
   onStateChange: ((state: AudioQueueState) => void) | null = null
 
   private emitState(): void {
@@ -42,6 +42,8 @@ class AudioQueue {
     const next = this.queue.shift()
     if (!next) {
       this.paused = false
+      // 队列播完，清掉上一区块的高亮，避免讲解结束后仍停留在旧区块
+      this.onActive?.(null, null)
       this.emitState()
       return
     }
@@ -58,7 +60,7 @@ class AudioQueue {
       this.cleanup()
       this.playNext()
     }
-    this.onActiveBlock?.(next.block_id)
+    this.onActive?.(next.block_id, next.section ?? null)
     this.emitState()
     void audio.play().catch(() => {
       this.cleanup()
@@ -109,6 +111,8 @@ class AudioQueue {
       this.cleanup()
     }
     this.paused = false
+    // 打断播放时同样清掉高亮
+    this.onActive?.(null, null)
     this.emitState()
   }
 

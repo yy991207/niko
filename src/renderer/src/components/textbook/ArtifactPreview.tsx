@@ -10,6 +10,7 @@ interface Props {
   blocks: LessonBlock[]
   answers?: Record<string, QuizAnswerState>
   activeBlockId?: string | null
+  activeSection?: string | null
   interactive?: boolean
   containerRef?: RefObject<HTMLDivElement | null>
   emptyText?: string
@@ -25,6 +26,7 @@ export default function ArtifactPreview({
   blocks,
   answers = {},
   activeBlockId = null,
+  activeSection = null,
   interactive = true,
   containerRef,
   emptyText = '暂无内容',
@@ -54,6 +56,7 @@ export default function ArtifactPreview({
                 key={block.block_id}
                 block={block}
                 active={active}
+                activeSection={activeSection}
                 readOnly={readOnly}
                 onReplay={() => onReplay?.(block.block_id)}
                 onPace={(d) => onPace?.(d)}
@@ -66,6 +69,7 @@ export default function ArtifactPreview({
                 key={block.block_id}
                 block={block}
                 active={active}
+                activeSection={activeSection}
                 readOnly={readOnly}
                 onReplay={() => onReplay?.(block.block_id)}
                 onPace={(d) => onPace?.(d)}
@@ -77,6 +81,7 @@ export default function ArtifactPreview({
                 key={block.block_id}
                 block={block}
                 active={active}
+                activeSection={activeSection}
                 readOnly={readOnly}
                 onReplay={() => onReplay?.(block.block_id)}
                 onPace={(d) => onPace?.(d)}
@@ -90,6 +95,7 @@ export default function ArtifactPreview({
                 isVariant={block.block_id.startsWith('v-')}
                 answer={answers[block.block_id]}
                 active={active}
+                activeSection={activeSection}
                 readOnly={readOnly}
                 onSelect={(key) => onSelectOption?.(block.block_id, key)}
                 onHint={() => onHint?.(block.block_id)}

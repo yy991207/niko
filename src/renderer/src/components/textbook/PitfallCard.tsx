@@ -2,11 +2,13 @@ import type { ReactElement } from 'react'
 import type { PitfallAnalysisBlock } from '@shared/schemas/lesson.schema'
 import MathText from './MathText'
 import TextbookCard from './TextbookCard'
+import Section from './Section'
 
 interface Props {
   block: PitfallAnalysisBlock
   active: boolean
   readOnly?: boolean
+  activeSection?: string | null
   onReplay: () => void
   onPace: (direction: 'SLOWER' | 'FASTER') => void
 }
@@ -15,6 +17,7 @@ export default function PitfallCard({
   block,
   active,
   readOnly = false,
+  activeSection = null,
   onReplay,
   onPace,
 }: Props): ReactElement {
@@ -29,22 +32,22 @@ export default function PitfallCard({
       onReplay={onReplay}
       onPace={onPace}
     >
-      <div>
+      <Section section="pitfall" activeSection={activeSection}>
         <span className="font-semibold">易错点：</span>
         <MathText text={block.content.pitfall_name} />
-      </div>
-      <div className="rounded-lg bg-muted p-3">
+      </Section>
+      <Section section="trap" activeSection={activeSection} className="rounded-lg bg-muted p-3">
         <p className="mb-1 font-semibold">陷阱例题</p>
         <MathText text={block.content.trap_question} />
         <p className="mt-2">
           <span className="font-semibold">答案：</span>
           <MathText text={block.content.answer} />
         </p>
-      </div>
-      <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+      </Section>
+      <Section section="attention" activeSection={activeSection} className="rounded-lg border border-amber-200 bg-amber-50 p-3">
         <span className="font-semibold">注意：</span>
         <MathText text={block.content.attention} />
-      </div>
+      </Section>
     </TextbookCard>
   )
 }

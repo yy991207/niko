@@ -33,9 +33,10 @@ export default function App(): ReactElement {
     const offError = window.tutorApi.onLessonError((payload) =>
       useLessonStore.getState().onLessonError(payload)
     )
-    audioQueue.onActiveBlock = (blockId) => {
+    audioQueue.onActive = (blockId, section) => {
       if (blockId) {
         useLessonStore.getState().setActiveBlock(blockId)
+        useLessonStore.getState().setActiveSection(section)
       }
     }
     audioQueue.onStateChange = (state) => {

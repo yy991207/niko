@@ -32,6 +32,7 @@ interface LessonState {
   variants: Record<string, InteractiveQuizBlock>
   answers: Record<string, QuizAnswerState>
   activeBlockId: string | null
+  activeSection: string | null
   openArtifactId: string | null
   messages: ChatMessage[]
   sessions: LearningSessionDTO[]
@@ -54,6 +55,7 @@ interface LessonState {
   startLesson: (chapterInput: string) => Promise<void>
   reset: () => void
   setActiveBlock: (id: string | null) => void
+  setActiveSection: (section: string | null) => void
   clearError: () => void
   retryError: () => Promise<void>
   submitOption: (blockId: string, key: 'A' | 'B' | 'C' | 'D') => Promise<void>
@@ -145,6 +147,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
     variants: {},
     answers: {},
     activeBlockId: null,
+    activeSection: null,
     openArtifactId: null,
     messages: [],
     sessions: [],
@@ -289,6 +292,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     setActiveBlock: (id) => set({ activeBlockId: id }),
+
+    setActiveSection: (section) => set({ activeSection: section }),
 
     clearError: () =>
       set({ error: null, errorCode: null, errorBlockId: null, errorRetryText: null }),

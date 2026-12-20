@@ -8,7 +8,7 @@ const TEACHING_RULES = `
 1. 严格控纲：只能使用所讲章节及之前已经学过的概念与方法，禁止超纲。
 2. 体例固定：知识梳理（1~3 个知识点）→ 典例精讲（1~2 道母题）→ 易错剖析（1~2 个易错点）→ 同步小测（3 道题：基础概念题、计算/应用题、易错陷阱题各 1 道）。
 3. 所有文字简洁、严谨、通俗，数学公式用 LaTeX 写在 $...$ 中。
-4. voice_script 是给语音朗读的口语化讲稿：严禁出现 LaTeX 源码符号（如 $、\\frac、^ 等），分数要读作“八分之七”，负号读作“负”，幂要读作“几的几次方”。
+4. voice_script 是给语音朗读的口语化讲稿数组：每一项对应页面上一个区块，section 必须使用下面约定的区块标识，text 是这一块的口语讲稿。严禁出现 LaTeX 源码符号（如 $、\\frac、^ 等），分数要读作“八分之七”，负号读作“负”，幂要读作“几的几次方”。
 5. 每个 block 的 block_id 唯一，用 k1/k2、e1、p1、q1/q2/q3 这类短标识。
 6. 同步小测的 correct_answer 必须是四个选项之一，且正确答案分布合理；hint 只能点拨第一步思路，不能直接说出答案；analysis 要写清完整解析，attention 写一句避坑提醒。
 `
@@ -18,16 +18,18 @@ const SCHEMA_DESCRIPTION = `
 数组元素必须是以下 4 种卡片之一：
 
 1) 知识梳理卡片：
-{"block_id":"k1","type":"KNOWLEDGE_POINT","title":"知识点名称","content":{"definition":"概念定义（可用 $...$ LaTeX）","tips":["温馨提示1","温馨提示2"],"preset_questions":["学生高频疑问1","学生高频疑问2"]},"voice_script":"口语化讲稿"}
+{"block_id":"k1","type":"KNOWLEDGE_POINT","title":"知识点名称","content":{"definition":"概念定义（可用 $...$ LaTeX）","tips":["温馨提示1","温馨提示2"],"preset_questions":["学生高频疑问1","学生高频疑问2"]},"voice_script":[{"section":"definition","text":"讲解概念定义的口语稿"},{"section":"tip0","text":"讲解温馨提示1的口语稿"},{"section":"tip1","text":"讲解温馨提示2的口语稿"}]}
+说明：tips 有 n 条，就写 tip0 ~ tip(n-1) 各一段；没有 tips 就不写 tip 段。
 
 2) 典例精讲卡片：
-{"block_id":"e1","type":"EXAMPLE_PROBLEM","title":"例1 题目简述","content":{"question":"题目题干","analysis":"破题思路","solution":"规范解答步骤（含单位）"},"voice_script":"口语化讲稿"}
+{"block_id":"e1","type":"EXAMPLE_PROBLEM","title":"例1 题目简述","content":{"question":"题目题干","analysis":"破题思路","solution":"规范解答步骤（含单位）"},"voice_script":[{"section":"question","text":"读题并说明考点的口语稿"},{"section":"analysis","text":"讲解破题思路的口语稿"},{"section":"solution","text":"讲解规范解答步骤的口语稿"}]}
 
 3) 易错剖析卡片：
-{"block_id":"p1","type":"PITFALL_ANALYSIS","title":"易错点标题","content":{"pitfall_name":"易错点命名","trap_question":"陷阱例题（含选项或填空）","answer":"答案","attention":"一句话避坑口诀"},"voice_script":"口语化讲稿"}
+{"block_id":"p1","type":"PITFALL_ANALYSIS","title":"易错点标题","content":{"pitfall_name":"易错点命名","trap_question":"陷阱例题（含选项或填空）","answer":"答案","attention":"一句话避坑口诀"},"voice_script":[{"section":"pitfall","text":"点明易错点的口语稿"},{"section":"trap","text":"讲解陷阱例题的口语稿"},{"section":"attention","text":"强调避坑口诀的口语稿"}]}
 
 4) 同步小测卡片：
-{"block_id":"q1","type":"INTERACTIVE_QUIZ","title":"同步小测 1","difficulty":"BASIC","content":{"question":"题干","options":[{"key":"A","text":"..."},{"key":"B","text":"..."},{"key":"C","text":"..."},{"key":"D","text":"..."}],"correct_answer":"A","hint":"启发式提示","analysis":"完整解析","attention":"易错提醒"},"voice_script":"口语化讲稿"}
+{"block_id":"q1","type":"INTERACTIVE_QUIZ","title":"同步小测 1","difficulty":"BASIC","content":{"question":"题干","options":[{"key":"A","text":"..."},{"key":"B","text":"..."},{"key":"C","text":"..."},{"key":"D","text":"..."}],"correct_answer":"A","hint":"启发式提示","analysis":"完整解析","attention":"易错提醒"},"voice_script":[{"section":"question","text":"读题干的口语稿（不要说出答案）"},{"section":"options","text":"逐个读出选项的口语稿（不要说出答案）"}]}
+注意：小测卡片的 voice_script 绝不能透露正确答案与解析。
 
 要求：小测共 3 张卡片，difficulty 依次为 BASIC、APPLICATION、TRAP；题目数量与顺序必须严格按上面来。
 `
@@ -53,7 +55,7 @@ export function buildVariantQuizMessages(
         TEACHING_RULES +
         '\n' +
         `只输出一张同步小测卡片的 JSON 对象（不要数组、不要代码块标记），结构如下：
-{"block_id":"v1","type":"INTERACTIVE_QUIZ","title":"变式训练","difficulty":"BASIC","content":{"question":"题干","options":[{"key":"A","text":"..."},{"key":"B","text":"..."},{"key":"C","text":"..."},{"key":"D","text":"..."}],"correct_answer":"A","hint":"启发式提示","analysis":"完整解析","attention":"易错提醒"},"voice_script":"口语化讲稿"}
+{"block_id":"v1","type":"INTERACTIVE_QUIZ","title":"变式训练","difficulty":"BASIC","content":{"question":"题干","options":[{"key":"A","text":"..."},{"key":"B","text":"..."},{"key":"C","text":"..."},{"key":"D","text":"..."}],"correct_answer":"A","hint":"启发式提示","analysis":"完整解析","attention":"易错提醒"},"voice_script":[{"section":"question","text":"读题干的口语稿"},{"section":"options","text":"逐个读选项的口语稿"}]}
 变式题必须与原题同知识点、同类型，但换数字或换情境，不能照抄原题。`,
     },
     {

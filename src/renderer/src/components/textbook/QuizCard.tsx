@@ -6,6 +6,7 @@ import { Button } from '../ui/button'
 import { cn } from '@renderer/lib/utils'
 import MathText from './MathText'
 import TextbookCard from './TextbookCard'
+import Section from './Section'
 
 interface Props {
   block: InteractiveQuizBlock
@@ -13,6 +14,7 @@ interface Props {
   isVariant?: boolean
   active: boolean
   readOnly?: boolean
+  activeSection?: string | null
   onSelect: (key: 'A' | 'B' | 'C' | 'D') => void
   onHint: () => void
   onReplay: () => void
@@ -31,6 +33,7 @@ export default function QuizCard({
   isVariant = false,
   active,
   readOnly = false,
+  activeSection = null,
   onSelect,
   onHint,
   onReplay,
@@ -53,11 +56,11 @@ export default function QuizCard({
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <span>{DIFFICULTY_LABEL[block.difficulty]}</span>
       </div>
-      <div>
+      <Section section="question" activeSection={activeSection}>
         <MathText text={block.content.question} />
-      </div>
+      </Section>
 
-      <div className="space-y-2">
+      <Section section="options" activeSection={activeSection} className="space-y-2">
         {block.content.options.map((option) => {
           const isSelected = answer?.selected === option.key
           const isCorrect = option.key === correctKey
@@ -82,7 +85,7 @@ export default function QuizCard({
             </button>
           )
         })}
-      </div>
+      </Section>
 
       {!answered && (
         <Button variant="outline" size="sm" onClick={onHint}>

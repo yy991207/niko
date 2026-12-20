@@ -34,6 +34,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const variants = useLessonStore((s) => s.variants)
   const answers = useLessonStore((s) => s.answers)
   const activeBlockId = useLessonStore((s) => s.activeBlockId)
+  const activeSection = useLessonStore((s) => s.activeSection)
   const openArtifactId = useLessonStore((s) => s.openArtifactId)
   const messages = useLessonStore((s) => s.messages)
   const sessions = useLessonStore((s) => s.sessions)
@@ -397,6 +398,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
               blocks={previewBlocks}
               answers={answers}
               activeBlockId={activeBlockId}
+              activeSection={activeSection}
               interactive
               containerRef={cardPanelRef}
               emptyText={

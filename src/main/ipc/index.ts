@@ -72,7 +72,8 @@ export function registerIpcHandlers(): void {
       input.text,
       settings.ttsVoice,
       settings.speechRate,
-      input.blockId
+      input.blockId,
+      input.section ?? null
     )
     if (!event.sender.isDestroyed()) {
       event.sender.send(IpcEvent.lessonAudioReady, audio)

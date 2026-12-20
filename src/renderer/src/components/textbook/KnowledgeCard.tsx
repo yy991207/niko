@@ -3,11 +3,13 @@ import type { KnowledgePointBlock } from '@shared/schemas/lesson.schema'
 import { Button } from '../ui/button'
 import MathText from './MathText'
 import TextbookCard from './TextbookCard'
+import Section from './Section'
 
 interface Props {
   block: KnowledgePointBlock
   active: boolean
   readOnly?: boolean
+  activeSection?: string | null
   onReplay: () => void
   onPace: (direction: 'SLOWER' | 'FASTER') => void
   onChipClick: (question: string) => void
@@ -17,6 +19,7 @@ export default function KnowledgeCard({
   block,
   active,
   readOnly = false,
+  activeSection = null,
   onReplay,
   onPace,
   onChipClick,
@@ -31,10 +34,10 @@ export default function KnowledgeCard({
       onReplay={onReplay}
       onPace={onPace}
     >
-      <div>
+      <Section section="definition" activeSection={activeSection}>
         <span className="font-semibold">概念定义：</span>
         <MathText text={block.content.definition} />
-      </div>
+      </Section>
 
       {block.content.tips.length > 0 && (
         <div className="rounded-lg bg-muted p-3">
@@ -42,7 +45,9 @@ export default function KnowledgeCard({
           <ol className="list-decimal space-y-1 pl-5">
             {block.content.tips.map((tip, index) => (
               <li key={index}>
-                <MathText text={tip} />
+                <Section section={`tip${index}`} activeSection={activeSection}>
+                  <MathText text={tip} />
+                </Section>
               </li>
             ))}
           </ol>

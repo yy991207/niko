@@ -50,6 +50,7 @@ export const IpcEvent = {
 export const AudioReadyPayloadSchema = z.object({
   audio_id: z.string(),
   block_id: z.string().nullable(), // 关联的卡片 ID，用于音画同步高亮；交互回复为 null
+  section: z.string().nullable().optional(), // 关联的卡片区块 ID（如 definition / analysis / solution）
   mime_type: z.literal('audio/mpeg'),
   data_base64: z.string(),
   rate: z.number().min(0.8).max(1.5),
@@ -162,7 +163,7 @@ export interface TutorBridgeApi {
   saveSettings: (input: SaveSettingsInput) => Promise<{ success: boolean }>
   testConnection: (input: TestConnectionInput) => Promise<{ ok: boolean; message: string }>
   testTts: (input: TestTtsInput) => Promise<TestTtsResult>
-  speak: (text: string, blockId: string | null) => Promise<void>
+  speak: (text: string, blockId: string | null, section?: string | null) => Promise<void>
 
   // 2. 教学指令（触发主进程流式生成）
   startLesson: (chapter: string) => Promise<{ sessionId: string; artifactId: string }>
@@ -192,6 +193,7 @@ export interface TutorBridgeApi {
 export const SpeakInputSchema = z.object({
   text: z.string().trim().min(1),
   blockId: z.string().nullable(),
+  section: z.string().nullable().optional(),
 })
 
 export const StartLessonInputSchema = z.object({

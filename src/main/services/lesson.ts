@@ -9,7 +9,7 @@ import {
   type LessonErrorPayload,
   type StreamEndPayload,
 } from '@shared/schemas/ipc'
-import { LessonBlockSchema, type LessonBlock } from '@shared/schemas/lesson.schema'
+import { LessonBlockSchema, splitVoiceScript, type LessonBlock } from '@shared/schemas/lesson.schema'
 import { buildLessonMessages } from '../teaching/prompt'
 import { JsonBlockScanner } from '../agent/blockScanner'
 import { LessonError, streamChat, type ChatConfig } from '../agent/client'
@@ -120,22 +120,26 @@ async function runLessonGeneration(
     let audioChain: Promise<void> = Promise.resolve()
 
     const enqueueAudio = (block: LessonBlock): void => {
-      audioChain = audioChain.then(async () => {
-        try {
-          const audio = await synthesizeSpeech(
-            block.voice_script,
-            settings.ttsVoice,
-            settings.speechRate,
-            block.block_id
-          )
-          send(IpcEvent.lessonAudioReady, audio)
-        } catch (err) {
-          logger.error('Speech', '卡片语音合成失败', err)
-          sendError('TTS_FAILED', '这张卡片的语音暂时没合成出来，不影响看文字，点「重试语音」再试一次', {
-            block_id: block.block_id,
-          })
-        }
-      })
+      const segments = splitVoiceScript(block.voice_script)
+      for (const segment of segments) {
+        audioChain = audioChain.then(async () => {
+          try {
+            const audio = await synthesizeSpeech(
+              segment.text,
+              settings.ttsVoice,
+              settings.speechRate,
+              block.block_id,
+              segment.section || null
+            )
+            send(IpcEvent.lessonAudioReady, audio)
+          } catch (err) {
+            logger.error('Speech', '卡片语音合成失败', err)
+            sendError('TTS_FAILED', '这张卡片的语音暂时没合成出来，不影响看文字，点「重试语音」再试一次', {
+              block_id: block.block_id,
+            })
+          }
+        })
+      }
     }
 
     const runAttempt = async (): Promise<void> => {

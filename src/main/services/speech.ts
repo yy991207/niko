@@ -18,7 +18,8 @@ export async function synthesizeSpeech(
   text: string,
   voice: string,
   rate: number,
-  blockId: string | null
+  blockId: string | null,
+  section: string | null = null
 ): Promise<AudioReadyPayload> {
   const cacheDir = join(app.getPath('userData'), 'audio-cache')
   mkdirSync(cacheDir, { recursive: true })
@@ -40,6 +41,7 @@ export async function synthesizeSpeech(
     return {
       audio_id: audioId,
       block_id: blockId,
+      section,
       mime_type: 'audio/mpeg',
       data_base64: buffer.toString('base64'),
       rate,
