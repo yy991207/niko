@@ -53,7 +53,7 @@ export default function PitfallCard({
         section="attention"
         activeSection={activeSection}
         cardActive={active}
-        className="rounded-lg border border-amber-200 bg-amber-50 p-3"
+        className="rounded-lg bg-muted p-3"
       >
         <span className="font-semibold">注意：</span>
         <PlainMath text={block.content.attention} />

@@ -83,5 +83,25 @@ h1{font-size:20px}h2{font-size:16px;margin-top:20px}li{margin:4px 0}code{backgro
 <ul>
 <li>拖动调宽的手感与最小宽度边界需人工确认；旧产物重听即时合成的等待时长、3 秒倒计时的实际观感需人工确认。</li>
 </ul>
+
+<h2>第十六轮：修复注意区块样式与播放高亮重复</h2>
+<h3>改动背景</h3>
+<p>用户反馈“注意”区块平时就带淡黄底与黄色边框，和“正在讲解”的播放高亮视觉重复，无法分辨当前正在读哪块。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>PitfallCard 的注意区块、QuizCard 的注意块静态样式由黄色边框+淡黄底改为普通灰底（bg-muted），黄色仅用于当前播放区块的高亮。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>src/renderer/src/components/textbook/PitfallCard.tsx、QuizCard.tsx</p>
+<h3>影响范围</h3>
+<p>仅卡片“注意”区块的静态样式，数据结构与播放逻辑不变。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code>、<code>npm run build</code> 通过；重启后检查注意区块类名为 bg-muted，不带黄色样式。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>播放到注意区块时的高亮观感需人工确认。</li>
+</ul>
 </body>
 </html>

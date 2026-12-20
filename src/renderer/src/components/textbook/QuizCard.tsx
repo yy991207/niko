@@ -117,7 +117,7 @@ export default function QuizCard({
             <p className="mb-1 font-semibold">解析</p>
             <PlainMath text={block.content.analysis} />
           </div>
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+          <div className="rounded-lg bg-muted p-3">
             <span className="font-semibold">注意：</span>
             <PlainMath text={block.content.attention} />
           </div>
