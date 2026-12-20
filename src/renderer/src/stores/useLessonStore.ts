@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type {
   AudioReadyPayload,
   InteractionResult,
+  LearningSessionDTO,
   LessonBlock,
   LessonErrorPayload,
   UserEvent,
@@ -15,27 +16,36 @@ export interface QuizAnswerState {
   correct: boolean
 }
 
-export interface InteractionEntry {
+export interface ChatMessage {
   id: string
-  kind: InteractionResult['kind']
+  role: 'user' | 'assistant'
+  kind: 'text' | 'artifact'
   text: string
-  variant?: InteractiveQuizBlock | null
+  artifactId?: string
 }
 
 interface LessonState {
   sessionId: string | null
+  artifactId: string | null
   chapterInput: string
   blocks: LessonBlock[]
   variants: Record<string, InteractiveQuizBlock>
   answers: Record<string, QuizAnswerState>
   activeBlockId: string | null
+  openArtifactId: string | null
+  messages: ChatMessage[]
+  sessions: LearningSessionDTO[]
   streaming: boolean
   error: string | null
   errorCode: string | null
-  interactions: InteractionEntry[]
   mastered: boolean
   idleTriggered: Record<string, boolean>
 
+  loadSessions: () => Promise<void>
+  loadSession: (id: string) => Promise<void>
+  deleteSession: (id: string) => Promise<void>
+  newSession: () => void
+  openArtifact: (id: string | null) => void
   startLesson: (chapterInput: string) => Promise<void>
   reset: () => void
   setActiveBlock: (id: string | null) => void
@@ -62,7 +72,20 @@ function extractErrorMessage(err: unknown): string {
   return '操作失败，请重试'
 }
 
-let entrySeq = 0
+let messageSeq = 0
+function nextMessageId(): string {
+  return `m-${++messageSeq}`
+}
+
+function artifactMessage(artifactId: string, title: string): ChatMessage {
+  return {
+    id: nextMessageId(),
+    role: 'assistant',
+    kind: 'artifact',
+    text: title,
+    artifactId,
+  }
+}
 
 export const useLessonStore = create<LessonState>((set, get) => {
   const sendEvent = async (
@@ -78,23 +101,29 @@ export const useLessonStore = create<LessonState>((set, get) => {
         session_id: sessionId,
         chapter: chapterInput,
       })
-      const entry: InteractionEntry = {
-        id: `i-${++entrySeq}`,
-        kind: result.kind,
-        text: result.text,
-        variant: result.variant_quiz ?? null,
-      }
       set((state) => {
         const nextVariants = { ...state.variants }
+        const nextMessages = [...state.messages]
+        if (result.text) {
+          nextMessages.push({
+            id: nextMessageId(),
+            role: 'assistant',
+            kind: 'text',
+            text: result.text,
+          })
+        }
         if (result.variant_quiz) {
           nextVariants[result.variant_quiz.block_id] = result.variant_quiz
         }
         return {
-          interactions: result.text ? [...state.interactions.slice(-19), entry] : state.interactions,
+          messages: nextMessages,
           variants: nextVariants,
           mastered: result.resolved ? true : state.mastered,
         }
       })
+      if (result.resolved) {
+        void get().loadSessions()
+      }
       return result
     } catch (err) {
       set({ error: extractErrorMessage(err), errorCode: null })
@@ -104,58 +133,139 @@ export const useLessonStore = create<LessonState>((set, get) => {
 
   return {
     sessionId: null,
+    artifactId: null,
     chapterInput: '',
     blocks: [],
     variants: {},
     answers: {},
     activeBlockId: null,
+    openArtifactId: null,
+    messages: [],
+    sessions: [],
     streaming: false,
     error: null,
     errorCode: null,
-    interactions: [],
     mastered: false,
     idleTriggered: {},
+
+    loadSessions: async () => {
+      try {
+        const sessions = await window.tutorApi.listSessions()
+        set({ sessions })
+      } catch {
+        // 会话列表加载失败不影响主流程
+      }
+    },
+
+    loadSession: async (id) => {
+      audioQueue.stopAll()
+      try {
+        const detail = await window.tutorApi.getSession(id)
+        if (!detail) return
+        const chapterText = detail.subject
+          ? `${detail.subject} ${detail.chapter}`
+          : detail.chapter
+        const firstBlock = detail.blocks[0] ?? null
+        const dbMessages = await window.tutorApi.listSessionMessages(id)
+        const messages: ChatMessage[] =
+          dbMessages.length > 0
+            ? dbMessages.map((m) => ({
+                id: m.id,
+                role: m.role,
+                kind: m.kind,
+                text: m.content,
+                artifactId: m.artifact_id ?? undefined,
+              }))
+            : [
+                { id: nextMessageId(), role: 'user', kind: 'text', text: chapterText },
+                ...(detail.artifact_id
+                  ? [artifactMessage(detail.artifact_id, chapterText)]
+                  : []),
+              ]
+        set({
+          sessionId: detail.id,
+          artifactId: detail.artifact_id || null,
+          chapterInput: chapterText,
+          blocks: detail.blocks,
+          variants: {},
+          answers: {},
+          activeBlockId: firstBlock ? firstBlock.block_id : null,
+          openArtifactId: detail.artifact_id || null,
+          streaming: false,
+          error: null,
+          errorCode: null,
+          mastered: detail.status === 'MASTERED',
+          idleTriggered: {},
+          messages,
+        })
+      } catch (err) {
+        set({ error: extractErrorMessage(err), errorCode: null })
+      }
+    },
+
+    deleteSession: async (id) => {
+      try {
+        await window.tutorApi.deleteSession(id)
+        if (get().sessionId === id) {
+          get().newSession()
+        }
+        await get().loadSessions()
+      } catch (err) {
+        set({ error: extractErrorMessage(err), errorCode: null })
+      }
+    },
+
+    newSession: () => {
+      audioQueue.stopAll()
+      set({
+        sessionId: null,
+        artifactId: null,
+        chapterInput: '',
+        blocks: [],
+        variants: {},
+        answers: {},
+        activeBlockId: null,
+        openArtifactId: null,
+        messages: [],
+        streaming: false,
+        error: null,
+        errorCode: null,
+        mastered: false,
+        idleTriggered: {},
+      })
+    },
+
+    openArtifact: (id) => set({ openArtifactId: id }),
 
     startLesson: async (chapterInput) => {
       audioQueue.stopAll()
       set({
         sessionId: null,
+        artifactId: null,
         chapterInput,
         blocks: [],
         variants: {},
         answers: {},
         activeBlockId: null,
+        openArtifactId: null,
+        messages: [{ id: nextMessageId(), role: 'user', kind: 'text', text: chapterInput }],
         streaming: true,
         error: null,
         errorCode: null,
-        interactions: [],
         mastered: false,
         idleTriggered: {},
       })
       try {
-        const { sessionId } = await window.tutorApi.startLesson(chapterInput)
-        set({ sessionId })
+        const { sessionId, artifactId } = await window.tutorApi.startLesson(chapterInput)
+        set({ sessionId, artifactId })
+        void get().loadSessions()
       } catch (err) {
         set({ streaming: false, error: extractErrorMessage(err) })
       }
     },
 
     reset: () => {
-      audioQueue.stopAll()
-      set({
-        sessionId: null,
-        chapterInput: '',
-        blocks: [],
-        variants: {},
-        answers: {},
-        activeBlockId: null,
-        streaming: false,
-        error: null,
-        errorCode: null,
-        interactions: [],
-        mastered: false,
-        idleTriggered: {},
-      })
+      get().newSession()
     },
 
     setActiveBlock: (id) => set({ activeBlockId: id }),
@@ -238,6 +348,12 @@ export const useLessonStore = create<LessonState>((set, get) => {
 
     sendUserInput: async (message) => {
       const { activeBlockId } = get()
+      set((state) => ({
+        messages: [
+          ...state.messages,
+          { id: nextMessageId(), role: 'user', kind: 'text', text: message },
+        ],
+      }))
       await sendEvent({
         active_block_id: activeBlockId,
         event_type: 'USER_INPUT',
@@ -248,7 +364,10 @@ export const useLessonStore = create<LessonState>((set, get) => {
     onBlockReady: (block) => {
       set((state) => {
         if (state.blocks.some((b) => b.block_id === block.block_id)) return state
-        return { blocks: [...state.blocks, block] }
+        return {
+          blocks: [...state.blocks, block],
+          activeBlockId: state.activeBlockId ?? block.block_id,
+        }
       })
     },
 
@@ -260,7 +379,16 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     onStreamEnd: () => {
-      set({ streaming: false })
+      const { artifactId, chapterInput, blocks, messages } = get()
+      if (artifactId && blocks.length > 0 && !messages.some((m) => m.artifactId === artifactId)) {
+        set({
+          streaming: false,
+          messages: [...messages, artifactMessage(artifactId, chapterInput)],
+        })
+      } else {
+        set({ streaming: false })
+      }
+      void get().loadSessions()
     },
 
     onLessonError: (payload) => {

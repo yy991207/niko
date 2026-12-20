@@ -25,9 +25,27 @@ CREATE TABLE IF NOT EXISTS learning_sessions (
   subject TEXT NOT NULL DEFAULT '',
   chapter TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'IN_PROGRESS',
+  artifact_id TEXT NOT NULL DEFAULT '',
   blocks_json TEXT NOT NULL DEFAULT '[]',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS artifacts (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL DEFAULT '',
+  blocks_json TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  role TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'text',
+  content TEXT NOT NULL DEFAULT '',
+  artifact_id TEXT,
+  created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS mistake_records (
   id TEXT PRIMARY KEY,
@@ -41,11 +59,25 @@ CREATE TABLE IF NOT EXISTS mistake_records (
 );
 `
 
+// 旧版本数据库补列（幂等）
+function ensureColumn(
+  conn: Database.Database,
+  table: string,
+  column: string,
+  definition: string
+): void {
+  const columns = conn.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
+  if (!columns.some((c) => c.name === column)) {
+    conn.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+  }
+}
+
 export function initDatabase(): AppDb {
   const dbFile = join(app.getPath('userData'), 'ai-tutor.db')
   sqlite = new Database(dbFile)
   sqlite.pragma('journal_mode = WAL')
   sqlite.exec(CREATE_TABLES_SQL)
+  ensureColumn(sqlite, 'learning_sessions', 'artifact_id', "TEXT NOT NULL DEFAULT ''")
   appDb = drizzle(sqlite, { schema })
   return appDb
 }

@@ -12,6 +12,7 @@ interface Props {
   answer?: QuizAnswerState
   isVariant?: boolean
   active: boolean
+  readOnly?: boolean
   onSelect: (key: 'A' | 'B' | 'C' | 'D') => void
   onHint: () => void
   onReplay: () => void
@@ -29,12 +30,13 @@ export default function QuizCard({
   answer,
   isVariant = false,
   active,
+  readOnly = false,
   onSelect,
   onHint,
   onReplay,
   onPace,
 }: Props): ReactElement {
-  const answered = Boolean(answer)
+  const answered = Boolean(answer) || readOnly
   const correctKey = block.content.correct_answer
 
   return (
@@ -44,6 +46,7 @@ export default function QuizCard({
       badgeVariant={isVariant ? 'default' : 'secondary'}
       title={block.title}
       active={active}
+      readOnly={readOnly}
       onReplay={onReplay}
       onPace={onPace}
     >
@@ -90,16 +93,18 @@ export default function QuizCard({
 
       {answered && (
         <div className="space-y-2">
-          <div
-            className={cn(
-              'rounded-lg p-3 text-sm',
-              answer?.correct ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'
-            )}
-          >
-            {answer?.correct
-              ? `回答正确：${correctKey}`
-              : `回答错误：你选了 ${answer?.selected}，正确答案是 ${correctKey}`}
-          </div>
+          {answer && (
+            <div
+              className={cn(
+                'rounded-lg p-3 text-sm',
+                answer.correct ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'
+              )}
+            >
+              {answer.correct
+                ? `回答正确：${correctKey}`
+                : `回答错误：你选了 ${answer.selected}，正确答案是 ${correctKey}`}
+            </div>
+          )}
           <div className="rounded-lg bg-muted p-3">
             <p className="mb-1 font-semibold">解析</p>
             <MathText text={block.content.analysis} />

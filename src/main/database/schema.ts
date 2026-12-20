@@ -11,15 +11,37 @@ export const appSettings = sqliteTable('app_settings', {
   ttsVoice: text('tts_voice').notNull().default('zh-CN-XiaoxiaoNeural'),
 })
 
-// 章节学习进度
+// 章节学习进度（会话）
 export const learningSessions = sqliteTable('learning_sessions', {
   id: text('id').primaryKey(),
   subject: text('subject').notNull().default(''),
   chapter: text('chapter').notNull(),
   status: text('status').notNull().default('IN_PROGRESS'),
+  artifactId: text('artifact_id').notNull().default(''),
   blocksJson: text('blocks_json').notNull().default('[]'),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
+})
+
+// 产物（教辅内容结果表，独立于会话保存）
+export const artifacts = sqliteTable('artifacts', {
+  id: text('id').primaryKey(),
+  sessionId: text('session_id').notNull().default(''),
+  title: text('title').notNull().default(''),
+  blocksJson: text('blocks_json').notNull().default('[]'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+})
+
+// 会话聊天消息
+export const chatMessages = sqliteTable('chat_messages', {
+  id: text('id').primaryKey(),
+  sessionId: text('session_id').notNull(),
+  role: text('role').notNull(),
+  kind: text('kind').notNull().default('text'),
+  content: text('content').notNull().default(''),
+  artifactId: text('artifact_id'),
+  createdAt: integer('created_at').notNull(),
 })
 
 // 本地错题本

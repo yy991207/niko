@@ -26,6 +26,10 @@ export const IpcInvoke = {
   lessonInteraction: 'teaching:handle-event',
   sessionsList: 'sessions:list',
   sessionGet: 'sessions:get',
+  sessionDelete: 'sessions:delete',
+  sessionMessages: 'sessions:messages',
+  artifactsList: 'artifacts:list',
+  artifactGet: 'artifacts:get',
   mistakesList: 'mistakes:list',
   mistakesGetQuiz: 'mistakes:get-quiz',
   mistakesAnswer: 'mistakes:answer',
@@ -79,6 +83,7 @@ export const LearningSessionDTOSchema = z.object({
   subject: z.string(),
   chapter: z.string(),
   status: z.enum(['IN_PROGRESS', 'MASTERED']),
+  artifact_id: z.string(),
   created_at: z.number(),
   updated_at: z.number(),
   accuracy: z.number().nullable(), // 本节正确率（0~1），无答题记录时为 null
@@ -89,6 +94,34 @@ export const LearningSessionDetailDTOSchema = LearningSessionDTOSchema.extend({
   blocks: z.array(LessonBlockSchema),
 })
 export type LearningSessionDetailDTO = z.infer<typeof LearningSessionDetailDTOSchema>
+
+// 会话聊天消息（持久化在本地数据库）
+export const ChatMessageDTOSchema = z.object({
+  id: z.string(),
+  session_id: z.string(),
+  role: z.enum(['user', 'assistant']),
+  kind: z.enum(['text', 'artifact']),
+  content: z.string(),
+  artifact_id: z.string().nullable(),
+  created_at: z.number(),
+})
+export type ChatMessageDTO = z.infer<typeof ChatMessageDTOSchema>
+
+// 产物（一节课生成的教辅内容，独立于会话存在）
+export const ArtifactDTOSchema = z.object({
+  id: z.string(),
+  session_id: z.string(),
+  title: z.string(),
+  block_count: z.number(),
+  created_at: z.number(),
+  updated_at: z.number(),
+})
+export type ArtifactDTO = z.infer<typeof ArtifactDTOSchema>
+
+export const ArtifactDetailDTOSchema = ArtifactDTOSchema.extend({
+  blocks: z.array(LessonBlockSchema),
+})
+export type ArtifactDetailDTO = z.infer<typeof ArtifactDetailDTOSchema>
 
 export const MistakeRecordDTOSchema = z.object({
   id: z.string(),
@@ -125,7 +158,7 @@ export interface TutorBridgeApi {
   testTts: (input: TestTtsInput) => Promise<TestTtsResult>
 
   // 2. 教学指令（触发主进程流式生成）
-  startLesson: (chapter: string) => Promise<{ sessionId: string }>
+  startLesson: (chapter: string) => Promise<{ sessionId: string; artifactId: string }>
   sendInteraction: (event: UserEvent) => Promise<InteractionResult>
 
   // 3. 流式下行事件监听（Main -> Renderer），返回取消监听函数
@@ -137,6 +170,10 @@ export interface TutorBridgeApi {
   // 4. 本地学情与错题本
   listSessions: () => Promise<LearningSessionDTO[]>
   getSession: (id: string) => Promise<LearningSessionDetailDTO | null>
+  deleteSession: (id: string) => Promise<{ success: boolean }>
+  listSessionMessages: (sessionId: string) => Promise<ChatMessageDTO[]>
+  listArtifacts: () => Promise<ArtifactDTO[]>
+  getArtifact: (id: string) => Promise<ArtifactDetailDTO | null>
   listMistakes: () => Promise<MistakeRecordDTO[]>
   getMistakeQuiz: (id: string) => Promise<InteractiveQuizBlock | null>
   answerMistake: (id: string, selectedKey: 'A' | 'B' | 'C' | 'D') => Promise<AnswerMistakeResult>

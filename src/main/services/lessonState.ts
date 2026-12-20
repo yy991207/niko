@@ -4,6 +4,7 @@ export type PaceMode = 'NORMAL' | 'SLOWER' | 'FASTER'
 
 export interface SessionRuntime {
   sessionId: string
+  artifactId: string
   subject: string
   chapter: string
   blocks: Map<string, LessonBlock>
@@ -21,9 +22,15 @@ export interface SessionRuntime {
 
 const sessions = new Map<string, SessionRuntime>()
 
-export function createRuntime(sessionId: string, subject: string, chapter: string): SessionRuntime {
+export function createRuntime(
+  sessionId: string,
+  subject: string,
+  chapter: string,
+  artifactId = ''
+): SessionRuntime {
   const runtime: SessionRuntime = {
     sessionId,
+    artifactId,
     subject,
     chapter,
     blocks: new Map(),

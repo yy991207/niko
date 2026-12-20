@@ -3,7 +3,7 @@ import type { WebContents } from 'electron'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../database'
-import { learningSessions, mistakeRecords } from '../database/schema'
+import { artifacts, chatMessages, learningSessions, mistakeRecords } from '../database/schema'
 import {
   IpcEvent,
   type AudioReadyPayload,
@@ -12,6 +12,7 @@ import {
 } from '@shared/schemas/ipc'
 import {
   InteractiveQuizBlockSchema,
+  LessonBlockSchema,
   type InteractiveQuizBlock,
   type LessonBlock,
 } from '@shared/schemas/lesson.schema'
@@ -23,7 +24,7 @@ import {
 } from '../teaching/prompt'
 import { getPlainApiKey, getSettingsDTO } from './settings'
 import { synthesizeSpeech } from './speech'
-import { getRuntime, type SessionRuntime } from './lessonState'
+import { createRuntime, getRuntime, type SessionRuntime } from './lessonState'
 
 const ReplySchema = z.object({
   text: z.string(),
@@ -83,6 +84,28 @@ function findBlock(
   return runtime.variants.get(blockId) ?? runtime.blocks.get(blockId)
 }
 
+// 历史会话没有内存运行时，从数据库恢复，保证旧会话仍可继续互动
+function restoreRuntime(sessionId: string): SessionRuntime | undefined {
+  const row = getDb()
+    .select()
+    .from(learningSessions)
+    .where(eq(learningSessions.id, sessionId))
+    .get()
+  if (!row) return undefined
+  let blocks: LessonBlock[] = []
+  try {
+    blocks = z.array(LessonBlockSchema).parse(JSON.parse(row.blocksJson))
+  } catch {
+    blocks = []
+  }
+  const runtime = createRuntime(sessionId, row.subject, row.chapter, row.artifactId)
+  for (const block of blocks) {
+    runtime.blocks.set(block.block_id, block)
+    if (block.type === 'INTERACTIVE_QUIZ') runtime.quizTotal++
+  }
+  return runtime
+}
+
 function checkMastered(runtime: SessionRuntime): boolean {
   return runtime.quizTotal > 0 && runtime.resolvedQuiz.size >= runtime.quizTotal
 }
@@ -110,10 +133,63 @@ async function generateVariant(
     const parsed = JSON.parse(extractJson(raw))
     const variant = InteractiveQuizBlockSchema.parse({ ...parsed, block_id: `v-${randomUUID().slice(0, 8)}` })
     runtime.variants.set(variant.block_id, variant)
+    appendVariantToArtifact(runtime, variant)
     return variant
   } catch {
     throw new LessonError('PARSE_ERROR', '变式题生成失败，请重试')
   }
+}
+
+// 将变式题追加到产物中，保证产物内容完整
+function appendVariantToArtifact(runtime: SessionRuntime, variant: InteractiveQuizBlock): void {
+  if (!runtime.artifactId) return
+  const artifact = getDb()
+    .select()
+    .from(artifacts)
+    .where(eq(artifacts.id, runtime.artifactId))
+    .get()
+  if (!artifact) return
+  let blocks: LessonBlock[] = []
+  try {
+    blocks = z.array(LessonBlockSchema).parse(JSON.parse(artifact.blocksJson))
+  } catch {
+    blocks = []
+  }
+  if (blocks.some((b) => b.block_id === variant.block_id)) return
+  const blocksJson = JSON.stringify([...blocks, variant])
+  const now = Date.now()
+  getDb()
+    .update(artifacts)
+    .set({ blocksJson, updatedAt: now })
+    .where(eq(artifacts.id, runtime.artifactId))
+    .run()
+  getDb()
+    .update(learningSessions)
+    .set({ blocksJson, updatedAt: now })
+    .where(eq(learningSessions.id, runtime.sessionId))
+    .run()
+}
+
+function appendChatMessage(
+  sessionId: string,
+  role: 'user' | 'assistant',
+  content: string,
+  artifactId: string | null = null,
+  kind: 'text' | 'artifact' = 'text'
+): void {
+  if (!content.trim()) return
+  getDb()
+    .insert(chatMessages)
+    .values({
+      id: randomUUID(),
+      sessionId,
+      role,
+      kind,
+      content,
+      artifactId,
+      createdAt: Date.now(),
+    })
+    .run()
 }
 
 async function askLlm(
@@ -132,7 +208,31 @@ export async function handleInteraction(
   event: UserEvent,
   sender: WebContents
 ): Promise<InteractionResult> {
-  const runtime = getRuntime(event.session_id)
+  // 先记录用户提问，再调用模型，避免模型响应慢时提问丢失
+  if (event.event_type === 'USER_INPUT' && event.payload.user_message) {
+    appendChatMessage(event.session_id, 'user', event.payload.user_message)
+  } else if (event.event_type === 'CHIP_QUESTION_CLICK' && event.payload.chip_question) {
+    appendChatMessage(event.session_id, 'user', event.payload.chip_question)
+  } else if (event.event_type === 'TEXT_SELECTION_ASK' && event.payload.selected_text) {
+    appendChatMessage(event.session_id, 'user', event.payload.selected_text)
+  }
+  const result = await handleInteractionCore(event, sender)
+  if (result.text) {
+    appendChatMessage(event.session_id, 'assistant', result.text)
+  }
+  getDb()
+    .update(learningSessions)
+    .set({ updatedAt: Date.now() })
+    .where(eq(learningSessions.id, event.session_id))
+    .run()
+  return result
+}
+
+async function handleInteractionCore(
+  event: UserEvent,
+  sender: WebContents
+): Promise<InteractionResult> {
+  const runtime = getRuntime(event.session_id) ?? restoreRuntime(event.session_id)
   if (!runtime) {
     throw new LessonError('UNKNOWN', '学习会话不存在，请重新开始学习')
   }

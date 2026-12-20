@@ -1,9 +1,12 @@
-import { desc, eq } from 'drizzle-orm'
+import { asc, desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../database'
-import { learningSessions, mistakeRecords } from '../database/schema'
+import { artifacts, chatMessages, learningSessions, mistakeRecords } from '../database/schema'
 import type {
   AnswerMistakeResult,
+  ArtifactDetailDTO,
+  ArtifactDTO,
+  ChatMessageDTO,
   LearningSessionDTO,
   LearningSessionDetailDTO,
   MistakeRecordDTO,
@@ -17,6 +20,14 @@ import {
 import { getRuntime } from './lessonState'
 
 const SessionStatusSchema = z.enum(['IN_PROGRESS', 'MASTERED'])
+
+function parseBlocks(json: string): LessonBlock[] {
+  try {
+    return z.array(LessonBlockSchema).parse(JSON.parse(json))
+  } catch {
+    return []
+  }
+}
 
 export function listSessions(): LearningSessionDTO[] {
   const rows = getDb()
@@ -33,6 +44,7 @@ export function listSessions(): LearningSessionDTO[] {
       subject: row.subject,
       chapter: row.chapter,
       status: SessionStatusSchema.catch('IN_PROGRESS').parse(row.status),
+      artifact_id: row.artifactId,
       created_at: row.createdAt,
       updated_at: row.updatedAt,
       accuracy,
@@ -44,19 +56,70 @@ export function getSession(id: string): LearningSessionDetailDTO | null {
   const row = getDb().select().from(learningSessions).where(eq(learningSessions.id, id)).get()
   if (!row) return null
   let blocks: LessonBlock[] = []
-  try {
-    blocks = z.array(LessonBlockSchema).parse(JSON.parse(row.blocksJson))
-  } catch {
-    blocks = []
-  }
+  const artifact = row.artifactId
+    ? getDb().select().from(artifacts).where(eq(artifacts.id, row.artifactId)).get()
+    : undefined
+  blocks = artifact ? parseBlocks(artifact.blocksJson) : parseBlocks(row.blocksJson)
   return {
     id: row.id,
     subject: row.subject,
     chapter: row.chapter,
     status: SessionStatusSchema.catch('IN_PROGRESS').parse(row.status),
+    artifact_id: row.artifactId,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
     accuracy: null,
+    blocks,
+  }
+}
+
+// 删除会话只删除对话历史，产物内容保留在 artifacts 表中
+export function deleteSession(id: string): void {
+  getDb().delete(chatMessages).where(eq(chatMessages.sessionId, id)).run()
+  getDb().delete(learningSessions).where(eq(learningSessions.id, id)).run()
+}
+
+export function listSessionMessages(sessionId: string): ChatMessageDTO[] {
+  const rows = getDb()
+    .select()
+    .from(chatMessages)
+    .where(eq(chatMessages.sessionId, sessionId))
+    .orderBy(asc(chatMessages.createdAt))
+    .all()
+  return rows.map((row) => ({
+    id: row.id,
+    session_id: row.sessionId,
+    role: row.role === 'assistant' ? 'assistant' : 'user',
+    kind: row.kind === 'artifact' ? 'artifact' : 'text',
+    content: row.content,
+    artifact_id: row.artifactId ?? null,
+    created_at: row.createdAt,
+  }))
+}
+
+export function listArtifacts(): ArtifactDTO[] {
+  const rows = getDb().select().from(artifacts).orderBy(desc(artifacts.updatedAt)).all()
+  return rows.map((row) => ({
+    id: row.id,
+    session_id: row.sessionId,
+    title: row.title,
+    block_count: parseBlocks(row.blocksJson).length,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  }))
+}
+
+export function getArtifact(id: string): ArtifactDetailDTO | null {
+  const row = getDb().select().from(artifacts).where(eq(artifacts.id, id)).get()
+  if (!row) return null
+  const blocks = parseBlocks(row.blocksJson)
+  return {
+    id: row.id,
+    session_id: row.sessionId,
+    title: row.title,
+    block_count: blocks.length,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
     blocks,
   }
 }

@@ -12,6 +12,7 @@ interface Props {
   active: boolean
   onReplay: () => void
   onPace: (direction: 'SLOWER' | 'FASTER') => void
+  readOnly?: boolean
   children: ReactNode
 }
 
@@ -23,6 +24,7 @@ export default function TextbookCard({
   active,
   onReplay,
   onPace,
+  readOnly = false,
   children,
 }: Props): ReactElement {
   return (
@@ -39,14 +41,17 @@ export default function TextbookCard({
           <Badge variant={badgeVariant}>{badge}</Badge>
           <h3 className="text-base font-semibold leading-snug">{title}</h3>
         </div>
-        <Button variant="ghost" size="sm" onClick={onReplay} className="shrink-0">
-          <Volume2 />
-          再讲一遍
-        </Button>
+        {!readOnly && (
+          <Button variant="ghost" size="sm" onClick={onReplay} className="shrink-0">
+            <Volume2 />
+            再讲一遍
+          </Button>
+        )}
       </div>
 
       <div className="space-y-3 text-sm leading-relaxed">{children}</div>
 
+      {!readOnly && (
       <div className="mt-4 flex justify-end gap-2">
         <Button variant="ghost" size="sm" className="text-xs" onClick={() => onPace('SLOWER')}>
           太快了 🐢
@@ -55,6 +60,7 @@ export default function TextbookCard({
           太简单 🚀
         </Button>
       </div>
+      )}
     </div>
   )
 }

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { WebContents } from 'electron'
 import { eq } from 'drizzle-orm'
 import { getDb } from '../database'
-import { learningSessions } from '../database/schema'
+import { artifacts, chatMessages, learningSessions } from '../database/schema'
 import {
   IpcEvent,
   type LessonErrorCode,
@@ -28,10 +28,24 @@ function splitChapter(input: string): { subject: string; chapter: string } {
 export async function startLesson(
   chapterInput: string,
   sender: WebContents
-): Promise<{ sessionId: string }> {
+): Promise<{ sessionId: string; artifactId: string }> {
   const sessionId = randomUUID()
+  const artifactId = randomUUID()
   const { subject, chapter } = splitChapter(chapterInput)
   const now = Date.now()
+  const title = chapterInput.trim()
+
+  getDb()
+    .insert(artifacts)
+    .values({
+      id: artifactId,
+      sessionId,
+      title,
+      blocksJson: '[]',
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run()
   getDb()
     .insert(learningSessions)
     .values({
@@ -39,18 +53,34 @@ export async function startLesson(
       subject,
       chapter,
       status: 'IN_PROGRESS',
+      artifactId,
       blocksJson: '[]',
       createdAt: now,
       updatedAt: now,
     })
     .run()
-  createRuntime(sessionId, subject, chapter)
-  void runLessonGeneration(sessionId, chapter, sender)
-  return { sessionId }
+  getDb()
+    .insert(chatMessages)
+    .values({
+      id: randomUUID(),
+      sessionId,
+      role: 'user',
+      kind: 'text',
+      content: title,
+      artifactId: null,
+      createdAt: now,
+    })
+    .run()
+
+  createRuntime(sessionId, subject, chapter, artifactId)
+  void runLessonGeneration(sessionId, artifactId, title, chapter, sender)
+  return { sessionId, artifactId }
 }
 
 async function runLessonGeneration(
   sessionId: string,
+  artifactId: string,
+  title: string,
   chapter: string,
   sender: WebContents
 ): Promise<void> {
@@ -117,9 +147,16 @@ async function runLessonGeneration(
             if (block.type === 'INTERACTIVE_QUIZ') {
               runtime.quizTotal++
             }
+            const blocksJson = JSON.stringify(blocks)
+            const now = Date.now()
+            getDb()
+              .update(artifacts)
+              .set({ blocksJson, updatedAt: now })
+              .where(eq(artifacts.id, artifactId))
+              .run()
             getDb()
               .update(learningSessions)
-              .set({ blocksJson: JSON.stringify(blocks), updatedAt: Date.now() })
+              .set({ blocksJson, updatedAt: now })
               .where(eq(learningSessions.id, sessionId))
               .run()
             send(IpcEvent.lessonBlockReady, block)
@@ -142,6 +179,20 @@ async function runLessonGeneration(
         throw err
       }
     }
+
+    // 生成完成后在会话历史中记录产物消息
+    getDb()
+      .insert(chatMessages)
+      .values({
+        id: randomUUID(),
+        sessionId,
+        role: 'assistant',
+        kind: 'artifact',
+        content: title,
+        artifactId,
+        createdAt: Date.now(),
+      })
+      .run()
 
     await audioChain
     const endPayload: StreamEndPayload = { session_id: sessionId }

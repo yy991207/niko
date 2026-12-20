@@ -1,15 +1,16 @@
 import { useEffect, useState, type ReactElement } from 'react'
-import { BookOpen, NotebookPen, Settings } from 'lucide-react'
+import { BookOpen, NotebookPen, Package, Settings } from 'lucide-react'
 import SettingsModal from './components/settings/SettingsModal'
 import StudyPage from './pages/StudyPage'
 import MistakeBookPage from './pages/MistakeBookPage'
+import ArtifactsPage from './pages/ArtifactsPage'
 import { useSettingsStore } from './stores/useSettingsStore'
 import { useLessonStore } from './stores/useLessonStore'
 import { audioQueue } from './audio/audioQueue'
 import { Badge } from './components/ui/badge'
 import { Button } from './components/ui/button'
 
-type View = 'study' | 'mistakes'
+type View = 'study' | 'artifacts' | 'mistakes'
 
 export default function App(): ReactElement {
   const loadSettings = useSettingsStore((s) => s.loadSettings)
@@ -64,6 +65,14 @@ export default function App(): ReactElement {
               同步学习
             </Button>
             <Button
+              variant={view === 'artifacts' ? 'secondary' : 'ghost'}
+              size="sm"
+              onClick={() => setView('artifacts')}
+            >
+              <Package />
+              产物
+            </Button>
+            <Button
               variant={view === 'mistakes' ? 'secondary' : 'ghost'}
               size="sm"
               onClick={() => setView('mistakes')}
@@ -79,11 +88,9 @@ export default function App(): ReactElement {
         </Button>
       </header>
 
-      {view === 'study' ? (
-        <StudyPage onOpenSettings={() => setModalOpen(true)} />
-      ) : (
-        <MistakeBookPage />
-      )}
+      {view === 'study' && <StudyPage onOpenSettings={() => setModalOpen(true)} />}
+      {view === 'artifacts' && <ArtifactsPage />}
+      {view === 'mistakes' && <MistakeBookPage />}
 
       <SettingsModal open={modalOpen} onClose={() => setModalOpen(false)} />
     </div>

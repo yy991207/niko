@@ -7,6 +7,7 @@ import TextbookCard from './TextbookCard'
 interface Props {
   block: KnowledgePointBlock
   active: boolean
+  readOnly?: boolean
   onReplay: () => void
   onPace: (direction: 'SLOWER' | 'FASTER') => void
   onChipClick: (question: string) => void
@@ -15,6 +16,7 @@ interface Props {
 export default function KnowledgeCard({
   block,
   active,
+  readOnly = false,
   onReplay,
   onPace,
   onChipClick,
@@ -25,6 +27,7 @@ export default function KnowledgeCard({
       badge="知识梳理"
       title={block.title}
       active={active}
+      readOnly={readOnly}
       onReplay={onReplay}
       onPace={onPace}
     >
@@ -46,7 +49,7 @@ export default function KnowledgeCard({
         </div>
       )}
 
-      {block.content.preset_questions.length > 0 && (
+      {!readOnly && block.content.preset_questions.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground">猜你想问：</span>
           {block.content.preset_questions.map((question, index) => (

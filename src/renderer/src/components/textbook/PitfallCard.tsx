@@ -6,6 +6,7 @@ import TextbookCard from './TextbookCard'
 interface Props {
   block: PitfallAnalysisBlock
   active: boolean
+  readOnly?: boolean
   onReplay: () => void
   onPace: (direction: 'SLOWER' | 'FASTER') => void
 }
@@ -13,6 +14,7 @@ interface Props {
 export default function PitfallCard({
   block,
   active,
+  readOnly = false,
   onReplay,
   onPace,
 }: Props): ReactElement {
@@ -23,6 +25,7 @@ export default function PitfallCard({
       badgeVariant="destructive"
       title={block.title}
       active={active}
+      readOnly={readOnly}
       onReplay={onReplay}
       onPace={onPace}
     >

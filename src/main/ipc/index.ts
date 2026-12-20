@@ -7,9 +7,13 @@ import { startLesson } from '../services/lesson'
 import { handleInteraction } from '../services/teaching'
 import {
   answerMistake,
+  deleteSession,
+  getArtifact,
   getMistakeQuiz,
   getSession,
+  listArtifacts,
   listMistakes,
+  listSessionMessages,
   listSessions,
 } from '../services/library'
 
@@ -51,6 +55,13 @@ export function registerIpcHandlers(): void {
   // 本地学情与错题本
   ipcMain.handle(IpcInvoke.sessionsList, () => listSessions())
   ipcMain.handle(IpcInvoke.sessionGet, (_event, id: string) => getSession(id))
+  ipcMain.handle(IpcInvoke.sessionDelete, (_event, id: string) => {
+    deleteSession(id)
+    return { success: true }
+  })
+  ipcMain.handle(IpcInvoke.sessionMessages, (_event, id: string) => listSessionMessages(id))
+  ipcMain.handle(IpcInvoke.artifactsList, () => listArtifacts())
+  ipcMain.handle(IpcInvoke.artifactGet, (_event, id: string) => getArtifact(id))
   ipcMain.handle(IpcInvoke.mistakesList, () => listMistakes())
   ipcMain.handle(IpcInvoke.mistakesGetQuiz, (_event, id: string) => getMistakeQuiz(id))
   ipcMain.handle(IpcInvoke.mistakesAnswer, (_event, raw) => {
