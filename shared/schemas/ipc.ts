@@ -22,6 +22,7 @@ export const IpcInvoke = {
   settingsSave: 'settings:save',
   settingsTest: 'settings:test',
   speechTest: 'speech:test',
+  speechSpeak: 'speech:speak',
   lessonStart: 'lesson:start',
   lessonInteraction: 'teaching:handle-event',
   sessionsList: 'sessions:list',
@@ -62,6 +63,7 @@ export type StreamEndPayload = z.infer<typeof StreamEndPayloadSchema>
 
 export const LessonErrorCodeSchema = z.enum([
   'NOT_CONFIGURED',
+  'TTS_FAILED',
   'INVALID_API_KEY',
   'INSUFFICIENT_BALANCE',
   'TIMEOUT',
@@ -76,6 +78,8 @@ export const LessonErrorPayloadSchema = z.object({
   code: LessonErrorCodeSchema,
   message: z.string(), // 中文友好提示
   session_id: z.string().nullable(),
+  block_id: z.string().nullable().optional(), // 语音失败时关联的卡片 ID
+  retry_text: z.string().optional(), // 交互语音失败时用于重试的讲稿文本
 })
 export type LessonErrorPayload = z.infer<typeof LessonErrorPayloadSchema>
 
@@ -158,6 +162,7 @@ export interface TutorBridgeApi {
   saveSettings: (input: SaveSettingsInput) => Promise<{ success: boolean }>
   testConnection: (input: TestConnectionInput) => Promise<{ ok: boolean; message: string }>
   testTts: (input: TestTtsInput) => Promise<TestTtsResult>
+  speak: (text: string, blockId: string | null) => Promise<void>
 
   // 2. 教学指令（触发主进程流式生成）
   startLesson: (chapter: string) => Promise<{ sessionId: string; artifactId: string }>
@@ -184,6 +189,11 @@ export interface TutorBridgeApi {
 }
 
 // 运行时校验用的输入 Schema（主进程 IPC 入口统一用它们校验）
+export const SpeakInputSchema = z.object({
+  text: z.string().trim().min(1),
+  blockId: z.string().nullable(),
+})
+
 export const StartLessonInputSchema = z.object({
   chapter: z.string().trim().min(1),
 })
@@ -205,6 +215,7 @@ export const IpcSchemas = {
   settingsSave: SaveSettingsInputSchema,
   settingsTest: TestConnectionInputSchema,
   speechTest: TestTtsInputSchema,
+  speechSpeak: SpeakInputSchema,
   lessonStart: StartLessonInputSchema,
   lessonInteraction: InteractionInputSchema,
   artifactRename: RenameArtifactInputSchema,

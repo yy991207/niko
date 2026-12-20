@@ -13,6 +13,7 @@ const api: TutorBridgeApi = {
   saveSettings: (input) => ipcRenderer.invoke(IpcInvoke.settingsSave, input),
   testConnection: (input) => ipcRenderer.invoke(IpcInvoke.settingsTest, input),
   testTts: (input) => ipcRenderer.invoke(IpcInvoke.speechTest, input),
+  speak: (text, blockId) => ipcRenderer.invoke(IpcInvoke.speechSpeak, { text, blockId }),
 
   // 2. 教学指令
   startLesson: (chapter) => ipcRenderer.invoke(IpcInvoke.lessonStart, { chapter }),

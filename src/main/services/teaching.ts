@@ -8,6 +8,7 @@ import {
   IpcEvent,
   type AudioReadyPayload,
   type InteractionResult,
+  type LessonErrorPayload,
   type UserEvent,
 } from '@shared/schemas/ipc'
 import {
@@ -68,6 +69,16 @@ function sendAudio(
       }
     } catch (err) {
       logger.error('Speech', '交互语音合成失败', err)
+      if (!sender.isDestroyed()) {
+        const payload: LessonErrorPayload = {
+          code: 'TTS_FAILED',
+          message: '语音暂时没合成出来，不影响看文字，点「重试语音」再试一次',
+          session_id: runtime.sessionId,
+          block_id: blockId,
+          retry_text: voiceScript,
+        }
+        sender.send(IpcEvent.lessonError, payload)
+      }
     }
   })()
 }

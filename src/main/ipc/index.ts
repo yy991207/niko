@@ -2,7 +2,8 @@ import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { IpcInvoke, IpcSchemas } from '@shared/schemas/ipc'
 import { getSettingsDTO, saveSettings } from '../services/settings'
 import { testConnection } from '../services/llm'
-import { testTts } from '../services/speech'
+import { synthesizeSpeech, testTts } from '../services/speech'
+import { IpcEvent } from '@shared/schemas/ipc'
 import { startLesson } from '../services/lesson'
 import { handleInteraction } from '../services/teaching'
 import {
@@ -61,6 +62,21 @@ export function registerIpcHandlers(): void {
   handle(IpcInvoke.speechTest, async (_event, raw) => {
     const input = IpcSchemas.speechTest.parse(raw)
     return testTts(input.voice, input.rate)
+  })
+
+  // 手动重试语音：重新合成并推送音频
+  handle(IpcInvoke.speechSpeak, async (event, raw) => {
+    const input = IpcSchemas.speechSpeak.parse(raw)
+    const settings = await getSettingsDTO()
+    const audio = await synthesizeSpeech(
+      input.text,
+      settings.ttsVoice,
+      settings.speechRate,
+      input.blockId
+    )
+    if (!event.sender.isDestroyed()) {
+      event.sender.send(IpcEvent.lessonAudioReady, audio)
+    }
   })
 
   // 开始学习：立即返回 sessionId，卡片与音频通过事件流式推送

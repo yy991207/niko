@@ -91,8 +91,12 @@ async function runLessonGeneration(
       sender.send(channel, payload)
     }
   }
-  const sendError = (code: LessonErrorCode, message: string): void => {
-    const payload: LessonErrorPayload = { code, message, session_id: sessionId }
+  const sendError = (
+    code: LessonErrorCode,
+    message: string,
+    extra?: { block_id?: string | null; retry_text?: string }
+  ): void => {
+    const payload: LessonErrorPayload = { code, message, session_id: sessionId, ...extra }
     send(IpcEvent.lessonError, payload)
   }
 
@@ -127,7 +131,9 @@ async function runLessonGeneration(
           send(IpcEvent.lessonAudioReady, audio)
         } catch (err) {
           logger.error('Speech', '卡片语音合成失败', err)
-          sendError('UNKNOWN', '语音合成失败，可继续看文字学习')
+          sendError('TTS_FAILED', '这张卡片的语音暂时没合成出来，不影响看文字，点「重试语音」再试一次', {
+            block_id: block.block_id,
+          })
         }
       })
     }

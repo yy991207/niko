@@ -38,6 +38,8 @@ interface LessonState {
   streaming: boolean
   error: string | null
   errorCode: string | null
+  errorBlockId: string | null
+  errorRetryText: string | null
   mastered: boolean
   idleTriggered: Record<string, boolean>
   audioPlaying: boolean
@@ -53,6 +55,7 @@ interface LessonState {
   reset: () => void
   setActiveBlock: (id: string | null) => void
   clearError: () => void
+  retryError: () => Promise<void>
   submitOption: (blockId: string, key: 'A' | 'B' | 'C' | 'D') => Promise<void>
   requestHint: (blockId: string) => Promise<void>
   replayBlock: (blockId: string) => Promise<void>
@@ -148,6 +151,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
     streaming: false,
     error: null,
     errorCode: null,
+    errorBlockId: null,
+    errorRetryText: null,
     mastered: false,
     idleTriggered: {},
     audioPlaying: false,
@@ -203,6 +208,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
           streaming: false,
           error: null,
           errorCode: null,
+          errorBlockId: null,
+          errorRetryText: null,
           mastered: detail.status === 'MASTERED',
           idleTriggered: {},
           messages,
@@ -239,6 +246,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
         streaming: false,
         error: null,
         errorCode: null,
+        errorBlockId: null,
+        errorRetryText: null,
         mastered: false,
         idleTriggered: {},
       })
@@ -261,6 +270,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
         streaming: true,
         error: null,
         errorCode: null,
+        errorBlockId: null,
+        errorRetryText: null,
         mastered: false,
         idleTriggered: {},
       })
@@ -279,7 +290,29 @@ export const useLessonStore = create<LessonState>((set, get) => {
 
     setActiveBlock: (id) => set({ activeBlockId: id }),
 
-    clearError: () => set({ error: null, errorCode: null }),
+    clearError: () =>
+      set({ error: null, errorCode: null, errorBlockId: null, errorRetryText: null }),
+
+    retryError: async () => {
+      const { errorCode, errorBlockId, errorRetryText, chapterInput } = get()
+      set({ error: null, errorCode: null, errorBlockId: null, errorRetryText: null })
+      if (errorCode === 'TTS_FAILED') {
+        audioQueue.markUserAudio()
+        if (errorBlockId) {
+          await get().replayBlock(errorBlockId)
+        } else if (errorRetryText) {
+          try {
+            await window.tutorApi.speak(errorRetryText, null)
+          } catch (err) {
+            set({ error: extractErrorMessage(err), errorCode: null })
+          }
+        }
+        return
+      }
+      if (chapterInput) {
+        await get().startLesson(chapterInput)
+      }
+    },
 
     submitOption: async (blockId, key) => {
       const state = get()
@@ -401,7 +434,23 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     onLessonError: (payload) => {
-      set({ error: payload.message, errorCode: payload.code, streaming: false })
+      if (payload.code === 'TTS_FAILED') {
+        // 语音失败不影响文字内容继续生成
+        set({
+          error: payload.message,
+          errorCode: payload.code,
+          errorBlockId: payload.block_id ?? null,
+          errorRetryText: payload.retry_text ?? null,
+        })
+        return
+      }
+      set({
+        error: payload.message,
+        errorCode: payload.code,
+        errorBlockId: null,
+        errorRetryText: null,
+        streaming: false,
+      })
     },
   }
 })

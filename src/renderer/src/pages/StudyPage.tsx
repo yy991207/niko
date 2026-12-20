@@ -52,6 +52,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const openArtifact = useLessonStore((s) => s.openArtifact)
   const startLesson = useLessonStore((s) => s.startLesson)
   const clearError = useLessonStore((s) => s.clearError)
+  const retryError = useLessonStore((s) => s.retryError)
   const submitOption = useLessonStore((s) => s.submitOption)
   const requestHint = useLessonStore((s) => s.requestHint)
   const replayBlock = useLessonStore((s) => s.replayBlock)
@@ -229,8 +230,25 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
         </div>
 
         {error && (
-          <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 bg-red-50 px-3 py-2 text-sm text-destructive">
+          <div
+            className={cn(
+              'mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm',
+              errorCode === 'TTS_FAILED'
+                ? 'border-amber-300 bg-amber-50 text-amber-800'
+                : 'border-destructive/40 bg-red-50 text-destructive'
+            )}
+          >
             <span className="flex-1">{error}</span>
+            {errorCode === 'TTS_FAILED' && (
+              <Button size="sm" variant="outline" onClick={() => void retryError()}>
+                重试语音
+              </Button>
+            )}
+            {errorCode !== 'TTS_FAILED' && errorCode !== 'NOT_CONFIGURED' && chapterInput && (
+              <Button size="sm" variant="outline" onClick={() => void retryError()}>
+                重试
+              </Button>
+            )}
             {errorCode === 'NOT_CONFIGURED' && (
               <Button size="sm" variant="outline" onClick={onOpenSettings}>
                 去设置
