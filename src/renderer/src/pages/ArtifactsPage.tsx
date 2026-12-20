@@ -153,6 +153,7 @@ export default function ArtifactsPage(): ReactElement {
               <div className="mx-auto max-w-3xl">
                 <ArtifactPreview
                   blocks={detail.blocks}
+                  narration={detail.narration}
                   interactive={false}
                   emptyText="该产物暂无内容"
                 />

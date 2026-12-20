@@ -100,6 +100,7 @@ export type LearningSessionDTO = z.infer<typeof LearningSessionDTOSchema>
 
 export const LearningSessionDetailDTOSchema = LearningSessionDTOSchema.extend({
   blocks: z.array(LessonBlockSchema),
+  narration: NarrationSchema,
 })
 export type LearningSessionDetailDTO = z.infer<typeof LearningSessionDetailDTOSchema>
 

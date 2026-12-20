@@ -9,6 +9,7 @@ import type {
 } from '@shared/schemas/ipc'
 import type { InteractiveQuizBlock } from '@shared/schemas/lesson.schema'
 import { audioQueue } from '../audio/audioQueue'
+import type { NarrationSegment } from '@shared/schemas/lesson.schema'
 import { useSettingsStore } from './useSettingsStore'
 
 export interface QuizAnswerState {
@@ -29,6 +30,7 @@ interface LessonState {
   artifactId: string | null
   chapterInput: string
   blocks: LessonBlock[]
+  narration: NarrationSegment[]
   variants: Record<string, InteractiveQuizBlock>
   answers: Record<string, QuizAnswerState>
   activeBlockId: string | null
@@ -144,6 +146,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
     artifactId: null,
     chapterInput: '',
     blocks: [],
+    narration: [],
     variants: {},
     answers: {},
     activeBlockId: null,
@@ -204,6 +207,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
           artifactId: detail.artifact_id || null,
           chapterInput: chapterText,
           blocks: detail.blocks,
+          narration: detail.narration ?? [],
           variants: {},
           answers: {},
           activeBlockId: firstBlock ? firstBlock.block_id : null,
@@ -241,6 +245,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         artifactId: null,
         chapterInput: '',
         blocks: [],
+        narration: [],
         variants: {},
         answers: {},
         activeBlockId: null,
@@ -265,6 +270,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         artifactId: null,
         chapterInput,
         blocks: [],
+        narration: [],
         variants: {},
         answers: {},
         activeBlockId: null,
@@ -427,6 +433,13 @@ export const useLessonStore = create<LessonState>((set, get) => {
 
     onStreamEnd: () => {
       const { artifactId, chapterInput, blocks, messages } = get()
+      if (artifactId) {
+        void window.tutorApi.getArtifact(artifactId).then((detail) => {
+          if (detail) set({ narration: detail.narration })
+        }).catch(() => {
+          // 念白加载失败不影响卡片展示
+        })
+      }
       if (artifactId && blocks.length > 0 && !messages.some((m) => m.artifactId === artifactId)) {
         set({
           streaming: false,

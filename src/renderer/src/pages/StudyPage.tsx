@@ -31,6 +31,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const artifactId = useLessonStore((s) => s.artifactId)
   const chapterInput = useLessonStore((s) => s.chapterInput)
   const blocks = useLessonStore((s) => s.blocks)
+  const narration = useLessonStore((s) => s.narration)
   const variants = useLessonStore((s) => s.variants)
   const answers = useLessonStore((s) => s.answers)
   const activeBlockId = useLessonStore((s) => s.activeBlockId)
@@ -396,6 +397,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
             <ArtifactPreview
               blocks={previewBlocks}
+              narration={narration}
               answers={answers}
               activeBlockId={activeBlockId}
               activeSection={activeSection}

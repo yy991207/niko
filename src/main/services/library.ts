@@ -79,6 +79,7 @@ export function getSession(id: string): LearningSessionDetailDTO | null {
     updated_at: row.updatedAt,
     accuracy: null,
     blocks,
+    narration: artifact ? parseNarration(artifact.narrationJson) : [],
   }
 }
 
