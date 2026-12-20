@@ -13,6 +13,7 @@ class AudioQueue {
   private currentUrl: string | null = null
   private paused = false
   private expectUserAudio = false
+  private playbackRate = 1
 
   onActive: ((blockId: string | null, section: string | null) => void) | null = null
   onStateChange: ((state: AudioQueueState) => void) | null = null
@@ -49,6 +50,7 @@ class AudioQueue {
     }
     const url = URL.createObjectURL(base64ToBlob(next.data_base64, next.mime_type))
     const audio = new Audio(url)
+    audio.playbackRate = this.playbackRate
     this.current = audio
     this.currentUrl = url
     this.paused = false
@@ -101,6 +103,16 @@ class AudioQueue {
     } else {
       this.pause()
     }
+  }
+
+  // 播放倍速：对当前与后续音频生效，不影响已生成的音频内容
+  setPlaybackRate(rate: number): void {
+    this.playbackRate = rate
+    if (this.current) this.current.playbackRate = rate
+  }
+
+  getPlaybackRate(): number {
+    return this.playbackRate
   }
 
   // 即时打断：停止当前语音并清空未播放队列

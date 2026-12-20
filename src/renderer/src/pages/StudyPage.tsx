@@ -72,6 +72,8 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const triggerIdle = useLessonStore((s) => s.triggerIdle)
   const sendUserInput = useLessonStore((s) => s.sendUserInput)
   const toggleAudioPause = useLessonStore((s) => s.toggleAudioPause)
+  const playbackRate = useLessonStore((s) => s.playbackRate)
+  const cyclePlaybackRate = useLessonStore((s) => s.cyclePlaybackRate)
 
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [input, setInput] = useState('')
@@ -226,16 +228,23 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
               已掌握
             </Badge>
           )}
-          {audioPlaying && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto shrink-0"
-              onClick={toggleAudioPause}
-            >
-              {audioPaused ? <Play /> : <Pause />}
-              {audioPaused ? '继续播放' : '暂停讲解'}
-            </Button>
+          {(audioPlaying || playbackRate !== 1) && (
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={cyclePlaybackRate}
+                title="切换播放倍速"
+              >
+                {playbackRate}x
+              </Button>
+              {audioPlaying && (
+                <Button variant="outline" size="sm" onClick={toggleAudioPause}>
+                  {audioPaused ? <Play /> : <Pause />}
+                  {audioPaused ? '继续播放' : '暂停讲解'}
+                </Button>
+              )}
+            </div>
           )}
         </div>
 

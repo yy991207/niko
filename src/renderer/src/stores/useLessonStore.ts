@@ -50,7 +50,9 @@ interface LessonState {
   audioPlaying: boolean
   audioPaused: boolean
   interactionStage: 'text' | 'voice' | null
+  playbackRate: number
   toggleAudioPause: () => void
+  cyclePlaybackRate: () => void
 
   loadSessions: () => Promise<void>
   loadSession: (id: string) => Promise<void>
@@ -191,9 +193,18 @@ export const useLessonStore = create<LessonState>((set, get) => {
     audioPlaying: false,
     audioPaused: false,
     interactionStage: null,
+    playbackRate: 1,
 
     toggleAudioPause: () => {
       audioQueue.togglePause()
+    },
+
+    cyclePlaybackRate: () => {
+      const rates = [0.75, 1, 1.5, 2]
+      const current = audioQueue.getPlaybackRate()
+      const next = rates[(rates.indexOf(current) + 1) % rates.length]
+      audioQueue.setPlaybackRate(next)
+      set({ playbackRate: next })
     },
 
     loadSessions: async () => {
