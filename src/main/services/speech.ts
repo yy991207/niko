@@ -4,7 +4,9 @@ import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AudioReadyPayload } from '@shared/schemas/ipc'
+import { LOCAL_TTS_VOICE } from '@shared/schemas/settings.schema'
 import { logger } from '../logger'
+import { synthesizeLocalSpeech } from './localSpeech'
 
 const TTS_TIMEOUT_MS = 20000
 
@@ -14,6 +16,12 @@ export function rateToPercent(rate: number): string {
   return percent >= 0 ? `+${percent}%` : `${percent}%`
 }
 
+// 在线音色偶发 429 限流：退避重试，最多 3 次
+const TTS_MAX_ATTEMPTS = 3
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
 export async function synthesizeSpeech(
   text: string,
   voice: string,
@@ -21,6 +29,11 @@ export async function synthesizeSpeech(
   blockId: string | null,
   section: string | null = null
 ): Promise<AudioReadyPayload> {
+  // 本地音色走 Windows 自带朗读引擎，离线生成、不会限流
+  if (voice === LOCAL_TTS_VOICE) {
+    return synthesizeLocalSpeech(text, rate, blockId, section)
+  }
+
   const cacheDir = join(app.getPath('userData'), 'audio-cache')
   mkdirSync(cacheDir, { recursive: true })
   const audioId = randomUUID()
@@ -36,16 +49,26 @@ export async function synthesizeSpeech(
   })
 
   try {
-    await tts.ttsPromise(text, filePath)
-    const buffer = readFileSync(filePath)
-    return {
-      audio_id: audioId,
-      block_id: blockId,
-      section,
-      mime_type: 'audio/mpeg',
-      data_base64: buffer.toString('base64'),
-      rate,
+    for (let attempt = 1; attempt <= TTS_MAX_ATTEMPTS; attempt++) {
+      try {
+        await tts.ttsPromise(text, filePath)
+        const buffer = readFileSync(filePath)
+        return {
+          audio_id: audioId,
+          block_id: blockId,
+          section,
+          mime_type: 'audio/mpeg',
+          data_base64: buffer.toString('base64'),
+          rate,
+        }
+      } catch (err) {
+        const limited = err instanceof Error && err.message.includes('429')
+        if (!limited || attempt === TTS_MAX_ATTEMPTS) throw err
+        logger.warn('Speech', `语音合成被限流，第 ${attempt} 次重试`, err.message)
+        await sleep(1000 * 2 ** (attempt - 1))
+      }
     }
+    throw new Error('语音合成失败')
   } finally {
     rmSync(filePath, { force: true })
   }

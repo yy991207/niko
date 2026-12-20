@@ -1,11 +1,15 @@
 import { z } from 'zod'
 
-// 可选中文音色（node-edge-tts 的 voice 标识）
+// 本地系统音色标识：走 Windows 自带朗读引擎，离线合成、不限流
+export const LOCAL_TTS_VOICE = 'huihui-local'
+
+// 可选中文音色（前四项为 node-edge-tts 在线音色，最后一项为 Windows 本地音色）
 export const TTS_VOICES = [
   { id: 'zh-CN-XiaoxiaoNeural', label: '晓晓（女声，温柔）' },
   { id: 'zh-CN-XiaoyiNeural', label: '晓伊（女声，活泼）' },
   { id: 'zh-CN-YunxiNeural', label: '云希（男声，阳光）' },
   { id: 'zh-CN-YunyangNeural', label: '云扬（男声，专业）' },
+  { id: LOCAL_TTS_VOICE, label: '惠惠（本地语音，离线不限流）' },
 ] as const
 
 export const DEFAULT_TTS_VOICE = TTS_VOICES[0].id

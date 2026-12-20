@@ -51,7 +51,8 @@ export const AudioReadyPayloadSchema = z.object({
   audio_id: z.string(),
   block_id: z.string().nullable(), // 关联的卡片 ID，用于音画同步高亮；交互回复为 null
   section: z.string().nullable().optional(), // 关联的卡片区块 ID（如 definition / analysis / solution）
-  mime_type: z.literal('audio/mpeg'),
+  // 在线音色输出 mp3，本地音色输出 wav
+  mime_type: z.enum(['audio/mpeg', 'audio/wav']),
   data_base64: z.string(),
   rate: z.number().min(0.8).max(1.5),
 })
