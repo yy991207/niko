@@ -6,6 +6,21 @@ import {
 } from '@shared/schemas/settings.schema'
 import { useSettingsStore } from '../../stores/useSettingsStore'
 import { playBase64Audio } from '../../utils/audio'
+import { Button } from '../ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog'
+import { Input } from '../ui/input'
+import { Label } from '../ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
+import { Slider } from '../ui/slider'
+import { Switch } from '../ui/switch'
+import { Separator } from '../ui/separator'
 
 interface Props {
   open: boolean
@@ -17,11 +32,7 @@ interface Feedback {
   text: string
 }
 
-const inputClass =
-  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100'
-
 export default function SettingsModal({ open, onClose }: Props): ReactElement | null {
-  const settings = useSettingsStore((s) => s.settings)
   const loadSettings = useSettingsStore((s) => s.loadSettings)
   const saveSettings = useSettingsStore((s) => s.saveSettings)
 
@@ -59,8 +70,6 @@ export default function SettingsModal({ open, onClose }: Props): ReactElement | 
       setError('')
     })
   }, [open, loadSettings])
-
-  if (!open) return null
 
   const handleTestConnection = async (): Promise<void> => {
     setError('')
@@ -134,42 +143,39 @@ export default function SettingsModal({ open, onClose }: Props): ReactElement | 
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="flex max-h-[88vh] w-full max-w-[560px] flex-col rounded-xl bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-gray-200 px-5 py-3">
-          <h2 className="text-base font-semibold">设置</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded px-2 py-1 text-sm text-gray-500 hover:bg-gray-100"
-          >
-            关闭
-          </button>
-        </div>
+    <Dialog
+      open={open}
+      onOpenChange={(value) => {
+        if (!value) onClose()
+      }}
+    >
+      <DialogContent className="max-h-[88vh] max-w-[560px] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>设置</DialogTitle>
+          <DialogDescription>配置大模型与语音参数，配置保存在本机。</DialogDescription>
+        </DialogHeader>
 
-        <div className="flex-1 space-y-6 overflow-y-auto px-5 py-4">
+        <div className="space-y-5">
           <section className="space-y-3">
-            <h3 className="text-sm font-semibold text-gray-800">大模型（LLM）</h3>
-            <div>
-              <label className="mb-1 block text-xs text-gray-600" htmlFor="baseUrl">
+            <h3 className="text-sm font-semibold">大模型（LLM）</h3>
+            <div className="space-y-1.5">
+              <Label htmlFor="baseUrl" className="text-xs text-muted-foreground">
                 API Base URL
-              </label>
-              <input
+              </Label>
+              <Input
                 id="baseUrl"
-                className={inputClass}
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
                 placeholder="https://api.deepseek.com/v1"
               />
             </div>
-            <div>
-              <label className="mb-1 block text-xs text-gray-600" htmlFor="apiKey">
+            <div className="space-y-1.5">
+              <Label htmlFor="apiKey" className="text-xs text-muted-foreground">
                 API Key
-              </label>
-              <input
+              </Label>
+              <Input
                 id="apiKey"
                 type="password"
-                className={inputClass}
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
                 placeholder={
@@ -177,116 +183,113 @@ export default function SettingsModal({ open, onClose }: Props): ReactElement | 
                 }
               />
             </div>
-            <div>
-              <label className="mb-1 block text-xs text-gray-600" htmlFor="modelName">
+            <div className="space-y-1.5">
+              <Label htmlFor="modelName" className="text-xs text-muted-foreground">
                 模型名称
-              </label>
-              <input
+              </Label>
+              <Input
                 id="modelName"
-                className={inputClass}
                 value={modelName}
                 onChange={(e) => setModelName(e.target.value)}
                 placeholder="deepseek-chat"
               />
             </div>
             <div className="flex items-center gap-3">
-              <button
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
                 onClick={() => void handleTestConnection()}
                 disabled={testing}
-                className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50 disabled:opacity-60"
               >
                 {testing ? '测试中…' : '测试连通性'}
-              </button>
+              </Button>
               {testResult && (
-                <span className={`text-sm ${testResult.ok ? 'text-green-600' : 'text-red-600'}`}>
+                <span
+                  className={`text-sm ${testResult.ok ? 'text-emerald-600' : 'text-destructive'}`}
+                >
                   {testResult.text}
                 </span>
               )}
             </div>
           </section>
 
-          <section className="space-y-3 border-t border-gray-100 pt-4">
-            <h3 className="text-sm font-semibold text-gray-800">语音（TTS）</h3>
-            <div>
-              <label className="mb-1 block text-xs text-gray-600" htmlFor="ttsVoice">
+          <Separator />
+
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold">语音（TTS）</h3>
+            <div className="space-y-1.5">
+              <Label htmlFor="ttsVoice" className="text-xs text-muted-foreground">
                 音色
-              </label>
-              <select
-                id="ttsVoice"
-                className={inputClass}
-                value={ttsVoice}
-                onChange={(e) => setTtsVoice(e.target.value)}
-              >
-                {TTS_VOICES.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.label}
-                  </option>
-                ))}
-              </select>
+              </Label>
+              <Select value={ttsVoice} onValueChange={setTtsVoice}>
+                <SelectTrigger id="ttsVoice">
+                  <SelectValue placeholder="选择音色" />
+                </SelectTrigger>
+                <SelectContent>
+                  {TTS_VOICES.map((v) => (
+                    <SelectItem key={v.id} value={v.id}>
+                      {v.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
-            <div>
-              <label className="mb-1 block text-xs text-gray-600" htmlFor="speechRate">
+            <div className="space-y-1.5">
+              <Label htmlFor="speechRate" className="text-xs text-muted-foreground">
                 语速：{speechRate.toFixed(1)}x
-              </label>
-              <input
+              </Label>
+              <Slider
                 id="speechRate"
-                type="range"
                 min={0.8}
                 max={1.5}
                 step={0.1}
-                value={speechRate}
-                onChange={(e) => setSpeechRate(Number(e.target.value))}
-                className="w-full accent-sky-600"
+                value={[speechRate]}
+                onValueChange={(values) => setSpeechRate(values[0])}
               />
             </div>
-            <label className="flex items-center gap-2 text-sm text-gray-700">
-              <input
-                type="checkbox"
+            <div className="flex items-center justify-between">
+              <Label htmlFor="autoPlayAudio" className="text-sm font-normal">
+                自动语音朗读
+              </Label>
+              <Switch
+                id="autoPlayAudio"
                 checked={autoPlayAudio}
-                onChange={(e) => setAutoPlayAudio(e.target.checked)}
-                className="h-4 w-4 accent-sky-600"
+                onCheckedChange={setAutoPlayAudio}
               />
-              自动语音朗读
-            </label>
+            </div>
             <div className="flex items-center gap-3">
-              <button
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
                 onClick={() => void handleTestTts()}
                 disabled={testingTts}
-                className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50 disabled:opacity-60"
               >
                 {testingTts ? '合成中…' : '测试朗读'}
-              </button>
+              </Button>
               {ttsResult && (
-                <span className={`text-sm ${ttsResult.ok ? 'text-green-600' : 'text-red-600'}`}>
+                <span
+                  className={`text-sm ${ttsResult.ok ? 'text-emerald-600' : 'text-destructive'}`}
+                >
                   {ttsResult.text}
                 </span>
               )}
             </div>
           </section>
 
-          {error && <p className="text-sm text-red-600">{error}</p>}
+          {error && <p className="text-sm text-destructive">{error}</p>}
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-gray-200 px-5 py-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-gray-300 px-4 py-1.5 text-sm hover:bg-gray-50"
-          >
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
             取消
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleSave()}
-            disabled={saving}
-            className="rounded-lg bg-sky-600 px-4 py-1.5 text-sm text-white hover:bg-sky-700 disabled:opacity-60"
-          >
+          </Button>
+          <Button type="button" onClick={() => void handleSave()} disabled={saving}>
             {saving ? '保存中…' : '保存'}
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

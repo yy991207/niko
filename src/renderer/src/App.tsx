@@ -1,7 +1,17 @@
 import { useEffect, useState, type ReactElement } from 'react'
+import { Settings } from 'lucide-react'
 import SettingsModal from './components/settings/SettingsModal'
 import { useSettingsStore } from './stores/useSettingsStore'
 import { TTS_VOICES } from '@shared/schemas/settings.schema'
+import { Badge } from './components/ui/badge'
+import { Button } from './components/ui/button'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from './components/ui/card'
 
 export default function App(): ReactElement {
   const settings = useSettingsStore((s) => s.settings)
@@ -18,51 +28,44 @@ export default function App(): ReactElement {
 
   return (
     <div className="flex h-screen flex-col">
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-gray-200 bg-white px-6">
+      <header className="flex h-14 shrink-0 items-center justify-between border-b bg-card px-6">
         <div className="flex items-center gap-2">
           <span className="text-base font-semibold">AI 同步教辅伴学</span>
-          <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500">Demo</span>
+          <Badge variant="secondary">Demo</Badge>
         </div>
-        <button
-          type="button"
-          onClick={() => setModalOpen(true)}
-          className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50"
-        >
+        <Button variant="outline" size="sm" onClick={() => setModalOpen(true)}>
+          <Settings />
           设置
-        </button>
+        </Button>
       </header>
 
       <main className="flex flex-1 items-center justify-center overflow-y-auto p-6">
-        <div className="w-full max-w-xl rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-          <h1 className="text-lg font-semibold">欢迎使用 AI 同步教辅伴学</h1>
-          <p className="mt-2 text-sm text-gray-600">
-            先完成大模型与语音配置，即可开始同步学习。课程学习功能将在下一阶段接入。
-          </p>
-
-          <dl className="mt-4 space-y-2 text-sm">
-            <div className="flex items-center justify-between rounded-lg bg-gray-50 px-3 py-2">
-              <dt className="text-gray-600">大模型配置</dt>
-              <dd className={llmReady ? 'text-green-600' : 'text-amber-600'}>
+        <Card className="w-full max-w-xl">
+          <CardHeader>
+            <CardTitle className="text-lg">欢迎使用 AI 同步教辅伴学</CardTitle>
+            <CardDescription>
+              先完成大模型与语音配置，即可开始同步学习。课程学习功能将在下一阶段接入。
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex items-center justify-between rounded-lg bg-muted px-3 py-2 text-sm">
+              <span className="text-muted-foreground">大模型配置</span>
+              <span className={llmReady ? 'text-emerald-600' : 'text-amber-600'}>
                 {llmReady ? `已配置 · ${settings?.modelName}` : '未配置'}
-              </dd>
+              </span>
             </div>
-            <div className="flex items-center justify-between rounded-lg bg-gray-50 px-3 py-2">
-              <dt className="text-gray-600">语音配置</dt>
-              <dd className="text-gray-700">
+            <div className="flex items-center justify-between rounded-lg bg-muted px-3 py-2 text-sm">
+              <span className="text-muted-foreground">语音配置</span>
+              <span>
                 {voiceLabel} · {settings?.speechRate?.toFixed(1) ?? '1.0'}x ·{' '}
                 {settings?.autoPlayAudio ? '自动朗读' : '手动播放'}
-              </dd>
+              </span>
             </div>
-          </dl>
-
-          <button
-            type="button"
-            onClick={() => setModalOpen(true)}
-            className="mt-5 rounded-lg bg-sky-600 px-4 py-2 text-sm text-white hover:bg-sky-700"
-          >
-            {llmReady ? '修改设置' : '去配置'}
-          </button>
-        </div>
+            <Button onClick={() => setModalOpen(true)}>
+              {llmReady ? '修改设置' : '去配置'}
+            </Button>
+          </CardContent>
+        </Card>
       </main>
 
       <SettingsModal open={modalOpen} onClose={() => setModalOpen(false)} />
