@@ -16,6 +16,7 @@ import { LessonError, streamChat, type ChatConfig } from '../agent/client'
 import { getPlainApiKey, getSettingsDTO } from './settings'
 import { synthesizeSpeech } from './speech'
 import { createRuntime, getRuntime } from './lessonState'
+import { logger } from '../logger'
 
 function splitChapter(input: string): { subject: string; chapter: string } {
   const matched = input.trim().match(/^(.*?册)\s*(.+)$/)
@@ -72,6 +73,7 @@ export async function startLesson(
     })
     .run()
 
+  logger.info('Lesson', '开始生成课程', { sessionId, artifactId, chapter: title })
   createRuntime(sessionId, subject, chapter, artifactId)
   void runLessonGeneration(sessionId, artifactId, title, chapter, sender)
   return { sessionId, artifactId }
@@ -123,7 +125,8 @@ async function runLessonGeneration(
             block.block_id
           )
           send(IpcEvent.lessonAudioReady, audio)
-        } catch {
+        } catch (err) {
+          logger.error('Speech', '卡片语音合成失败', err)
           sendError('UNKNOWN', '语音合成失败，可继续看文字学习')
         }
       })
@@ -194,12 +197,14 @@ async function runLessonGeneration(
       })
       .run()
 
+    logger.info('Lesson', '课程生成完成', { sessionId, artifactId, blockCount: blocks.length })
     await audioChain
     const endPayload: StreamEndPayload = { session_id: sessionId }
     send(IpcEvent.lessonStreamEnd, endPayload)
   } catch (err) {
     const code: LessonErrorCode = err instanceof LessonError ? err.code : 'UNKNOWN'
     const message = err instanceof Error ? err.message : '课程生成失败，请稍后重试'
+    logger.error('Lesson', `课程生成失败（${code}）`, err)
     sendError(code, message)
   }
 }

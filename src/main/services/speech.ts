@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AudioReadyPayload } from '@shared/schemas/ipc'
+import { logger } from '../logger'
 
 const TTS_TIMEOUT_MS = 20000
 
@@ -60,7 +61,8 @@ export async function testTts(
       null
     )
     return { ok: true, message: '语音合成成功，正在播放试听', audio }
-  } catch {
+  } catch (err) {
+    logger.error('Speech', '试听语音合成失败', err)
     return { ok: false, message: '语音合成失败，请检查网络连接后重试', audio: null }
   }
 }

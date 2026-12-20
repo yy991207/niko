@@ -1,4 +1,5 @@
 import type { LessonErrorCode } from '@shared/schemas/ipc'
+import { logger } from '../logger'
 
 export class LessonError extends Error {
   code: LessonErrorCode
@@ -64,6 +65,7 @@ export async function streamChat(
       signal: AbortSignal.timeout(180000),
     })
   } catch (err) {
+    logger.error('LLM', '模型接口请求异常', err)
     if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
       throw new LessonError('TIMEOUT', '模型接口请求超时，请检查网络后重试')
     }
@@ -72,6 +74,7 @@ export async function streamChat(
 
   if (!response.ok) {
     const bodyText = await response.text().catch(() => '')
+    logger.error('LLM', `模型接口返回 HTTP ${response.status}`, bodyText.slice(0, 300))
     throw mapHttpError(response.status, bodyText)
   }
   if (!response.body) {

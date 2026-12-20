@@ -30,6 +30,8 @@ export const IpcInvoke = {
   sessionMessages: 'sessions:messages',
   artifactsList: 'artifacts:list',
   artifactGet: 'artifacts:get',
+  artifactRename: 'artifacts:rename',
+  artifactDelete: 'artifacts:delete',
   mistakesList: 'mistakes:list',
   mistakesGetQuiz: 'mistakes:get-quiz',
   mistakesAnswer: 'mistakes:answer',
@@ -174,6 +176,8 @@ export interface TutorBridgeApi {
   listSessionMessages: (sessionId: string) => Promise<ChatMessageDTO[]>
   listArtifacts: () => Promise<ArtifactDTO[]>
   getArtifact: (id: string) => Promise<ArtifactDetailDTO | null>
+  renameArtifact: (id: string, title: string) => Promise<{ success: boolean }>
+  deleteArtifact: (id: string) => Promise<{ success: boolean }>
   listMistakes: () => Promise<MistakeRecordDTO[]>
   getMistakeQuiz: (id: string) => Promise<InteractiveQuizBlock | null>
   answerMistake: (id: string, selectedKey: 'A' | 'B' | 'C' | 'D') => Promise<AnswerMistakeResult>
@@ -182,6 +186,11 @@ export interface TutorBridgeApi {
 // 运行时校验用的输入 Schema（主进程 IPC 入口统一用它们校验）
 export const StartLessonInputSchema = z.object({
   chapter: z.string().trim().min(1),
+})
+
+export const RenameArtifactInputSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().trim().min(1).max(100),
 })
 
 export const AnswerMistakeInputSchema = z.object({
@@ -198,6 +207,7 @@ export const IpcSchemas = {
   speechTest: TestTtsInputSchema,
   lessonStart: StartLessonInputSchema,
   lessonInteraction: InteractionInputSchema,
+  artifactRename: RenameArtifactInputSchema,
   mistakesAnswer: AnswerMistakeInputSchema,
   interactionResult: InteractionResultSchema,
   appSettingsDTO: AppSettingsDTOSchema,

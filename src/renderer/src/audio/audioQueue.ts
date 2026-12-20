@@ -1,15 +1,25 @@
 import type { AudioReadyPayload } from '@shared/schemas/ipc'
 import { base64ToBlob } from '../utils/audio'
 
+export interface AudioQueueState {
+  playing: boolean
+  paused: boolean
+}
+
 // 音频播放队列：按顺序播放主进程推送的语音，并在播放时通知当前卡片
 class AudioQueue {
   private queue: AudioReadyPayload[] = []
   private current: HTMLAudioElement | null = null
   private currentUrl: string | null = null
+  private paused = false
   private expectUserAudio = false
 
   onActiveBlock: ((blockId: string | null) => void) | null = null
-  onPlayingChange: ((playing: boolean) => void) | null = null
+  onStateChange: ((state: AudioQueueState) => void) | null = null
+
+  private emitState(): void {
+    this.onStateChange?.({ playing: this.current !== null, paused: this.paused })
+  }
 
   // 用户主动触发（重听/提问/提示等）时，即使关闭自动朗读也要播放这次语音
   markUserAudio(): void {
@@ -31,13 +41,15 @@ class AudioQueue {
     if (this.current) return
     const next = this.queue.shift()
     if (!next) {
-      this.onPlayingChange?.(false)
+      this.paused = false
+      this.emitState()
       return
     }
     const url = URL.createObjectURL(base64ToBlob(next.data_base64, next.mime_type))
     const audio = new Audio(url)
     this.current = audio
     this.currentUrl = url
+    this.paused = false
     audio.onended = () => {
       this.cleanup()
       this.playNext()
@@ -47,7 +59,7 @@ class AudioQueue {
       this.playNext()
     }
     this.onActiveBlock?.(next.block_id)
-    this.onPlayingChange?.(true)
+    this.emitState()
     void audio.play().catch(() => {
       this.cleanup()
       this.playNext()
@@ -62,6 +74,33 @@ class AudioQueue {
     this.currentUrl = null
   }
 
+  // 暂停当前语音（保留队列，可继续播放）
+  pause(): void {
+    if (!this.current || this.paused) return
+    this.current.pause()
+    this.paused = true
+    this.emitState()
+  }
+
+  // 继续播放被暂停的语音
+  resume(): void {
+    if (!this.current || !this.paused) return
+    this.paused = false
+    this.emitState()
+    void this.current.play().catch(() => {
+      this.cleanup()
+      this.playNext()
+    })
+  }
+
+  togglePause(): void {
+    if (this.paused) {
+      this.resume()
+    } else {
+      this.pause()
+    }
+  }
+
   // 即时打断：停止当前语音并清空未播放队列
   stopAll(): void {
     this.queue = []
@@ -69,7 +108,8 @@ class AudioQueue {
       this.current.pause()
       this.cleanup()
     }
-    this.onPlayingChange?.(false)
+    this.paused = false
+    this.emitState()
   }
 
   get isPlaying(): boolean {

@@ -124,6 +124,18 @@ export function getArtifact(id: string): ArtifactDetailDTO | null {
   }
 }
 
+export function renameArtifact(id: string, title: string): void {
+  getDb()
+    .update(artifacts)
+    .set({ title, updatedAt: Date.now() })
+    .where(eq(artifacts.id, id))
+    .run()
+}
+
+export function deleteArtifact(id: string): void {
+  getDb().delete(artifacts).where(eq(artifacts.id, id)).run()
+}
+
 export function listMistakes(): MistakeRecordDTO[] {
   const rows = getDb()
     .select()

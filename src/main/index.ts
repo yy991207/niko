@@ -2,6 +2,7 @@ import { app, BrowserWindow } from 'electron'
 import { join } from 'path'
 import { initDatabase, closeDatabase } from './database'
 import { registerIpcHandlers } from './ipc'
+import { initLogger, logger } from './logger'
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -32,6 +33,7 @@ if (!app.isPackaged) {
 }
 
 app.whenReady().then(() => {
+  initLogger()
   initDatabase()
   registerIpcHandlers()
   createWindow()
@@ -41,6 +43,13 @@ app.whenReady().then(() => {
       createWindow()
     }
   })
+})
+
+process.on('uncaughtException', (err) => {
+  logger.error('Process', '未捕获异常', err)
+})
+process.on('unhandledRejection', (reason) => {
+  logger.error('Process', '未处理的 Promise 拒绝', reason)
 })
 
 app.on('window-all-closed', () => {

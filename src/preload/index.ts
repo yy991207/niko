@@ -31,6 +31,8 @@ const api: TutorBridgeApi = {
   listSessionMessages: (sessionId) => ipcRenderer.invoke(IpcInvoke.sessionMessages, sessionId),
   listArtifacts: () => ipcRenderer.invoke(IpcInvoke.artifactsList),
   getArtifact: (id) => ipcRenderer.invoke(IpcInvoke.artifactGet, id),
+  renameArtifact: (id, title) => ipcRenderer.invoke(IpcInvoke.artifactRename, { id, title }),
+  deleteArtifact: (id) => ipcRenderer.invoke(IpcInvoke.artifactDelete, id),
   listMistakes: () => ipcRenderer.invoke(IpcInvoke.mistakesList),
   getMistakeQuiz: (id) => ipcRenderer.invoke(IpcInvoke.mistakesGetQuiz, id),
   answerMistake: (id, selectedKey) =>
@@ -38,3 +40,14 @@ const api: TutorBridgeApi = {
 }
 
 contextBridge.exposeInMainWorld('tutorApi', api)
+
+// 将渲染进程未捕获的错误转发到主进程日志
+window.addEventListener('error', (event) => {
+  ipcRenderer.send('log:client-error', {
+    message: event.message,
+    source: event.filename ? `${event.filename}:${event.lineno}` : '',
+  })
+})
+window.addEventListener('unhandledrejection', (event) => {
+  ipcRenderer.send('log:client-error', { message: String(event.reason) })
+})

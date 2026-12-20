@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
-import { FileText, PanelLeft, Plus, Send, Trash2, X } from 'lucide-react'
+import { FileText, PanelLeft, Pause, Play, Plus, Send, Trash2, X } from 'lucide-react'
 import { useLessonStore } from '../stores/useLessonStore'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
@@ -42,6 +42,8 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const errorCode = useLessonStore((s) => s.errorCode)
   const mastered = useLessonStore((s) => s.mastered)
   const idleTriggered = useLessonStore((s) => s.idleTriggered)
+  const audioPlaying = useLessonStore((s) => s.audioPlaying)
+  const audioPaused = useLessonStore((s) => s.audioPaused)
 
   const loadSessions = useLessonStore((s) => s.loadSessions)
   const loadSession = useLessonStore((s) => s.loadSession)
@@ -58,6 +60,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const adjustPace = useLessonStore((s) => s.adjustPace)
   const triggerIdle = useLessonStore((s) => s.triggerIdle)
   const sendUserInput = useLessonStore((s) => s.sendUserInput)
+  const toggleAudioPause = useLessonStore((s) => s.toggleAudioPause)
 
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [input, setInput] = useState('')
@@ -211,6 +214,17 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
             <Badge variant="secondary" className="text-emerald-700">
               已掌握
             </Badge>
+          )}
+          {audioPlaying && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="ml-auto shrink-0"
+              onClick={toggleAudioPause}
+            >
+              {audioPaused ? <Play /> : <Pause />}
+              {audioPaused ? '继续播放' : '暂停讲解'}
+            </Button>
           )}
         </div>
 

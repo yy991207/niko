@@ -38,6 +38,9 @@ export default function App(): ReactElement {
         useLessonStore.getState().setActiveBlock(blockId)
       }
     }
+    audioQueue.onStateChange = (state) => {
+      useLessonStore.setState({ audioPlaying: state.playing, audioPaused: state.paused })
+    }
     return () => {
       offBlock()
       offAudio()

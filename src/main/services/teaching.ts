@@ -25,6 +25,7 @@ import {
 import { getPlainApiKey, getSettingsDTO } from './settings'
 import { synthesizeSpeech } from './speech'
 import { createRuntime, getRuntime, type SessionRuntime } from './lessonState'
+import { logger } from '../logger'
 
 const ReplySchema = z.object({
   text: z.string(),
@@ -65,8 +66,8 @@ function sendAudio(
       if (!sender.isDestroyed()) {
         sender.send(IpcEvent.lessonAudioReady, audio)
       }
-    } catch {
-      // 语音合成失败不影响文字交互结果
+    } catch (err) {
+      logger.error('Speech', '交互语音合成失败', err)
     }
   })()
 }
@@ -135,7 +136,8 @@ async function generateVariant(
     runtime.variants.set(variant.block_id, variant)
     appendVariantToArtifact(runtime, variant)
     return variant
-  } catch {
+  } catch (err) {
+    logger.error('Teaching', '变式题解析失败', err)
     throw new LessonError('PARSE_ERROR', '变式题生成失败，请重试')
   }
 }
@@ -199,7 +201,8 @@ async function askLlm(
   const raw = await completeText(config, messages)
   try {
     return ReplySchema.parse(JSON.parse(extractJson(raw)))
-  } catch {
+  } catch (err) {
+    logger.error('Teaching', '答疑内容解析失败', err)
     throw new LessonError('PARSE_ERROR', '答疑内容解析失败，请重试')
   }
 }

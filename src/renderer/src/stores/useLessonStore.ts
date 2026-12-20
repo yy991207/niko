@@ -40,6 +40,9 @@ interface LessonState {
   errorCode: string | null
   mastered: boolean
   idleTriggered: Record<string, boolean>
+  audioPlaying: boolean
+  audioPaused: boolean
+  toggleAudioPause: () => void
 
   loadSessions: () => Promise<void>
   loadSession: (id: string) => Promise<void>
@@ -147,6 +150,12 @@ export const useLessonStore = create<LessonState>((set, get) => {
     errorCode: null,
     mastered: false,
     idleTriggered: {},
+    audioPlaying: false,
+    audioPaused: false,
+
+    toggleAudioPause: () => {
+      audioQueue.togglePause()
+    },
 
     loadSessions: async () => {
       try {
