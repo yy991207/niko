@@ -39,5 +39,13 @@ h1{font-size:20px}h2{font-size:16px;margin-top:20px}li{margin:4px 0}code{backgro
 <li>设置弹窗在界面上的实际点击交互、真实 LLM 接口与 TTS 合成效果（需配置真实 Key / 联网手工验证）。</li>
 <li>课程生成、语音同步、小测、错题本尚未开发（后续里程碑）。</li>
 </ul>
+<h2>第二轮：课程生成与学习闭环（M2~M6）</h2>
+<h3>改动背景</h3><p>打通从输入章节到同步小测、错题本复习的完整学习闭环。</p>
+<h3>主要修改点</h3><ul><li>主进程：新增《七天学案》教学 Prompt、SSE 流式调用与增量 JSON 拆块（blockScanner）、LessonService、Teaching 交互路由（8 类事件）、学情与错题本服务。</li><li>共享契约：补充 NOT_CONFIGURED 错误码与类型导出。</li><li>渲染进程：学习页（卡片渲染、KaTeX、自动高亮滚动、变式训练、答疑面板、底部提问）、划词气泡、30 秒卡壳关怀、错题本页（列表 + 一键重练 + 学习记录）、音频队列与即时打断。</li></ul>
+<h3>异常处理</h3><ul><li>模型 Key 无效/余额不足/超时/网络错误/格式错误均映射为中文提示；未配置模型时提示去设置。</li><li>仅在没有产出任何卡片时自动重试一次，避免界面重复卡片。</li></ul>
+<h3>涉及模块</h3><p>src/main/agent、teaching、services；src/renderer/src/pages、components/textbook、components/tracker、audio、stores</p>
+<h3>影响范围</h3><p>新增学习闭环功能，设置模块与已有文档未改动。</p>
+<h3>测试或检查情况</h3><ul><li>tsc 与 electron-vite build 通过。</li><li>通过 CDP 自动化实测：输入章节生成 9 张卡片；答错展示解析并生成变式题；变式题答对标记通过；提示、猜你想问、划词追问、自由提问、重听、30 秒卡壳关怀、错题本一键重练均正常；真实本地模型与 Edge TTS 可用。</li></ul>
+<h3>未验证项</h3><ul><li>语音音质与打断听感需人工试听确认；真实音频播放队列在有声环境下的顺序体验。</li></ul>
 </body>
 </html>

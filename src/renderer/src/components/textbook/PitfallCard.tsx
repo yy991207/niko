@@ -1,0 +1,47 @@
+import type { ReactElement } from 'react'
+import type { PitfallAnalysisBlock } from '@shared/schemas/lesson.schema'
+import MathText from './MathText'
+import TextbookCard from './TextbookCard'
+
+interface Props {
+  block: PitfallAnalysisBlock
+  active: boolean
+  onReplay: () => void
+  onPace: (direction: 'SLOWER' | 'FASTER') => void
+}
+
+export default function PitfallCard({
+  block,
+  active,
+  onReplay,
+  onPace,
+}: Props): ReactElement {
+  return (
+    <TextbookCard
+      blockId={block.block_id}
+      badge="易错剖析"
+      badgeVariant="destructive"
+      title={block.title}
+      active={active}
+      onReplay={onReplay}
+      onPace={onPace}
+    >
+      <div>
+        <span className="font-semibold">易错点：</span>
+        <MathText text={block.content.pitfall_name} />
+      </div>
+      <div className="rounded-lg bg-muted p-3">
+        <p className="mb-1 font-semibold">陷阱例题</p>
+        <MathText text={block.content.trap_question} />
+        <p className="mt-2">
+          <span className="font-semibold">答案：</span>
+          <MathText text={block.content.answer} />
+        </p>
+      </div>
+      <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+        <span className="font-semibold">注意：</span>
+        <MathText text={block.content.attention} />
+      </div>
+    </TextbookCard>
+  )
+}

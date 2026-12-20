@@ -26,6 +26,11 @@ function createWindow(): void {
   }
 }
 
+// 开发模式开放远程调试端口，便于自动化验证界面
+if (!app.isPackaged) {
+  app.commandLine.appendSwitch('remote-debugging-port', '9222')
+}
+
 app.whenReady().then(() => {
   initDatabase()
   registerIpcHandlers()

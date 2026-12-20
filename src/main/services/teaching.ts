@@ -1,0 +1,331 @@
+import { randomUUID } from 'node:crypto'
+import type { WebContents } from 'electron'
+import { eq } from 'drizzle-orm'
+import { z } from 'zod'
+import { getDb } from '../database'
+import { learningSessions, mistakeRecords } from '../database/schema'
+import {
+  IpcEvent,
+  type AudioReadyPayload,
+  type InteractionResult,
+  type UserEvent,
+} from '@shared/schemas/ipc'
+import {
+  InteractiveQuizBlockSchema,
+  type InteractiveQuizBlock,
+  type LessonBlock,
+} from '@shared/schemas/lesson.schema'
+import { LessonError, completeText, extractJson, type ChatConfig } from '../agent/client'
+import {
+  buildExplainMessages,
+  buildQuestionAnswerMessages,
+  buildVariantQuizMessages,
+} from '../teaching/prompt'
+import { getPlainApiKey, getSettingsDTO } from './settings'
+import { synthesizeSpeech } from './speech'
+import { getRuntime, type SessionRuntime } from './lessonState'
+
+const ReplySchema = z.object({
+  text: z.string(),
+  voice_script: z.string(),
+})
+
+const CORRECT_PHRASES = [
+  '答对啦，思路很清晰！',
+  '完全正确，继续保持！',
+  '漂亮，这道题拿下！',
+]
+
+async function loadChatConfig(): Promise<ChatConfig> {
+  const settings = await getSettingsDTO()
+  const apiKey = await getPlainApiKey()
+  if (!settings.baseUrl || !settings.modelName || !apiKey) {
+    throw new LessonError('NOT_CONFIGURED', '请先在设置中配置大模型接口地址、API Key 与模型名称')
+  }
+  return { baseUrl: settings.baseUrl, apiKey, model: settings.modelName }
+}
+
+function sendAudio(
+  sender: WebContents,
+  runtime: SessionRuntime,
+  voiceScript: string,
+  blockId: string | null
+): void {
+  if (!voiceScript.trim()) return
+  void (async () => {
+    try {
+      const settings = await getSettingsDTO()
+      const audio: AudioReadyPayload = await synthesizeSpeech(
+        voiceScript,
+        settings.ttsVoice,
+        settings.speechRate,
+        blockId
+      )
+      if (!sender.isDestroyed()) {
+        sender.send(IpcEvent.lessonAudioReady, audio)
+      }
+    } catch {
+      // 语音合成失败不影响文字交互结果
+    }
+  })()
+}
+
+function blockContext(block: LessonBlock | InteractiveQuizBlock | undefined): string {
+  if (!block) return ''
+  return JSON.stringify(block.content)
+}
+
+function findBlock(
+  runtime: SessionRuntime,
+  blockId: string | null
+): LessonBlock | InteractiveQuizBlock | undefined {
+  if (!blockId) return undefined
+  return runtime.variants.get(blockId) ?? runtime.blocks.get(blockId)
+}
+
+function checkMastered(runtime: SessionRuntime): boolean {
+  return runtime.quizTotal > 0 && runtime.resolvedQuiz.size >= runtime.quizTotal
+}
+
+function updateSessionStatus(sessionId: string, mastered: boolean): void {
+  if (!mastered) return
+  getDb()
+    .update(learningSessions)
+    .set({ status: 'MASTERED', updatedAt: Date.now() })
+    .where(eq(learningSessions.id, sessionId))
+    .run()
+}
+
+async function generateVariant(
+  runtime: SessionRuntime,
+  original: InteractiveQuizBlock
+): Promise<InteractiveQuizBlock> {
+  const config = await loadChatConfig()
+  const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
+  const raw = await completeText(
+    config,
+    buildVariantQuizMessages(chapterText, JSON.stringify(original))
+  )
+  try {
+    const parsed = JSON.parse(extractJson(raw))
+    const variant = InteractiveQuizBlockSchema.parse({ ...parsed, block_id: `v-${randomUUID().slice(0, 8)}` })
+    runtime.variants.set(variant.block_id, variant)
+    return variant
+  } catch {
+    throw new LessonError('PARSE_ERROR', '变式题生成失败，请重试')
+  }
+}
+
+async function askLlm(
+  messages: { role: 'system' | 'user'; content: string }[]
+): Promise<{ text: string; voice_script: string }> {
+  const config = await loadChatConfig()
+  const raw = await completeText(config, messages)
+  try {
+    return ReplySchema.parse(JSON.parse(extractJson(raw)))
+  } catch {
+    throw new LessonError('PARSE_ERROR', '答疑内容解析失败，请重试')
+  }
+}
+
+export async function handleInteraction(
+  event: UserEvent,
+  sender: WebContents
+): Promise<InteractionResult> {
+  const runtime = getRuntime(event.session_id)
+  if (!runtime) {
+    throw new LessonError('UNKNOWN', '学习会话不存在，请重新开始学习')
+  }
+  const blockId = event.active_block_id
+  const block = findBlock(runtime, blockId)
+
+  switch (event.event_type) {
+    case 'OPTION_CLICK': {
+      const selected = event.payload.selected_key
+      if (!selected) throw new LessonError('UNKNOWN', '未收到所选选项')
+      if (!block || block.type !== 'INTERACTIVE_QUIZ') {
+        throw new LessonError('UNKNOWN', '未找到对应的练习题')
+      }
+      const quiz = block as InteractiveQuizBlock
+      const isVariant = runtime.variants.has(quiz.block_id)
+      const correct = selected === quiz.content.correct_answer
+
+      if (isVariant) {
+        const mistakeId = runtime.variantToMistake.get(quiz.block_id)
+        const originalQuizId = runtime.variantToQuiz.get(quiz.block_id)
+        if (mistakeId) {
+          const mistake = getDb()
+            .select()
+            .from(mistakeRecords)
+            .where(eq(mistakeRecords.id, mistakeId))
+            .get()
+          if (mistake) {
+            getDb()
+              .update(mistakeRecords)
+              .set({
+                retryCount: mistake.retryCount + 1,
+                isResolved: correct ? 1 : mistake.isResolved,
+              })
+              .where(eq(mistakeRecords.id, mistakeId))
+              .run()
+          }
+        }
+        if (correct) {
+          if (originalQuizId) runtime.resolvedQuiz.add(originalQuizId)
+          const mastered = checkMastered(runtime)
+          updateSessionStatus(event.session_id, mastered)
+          const text = `变式题答对了！${
+            mastered ? '这一节的内容你已经全部掌握啦，可以进入下一节学习。' : ''
+          }`
+          sendAudio(sender, runtime, text, null)
+          return { kind: 'FEEDBACK_CORRECT', text, voice_script: text, resolved: mastered }
+        }
+        const original = originalQuizId ? runtime.blocks.get(originalQuizId) : undefined
+        const originalQuiz =
+          original && original.type === 'INTERACTIVE_QUIZ' ? (original as InteractiveQuizBlock) : quiz
+        const nextVariant = await generateVariant(runtime, originalQuiz)
+        runtime.variantToMistake.set(
+          nextVariant.block_id,
+          runtime.variantToMistake.get(quiz.block_id) ?? ''
+        )
+        if (originalQuizId) runtime.variantToQuiz.set(nextVariant.block_id, originalQuizId)
+        const text = `还是不对哦。正确答案是 ${quiz.content.correct_answer}。${quiz.content.analysis}\n${quiz.content.attention}`
+        sendAudio(sender, runtime, `再试一次这道变式题吧。${quiz.content.attention}`, null)
+        return {
+          kind: 'FEEDBACK_WRONG',
+          text,
+          voice_script: `再试一次这道变式题吧。${quiz.content.attention}`,
+          variant_quiz: nextVariant,
+        }
+      }
+
+      if (runtime.answered.has(quiz.block_id)) {
+        return {
+          kind: 'FEEDBACK_CORRECT',
+          text: '这道题已经答过啦。',
+          voice_script: '',
+        }
+      }
+      runtime.answered.add(quiz.block_id)
+      runtime.answeredCount++
+
+      if (correct) {
+        runtime.correctCount++
+        runtime.resolvedQuiz.add(quiz.block_id)
+        const mastered = checkMastered(runtime)
+        updateSessionStatus(event.session_id, mastered)
+        const praise = CORRECT_PHRASES[runtime.correctCount % CORRECT_PHRASES.length]
+        const text = `${praise}${
+          mastered ? '这一节的内容你已经全部掌握啦，可以进入下一节学习。' : ''
+        }`
+        sendAudio(sender, runtime, text, null)
+        return { kind: 'FEEDBACK_CORRECT', text, voice_script: text, resolved: mastered }
+      }
+
+      // 答错：错题入库 + 生成变式题
+      const mistakeId = randomUUID()
+      getDb()
+        .insert(mistakeRecords)
+        .values({
+          id: mistakeId,
+          sessionId: event.session_id,
+          chapter: runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter,
+          questionJson: JSON.stringify(quiz),
+          wrongKey: selected,
+          retryCount: 0,
+          isResolved: 0,
+          createdAt: Date.now(),
+        })
+        .run()
+      const variant = await generateVariant(runtime, quiz)
+      runtime.variantToMistake.set(variant.block_id, mistakeId)
+      runtime.variantToQuiz.set(variant.block_id, quiz.block_id)
+      const text = `这道题选错了，正确答案是 ${quiz.content.correct_answer}。${quiz.content.analysis}\n易错提醒：${quiz.content.attention}`
+      sendAudio(
+        sender,
+        runtime,
+        `这道题选错了，正确答案是 ${quiz.content.correct_answer}。${quiz.content.attention} 我们来做一道同类题巩固一下。`,
+        null
+      )
+      return {
+        kind: 'FEEDBACK_WRONG',
+        text,
+        voice_script: `这道题选错了，正确答案是 ${quiz.content.correct_answer}。${quiz.content.attention} 我们来做一道同类题巩固一下。`,
+        variant_quiz: variant,
+      }
+    }
+
+    case 'HINT_CLICK': {
+      if (!block || block.type !== 'INTERACTIVE_QUIZ') {
+        throw new LessonError('UNKNOWN', '当前卡片不是练习题')
+      }
+      const hint = (block as InteractiveQuizBlock).content.hint
+      sendAudio(sender, runtime, hint, null)
+      return { kind: 'HINT', text: hint, voice_script: hint }
+    }
+
+    case 'BLOCK_REPLAY': {
+      if (!block) throw new LessonError('UNKNOWN', '未找到要重听的卡片')
+      sendAudio(sender, runtime, block.voice_script, block.block_id)
+      return { kind: 'REPLAY', text: block.title, voice_script: block.voice_script }
+    }
+
+    case 'TEXT_SELECTION_ASK': {
+      const selectedText = event.payload.selected_text?.trim()
+      if (!selectedText) throw new LessonError('UNKNOWN', '没有选中任何内容')
+      const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
+      const reply = await askLlm(
+        buildExplainMessages(chapterText, blockContext(block), selectedText)
+      )
+      sendAudio(sender, runtime, reply.voice_script, null)
+      return { kind: 'EXPLANATION', text: reply.text, voice_script: reply.voice_script }
+    }
+
+    case 'CHIP_QUESTION_CLICK': {
+      const question = event.payload.chip_question?.trim()
+      if (!question) throw new LessonError('UNKNOWN', '没有收到问题内容')
+      const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
+      const reply = await askLlm(
+        buildQuestionAnswerMessages(chapterText, blockContext(block), question)
+      )
+      sendAudio(sender, runtime, reply.voice_script, null)
+      return { kind: 'EXPLANATION', text: reply.text, voice_script: reply.voice_script }
+    }
+
+    case 'PACE_ADJUST': {
+      const direction = event.payload.pace_direction === 'FASTER' ? 'FASTER' : 'SLOWER'
+      runtime.pace = direction
+      const text =
+        direction === 'SLOWER'
+          ? '好的，我放慢一点，后面会讲得更细一些。'
+          : '好的，基础概念我尽量精简，直接讲重点和易错点。'
+      sendAudio(sender, runtime, text, null)
+      return { kind: 'PACE_ACK', text, voice_script: text }
+    }
+
+    case 'IDLE_TIMEOUT': {
+      if (blockId && runtime.idleTriggered.has(blockId)) {
+        return { kind: 'CARE', text: '', voice_script: '' }
+      }
+      if (blockId) runtime.idleTriggered.add(blockId)
+      const text = '是不是被绕晕啦？需要我给你一点小提示吗？'
+      sendAudio(sender, runtime, text, null)
+      return { kind: 'CARE', text, voice_script: text }
+    }
+
+    case 'USER_INPUT': {
+      const message = event.payload.user_message?.trim()
+      if (!message) throw new LessonError('UNKNOWN', '请输入你的问题')
+      const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
+      const reply = await askLlm(
+        buildQuestionAnswerMessages(chapterText, blockContext(block), message)
+      )
+      const text = `${reply.text}\n\n需要继续当前课程吗？`
+      sendAudio(sender, runtime, reply.voice_script, null)
+      return { kind: 'EXPLANATION', text, voice_script: reply.voice_script }
+    }
+
+    default:
+      throw new LessonError('UNKNOWN', '暂不支持该操作')
+  }
+}

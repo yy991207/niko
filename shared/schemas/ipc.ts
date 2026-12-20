@@ -13,6 +13,10 @@ import {
 import type { AppSettingsDTO, SaveSettingsInput, TestConnectionInput } from './settings.schema'
 
 // ========== IPC 通道名（invoke：Renderer -> Main） ==========
+export type { UserEvent, InteractionResult } from './event.schema'
+export type { LessonBlock, InteractiveQuizBlock } from './lesson.schema'
+export type { AppSettingsDTO, SaveSettingsInput, TestConnectionInput, TestTtsInput } from './settings.schema'
+
 export const IpcInvoke = {
   settingsGet: 'settings:get',
   settingsSave: 'settings:save',
@@ -51,6 +55,7 @@ export const StreamEndPayloadSchema = z.object({
 export type StreamEndPayload = z.infer<typeof StreamEndPayloadSchema>
 
 export const LessonErrorCodeSchema = z.enum([
+  'NOT_CONFIGURED',
   'INVALID_API_KEY',
   'INSUFFICIENT_BALANCE',
   'TIMEOUT',

@@ -1,0 +1,47 @@
+import type { InteractiveQuizBlock, LessonBlock } from '@shared/schemas/lesson.schema'
+
+export type PaceMode = 'NORMAL' | 'SLOWER' | 'FASTER'
+
+export interface SessionRuntime {
+  sessionId: string
+  subject: string
+  chapter: string
+  blocks: Map<string, LessonBlock>
+  variants: Map<string, InteractiveQuizBlock>
+  answered: Set<string>
+  resolvedQuiz: Set<string>
+  variantToMistake: Map<string, string>
+  variantToQuiz: Map<string, string>
+  idleTriggered: Set<string>
+  pace: PaceMode
+  quizTotal: number
+  answeredCount: number
+  correctCount: number
+}
+
+const sessions = new Map<string, SessionRuntime>()
+
+export function createRuntime(sessionId: string, subject: string, chapter: string): SessionRuntime {
+  const runtime: SessionRuntime = {
+    sessionId,
+    subject,
+    chapter,
+    blocks: new Map(),
+    variants: new Map(),
+    answered: new Set(),
+    resolvedQuiz: new Set(),
+    variantToMistake: new Map(),
+    variantToQuiz: new Map(),
+    idleTriggered: new Set(),
+    pace: 'NORMAL',
+    quizTotal: 0,
+    answeredCount: 0,
+    correctCount: 0,
+  }
+  sessions.set(sessionId, runtime)
+  return runtime
+}
+
+export function getRuntime(sessionId: string): SessionRuntime | undefined {
+  return sessions.get(sessionId)
+}

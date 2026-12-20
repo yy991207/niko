@@ -3,6 +3,15 @@ import { IpcInvoke, IpcSchemas } from '@shared/schemas/ipc'
 import { getSettingsDTO, saveSettings } from '../services/settings'
 import { testConnection } from '../services/llm'
 import { testTts } from '../services/speech'
+import { startLesson } from '../services/lesson'
+import { handleInteraction } from '../services/teaching'
+import {
+  answerMistake,
+  getMistakeQuiz,
+  getSession,
+  listMistakes,
+  listSessions,
+} from '../services/library'
 
 export function registerIpcHandlers(): void {
   // 读取设置
@@ -25,5 +34,27 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IpcInvoke.speechTest, async (_event, raw) => {
     const input = IpcSchemas.speechTest.parse(raw)
     return testTts(input.voice, input.rate)
+  })
+
+  // 开始学习：立即返回 sessionId，卡片与音频通过事件流式推送
+  ipcMain.handle(IpcInvoke.lessonStart, async (event, raw) => {
+    const input = IpcSchemas.lessonStart.parse(raw)
+    return startLesson(input.chapter, event.sender)
+  })
+
+  // 处理页面交互事件（答题、提示、划词、提问等）
+  ipcMain.handle(IpcInvoke.lessonInteraction, async (event, raw) => {
+    const input = IpcSchemas.lessonInteraction.parse(raw)
+    return handleInteraction(input, event.sender)
+  })
+
+  // 本地学情与错题本
+  ipcMain.handle(IpcInvoke.sessionsList, () => listSessions())
+  ipcMain.handle(IpcInvoke.sessionGet, (_event, id: string) => getSession(id))
+  ipcMain.handle(IpcInvoke.mistakesList, () => listMistakes())
+  ipcMain.handle(IpcInvoke.mistakesGetQuiz, (_event, id: string) => getMistakeQuiz(id))
+  ipcMain.handle(IpcInvoke.mistakesAnswer, (_event, raw) => {
+    const input = IpcSchemas.mistakesAnswer.parse(raw)
+    return answerMistake(input.id, input.selectedKey)
   })
 }

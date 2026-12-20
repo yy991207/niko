@@ -1,13 +1,6 @@
 import type { TestConnectionInput } from '@shared/schemas/settings.schema'
 import { getPlainApiKey } from './settings'
-
-// 兼容各家 OpenAI 兼容接口：base 带版本号路径则直接拼 /chat/completions，否则补 /v1
-export function resolveChatCompletionsUrl(baseUrl: string): string {
-  const base = baseUrl.trim().replace(/\/+$/, '')
-  if (/\/chat\/completions$/.test(base)) return base
-  if (/\/v\d+[a-z]*$/i.test(base)) return `${base}/chat/completions`
-  return `${base}/v1/chat/completions`
-}
+import { resolveChatCompletionsUrl } from '../agent/client'
 
 function describeHttpError(status: number, bodyText: string): string {
   if (status === 401 || status === 403) {
