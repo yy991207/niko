@@ -21,7 +21,8 @@ export default function Section({
       data-section={section}
       className={cn(
         'rounded transition-colors',
-        active && 'bg-amber-50 shadow-[0_0_0_2px_rgba(252,211,77,0.7)]',
+        // 向内描边，不向盒子外溢出，避免视觉上压到上下相邻行
+        active && 'bg-amber-50 ring-1 ring-inset ring-amber-300',
         className
       )}
     >

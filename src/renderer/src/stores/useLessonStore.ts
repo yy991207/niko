@@ -275,6 +275,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
           activeBlockId: firstBlock ? firstBlock.block_id : null,
           openArtifactId: detail.artifact_id || null,
           streaming: false,
+          interactionStage: null,
           error: null,
           errorCode: null,
           errorBlockId: null,
@@ -314,6 +315,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         openArtifactId: null,
         messages: [],
         streaming: false,
+        interactionStage: null,
         error: null,
         errorCode: null,
         errorBlockId: null,
@@ -339,6 +341,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         openArtifactId: null,
         messages: [{ id: nextMessageId(), role: 'user', kind: 'text', text: chapterInput, createdAt: Date.now() }],
         streaming: true,
+        interactionStage: null,
         error: null,
         errorCode: null,
         errorBlockId: null,
@@ -348,7 +351,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
       })
       try {
         const { sessionId, artifactId } = await window.tutorApi.startLesson(chapterInput)
-        set({ sessionId, artifactId })
+        // 课程一开始就打开右侧产物面板，保证文字卡片与语音同步展示
+        set({ sessionId, artifactId, openArtifactId: artifactId })
         void get().loadSessions()
       } catch (err) {
         set({ streaming: false, error: extractErrorMessage(err) })

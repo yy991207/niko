@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
 import { Volume2 } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
+import { stripLatexForDisplay } from '@shared/utils/text'
 
 interface Props {
   text: string
@@ -23,7 +24,7 @@ export default function NarrationLine({ text, active }: Props): ReactElement {
         </span>
       )}
       <span className="mr-1 not-italic font-semibold">老师念白：</span>
-      {text}
+      {stripLatexForDisplay(text)}
     </div>
   )
 }

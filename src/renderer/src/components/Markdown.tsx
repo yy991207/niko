@@ -1,6 +1,7 @@
 import { useMemo, type ReactElement } from 'react'
 import { marked } from 'marked'
 import { cn } from '@renderer/lib/utils'
+import { stripLatexForDisplay } from '@shared/utils/text'
 
 interface Props {
   text: string
@@ -11,7 +12,8 @@ marked.setOptions({ breaks: true, gfm: true })
 
 // 聊天消息统一用 markdown 渲染
 export default function Markdown({ text, className }: Props): ReactElement {
-  const html = useMemo(() => marked.parse(text) as string, [text])
+  // 去掉 $...$ 的美元符号，聊天区按纯文本 markdown 显示，不使用 LaTeX 渲染
+  const html = useMemo(() => marked.parse(stripLatexForDisplay(text)) as string, [text])
   return (
     <div
       className={cn(

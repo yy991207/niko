@@ -65,7 +65,7 @@ export default function KnowledgeCard({
               className="h-auto whitespace-normal py-1 text-left text-xs"
               onClick={() => onChipClick(question)}
             >
-              {question}
+              <PlainMath text={question} />
             </Button>
           ))}
         </div>
