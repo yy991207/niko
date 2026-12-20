@@ -24,6 +24,7 @@ export interface ChatMessage {
   kind: 'text' | 'artifact'
   text: string
   artifactId?: string
+  createdAt?: number
 }
 
 interface LessonState {
@@ -97,6 +98,7 @@ function artifactMessage(artifactId: string, title: string): ChatMessage {
     kind: 'artifact',
     text: title,
     artifactId,
+    createdAt: Date.now(),
   }
 }
 
@@ -122,7 +124,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
       set((state) => ({
         messages: [
           ...state.messages,
-          { id: nextMessageId(), role: 'user', kind: 'text', text: questionText },
+          { id: nextMessageId(), role: 'user', kind: 'text', text: questionText, createdAt: Date.now() },
         ],
         interactionStage: 'text',
       }))
@@ -143,6 +145,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
             role: 'assistant',
             kind: 'text',
             text: result.text,
+            createdAt: Date.now(),
           })
         }
         if (result.variant_quiz) {
@@ -220,9 +223,10 @@ export const useLessonStore = create<LessonState>((set, get) => {
                 kind: m.kind,
                 text: m.content,
                 artifactId: m.artifact_id ?? undefined,
+                createdAt: m.created_at,
               }))
             : [
-                { id: nextMessageId(), role: 'user', kind: 'text', text: chapterText },
+                { id: nextMessageId(), role: 'user', kind: 'text', text: chapterText, createdAt: Date.now() },
                 ...(detail.artifact_id
                   ? [artifactMessage(detail.artifact_id, chapterText)]
                   : []),
@@ -300,7 +304,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         answers: {},
         activeBlockId: null,
         openArtifactId: null,
-        messages: [{ id: nextMessageId(), role: 'user', kind: 'text', text: chapterInput }],
+        messages: [{ id: nextMessageId(), role: 'user', kind: 'text', text: chapterInput, createdAt: Date.now() }],
         streaming: true,
         error: null,
         errorCode: null,

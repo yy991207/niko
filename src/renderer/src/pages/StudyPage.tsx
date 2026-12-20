@@ -26,6 +26,13 @@ function formatTime(timestamp: number): string {
   )}`
 }
 
+function formatClock(timestamp?: number): string {
+  if (!timestamp) return ''
+  const date = new Date(timestamp)
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
 export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const sessionId = useLessonStore((s) => s.sessionId)
   const artifactId = useLessonStore((s) => s.artifactId)
@@ -291,10 +298,15 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
               {messages.map((message) => {
                 if (message.role === 'user') {
                   return (
-                    <div key={message.id} className="flex justify-end">
+                    <div key={message.id} className="flex flex-col items-end gap-0.5">
                       <div className="max-w-[85%] rounded-xl bg-primary px-3 py-2 text-sm text-primary-foreground">
                         {message.text}
                       </div>
+                      {message.createdAt && (
+                        <span className="px-1 text-[11px] text-muted-foreground">
+                          {formatClock(message.createdAt)}
+                        </span>
+                      )}
                     </div>
                   )
                 }
@@ -328,10 +340,15 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                   )
                 }
                 return (
-                  <div key={message.id} className="flex justify-start">
+                  <div key={message.id} className="flex flex-col items-start gap-0.5">
                     <div className="max-w-[85%] whitespace-pre-wrap rounded-xl bg-muted px-3 py-2 text-sm">
                       {message.text}
                     </div>
+                    {message.createdAt && (
+                      <span className="px-1 text-[11px] text-muted-foreground">
+                        {formatClock(message.createdAt)}
+                      </span>
+                    )}
                   </div>
                 )
               })}

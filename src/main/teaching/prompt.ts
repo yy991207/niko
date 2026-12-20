@@ -69,6 +69,14 @@ export function buildVariantQuizMessages(
   ]
 }
 
+// 答疑专用规则：只回答学生当下的问题，不套用上课逐字稿体例
+const ANSWER_RULES = `
+你是同步教辅答疑老师。学生有问题时只针对这个问题作答，不要复述卡片原文，不要复述学生的问题，不要开场白、衔接语或收束语。
+讲稿 voice_script 只朗读你的回答本身，口语化、简短，严禁 LaTeX 源码符号（分数读作“八分之七”，负号读作“负”）。
+如果回答确实对应页面上某个区块，可用数组并标注该区块的 section（definition / tip0 / question / analysis / solution / pitfall / trap / attention / options）；否则用普通字符串讲稿。
+严格控纲，不得超纲。
+`
+
 export function buildExplainMessages(
   chapter: string,
   contextText: string,
@@ -78,8 +86,8 @@ export function buildExplainMessages(
     {
       role: 'system',
       content:
-        TEACHING_RULES +
-        '\n你正在给学生做局部答疑。只输出一个 JSON 对象：{"text":"展示给学生的解答（可用 LaTeX）","voice_script":"口语化讲稿"}。\n讲稿格式：优先用数组按页面区块联动高亮，section 用当前卡片已有的区块标识（如 definition / tip0 / question / analysis / solution / pitfall / trap / attention / options）；如果这段解答不属于任何现有区块，就用普通字符串讲稿。\n要求：聚焦学生划选的片段，用更通俗的语言或生活例子拆解这一步逻辑，简短（120 字以内），不得超纲。',
+        ANSWER_RULES +
+        '\n你正在给学生做局部答疑。只输出一个 JSON 对象：{"text":"展示给学生的解答（可用 LaTeX）","voice_script":"口语化讲稿"}。\n要求：聚焦学生划选的片段，用更通俗的语言或生活例子拆解这一步逻辑，简短（120 字以内）。',
     },
     {
       role: 'user',
@@ -97,8 +105,8 @@ export function buildQuestionAnswerMessages(
     {
       role: 'system',
       content:
-        TEACHING_RULES +
-        '\n你在回答学生关于当前课程的提问。只输出一个 JSON 对象：{"text":"展示给学生的解答（可用 LaTeX）","voice_script":"口语化讲稿"}。\n讲稿格式：优先用数组按页面区块联动高亮，section 用当前卡片已有的区块标识；如果这段解答不属于任何现有区块，就用普通字符串讲稿。\n要求：\n1. 结合当前卡片上下文，防超纲，通俗简短（150 字以内）。\n2. 只接受与当前学科学习、学习方法、或学生身心安全（情绪、压力、校园安全、人际困扰等）相关的对话。\n3. 对与学习无关的闲聊、娱乐八卦、游戏、敏感或不当话题，一律礼貌拒绝，并用一句话把话题引导回学习（例如：我们先把注意力放回这道题吧）。\n4. 若学生表达出明显的情绪困扰或身心安全问题，先给予温和的关心和正确引导（必要时建议告诉家长或老师），再询问是否继续学习。',
+        ANSWER_RULES +
+        '\n你在回答学生关于当前课程的提问。只输出一个 JSON 对象：{"text":"展示给学生的解答（可用 LaTeX）","voice_script":"口语化讲稿"}。\n要求：\n1. 结合当前卡片上下文，直接回答问题本身，通俗简短（150 字以内）。\n2. 只接受与当前学科学习、学习方法、或学生身心安全（情绪、压力、校园安全、人际困扰等）相关的对话。\n3. 对与学习无关的闲聊、娱乐八卦、游戏、敏感或不当话题，一律礼貌拒绝，并用一句话把话题引导回学习（例如：我们先把注意力放回这道题吧）。\n4. 若学生表达出明显的情绪困扰或身心安全问题，先给予温和的关心和正确引导（必要时建议告诉家长或老师），再询问是否继续学习。',
     },
     {
       role: 'user',
