@@ -23,8 +23,11 @@ import {
 } from '@shared/schemas/lesson.schema'
 import { LessonError, completeText, extractJson, type ChatConfig } from '../agent/client'
 import {
+  buildCheckpointRetryMessages,
   buildExplainMessages,
   buildQuestionAnswerMessages,
+  buildQuizFeedbackMessages,
+  buildQuizReplayMessages,
   buildVariantQuizMessages,
 } from '../teaching/prompt'
 import { getPlainApiKey, getSettingsDTO } from './settings'
@@ -91,11 +94,43 @@ async function sendReplyAudio(
   sendStage(sender, runtime.sessionId, 'voice_done')
 }
 
-const CORRECT_PHRASES = [
-  '答对啦，思路很清晰！',
-  '完全正确，继续保持！',
-  '漂亮，这道题拿下！',
-]
+// 实时讲解语音：把展示文字转口语后用临时通道合成并推送（题目讲评、重讲等）
+async function sendLiveAudio(
+  sender: WebContents,
+  runtime: SessionRuntime,
+  text: string,
+  blockId: string | null,
+  section: string | null = null
+): Promise<void> {
+  const spoken = textToSpeech(text)
+  if (!spoken.trim()) return
+  try {
+    const settings = await getSettingsDTO()
+    const audio: AudioReadyPayload = await synthesizeSpeech(
+      spoken,
+      settings.ttsVoice,
+      settings.speechRate,
+      blockId,
+      section,
+      'temp'
+    )
+    if (!sender.isDestroyed()) {
+      sender.send(IpcEvent.lessonAudioReady, audio)
+    }
+  } catch (err) {
+    logger.error('Speech', '实时讲解语音合成失败', err)
+    if (!sender.isDestroyed()) {
+      const payload: LessonErrorPayload = {
+        code: 'TTS_FAILED',
+        message: '语音暂时没合成出来，不影响看文字，点「重试语音」再试一次',
+        session_id: runtime.sessionId,
+        block_id: blockId,
+        retry_text: spoken,
+      }
+      sender.send(IpcEvent.lessonError, payload)
+    }
+  }
+}
 
 async function loadChatConfig(): Promise<ChatConfig> {
   const settings = await getSettingsDTO()
@@ -376,6 +411,15 @@ async function handleInteractionCore(
       const quiz = block as InteractiveQuizBlock
       const isVariant = runtime.variants.has(quiz.block_id)
       const correct = selected === quiz.content.correct_answer
+      const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
+      const quizJson = JSON.stringify({
+        title: quiz.title,
+        question: quiz.content.question,
+        options: quiz.content.options,
+        correct_answer: quiz.content.correct_answer,
+        analysis: quiz.content.analysis,
+        attention: quiz.content.attention,
+      })
 
       if (isVariant) {
         const mistakeId = runtime.variantToMistake.get(quiz.block_id)
@@ -397,14 +441,18 @@ async function handleInteractionCore(
               .run()
           }
         }
+        // 结合学生所选选项与解析实时生成讲评
+        const reply = await askLlm(
+          buildQuizFeedbackMessages(chapterText, quizJson, selected, true)
+        )
         if (correct) {
           if (originalQuizId) runtime.resolvedQuiz.add(originalQuizId)
           const mastered = checkMastered(runtime)
           updateSessionStatus(event.session_id, mastered)
-          const text = `变式题答对了！${
-            mastered ? '这一节的内容你已经全部掌握啦，可以进入下一节学习。' : ''
-          }`
-          sendAudio(sender, runtime, text, null)
+          const text = mastered
+            ? `${reply.text}\n这一节的内容你已经全部掌握啦，可以进入下一节学习。`
+            : reply.text
+          await sendLiveAudio(sender, runtime, text, quiz.block_id)
           return { kind: 'FEEDBACK_CORRECT', text, voice_script: text, resolved: mastered }
         }
         const original = originalQuizId ? runtime.blocks.get(originalQuizId) : undefined
@@ -416,14 +464,9 @@ async function handleInteractionCore(
           runtime.variantToMistake.get(quiz.block_id) ?? ''
         )
         if (originalQuizId) runtime.variantToQuiz.set(nextVariant.block_id, originalQuizId)
-        const text = `还是不对哦。正确答案是 ${quiz.content.correct_answer}。${quiz.content.analysis}\n${quiz.content.attention}`
-        sendAudio(sender, runtime, `再试一次这道变式题吧。${quiz.content.attention}`, null)
-        return {
-          kind: 'FEEDBACK_WRONG',
-          text,
-          voice_script: `再试一次这道变式题吧。${quiz.content.attention}`,
-          variant_quiz: nextVariant,
-        }
+        const text = `${reply.text}\n我们再来一道同类题试试。`
+        await sendLiveAudio(sender, runtime, text, quiz.block_id)
+        return { kind: 'FEEDBACK_WRONG', text, voice_script: text, variant_quiz: nextVariant }
       }
 
       if (runtime.answered.has(quiz.block_id)) {
@@ -441,15 +484,17 @@ async function handleInteractionCore(
         runtime.resolvedQuiz.add(quiz.block_id)
         const mastered = checkMastered(runtime)
         updateSessionStatus(event.session_id, mastered)
-        const praise = CORRECT_PHRASES[runtime.correctCount % CORRECT_PHRASES.length]
-        const text = `${praise}${
-          mastered ? '这一节的内容你已经全部掌握啦，可以进入下一节学习。' : ''
-        }`
-        sendAudio(sender, runtime, text, null)
+        const reply = await askLlm(
+          buildQuizFeedbackMessages(chapterText, quizJson, selected, false)
+        )
+        const text = mastered
+          ? `${reply.text}\n这一节的内容你已经全部掌握啦，可以进入下一节学习。`
+          : reply.text
+        await sendLiveAudio(sender, runtime, text, quiz.block_id)
         return { kind: 'FEEDBACK_CORRECT', text, voice_script: text, resolved: mastered }
       }
 
-      // 答错：错题入库 + 生成变式题
+      // 答错：错题入库 + 实时讲评 + 生成变式题
       const mistakeId = randomUUID()
       getDb()
         .insert(mistakeRecords)
@@ -467,17 +512,15 @@ async function handleInteractionCore(
       const variant = await generateVariant(runtime, quiz)
       runtime.variantToMistake.set(variant.block_id, mistakeId)
       runtime.variantToQuiz.set(variant.block_id, quiz.block_id)
-      const text = `这道题选错了，正确答案是 ${quiz.content.correct_answer}。${quiz.content.analysis}\n易错提醒：${quiz.content.attention}`
-      sendAudio(
-        sender,
-        runtime,
-        `这道题选错了，正确答案是 ${quiz.content.correct_answer}。${quiz.content.attention} 我们来做一道同类题巩固一下。`,
-        null
+      const reply = await askLlm(
+        buildQuizFeedbackMessages(chapterText, quizJson, selected, false)
       )
+      const text = `${reply.text}\n我们来做一道同类题巩固一下。`
+      await sendLiveAudio(sender, runtime, text, quiz.block_id)
       return {
         kind: 'FEEDBACK_WRONG',
         text,
-        voice_script: `这道题选错了，正确答案是 ${quiz.content.correct_answer}。${quiz.content.attention} 我们来做一道同类题巩固一下。`,
+        voice_script: text,
         variant_quiz: variant,
       }
     }
@@ -493,6 +536,25 @@ async function handleInteractionCore(
 
     case 'BLOCK_REPLAY': {
       if (!block) throw new LessonError('UNKNOWN', '未找到要重听的卡片')
+      if (block.type === 'INTERACTIVE_QUIZ') {
+        // 题目音频不预生成，重听时实时讲解
+        const chapterText = runtime.subject
+          ? `${runtime.subject} ${runtime.chapter}`
+          : runtime.chapter
+        const quizJson = JSON.stringify({
+          title: block.title,
+          question: block.content.question,
+          options: block.content.options,
+          correct_answer: block.content.correct_answer,
+          analysis: block.content.analysis,
+          attention: block.content.attention,
+        })
+        const reply = await askLlm(
+          buildQuizReplayMessages(chapterText, quizJson, runtime.answered.has(block.block_id))
+        )
+        await sendLiveAudio(sender, runtime, reply.text, block.block_id)
+        return { kind: 'REPLAY', text: reply.text, voice_script: reply.text }
+      }
       await sendBlockAudio(sender, runtime, block)
       return {
         kind: 'REPLAY',
@@ -522,6 +584,14 @@ async function handleInteractionCore(
         buildQuestionAnswerMessages(chapterText, blockContext(block), question)
       )
       await sendReplyAudio(sender, runtime, reply, blockId)
+      return { kind: 'EXPLANATION', text: reply.text, voice_script: reply.text }
+    }
+
+    case 'CHECKPOINT_RETRY': {
+      if (!block) throw new LessonError('UNKNOWN', '未找到要重讲的知识点')
+      const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
+      const reply = await askLlm(buildCheckpointRetryMessages(chapterText, blockContext(block)))
+      await sendReplyAudio(sender, runtime, reply, block.block_id)
       return { kind: 'EXPLANATION', text: reply.text, voice_script: reply.text }
     }
 

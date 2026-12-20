@@ -55,11 +55,16 @@ interface LessonState {
   playbackRate: number
   canResumeCourse: boolean
   autoPlayCountdown: number | null
+  // 知识点检查点：讲完一张知识卡片后停下来等学生确认
+  checkpoint: { blockId: string } | null
   // 本次课程是否还没开始自动播放（等首段音频到达后再起倒计时）
   awaitingAutoPlay: boolean
   toggleAudioPause: () => void
   cyclePlaybackRate: () => void
   resumeCourse: () => void
+  continueAfterCheckpoint: () => void
+  retryCheckpoint: () => Promise<void>
+  onSegmentEnd: (payload: AudioReadyPayload) => boolean
   startPlaybackNow: () => void
   cancelAutoPlay: () => void
   setCanResumeCourse: (ready: boolean) => void
@@ -143,6 +148,10 @@ export const useLessonStore = create<LessonState>((set, get) => {
           : event.event_type === 'USER_INPUT'
             ? (event.payload.user_message ?? '')
             : ''
+    if (!questionText && (event.event_type === 'OPTION_CLICK' || event.event_type === 'CHECKPOINT_RETRY')) {
+      // 答题讲评与重讲是实时生成的，先显示生成中
+      set({ interactionStage: 'text' })
+    }
     if (questionText) {
       set((state) => ({
         interactionStage: 'text',
@@ -229,6 +238,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
     canResumeCourse: false,
     autoPlayCountdown: null,
     awaitingAutoPlay: false,
+    checkpoint: null,
 
     toggleAudioPause: () => {
       audioQueue.togglePause()
@@ -261,6 +271,44 @@ export const useLessonStore = create<LessonState>((set, get) => {
       set({ autoPlayCountdown: null })
     },
 
+    continueAfterCheckpoint: () => {
+      set({ checkpoint: null })
+      audioQueue.resumeCourse()
+    },
+
+    retryCheckpoint: async () => {
+      const { checkpoint } = get()
+      if (!checkpoint) return
+      await sendEvent({
+        active_block_id: checkpoint.blockId,
+        event_type: 'CHECKPOINT_RETRY',
+        payload: {},
+      })
+    },
+
+    onSegmentEnd: (payload) => {
+      const { narration, blocks, checkpoint } = get()
+      if (payload.source !== 'course' || payload.index == null || checkpoint) return false
+      if (narration.length === 0) return false
+      const block = blocks.find((b) => b.block_id === payload.block_id)
+      if (!block || block.type !== 'KNOWLEDGE_POINT') return false
+      // 只在该卡片最后一段讲完后停：下一段仍属于同一张卡片就继续播
+      const next = narration[payload.index + 1]
+      if (next && next.block_id === payload.block_id) return false
+      set({ checkpoint: { blockId: block.block_id } })
+      // 语音询问是否听懂，交还提问权（关闭自动朗读时不主动开口）
+      const autoPlay = useSettingsStore.getState().settings?.autoPlayAudio ?? true
+      if (autoPlay) {
+        audioQueue.markUserAudio()
+        void window.tutorApi.speak(
+          '这个知识点听懂了吗？有哪里没懂，可以直接打字问我。',
+          block.block_id,
+          null
+        )
+      }
+      return true
+    },
+
     setCanResumeCourse: (ready) => set({ canResumeCourse: ready }),
 
     loadSessions: async () => {
@@ -275,7 +323,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
     loadSession: async (id) => {
       stopAutoPlayTimer()
       audioQueue.stopAll()
-      set({ autoPlayCountdown: null, awaitingAutoPlay: false })
+      set({ autoPlayCountdown: null, awaitingAutoPlay: false, checkpoint: null })
       try {
         const detail = await window.tutorApi.getSession(id)
         if (!detail) return
@@ -339,7 +387,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
     newSession: () => {
       stopAutoPlayTimer()
       audioQueue.stopAll()
-      set({ autoPlayCountdown: null, awaitingAutoPlay: false })
+      set({ autoPlayCountdown: null, awaitingAutoPlay: false, checkpoint: null })
       set({
         sessionId: null,
         artifactId: null,
@@ -367,7 +415,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
       stopAutoPlayTimer()
       audioQueue.stopAll()
       // 开课前就置位：首段音频到达时先冻结并起倒计时（主进程整个生成过程才返回）
-      set({ autoPlayCountdown: null, awaitingAutoPlay: true })
+      set({ autoPlayCountdown: null, awaitingAutoPlay: true, checkpoint: null })
       set({
         sessionId: null,
         artifactId: null,

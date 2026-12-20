@@ -36,6 +36,8 @@ export default function App(): ReactElement {
     const offStage = window.tutorApi.onInteractionStage((payload) =>
       useLessonStore.getState().onInteractionStage(payload)
     )
+    audioQueue.onSegmentEnd = (payload) =>
+      useLessonStore.getState().onSegmentEnd(payload)
     audioQueue.onActive = (blockId, section) => {
       if (blockId) {
         useLessonStore.getState().setActiveBlock(blockId)

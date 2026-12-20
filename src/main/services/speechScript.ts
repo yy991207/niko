@@ -8,6 +8,25 @@ const SECTION_LABELS: Record<string, string> = {
   attention: '注意：',
 }
 
+// 各区块播完后的停顿毫秒数：重点/易错处停顿长一些，形成课堂节奏
+const PAUSE_BY_SECTION: Record<string, number> = {
+  opening: 500,
+  definition: 500,
+  analysis: 350,
+  solution: 350,
+  pitfall: 400,
+  trap: 350,
+  attention: 600,
+  options: 300,
+  closing: 400,
+}
+
+export function pauseAfterMs(section: string): number {
+  if (section.startsWith('transition')) return 500
+  if (/^tip\d+$/.test(section)) return 350
+  return PAUSE_BY_SECTION[section] ?? 350
+}
+
 // 念白与衔接语本身已经完整，原样朗读
 export function isNarrationSection(section: string): boolean {
   return section === 'opening' || section === 'closing' || section.startsWith('transition')

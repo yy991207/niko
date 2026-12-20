@@ -13,6 +13,8 @@ export const NarrationSegmentSchema = VoiceSegmentSchema.extend({
   block_id: z.string().nullable().default(null),
   // 朗读文本：在正文前补上卡片标题与区块标签，页面显示仍用 text
   speech: z.string().optional(),
+  // 该段播完后的停顿毫秒数，用来形成课堂节奏
+  pause_ms: z.number().optional(),
 })
 export const NarrationSchema = z.array(NarrationSegmentSchema)
 export type NarrationSegment = z.infer<typeof NarrationSegmentSchema>

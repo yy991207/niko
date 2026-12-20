@@ -17,7 +17,7 @@ import { LessonError, streamChat, type ChatConfig } from '../agent/client'
 import { getPlainApiKey, getSettingsDTO } from './settings'
 import { synthesizeSpeech } from './speech'
 import { prebuildNarrationAudio, readPrebuiltAudio } from './audioPrebuild'
-import { buildSpeechText, isNarrationSection } from './speechScript'
+import { buildSpeechText, isNarrationSection, pauseAfterMs } from './speechScript'
 import { createRuntime, getRuntime } from './lessonState'
 import { logger } from '../logger'
 
@@ -193,6 +193,8 @@ async function runLessonGeneration(
       // 每张卡片的第一段正文前带上卡片标题，念白与衔接语原样朗读
       let titlePending = true
       for (const segment of splitVoiceScript(block.voice_script)) {
+        // 小测题目与选项不预生成音频，学生作答后实时讲解；只保留收束语等念白
+        if (block.type === 'INTERACTIVE_QUIZ' && !isNarrationSection(segment.section)) continue
         const isFirst = titlePending && !isNarrationSection(segment.section)
         if (isFirst) titlePending = false
         narration.push({
@@ -200,6 +202,7 @@ async function runLessonGeneration(
           text: segment.text,
           block_id: block.block_id,
           speech: buildSpeechText(block, segment.section, segment.text, isFirst),
+          pause_ms: pauseAfterMs(segment.section),
         })
       }
     }
@@ -220,6 +223,7 @@ async function runLessonGeneration(
           section: segment.section,
           source: 'course',
           index,
+          pause_ms: segment.pause_ms,
         }
         send(IpcEvent.lessonAudioReady, payload)
       }

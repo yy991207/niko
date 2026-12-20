@@ -18,9 +18,12 @@ class AudioQueue {
   // 课程是否被答疑打断，冻结后需用户点“继续上课”才恢复
   private courseFrozen = false
 
+  // 一段播完时回调：返回 true 表示在此暂停等待用户（检查点）
+  onSegmentEnd: ((payload: AudioReadyPayload) => boolean) | null = null
   onActive: ((blockId: string | null, section: string | null) => void) | null = null
   onStateChange: ((state: AudioQueueState) => void) | null = null
   onCourseReady: ((ready: boolean) => void) | null = null
+  private gapTimer: ReturnType<typeof setTimeout> | null = null
 
   private emitState(): void {
     this.onStateChange?.({ playing: this.current !== null, paused: this.paused })
@@ -65,6 +68,10 @@ class AudioQueue {
   }
 
   private playNext(): void {
+    if (this.gapTimer) {
+      clearTimeout(this.gapTimer)
+      this.gapTimer = null
+    }
     if (this.current) return
     const next = this.tempQueue.shift() ?? (!this.courseFrozen ? this.courseQueue.shift() : undefined)
     if (!next) {
@@ -83,7 +90,25 @@ class AudioQueue {
     this.paused = false
     audio.onended = () => {
       if (this.current !== audio) return
+      const finished = this.currentPayload
       this.cleanup()
+      // 检查点：讲完一个知识点后停下来，把提问权交给学生
+      if (finished && this.onSegmentEnd?.(finished) === true) {
+        this.courseFrozen = true
+        this.paused = false
+        this.emitState()
+        this.emitCourseReady()
+        return
+      }
+      // 段间停顿，形成课堂节奏
+      const wait = finished?.pause_ms ?? 0
+      if (wait > 0) {
+        this.gapTimer = setTimeout(() => {
+          this.gapTimer = null
+          this.playNext()
+        }, wait)
+        return
+      }
       this.playNext()
     }
     audio.onerror = () => {
@@ -194,6 +219,10 @@ class AudioQueue {
 
   // 即时打断：停止当前语音并清空所有队列
   stopAll(): void {
+    if (this.gapTimer) {
+      clearTimeout(this.gapTimer)
+      this.gapTimer = null
+    }
     this.courseQueue = []
     this.tempQueue = []
     if (this.current) {

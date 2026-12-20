@@ -83,6 +83,9 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const canResumeCourse = useLessonStore((s) => s.canResumeCourse)
   const resumeCourse = useLessonStore((s) => s.resumeCourse)
   const autoPlayCountdown = useLessonStore((s) => s.autoPlayCountdown)
+  const checkpoint = useLessonStore((s) => s.checkpoint)
+  const continueAfterCheckpoint = useLessonStore((s) => s.continueAfterCheckpoint)
+  const retryCheckpoint = useLessonStore((s) => s.retryCheckpoint)
   const startPlaybackNow = useLessonStore((s) => s.startPlaybackNow)
   const cancelAutoPlay = useLessonStore((s) => s.cancelAutoPlay)
 
@@ -260,7 +263,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
           )}
           {(audioPlaying || playbackRate !== 1 || canResumeCourse || autoPlayCountdown !== null) && (
             <div className="ml-auto flex shrink-0 items-center gap-2">
-              {canResumeCourse && autoPlayCountdown === null && (
+              {canResumeCourse && autoPlayCountdown === null && !checkpoint && (
                 <Button size="sm" onClick={resumeCourse}>
                   继续上课
                 </Button>
@@ -291,6 +294,20 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
             </Button>
             <Button size="sm" variant="outline" onClick={cancelAutoPlay}>
               暂不播放
+            </Button>
+          </div>
+        )}
+
+        {checkpoint && (
+          <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+            <span className="flex-1">
+              这个知识点讲完了，听懂了吗？有哪里没懂，可以直接打字问我。
+            </span>
+            <Button size="sm" variant="outline" onClick={() => void retryCheckpoint()}>
+              没听懂，再讲讲
+            </Button>
+            <Button size="sm" onClick={continueAfterCheckpoint}>
+              听懂了，继续
             </Button>
           </div>
         )}

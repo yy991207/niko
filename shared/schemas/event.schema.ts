@@ -9,6 +9,7 @@ export const UserEventSchema = z.object({
     'OPTION_CLICK', // 点击小测选项
     'HINT_CLICK', // 点击求助提示
     'BLOCK_REPLAY', // 点击卡片重听
+    'CHECKPOINT_RETRY', // 检查点没听懂，换个说法重讲
     'TEXT_SELECTION_ASK', // 划词点击“没看懂这步”
     'CHIP_QUESTION_CLICK', // 点击“猜你想问”胶囊
     'PACE_ADJUST', // 点击“太快了 / 太简单”

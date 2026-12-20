@@ -67,6 +67,8 @@ export const AudioReadyPayloadSchema = z.object({
   source: z.enum(['course', 'temp']).default('course'),
   // 在课程中的分段序号，用于断点续播
   index: z.number().optional(),
+  // 该段播完后的停顿毫秒数
+  pause_ms: z.number().optional(),
 })
 export type AudioReadyPayload = z.infer<typeof AudioReadyPayloadSchema>
 

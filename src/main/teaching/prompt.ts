@@ -12,7 +12,9 @@ const TEACHING_RULES = `
 5. 每个 block 的 block_id 唯一，用 k1/k2、e1、p1、q1/q2/q3 这类短标识。
 6. 同步小测的 correct_answer 必须是四个选项之一，且正确答案分布合理；hint 只能点拨第一步思路，不能直接说出答案；analysis 要写清完整解析，attention 写一句避坑提醒。
 7. voice_script 要连成一份完整上课逐字稿：第一张卡片的讲稿第一段 section 用 "opening" 写开场念白；知识梳理最后一张卡片末尾用 "transition-a"、典例精讲最后一张卡片末尾用 "transition-b"、易错剖析最后一张卡片末尾用 "transition-c" 各写一句模块衔接语；最后一张小测卡片末尾用 "closing" 写收束语。
-8. 讲稿必须与本卡片的页面文字严格一致：讲哪块就读哪块，数字与结论不能改动；小测讲稿只读题干与选项，绝不透露答案与解析。
+8. 讲稿必须与本卡片的页面文字严格一致：讲哪块就读哪块，数字与结论不能改动。
+9. 同步小测的题干、选项、解析都不写讲稿（voice_script 留空数组即可），学生作答后由系统实时生成讲解；最后一张小测只需写 closing 收束语。
+10. 重点要有强调感：结论、易错点这类关键话在讲稿里重复说一遍（例如“记住，符号不同、数字相同。再说一遍，符号不同、数字相同。”），并可用“划重点”“这里最容易错”这类口语提示，让讲课有起伏。
 `
 
 const SCHEMA_DESCRIPTION = `
@@ -32,8 +34,8 @@ const SCHEMA_DESCRIPTION = `
 易错剖析最后一张卡片的 voice_script 末尾加 {"section":"transition-c","text":"过渡到同步小测的衔接语"}。
 
 4) 同步小测卡片：
-{"block_id":"q1","type":"INTERACTIVE_QUIZ","title":"同步小测 1","difficulty":"BASIC","content":{"question":"题干","options":[{"key":"A","text":"..."},{"key":"B","text":"..."},{"key":"C","text":"..."},{"key":"D","text":"..."}],"correct_answer":"A","hint":"启发式提示","analysis":"完整解析","attention":"易错提醒"},"voice_script":[{"section":"question","text":"读题干的口语稿（不要说出答案）"},{"section":"options","text":"逐个读出选项的口语稿（不要说出答案）"}]}
-注意：小测卡片的 voice_script 绝不能透露正确答案与解析。最后一张小测卡片的 voice_script 末尾加 {"section":"closing","text":"收束语，提示学生作答并发回答案"}。
+{"block_id":"q1","type":"INTERACTIVE_QUIZ","title":"同步小测 1","difficulty":"BASIC","content":{"question":"题干","options":[{"key":"A","text":"..."},{"key":"B","text":"..."},{"key":"C","text":"..."},{"key":"D","text":"..."}],"correct_answer":"A","hint":"启发式提示","analysis":"完整解析","attention":"易错提醒"},"voice_script":[]}
+注意：小测卡片的 voice_script 统一留空数组，不写题干与选项讲稿（作答后系统实时生成讲解）。只有最后一张小测卡片的 voice_script 加 {"section":"closing","text":"收束语，提示学生作答并发回答案"}。
 
 要求：小测共 3 张卡片，difficulty 依次为 BASIC、APPLICATION、TRAP；题目数量与顺序必须严格按上面来。
 `
@@ -76,6 +78,70 @@ text 是展示给学生的回答，也是语音朗读的唯一内容：写成通
 voice_script 字段固定填空字符串即可，不需要单独写讲稿。
 严格控纲，不得超纲。
 `
+
+// 答题后的实时讲评：结合学生所选选项与题目解析做针对性讲解
+const QUIZ_FEEDBACK_RULES = `
+你是同步教辅答疑老师。学生刚做完一道题，请结合这道题的解析做即时讲评。
+text 是展示给学生的讲评，也是语音朗读的唯一内容：口语化短句，数学用 $...$ 标注，系统会自动转成口语朗读。
+voice_script 字段固定填空字符串即可。
+严格控纲。
+`
+
+export function buildQuizFeedbackMessages(
+  chapter: string,
+  quizJson: string,
+  selectedKey: string,
+  isVariant: boolean
+): { role: 'system' | 'user'; content: string }[] {
+  return [
+    {
+      role: 'system',
+      content:
+        QUIZ_FEEDBACK_RULES +
+        '\n只输出一个 JSON 对象：{"text":"讲评（口语化，120 字以内）","voice_script":""}。\n要求：\n1. 答对：先肯定一句，再用一两句话讲清这题考什么、关键在哪，不要啰嗦。\n2. 答错：先直接指出他选的这个选项错在哪，再讲正确思路并带一句易错提醒，不要责备。\n3. 不要重复整道题干。',
+    },
+    {
+      role: 'user',
+      content: `章节：${chapter}\n${isVariant ? '这是一道变式题。' : ''}\n题目信息：\n${quizJson}\n学生所选选项：${selectedKey}`,
+    },
+  ]
+}
+
+// 小测卡片“再讲一遍”：未作答只理思路不剧透，已作答讲解析
+export function buildQuizReplayMessages(
+  chapter: string,
+  quizJson: string,
+  answered: boolean
+): { role: 'system' | 'user'; content: string }[] {
+  return [
+    {
+      role: 'system',
+      content:
+        QUIZ_FEEDBACK_RULES +
+        '\n只输出一个 JSON 对象：{"text":"口语化讲解（100 字以内）","voice_script":""}。\n要求：不要逐字念整道题；' +
+        (answered
+          ? '学生已经作答，请把解题思路和易错点点出来。'
+          : '学生还没作答，只读题目要点并给一句思路引导，绝不能说答案。'),
+    },
+    { role: 'user', content: `章节：${chapter}\n题目信息：\n${quizJson}` },
+  ]
+}
+
+// 检查点“没听懂，再讲讲”：换个说法更慢更细重讲这块知识点
+export function buildCheckpointRetryMessages(
+  chapter: string,
+  contextText: string
+): { role: 'system' | 'user'; content: string }[] {
+  return [
+    {
+      role: 'system',
+      content:
+        ANSWER_RULES +
+        '\n学生说这个知识点没听懂。只输出一个 JSON 对象：{"text":"换个说法的讲解（口语化，150 字以内）","voice_script":""}。\n要求：换一种更通俗的说法或生活例子重讲核心要点，可分两小步讲，不要照抄原文。',
+    },
+    { role: 'user', content: `章节：${chapter}\n知识点内容：\n${contextText}` },
+  ]
+}
 
 export function buildExplainMessages(
   chapter: string,
