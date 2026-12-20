@@ -38,7 +38,8 @@ function write(level: LogLevel, scope: string, message: string, detail?: unknown
 }
 
 export function initLogger(): string {
-  const dir = join(app.getPath('userData'), 'logs')
+  // 日志放在项目目录（开发时为项目根目录 D:AI-Tutorlogs）
+  const dir = join(app.getAppPath(), 'logs')
   mkdirSync(dir, { recursive: true })
   logFilePath = join(dir, 'app.log')
   write('INFO', 'App', `日志初始化完成，日志文件：${logFilePath}`)

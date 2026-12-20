@@ -10,3 +10,4 @@ audio-cache/
 .vite/
 
 .openidea/
+logs/
