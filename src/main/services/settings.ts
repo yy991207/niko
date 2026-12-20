@@ -10,19 +10,25 @@ import {
 
 const SETTINGS_ROW_ID = 1
 
-function encryptKey(plain: string): string {
-  if (!safeStorage.isEncryptionAvailable()) {
+async function encryptKey(plain: string): Promise<string> {
+  if (!(await safeStorage.isAsyncEncryptionAvailable())) {
     throw new Error('系统加密存储不可用，无法保存 API Key')
   }
-  return safeStorage.encryptString(plain).toString('base64')
+  const buffer = await safeStorage.encryptStringAsync(plain)
+  return buffer.toString('base64')
 }
 
-function decryptKey(encrypted: string): string {
-  if (!encrypted || !safeStorage.isEncryptionAvailable()) {
-    return ''
-  }
+async function decryptKey(encrypted: string): Promise<string> {
+  if (!encrypted) return ''
+  if (!(await safeStorage.isAsyncEncryptionAvailable())) return ''
   try {
-    return safeStorage.decryptString(Buffer.from(encrypted, 'base64'))
+    const encryptedBuffer = Buffer.from(encrypted, 'base64')
+    let decrypted = await safeStorage.decryptStringAsync(encryptedBuffer)
+    // 系统密钥轮换时需再解一次才能拿到明文
+    if (decrypted.shouldReEncrypt) {
+      decrypted = await safeStorage.decryptStringAsync(encryptedBuffer)
+    }
+    return decrypted.result
   } catch {
     return ''
   }
@@ -30,15 +36,14 @@ function decryptKey(encrypted: string): string {
 
 function maskKey(plain: string): string {
   if (!plain) return ''
-  const tail = plain.slice(-4)
-  return `••••••••${tail}`
+  return `••••••••${plain.slice(-4)}`
 }
 
 function readRow() {
   return getDb().select().from(appSettings).where(eq(appSettings.id, SETTINGS_ROW_ID)).get()
 }
 
-export function getSettingsDTO(): AppSettingsDTO {
+export async function getSettingsDTO(): Promise<AppSettingsDTO> {
   const row = readRow()
   if (!row) {
     return {
@@ -51,7 +56,7 @@ export function getSettingsDTO(): AppSettingsDTO {
       apiKeyMasked: '',
     }
   }
-  const plainKey = decryptKey(row.encryptedApiKey)
+  const plainKey = await decryptKey(row.encryptedApiKey)
   return {
     baseUrl: row.baseUrl,
     modelName: row.modelName,
@@ -63,10 +68,10 @@ export function getSettingsDTO(): AppSettingsDTO {
   }
 }
 
-export function saveSettings(input: SaveSettingsInput): void {
+export async function saveSettings(input: SaveSettingsInput): Promise<void> {
   const existing = readRow()
   const newKey = input.apiKey?.trim()
-  const encryptedApiKey = newKey ? encryptKey(newKey) : (existing?.encryptedApiKey ?? '')
+  const encryptedApiKey = newKey ? await encryptKey(newKey) : (existing?.encryptedApiKey ?? '')
 
   getDb()
     .insert(appSettings)
@@ -94,7 +99,7 @@ export function saveSettings(input: SaveSettingsInput): void {
 }
 
 // 主进程内部使用：取当前保存的明文密钥（仅用于调用大模型，绝不回传渲染进程）
-export function getPlainApiKey(): string {
+export async function getPlainApiKey(): Promise<string> {
   const row = readRow()
   if (!row) return ''
   return decryptKey(row.encryptedApiKey)

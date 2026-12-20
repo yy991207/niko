@@ -26,7 +26,7 @@ function describeHttpError(status: number, bodyText: string): string {
 export async function testConnection(
   input: TestConnectionInput
 ): Promise<{ ok: boolean; message: string }> {
-  const apiKey = input.apiKey?.trim() || getPlainApiKey()
+  const apiKey = input.apiKey?.trim() || (await getPlainApiKey())
   if (!apiKey) {
     return { ok: false, message: '请先填写 API Key' }
   }

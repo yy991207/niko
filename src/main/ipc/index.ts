@@ -9,9 +9,9 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IpcInvoke.settingsGet, () => getSettingsDTO())
 
   // 保存设置（输入经 Zod 校验）
-  ipcMain.handle(IpcInvoke.settingsSave, (_event, raw) => {
+  ipcMain.handle(IpcInvoke.settingsSave, async (_event, raw) => {
     const input = IpcSchemas.settingsSave.parse(raw)
-    saveSettings(input)
+    await saveSettings(input)
     return { success: true }
   })
 
