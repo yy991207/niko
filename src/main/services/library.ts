@@ -14,6 +14,7 @@ import type {
 import {
   InteractiveQuizBlockSchema,
   LessonBlockSchema,
+  NarrationSchema,
   type InteractiveQuizBlock,
   type LessonBlock,
 } from '@shared/schemas/lesson.schema'
@@ -24,6 +25,14 @@ const SessionStatusSchema = z.enum(['IN_PROGRESS', 'MASTERED'])
 function parseBlocks(json: string): LessonBlock[] {
   try {
     return z.array(LessonBlockSchema).parse(JSON.parse(json))
+  } catch {
+    return []
+  }
+}
+
+function parseNarration(json: string) {
+  try {
+    return NarrationSchema.parse(JSON.parse(json))
   } catch {
     return []
   }
@@ -121,6 +130,8 @@ export function getArtifact(id: string): ArtifactDetailDTO | null {
     created_at: row.createdAt,
     updated_at: row.updatedAt,
     blocks,
+    narration: parseNarration(row.narrationJson),
+    audio_ready: row.audioReady === 1,
   }
 }
 

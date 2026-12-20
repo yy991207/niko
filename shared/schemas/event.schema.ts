@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { InteractiveQuizBlockSchema } from './lesson.schema'
+import { InteractiveQuizBlockSchema, VoiceScriptSchema } from './lesson.schema'
 
 export const UserEventSchema = z.object({
   session_id: z.string(),
@@ -39,7 +39,8 @@ export const InteractionResultSchema = z.object({
     'REPLAY', // 重听（文本由前端本地卡片给出）
   ]),
   text: z.string(),
-  voice_script: z.string(),
+  // 交互回复的讲稿同样支持按页面区块分段，兼容旧版整段字符串
+  voice_script: VoiceScriptSchema,
   variant_quiz: InteractiveQuizBlockSchema.nullable().optional(),
   resolved: z.boolean().optional(), // 错题是否已通过变式题巩固
 })

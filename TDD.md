@@ -70,18 +70,22 @@ ai-tutor/
     │  (2) 发起 Streaming 请求
     ▼
 [Main: Pi Agent + Provider] ──接收大模型增量 Token 流
-    │  (3) partial-json 实时解析，每当一个完整 Block 闭合且通过 Zod 校验
-    ├──────────────────────────────────────────┐
-    ▼                                          ▼
-[IPC: 'lesson:block-ready']           [Main: SpeechService]
-    │ 推送单张教辅卡片 JSON                     │ 调用 TTS 合成该 Block 的 voice_script
-    ▼                                          ▼
-[Renderer: LessonStore]               [IPC: 'lesson:audio-ready']
-    │ 渲染卡片（公式由 KaTeX 排版）             │ 推送音频 Buffer / 本地文件路径
-    └──────────────────┬───────────────────────┘
-                       ▼
-          [Renderer: AudioSync Queue]
-          按序播放音频 -> 自动高亮对应 block_id 卡片并平滑滚动居中
+    │  (3) blockScanner 实时拆块，每个完整 Block 通过 Zod 校验
+    ▼
+[IPC: 'lesson:block-ready'] ──推送单张教辅卡片 JSON
+    ▼
+[Renderer: LessonStore] ──渲染卡片（公式由 KaTeX 排版）
+    │
+    ▼ （课程文字全部生成完毕）
+[Main: LessonService] ──汇总整份逐字稿（开场/讲解/衔接/收束，按 section 分段）
+    │  (4) 以产物 ID 为单位预生成音频：最多 5 并发排队提交 TTS，完成一个补一个
+    ▼
+[Main: 本地音频缓存] ──按产物 ID 存 mp3 + 元信息，写入 narration_json / audio_ready
+    │  (5) 逐段推送 lesson:audio-ready（携带 block_id 与 section）
+    ▼
+[Renderer: AudioSync Queue]
+    按序播放音频 -> 播到某段时高亮该 section 对应的页面区块并平滑滚动居中（开场/衔接/收束不高亮）
+    重听直接读取同一份本地音频，不再实时合成
 ```
 
 ### 3.2 微交互监控与打断反馈流（上行链路）
@@ -126,7 +130,7 @@ export const KnowledgePointBlockSchema = z.object({
     tips: z.array(z.string()).max(3),    // 温馨提示（做题隐含规则）
     preset_questions: z.array(z.string()).max(2), // 卡片底部“猜你想问”快捷胶囊
   }),
-  voice_script: z.string(),              // 纯口语化讲课稿（严禁出现 LaTeX 源码符号）
+  voice_script: VoiceScriptSchema,       // 分段口语化讲稿，与页面区块一一对应
 })
 
 // 2. 典例精讲卡片
@@ -139,7 +143,7 @@ export const ExampleProblemBlockSchema = z.object({
     analysis: z.string(),                // 破题思路
     solution: z.string(),                // 规范解答步骤（含单位）
   }),
-  voice_script: z.string(),
+  voice_script: VoiceScriptSchema,
 })
 
 // 3. 易错剖析卡片
@@ -153,7 +157,7 @@ export const PitfallAnalysisBlockSchema = z.object({
     answer: z.string(),
     attention: z.string(),               // 一句话避坑注意
   }),
-  voice_script: z.string(),
+  voice_script: VoiceScriptSchema,
 })
 
 // 4. 同步小测卡片（前端默认隐藏 correct_answer 与 analysis）
@@ -175,7 +179,7 @@ export const InteractiveQuizBlockSchema = z.object({
     analysis: z.string(),                // 答错或交卷后展开的解析
     attention: z.string(),               // 易错提醒
   }),
-  voice_script: z.string(),
+  voice_script: VoiceScriptSchema,
 })
 
 export const LessonBlockSchema = z.discriminatedUnion('type', [

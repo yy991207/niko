@@ -36,8 +36,9 @@ export default function App(): ReactElement {
     audioQueue.onActive = (blockId, section) => {
       if (blockId) {
         useLessonStore.getState().setActiveBlock(blockId)
-        useLessonStore.getState().setActiveSection(section)
       }
+      // blockId 为 null 表示音频队列清空，只清除段落高亮，保留卡片选中状态
+      useLessonStore.getState().setActiveSection(section)
     }
     audioQueue.onStateChange = (state) => {
       useLessonStore.setState({ audioPlaying: state.playing, audioPaused: state.paused })

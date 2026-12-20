@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { InteractiveQuizBlockSchema, LessonBlockSchema } from './lesson.schema'
-import type { InteractiveQuizBlock, LessonBlock } from './lesson.schema'
+import { InteractiveQuizBlockSchema, LessonBlockSchema, NarrationSchema } from './lesson.schema'
+import type { InteractiveQuizBlock, LessonBlock, NarrationSegment } from './lesson.schema'
 import { InteractionResultSchema, UserEventSchema } from './event.schema'
 import type { InteractionResult, UserEvent } from './event.schema'
 import {
@@ -127,8 +127,12 @@ export type ArtifactDTO = z.infer<typeof ArtifactDTOSchema>
 
 export const ArtifactDetailDTOSchema = ArtifactDTOSchema.extend({
   blocks: z.array(LessonBlockSchema),
+  narration: NarrationSchema,
+  audio_ready: z.boolean(),
 })
 export type ArtifactDetailDTO = z.infer<typeof ArtifactDetailDTOSchema>
+
+export type { NarrationSegment }
 
 export const MistakeRecordDTOSchema = z.object({
   id: z.string(),

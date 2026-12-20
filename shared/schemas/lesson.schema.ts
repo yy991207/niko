@@ -8,6 +8,13 @@ export const VoiceSegmentSchema = z.object({
 export const VoiceScriptSchema = z.union([z.string(), z.array(VoiceSegmentSchema)])
 export type VoiceSegment = z.infer<typeof VoiceSegmentSchema>
 
+// 产物级逐字稿：开场、卡片讲解、衔接语、收束语按播放顺序串成一份
+export const NarrationSegmentSchema = VoiceSegmentSchema.extend({
+  block_id: z.string().nullable().default(null),
+})
+export const NarrationSchema = z.array(NarrationSegmentSchema)
+export type NarrationSegment = z.infer<typeof NarrationSegmentSchema>
+
 export function splitVoiceScript(voiceScript: z.infer<typeof VoiceScriptSchema>): VoiceSegment[] {
   if (typeof voiceScript === 'string') {
     return voiceScript.trim() ? [{ section: '', text: voiceScript }] : []

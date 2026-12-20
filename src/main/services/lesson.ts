@@ -5,16 +5,18 @@ import { getDb } from '../database'
 import { artifacts, chatMessages, learningSessions } from '../database/schema'
 import {
   IpcEvent,
+  type AudioReadyPayload,
   type LessonErrorCode,
   type LessonErrorPayload,
   type StreamEndPayload,
 } from '@shared/schemas/ipc'
-import { LessonBlockSchema, splitVoiceScript, type LessonBlock } from '@shared/schemas/lesson.schema'
+import { LessonBlockSchema, splitVoiceScript, type LessonBlock, type NarrationSegment } from '@shared/schemas/lesson.schema'
 import { buildLessonMessages } from '../teaching/prompt'
 import { JsonBlockScanner } from '../agent/blockScanner'
 import { LessonError, streamChat, type ChatConfig } from '../agent/client'
 import { getPlainApiKey, getSettingsDTO } from './settings'
 import { synthesizeSpeech } from './speech'
+import { prebuildNarrationAudio, readPrebuiltAudio } from './audioPrebuild'
 import { createRuntime, getRuntime } from './lessonState'
 import { logger } from '../logger'
 
@@ -117,30 +119,6 @@ async function runLessonGeneration(
     }
 
     const blocks: LessonBlock[] = []
-    let audioChain: Promise<void> = Promise.resolve()
-
-    const enqueueAudio = (block: LessonBlock): void => {
-      const segments = splitVoiceScript(block.voice_script)
-      for (const segment of segments) {
-        audioChain = audioChain.then(async () => {
-          try {
-            const audio = await synthesizeSpeech(
-              segment.text,
-              settings.ttsVoice,
-              settings.speechRate,
-              block.block_id,
-              segment.section || null
-            )
-            send(IpcEvent.lessonAudioReady, audio)
-          } catch (err) {
-            logger.error('Speech', '卡片语音合成失败', err)
-            sendError('TTS_FAILED', '这张卡片的语音暂时没合成出来，不影响看文字，点「重试语音」再试一次', {
-              block_id: block.block_id,
-            })
-          }
-        })
-      }
-    }
 
     const runAttempt = async (): Promise<void> => {
       const scanner = new JsonBlockScanner()
@@ -173,7 +151,6 @@ async function runLessonGeneration(
               .where(eq(learningSessions.id, sessionId))
               .run()
             send(IpcEvent.lessonBlockReady, block)
-            enqueueAudio(block)
           }
         }
       )
@@ -208,7 +185,33 @@ async function runLessonGeneration(
       .run()
 
     logger.info('Lesson', '课程生成完成', { sessionId, artifactId, blockCount: blocks.length })
-    await audioChain
+
+    // 文字全部生成完成后，按产物汇总整份逐字稿并预生成音频（并发上限 5）
+    const narration: NarrationSegment[] = []
+    for (const block of blocks) {
+      for (const segment of splitVoiceScript(block.voice_script)) {
+        narration.push({ section: segment.section, text: segment.text, block_id: block.block_id })
+      }
+    }
+    const narrationJson = JSON.stringify(narration)
+    const now = Date.now()
+    getDb().update(artifacts).set({ narrationJson, updatedAt: now }).where(eq(artifacts.id, artifactId)).run()
+
+    const synthesize = async (text: string, voice: string, rate: number) =>
+      synthesizeSpeech(text, voice, rate, null, null)
+    const succeeded = await prebuildNarrationAudio(artifactId, narration, synthesize)
+    getDb().update(artifacts).set({ audioReady: 1, updatedAt: Date.now() }).where(eq(artifacts.id, artifactId)).run()
+    logger.info('Lesson', '产物音频预生成完成', { artifactId, total: narration.length, succeeded })
+
+    // 逐段推送已生成的本地音频，播放阶段不再实时合成
+    for (let index = 0; index < narration.length; index++) {
+      const segment = narration[index]
+      const audio = readPrebuiltAudio(artifactId, index)
+      if (audio) {
+        const payload: AudioReadyPayload = { ...audio, block_id: segment.block_id, section: segment.section }
+        send(IpcEvent.lessonAudioReady, payload)
+      }
+    }
     const endPayload: StreamEndPayload = { session_id: sessionId }
     send(IpcEvent.lessonStreamEnd, endPayload)
   } catch (err) {

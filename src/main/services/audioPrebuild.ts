@@ -1,0 +1,77 @@
+import { app } from 'electron'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { NarrationSegment } from '@shared/schemas/lesson.schema'
+import type { AudioReadyPayload } from '@shared/schemas/ipc'
+import { getSettingsDTO } from './settings'
+import { logger } from '../logger'
+
+// TTS 服务端并发上限：排队提交，完成一个补一个，避免限流
+const TTS_CONCURRENCY = 5
+
+function audioDir(artifactId: string): string {
+  return join(app.getPath('userData'), 'audio-cache', artifactId)
+}
+
+function segmentFile(artifactId: string, index: number): string {
+  return join(audioDir(artifactId), `${index}.mp3`)
+}
+
+function segmentMeta(artifactId: string, index: number): string {
+  return join(audioDir(artifactId), `${index}.json`)
+}
+
+// 读取已预生成的音频，供播放与重听使用；未生成返回 null
+export function readPrebuiltAudio(
+  artifactId: string,
+  index: number
+): AudioReadyPayload | null {
+  const mp3 = segmentFile(artifactId, index)
+  const meta = segmentMeta(artifactId, index)
+  if (!existsSync(mp3) || !existsSync(meta)) return null
+  try {
+    const payload = JSON.parse(readFileSync(meta, 'utf-8')) as AudioReadyPayload & { failed?: boolean }
+    if (payload.failed) return null
+    payload.data_base64 = readFileSync(mp3).toString('base64')
+    return payload
+  } catch {
+    return null
+  }
+}
+
+// 以产物为单位预生成整份逐字稿音频：并发上限 5，全部完成后返回
+export async function prebuildNarrationAudio(
+  artifactId: string,
+  narration: NarrationSegment[],
+  synthesize: (text: string, voice: string, rate: number) => Promise<AudioReadyPayload>
+): Promise<number> {
+  mkdirSync(audioDir(artifactId), { recursive: true })
+  const settings = await getSettingsDTO()
+  let nextIndex = 0
+  let succeeded = 0
+
+  const worker = async (): Promise<void> => {
+    while (true) {
+      const index = nextIndex++
+      if (index >= narration.length) return
+      const segment = narration[index]
+      try {
+        const audio = await synthesize(segment.text, settings.ttsVoice, settings.speechRate)
+        writeFileSync(segmentFile(artifactId, index), Buffer.from(audio.data_base64, 'base64'))
+        // 元信息只保留索引相关字段，音频正文落在 mp3 文件里
+        const { data_base64: _data, ...meta } = audio
+        writeFileSync(segmentMeta(artifactId, index), JSON.stringify(meta))
+        succeeded++
+      } catch (err) {
+        // 单段失败不影响整份产物：该段标记为空文件，播放时跳过
+        logger.error('Speech', `产物 ${artifactId} 第 ${index} 段语音合成失败`, err)
+        writeFileSync(segmentFile(artifactId, index), '')
+        writeFileSync(segmentMeta(artifactId, index), JSON.stringify({ failed: true }))
+      }
+    }
+  }
+
+  const workers = Array.from({ length: Math.min(TTS_CONCURRENCY, narration.length) }, () => worker())
+  await Promise.all(workers)
+  return succeeded
+}

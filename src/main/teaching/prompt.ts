@@ -11,6 +11,8 @@ const TEACHING_RULES = `
 4. voice_script 是给语音朗读的口语化讲稿数组：每一项对应页面上一个区块，section 必须使用下面约定的区块标识，text 是这一块的口语讲稿。严禁出现 LaTeX 源码符号（如 $、\\frac、^ 等），分数要读作“八分之七”，负号读作“负”，幂要读作“几的几次方”。
 5. 每个 block 的 block_id 唯一，用 k1/k2、e1、p1、q1/q2/q3 这类短标识。
 6. 同步小测的 correct_answer 必须是四个选项之一，且正确答案分布合理；hint 只能点拨第一步思路，不能直接说出答案；analysis 要写清完整解析，attention 写一句避坑提醒。
+7. voice_script 要连成一份完整上课逐字稿：第一张卡片的讲稿第一段 section 用 "opening" 写开场念白；知识梳理最后一张卡片末尾用 "transition-a"、典例精讲最后一张卡片末尾用 "transition-b"、易错剖析最后一张卡片末尾用 "transition-c" 各写一句模块衔接语；最后一张小测卡片末尾用 "closing" 写收束语。
+8. 讲稿必须与本卡片的页面文字严格一致：讲哪块就读哪块，数字与结论不能改动；小测讲稿只读题干与选项，绝不透露答案与解析。
 `
 
 const SCHEMA_DESCRIPTION = `
@@ -19,17 +21,19 @@ const SCHEMA_DESCRIPTION = `
 
 1) 知识梳理卡片：
 {"block_id":"k1","type":"KNOWLEDGE_POINT","title":"知识点名称","content":{"definition":"概念定义（可用 $...$ LaTeX）","tips":["温馨提示1","温馨提示2"],"preset_questions":["学生高频疑问1","学生高频疑问2"]},"voice_script":[{"section":"definition","text":"讲解概念定义的口语稿"},{"section":"tip0","text":"讲解温馨提示1的口语稿"},{"section":"tip1","text":"讲解温馨提示2的口语稿"}]}
-说明：tips 有 n 条，就写 tip0 ~ tip(n-1) 各一段；没有 tips 就不写 tip 段。
+说明：tips 有 n 条，就写 tip0 ~ tip(n-1) 各一段；没有 tips 就不写 tip 段。第一张知识梳理卡片的 voice_script 第一段用 {"section":"opening","text":"开场念白"}；知识梳理最后一张卡片的 voice_script 末尾加 {"section":"transition-a","text":"过渡到典例精讲的衔接语"}。
 
 2) 典例精讲卡片：
 {"block_id":"e1","type":"EXAMPLE_PROBLEM","title":"例1 题目简述","content":{"question":"题目题干","analysis":"破题思路","solution":"规范解答步骤（含单位）"},"voice_script":[{"section":"question","text":"读题并说明考点的口语稿"},{"section":"analysis","text":"讲解破题思路的口语稿"},{"section":"solution","text":"讲解规范解答步骤的口语稿"}]}
+典例精讲最后一张卡片的 voice_script 末尾加 {"section":"transition-b","text":"过渡到易错剖析的衔接语"}。
 
 3) 易错剖析卡片：
 {"block_id":"p1","type":"PITFALL_ANALYSIS","title":"易错点标题","content":{"pitfall_name":"易错点命名","trap_question":"陷阱例题（含选项或填空）","answer":"答案","attention":"一句话避坑口诀"},"voice_script":[{"section":"pitfall","text":"点明易错点的口语稿"},{"section":"trap","text":"讲解陷阱例题的口语稿"},{"section":"attention","text":"强调避坑口诀的口语稿"}]}
+易错剖析最后一张卡片的 voice_script 末尾加 {"section":"transition-c","text":"过渡到同步小测的衔接语"}。
 
 4) 同步小测卡片：
 {"block_id":"q1","type":"INTERACTIVE_QUIZ","title":"同步小测 1","difficulty":"BASIC","content":{"question":"题干","options":[{"key":"A","text":"..."},{"key":"B","text":"..."},{"key":"C","text":"..."},{"key":"D","text":"..."}],"correct_answer":"A","hint":"启发式提示","analysis":"完整解析","attention":"易错提醒"},"voice_script":[{"section":"question","text":"读题干的口语稿（不要说出答案）"},{"section":"options","text":"逐个读出选项的口语稿（不要说出答案）"}]}
-注意：小测卡片的 voice_script 绝不能透露正确答案与解析。
+注意：小测卡片的 voice_script 绝不能透露正确答案与解析。最后一张小测卡片的 voice_script 末尾加 {"section":"closing","text":"收束语，提示学生作答并发回答案"}。
 
 要求：小测共 3 张卡片，difficulty 依次为 BASIC、APPLICATION、TRAP；题目数量与顺序必须严格按上面来。
 `
@@ -75,7 +79,7 @@ export function buildExplainMessages(
       role: 'system',
       content:
         TEACHING_RULES +
-        '\n你正在给学生做局部答疑。只输出一个 JSON 对象：{"text":"展示给学生的解答（可用 LaTeX）","voice_script":"口语化讲稿"}。\n要求：聚焦学生划选的片段，用更通俗的语言或生活例子拆解这一步逻辑，简短（120 字以内），不得超纲。',
+        '\n你正在给学生做局部答疑。只输出一个 JSON 对象：{"text":"展示给学生的解答（可用 LaTeX）","voice_script":"口语化讲稿"}。\n讲稿格式：优先用数组按页面区块联动高亮，section 用当前卡片已有的区块标识（如 definition / tip0 / question / analysis / solution / pitfall / trap / attention / options）；如果这段解答不属于任何现有区块，就用普通字符串讲稿。\n要求：聚焦学生划选的片段，用更通俗的语言或生活例子拆解这一步逻辑，简短（120 字以内），不得超纲。',
     },
     {
       role: 'user',
@@ -94,7 +98,7 @@ export function buildQuestionAnswerMessages(
       role: 'system',
       content:
         TEACHING_RULES +
-        '\n你在回答学生关于当前课程的提问。只输出一个 JSON 对象：{"text":"展示给学生的解答（可用 LaTeX）","voice_script":"口语化讲稿"}。\n要求：\n1. 结合当前卡片上下文，防超纲，通俗简短（150 字以内）。\n2. 只接受与当前学科学习、学习方法、或学生身心安全（情绪、压力、校园安全、人际困扰等）相关的对话。\n3. 对与学习无关的闲聊、娱乐八卦、游戏、敏感或不当话题，一律礼貌拒绝，并用一句话把话题引导回学习（例如：我们先把注意力放回这道题吧）。\n4. 若学生表达出明显的情绪困扰或身心安全问题，先给予温和的关心和正确引导（必要时建议告诉家长或老师），再询问是否继续学习。',
+        '\n你在回答学生关于当前课程的提问。只输出一个 JSON 对象：{"text":"展示给学生的解答（可用 LaTeX）","voice_script":"口语化讲稿"}。\n讲稿格式：优先用数组按页面区块联动高亮，section 用当前卡片已有的区块标识；如果这段解答不属于任何现有区块，就用普通字符串讲稿。\n要求：\n1. 结合当前卡片上下文，防超纲，通俗简短（150 字以内）。\n2. 只接受与当前学科学习、学习方法、或学生身心安全（情绪、压力、校园安全、人际困扰等）相关的对话。\n3. 对与学习无关的闲聊、娱乐八卦、游戏、敏感或不当话题，一律礼貌拒绝，并用一句话把话题引导回学习（例如：我们先把注意力放回这道题吧）。\n4. 若学生表达出明显的情绪困扰或身心安全问题，先给予温和的关心和正确引导（必要时建议告诉家长或老师），再询问是否继续学习。',
     },
     {
       role: 'user',

@@ -35,6 +35,8 @@ CREATE TABLE IF NOT EXISTS artifacts (
   session_id TEXT NOT NULL DEFAULT '',
   title TEXT NOT NULL DEFAULT '',
   blocks_json TEXT NOT NULL DEFAULT '[]',
+  narration_json TEXT NOT NULL DEFAULT '[]',
+  audio_ready INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -78,6 +80,9 @@ export function initDatabase(): AppDb {
   sqlite.pragma('journal_mode = WAL')
   sqlite.exec(CREATE_TABLES_SQL)
   ensureColumn(sqlite, 'learning_sessions', 'artifact_id', "TEXT NOT NULL DEFAULT ''")
+  // 旧产物补列：逐字稿清单与音频完成标记
+  ensureColumn(sqlite, 'artifacts', 'narration_json', "TEXT NOT NULL DEFAULT '[]'")
+  ensureColumn(sqlite, 'artifacts', 'audio_ready', 'INTEGER NOT NULL DEFAULT 0')
   appDb = drizzle(sqlite, { schema })
   return appDb
 }

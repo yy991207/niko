@@ -29,6 +29,8 @@ export const artifacts = sqliteTable('artifacts', {
   sessionId: text('session_id').notNull().default(''),
   title: text('title').notNull().default(''),
   blocksJson: text('blocks_json').notNull().default('[]'),
+  narrationJson: text('narration_json').notNull().default('[]'),
+  audioReady: integer('audio_ready').notNull().default(0),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 })
