@@ -8,6 +8,7 @@ import {
   IpcEvent,
   type AudioReadyPayload,
   type InteractionResult,
+  type InteractionStagePayload,
   type LessonErrorPayload,
   type UserEvent,
 } from '@shared/schemas/ipc'
@@ -39,46 +40,56 @@ const ReplySchema = z.object({
 
 type Reply = z.infer<typeof ReplySchema>
 
-// 答疑讲稿按段播报，只有使用卡片已有 section 时才联动高亮，其他情况退回卡片级播报
-function sendReplyAudio(
+// 发送答疑阶段进度事件，前端据此显示两段 loading
+function sendStage(sender: WebContents, sessionId: string, stage: InteractionStagePayload['stage']): void {
+  if (sender.isDestroyed()) return
+  sender.send(IpcEvent.interactionStage, { session_id: sessionId, stage })
+}
+
+// 答疑讲稿按段合成，等全部音频生成完成后才返回；只有使用卡片已有 section 时才联动高亮
+async function sendReplyAudio(
   sender: WebContents,
   runtime: SessionRuntime,
   reply: Reply,
   blockId: string | null
-): string {
+): Promise<string> {
   const segments = splitVoiceScript(reply.voice_script)
   const plainText = segments.map((segment) => segment.text).join('\n')
-  if (segments.length === 0) return plainText
-  void (async () => {
-    try {
-      const settings = await getSettingsDTO()
-      for (const segment of segments) {
-        const linked = Boolean(blockId && segment.section)
-        const audio: AudioReadyPayload = await synthesizeSpeech(
-          segment.text,
-          settings.ttsVoice,
-          settings.speechRate,
-          linked ? blockId : null,
-          linked ? segment.section : null
-        )
-        if (!sender.isDestroyed()) {
-          sender.send(IpcEvent.lessonAudioReady, audio)
-        }
-      }
-    } catch (err) {
-      logger.error('Speech', '答疑语音合成失败', err)
+  // 文本已生成完成，进入语音阶段
+  sendStage(sender, runtime.sessionId, 'text_done')
+  if (segments.length === 0) {
+    sendStage(sender, runtime.sessionId, 'voice_done')
+    return plainText
+  }
+  try {
+    const settings = await getSettingsDTO()
+    for (const segment of segments) {
+      const linked = Boolean(blockId && segment.section)
+      const audio: AudioReadyPayload = await synthesizeSpeech(
+        segment.text,
+        settings.ttsVoice,
+        settings.speechRate,
+        linked ? blockId : null,
+        linked ? segment.section : null
+      )
       if (!sender.isDestroyed()) {
-        const payload: LessonErrorPayload = {
-          code: 'TTS_FAILED',
-          message: '语音暂时没合成出来，不影响看文字，点「重试语音」再试一次',
-          session_id: runtime.sessionId,
-          block_id: blockId,
-          retry_text: plainText,
-        }
-        sender.send(IpcEvent.lessonError, payload)
+        sender.send(IpcEvent.lessonAudioReady, audio)
       }
     }
-  })()
+  } catch (err) {
+    logger.error('Speech', '答疑语音合成失败', err)
+    if (!sender.isDestroyed()) {
+      const payload: LessonErrorPayload = {
+        code: 'TTS_FAILED',
+        message: '语音暂时没合成出来，不影响看文字，点「重试语音」再试一次',
+        session_id: runtime.sessionId,
+        block_id: blockId,
+        retry_text: plainText,
+      }
+      sender.send(IpcEvent.lessonError, payload)
+    }
+  }
+  sendStage(sender, runtime.sessionId, 'voice_done')
   return plainText
 }
 
@@ -307,14 +318,7 @@ export async function handleInteraction(
   event: UserEvent,
   sender: WebContents
 ): Promise<InteractionResult> {
-  // 先记录用户提问，再调用模型，避免模型响应慢时提问丢失
-  if (event.event_type === 'USER_INPUT' && event.payload.user_message) {
-    appendChatMessage(event.session_id, 'user', event.payload.user_message)
-  } else if (event.event_type === 'CHIP_QUESTION_CLICK' && event.payload.chip_question) {
-    appendChatMessage(event.session_id, 'user', event.payload.chip_question)
-  } else if (event.event_type === 'TEXT_SELECTION_ASK' && event.payload.selected_text) {
-    appendChatMessage(event.session_id, 'user', event.payload.selected_text)
-  }
+  // 用户发言由前端即时写入会话，主进程只负责回复，避免重复
   const result = await handleInteractionCore(event, sender)
   // 卡片类操作（重听/节奏/关怀/提示）只作用于右侧卡片，不写入中间聊天区
   const chatKinds = new Set(['EXPLANATION', 'FEEDBACK_CORRECT', 'FEEDBACK_WRONG'])
@@ -484,7 +488,7 @@ async function handleInteractionCore(
       const reply = await askLlm(
         buildExplainMessages(chapterText, blockContext(block), selectedText)
       )
-      const voiceText = sendReplyAudio(sender, runtime, reply, blockId)
+      const voiceText = await sendReplyAudio(sender, runtime, reply, blockId)
       return { kind: 'EXPLANATION', text: reply.text, voice_script: voiceText }
     }
 
@@ -495,7 +499,7 @@ async function handleInteractionCore(
       const reply = await askLlm(
         buildQuestionAnswerMessages(chapterText, blockContext(block), question)
       )
-      const voiceText = sendReplyAudio(sender, runtime, reply, blockId)
+      const voiceText = await sendReplyAudio(sender, runtime, reply, blockId)
       return { kind: 'EXPLANATION', text: reply.text, voice_script: voiceText }
     }
 
@@ -528,7 +532,7 @@ async function handleInteractionCore(
         buildQuestionAnswerMessages(chapterText, blockContext(block), message)
       )
       const text = `${reply.text}\n\n需要继续当前课程吗？`
-      const voiceText = sendReplyAudio(sender, runtime, reply, blockId)
+      const voiceText = await sendReplyAudio(sender, runtime, reply, blockId)
       return { kind: 'EXPLANATION', text, voice_script: voiceText }
     }
 

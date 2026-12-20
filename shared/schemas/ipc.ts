@@ -44,7 +44,15 @@ export const IpcEvent = {
   lessonAudioReady: 'lesson:audio-ready',
   lessonStreamEnd: 'lesson:stream-end',
   lessonError: 'lesson:error',
+  interactionStage: 'lesson:interaction-stage',
 } as const
+
+// 答疑处理的两个阶段：文本生成完成 / 语音生成完成
+export const InteractionStagePayloadSchema = z.object({
+  session_id: z.string(),
+  stage: z.enum(['text_done', 'voice_done']),
+})
+export type InteractionStagePayload = z.infer<typeof InteractionStagePayloadSchema>
 
 // ========== 下行流式事件载荷 ==========
 export const AudioReadyPayloadSchema = z.object({
@@ -180,6 +188,7 @@ export interface TutorBridgeApi {
   onAudioReady: (callback: (payload: AudioReadyPayload) => void) => () => void
   onStreamEnd: (callback: (payload: StreamEndPayload) => void) => () => void
   onLessonError: (callback: (payload: LessonErrorPayload) => void) => () => void
+  onInteractionStage: (callback: (payload: InteractionStagePayload) => void) => () => void
 
   // 4. 本地学情与错题本
   listSessions: () => Promise<LearningSessionDTO[]>

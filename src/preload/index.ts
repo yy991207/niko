@@ -25,6 +25,7 @@ const api: TutorBridgeApi = {
   onAudioReady: (callback) => subscribe(IpcEvent.lessonAudioReady, callback),
   onStreamEnd: (callback) => subscribe(IpcEvent.lessonStreamEnd, callback),
   onLessonError: (callback) => subscribe(IpcEvent.lessonError, callback),
+  onInteractionStage: (callback) => subscribe(IpcEvent.interactionStage, callback),
 
   // 4. 本地学情与错题本
   listSessions: () => ipcRenderer.invoke(IpcInvoke.sessionsList),

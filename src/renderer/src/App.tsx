@@ -33,6 +33,9 @@ export default function App(): ReactElement {
     const offError = window.tutorApi.onLessonError((payload) =>
       useLessonStore.getState().onLessonError(payload)
     )
+    const offStage = window.tutorApi.onInteractionStage((payload) =>
+      useLessonStore.getState().onInteractionStage(payload)
+    )
     audioQueue.onActive = (blockId, section) => {
       if (blockId) {
         useLessonStore.getState().setActiveBlock(blockId)
@@ -48,6 +51,7 @@ export default function App(): ReactElement {
       offAudio()
       offEnd()
       offError()
+      offStage()
       audioQueue.stopAll()
     }
   }, [])

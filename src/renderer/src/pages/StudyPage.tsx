@@ -46,6 +46,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const idleTriggered = useLessonStore((s) => s.idleTriggered)
   const audioPlaying = useLessonStore((s) => s.audioPlaying)
   const audioPaused = useLessonStore((s) => s.audioPaused)
+  const interactionStage = useLessonStore((s) => s.interactionStage)
 
   const loadSessions = useLessonStore((s) => s.loadSessions)
   const loadSession = useLessonStore((s) => s.loadSession)
@@ -341,6 +342,20 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                     {blocks.length === 0
                       ? '正在生成同步教辅内容，请稍候…'
                       : `AI 老师正在备课… 已生成 ${blocks.length} 张卡片`}
+                  </div>
+                </div>
+              )}
+              {interactionStage === 'text' && (
+                <div className="flex justify-start">
+                  <div className="rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
+                    AI 老师正在生成回答…
+                  </div>
+                </div>
+              )}
+              {interactionStage === 'voice' && (
+                <div className="flex justify-start">
+                  <div className="rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
+                    回答已生成，正在生成语音…
                   </div>
                 </div>
               )}

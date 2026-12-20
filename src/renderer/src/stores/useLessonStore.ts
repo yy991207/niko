@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type {
   AudioReadyPayload,
   InteractionResult,
+  InteractionStagePayload,
   LearningSessionDTO,
   LessonBlock,
   LessonErrorPayload,
@@ -47,6 +48,7 @@ interface LessonState {
   idleTriggered: Record<string, boolean>
   audioPlaying: boolean
   audioPaused: boolean
+  interactionStage: 'text' | 'voice' | null
   toggleAudioPause: () => void
 
   loadSessions: () => Promise<void>
@@ -72,6 +74,7 @@ interface LessonState {
   onAudioReady: (payload: AudioReadyPayload) => void
   onStreamEnd: () => void
   onLessonError: (payload: LessonErrorPayload) => void
+  onInteractionStage: (payload: InteractionStagePayload) => void
 }
 
 function extractErrorMessage(err: unknown): string {
@@ -105,6 +108,26 @@ export const useLessonStore = create<LessonState>((set, get) => {
     if (!sessionId) return null
     audioQueue.stopAll()
     audioQueue.markUserAudio()
+
+    // 提问类事件：用户发言即时显示在会话中，划词内容加说明前缀
+    const questionText =
+      event.event_type === 'TEXT_SELECTION_ASK'
+        ? `帮我解释这段：${event.payload.selected_text ?? ''}`
+        : event.event_type === 'CHIP_QUESTION_CLICK'
+          ? (event.payload.chip_question ?? '')
+          : event.event_type === 'USER_INPUT'
+            ? (event.payload.user_message ?? '')
+            : ''
+    if (questionText) {
+      set((state) => ({
+        messages: [
+          ...state.messages,
+          { id: nextMessageId(), role: 'user', kind: 'text', text: questionText },
+        ],
+        interactionStage: 'text',
+      }))
+    }
+
     try {
       const result = await window.tutorApi.sendInteraction({
         ...event,
@@ -128,6 +151,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         return {
           messages: nextMessages,
           variants: nextVariants,
+          interactionStage: null,
           mastered: result.resolved ? true : state.mastered,
         }
       })
@@ -136,7 +160,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
       }
       return result
     } catch (err) {
-      set({ error: extractErrorMessage(err), errorCode: null })
+      set({ error: extractErrorMessage(err), errorCode: null, interactionStage: null })
       return null
     }
   }
@@ -163,6 +187,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
     idleTriggered: {},
     audioPlaying: false,
     audioPaused: false,
+    interactionStage: null,
 
     toggleAudioPause: () => {
       audioQueue.togglePause()
@@ -401,12 +426,6 @@ export const useLessonStore = create<LessonState>((set, get) => {
 
     sendUserInput: async (message) => {
       const { activeBlockId } = get()
-      set((state) => ({
-        messages: [
-          ...state.messages,
-          { id: nextMessageId(), role: 'user', kind: 'text', text: message },
-        ],
-      }))
       await sendEvent({
         active_block_id: activeBlockId,
         event_type: 'USER_INPUT',
@@ -469,6 +488,13 @@ export const useLessonStore = create<LessonState>((set, get) => {
         errorRetryText: null,
         streaming: false,
       })
+    },
+
+    onInteractionStage: (payload) => {
+      // 文本阶段结束后进入语音阶段；语音结束后由 sendEvent 统一清空 loading
+      if (payload.stage === 'text_done') {
+        set({ interactionStage: 'voice' })
+      }
     },
   }
 })
