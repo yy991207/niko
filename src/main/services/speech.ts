@@ -7,6 +7,7 @@ import type { AudioReadyPayload } from '@shared/schemas/ipc'
 import { LOCAL_TTS_VOICE } from '@shared/schemas/settings.schema'
 import { logger } from '../logger'
 import { synthesizeLocalSpeech } from './localSpeech'
+import { runWithTtsLimit } from './ttsLimiter'
 
 const TTS_TIMEOUT_MS = 20000
 
@@ -27,11 +28,13 @@ export async function synthesizeSpeech(
   voice: string,
   rate: number,
   blockId: string | null,
-  section: string | null = null
+  section: string | null = null,
+  channel: 'course' | 'temp' = 'temp'
 ): Promise<AudioReadyPayload> {
-  // 本地音色走 Windows 自带朗读引擎，离线生成、不会限流
+  // 本地音色走 Windows 自带朗读引擎，离线生成、不会限流，但仍纳入并发统计
   if (voice === LOCAL_TTS_VOICE) {
-    return synthesizeLocalSpeech(text, rate, blockId, section)
+    const local = await runWithTtsLimit(channel, () => synthesizeLocalSpeech(text, rate, blockId, section))
+    return { ...local, source: channel }
   }
 
   const cacheDir = join(app.getPath('userData'), 'audio-cache')
@@ -49,6 +52,7 @@ export async function synthesizeSpeech(
   })
 
   try {
+    return await runWithTtsLimit(channel, async () => {
     for (let attempt = 1; attempt <= TTS_MAX_ATTEMPTS; attempt++) {
       try {
         await tts.ttsPromise(text, filePath)
@@ -60,6 +64,7 @@ export async function synthesizeSpeech(
           mime_type: 'audio/mpeg',
           data_base64: buffer.toString('base64'),
           rate,
+          source: channel,
         }
       } catch (err) {
         const limited = err instanceof Error && err.message.includes('429')
@@ -69,6 +74,7 @@ export async function synthesizeSpeech(
       }
     }
     throw new Error('语音合成失败')
+    })
   } finally {
     rmSync(filePath, { force: true })
   }

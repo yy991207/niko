@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react'
 import type { PitfallAnalysisBlock } from '@shared/schemas/lesson.schema'
-import MathText from './MathText'
+import PlainMath from './PlainMath'
 import TextbookCard from './TextbookCard'
 import Section from './Section'
 
@@ -34,19 +34,19 @@ export default function PitfallCard({
     >
       <Section section="pitfall" activeSection={activeSection}>
         <span className="font-semibold">易错点：</span>
-        <MathText text={block.content.pitfall_name} />
+        <PlainMath text={block.content.pitfall_name} />
       </Section>
       <Section section="trap" activeSection={activeSection} className="rounded-lg bg-muted p-3">
         <p className="mb-1 font-semibold">陷阱例题</p>
-        <MathText text={block.content.trap_question} />
+        <PlainMath text={block.content.trap_question} />
         <p className="mt-2">
           <span className="font-semibold">答案：</span>
-          <MathText text={block.content.answer} />
+          <PlainMath text={block.content.answer} />
         </p>
       </Section>
       <Section section="attention" activeSection={activeSection} className="rounded-lg border border-amber-200 bg-amber-50 p-3">
         <span className="font-semibold">注意：</span>
-        <MathText text={block.content.attention} />
+        <PlainMath text={block.content.attention} />
       </Section>
     </TextbookCard>
   )

@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react'
 import type { KnowledgePointBlock } from '@shared/schemas/lesson.schema'
 import { Button } from '../ui/button'
-import MathText from './MathText'
+import PlainMath from './PlainMath'
 import TextbookCard from './TextbookCard'
 import Section from './Section'
 
@@ -36,7 +36,7 @@ export default function KnowledgeCard({
     >
       <Section section="definition" activeSection={activeSection}>
         <span className="font-semibold">概念定义：</span>
-        <MathText text={block.content.definition} />
+        <PlainMath text={block.content.definition} />
       </Section>
 
       {block.content.tips.length > 0 && (
@@ -46,7 +46,7 @@ export default function KnowledgeCard({
             {block.content.tips.map((tip, index) => (
               <li key={index}>
                 <Section section={`tip${index}`} activeSection={activeSection}>
-                  <MathText text={tip} />
+                  <PlainMath text={tip} />
                 </Section>
               </li>
             ))}

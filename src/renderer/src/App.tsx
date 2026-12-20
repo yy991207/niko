@@ -46,6 +46,9 @@ export default function App(): ReactElement {
     audioQueue.onStateChange = (state) => {
       useLessonStore.setState({ audioPlaying: state.playing, audioPaused: state.paused })
     }
+    audioQueue.onCourseReady = (ready) => {
+      useLessonStore.getState().setCanResumeCourse(ready)
+    }
     return () => {
       offBlock()
       offAudio()

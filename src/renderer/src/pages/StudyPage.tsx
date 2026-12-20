@@ -6,6 +6,7 @@ import { Button } from '../components/ui/button'
 import { Textarea } from '../components/ui/textarea'
 import ArtifactPreview from '../components/textbook/ArtifactPreview'
 import SelectionPopover from '../components/tracker/SelectionPopover'
+import Markdown from '../components/Markdown'
 import { cn } from '@renderer/lib/utils'
 
 interface Props {
@@ -74,6 +75,8 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const toggleAudioPause = useLessonStore((s) => s.toggleAudioPause)
   const playbackRate = useLessonStore((s) => s.playbackRate)
   const cyclePlaybackRate = useLessonStore((s) => s.cyclePlaybackRate)
+  const canResumeCourse = useLessonStore((s) => s.canResumeCourse)
+  const resumeCourse = useLessonStore((s) => s.resumeCourse)
 
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [input, setInput] = useState('')
@@ -228,8 +231,13 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
               已掌握
             </Badge>
           )}
-          {(audioPlaying || playbackRate !== 1) && (
+          {(audioPlaying || playbackRate !== 1 || canResumeCourse) && (
             <div className="ml-auto flex shrink-0 items-center gap-2">
+              {canResumeCourse && (
+                <Button size="sm" onClick={resumeCourse}>
+                  继续上课
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -279,6 +287,23 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
           </div>
         )}
 
+        {(() => {
+          const artifactMsg = [...messages].reverse().find((m) => m.kind === 'artifact')
+          if (!artifactMsg || !artifactMsg.artifactId) return null
+          const isOpen = artifactMsg.artifactId === artifactId && artifactOpen
+          return (
+            <button
+              type="button"
+              onClick={() => openArtifact(isOpen ? null : artifactMsg.artifactId ?? null)}
+              className="mx-4 mt-3 flex items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-left text-sm hover:bg-muted"
+            >
+              <FileText className="h-4 w-4 shrink-0 text-primary" />
+              <span className="min-w-0 flex-1 truncate">本课产物：{artifactMsg.text}</span>
+              <span className="shrink-0 text-xs text-primary">{isOpen ? '收起' : '查看'}</span>
+            </button>
+          )
+        })()}
+
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
           {messages.length === 0 && !streaming ? (
             <div className="flex h-full flex-col items-center justify-center gap-5">
@@ -304,12 +329,12 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
             </div>
           ) : (
             <div className="mx-auto max-w-2xl space-y-3">
-              {messages.map((message) => {
+              {messages.filter((m) => m.kind !== 'artifact').map((message) => {
                 if (message.role === 'user') {
                   return (
                     <div key={message.id} className="flex flex-col items-end gap-0.5">
-                      <div className="max-w-[85%] rounded-xl bg-primary px-3 py-2 text-sm text-primary-foreground">
-                        {message.text}
+                      <div className="max-w-[85%] rounded-xl bg-primary px-3 py-2 text-primary-foreground">
+                        <Markdown text={message.text} />
                       </div>
                       {message.createdAt && (
                         <span className="px-1 text-[11px] text-muted-foreground">
@@ -319,39 +344,10 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                     </div>
                   )
                 }
-                if (message.kind === 'artifact') {
-                  const isCurrent = message.artifactId === artifactId
-                  const isOpen = isCurrent && artifactOpen
-                  return (
-                    <div key={message.id} className="flex justify-start">
-                      <button
-                        type="button"
-                        onClick={() => openArtifact(isCurrent ? message.artifactId ?? null : null)}
-                        className={cn(
-                          'flex w-full max-w-[85%] items-center gap-3 rounded-xl border px-4 py-3 text-left transition-colors hover:border-primary hover:bg-primary/5',
-                          isOpen ? 'border-primary bg-primary/5' : 'bg-card'
-                        )}
-                      >
-                        <FileText className="h-8 w-8 shrink-0 text-primary" />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">
-                            {message.text}
-                          </span>
-                          <span className="block text-xs text-muted-foreground">
-                            {isCurrent && blocks.length > 0
-                              ? `已生成 ${blocks.length} 张教辅卡片`
-                              : '同步教辅结果卡片'}
-                          </span>
-                        </span>
-                        <span className="shrink-0 text-xs text-muted-foreground">点击查看</span>
-                      </button>
-                    </div>
-                  )
-                }
                 return (
                   <div key={message.id} className="flex flex-col items-start gap-0.5">
-                    <div className="max-w-[85%] whitespace-pre-wrap rounded-xl bg-muted px-3 py-2 text-sm">
-                      {message.text}
+                    <div className="max-w-[85%] rounded-xl bg-muted px-3 py-2">
+                      <Markdown text={message.text} />
                     </div>
                     {message.createdAt && (
                       <span className="px-1 text-[11px] text-muted-foreground">

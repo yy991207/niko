@@ -33,7 +33,7 @@ export default function TextbookCard({
       data-block-id={blockId}
       className={cn(
         'rounded-xl border bg-card p-5 shadow-sm transition-all',
-        active ? 'border-primary ring-2 ring-primary/30' : 'border-border'
+        active ? 'border-primary/40 bg-primary/[0.02]' : 'border-border'
       )}
     >
       <div className="mb-3 flex items-start justify-between gap-3">

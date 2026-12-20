@@ -4,7 +4,7 @@ import type { InteractiveQuizBlock } from '@shared/schemas/lesson.schema'
 import type { QuizAnswerState } from '../../stores/useLessonStore'
 import { Button } from '../ui/button'
 import { cn } from '@renderer/lib/utils'
-import MathText from './MathText'
+import PlainMath from './PlainMath'
 import TextbookCard from './TextbookCard'
 import Section from './Section'
 
@@ -57,7 +57,7 @@ export default function QuizCard({
         <span>{DIFFICULTY_LABEL[block.difficulty]}</span>
       </div>
       <Section section="question" activeSection={activeSection}>
-        <MathText text={block.content.question} />
+        <PlainMath text={block.content.question} />
       </Section>
 
       <Section section="options" activeSection={activeSection} className="space-y-2">
@@ -81,7 +81,7 @@ export default function QuizCard({
               )}
             >
               <span className="font-semibold">{option.key}.</span>
-              <MathText text={option.text} className="flex-1" />
+              <PlainMath text={option.text} className="flex-1" />
             </button>
           )
         })}
@@ -110,11 +110,11 @@ export default function QuizCard({
           )}
           <div className="rounded-lg bg-muted p-3">
             <p className="mb-1 font-semibold">解析</p>
-            <MathText text={block.content.analysis} />
+            <PlainMath text={block.content.analysis} />
           </div>
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
             <span className="font-semibold">注意：</span>
-            <MathText text={block.content.attention} />
+            <PlainMath text={block.content.attention} />
           </div>
         </div>
       )}

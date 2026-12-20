@@ -32,10 +32,11 @@ import { synthesizeSpeech } from './speech'
 import { readPrebuiltAudio } from './audioPrebuild'
 import { createRuntime, getRuntime, type SessionRuntime } from './lessonState'
 import { logger } from '../logger'
+import { textToSpeech } from '@shared/utils/text'
 
 const ReplySchema = z.object({
   text: z.string(),
-  voice_script: VoiceScriptSchema,
+  voice_script: VoiceScriptSchema.default(''),
 })
 
 type Reply = z.infer<typeof ReplySchema>
@@ -46,35 +47,32 @@ function sendStage(sender: WebContents, sessionId: string, stage: InteractionSta
   sender.send(IpcEvent.interactionStage, { session_id: sessionId, stage })
 }
 
-// 答疑讲稿按段合成，等全部音频生成完成后才返回；只有使用卡片已有 section 时才联动高亮
+// 答疑语音直接朗读页面显示的回答文字，仅做 markdown/LaTeX 口语化转换，保证所见即所听
 async function sendReplyAudio(
   sender: WebContents,
   runtime: SessionRuntime,
   reply: Reply,
   blockId: string | null
-): Promise<string> {
-  const segments = splitVoiceScript(reply.voice_script)
-  const plainText = segments.map((segment) => segment.text).join('\n')
+): Promise<void> {
+  const spokenText = textToSpeech(reply.text)
   // 文本已生成完成，进入语音阶段
   sendStage(sender, runtime.sessionId, 'text_done')
-  if (segments.length === 0) {
+  if (!spokenText) {
     sendStage(sender, runtime.sessionId, 'voice_done')
-    return plainText
+    return
   }
   try {
     const settings = await getSettingsDTO()
-    for (const segment of segments) {
-      const linked = Boolean(blockId && segment.section)
-      const audio: AudioReadyPayload = await synthesizeSpeech(
-        segment.text,
-        settings.ttsVoice,
-        settings.speechRate,
-        linked ? blockId : null,
-        linked ? segment.section : null
-      )
-      if (!sender.isDestroyed()) {
-        sender.send(IpcEvent.lessonAudioReady, audio)
-      }
+    const audio: AudioReadyPayload = await synthesizeSpeech(
+      spokenText,
+      settings.ttsVoice,
+      settings.speechRate,
+      blockId,
+      null,
+      'temp'
+    )
+    if (!sender.isDestroyed()) {
+      sender.send(IpcEvent.lessonAudioReady, audio)
     }
   } catch (err) {
     logger.error('Speech', '答疑语音合成失败', err)
@@ -84,13 +82,12 @@ async function sendReplyAudio(
         message: '语音暂时没合成出来，不影响看文字，点「重试语音」再试一次',
         session_id: runtime.sessionId,
         block_id: blockId,
-        retry_text: plainText,
+        retry_text: spokenText,
       }
       sender.send(IpcEvent.lessonError, payload)
     }
   }
   sendStage(sender, runtime.sessionId, 'voice_done')
-  return plainText
 }
 
 const CORRECT_PHRASES = [
@@ -488,8 +485,8 @@ async function handleInteractionCore(
       const reply = await askLlm(
         buildExplainMessages(chapterText, blockContext(block), selectedText)
       )
-      const voiceText = await sendReplyAudio(sender, runtime, reply, blockId)
-      return { kind: 'EXPLANATION', text: reply.text, voice_script: voiceText }
+      await sendReplyAudio(sender, runtime, reply, blockId)
+      return { kind: 'EXPLANATION', text: reply.text, voice_script: reply.text }
     }
 
     case 'CHIP_QUESTION_CLICK': {
@@ -499,8 +496,8 @@ async function handleInteractionCore(
       const reply = await askLlm(
         buildQuestionAnswerMessages(chapterText, blockContext(block), question)
       )
-      const voiceText = await sendReplyAudio(sender, runtime, reply, blockId)
-      return { kind: 'EXPLANATION', text: reply.text, voice_script: voiceText }
+      await sendReplyAudio(sender, runtime, reply, blockId)
+      return { kind: 'EXPLANATION', text: reply.text, voice_script: reply.text }
     }
 
     case 'PACE_ADJUST': {
@@ -532,8 +529,8 @@ async function handleInteractionCore(
         buildQuestionAnswerMessages(chapterText, blockContext(block), message)
       )
       const text = `${reply.text}\n\n需要继续当前课程吗？`
-      const voiceText = await sendReplyAudio(sender, runtime, reply, blockId)
-      return { kind: 'EXPLANATION', text, voice_script: voiceText }
+      await sendReplyAudio(sender, runtime, reply, blockId)
+      return { kind: 'EXPLANATION', text, voice_script: reply.text }
     }
 
     default:

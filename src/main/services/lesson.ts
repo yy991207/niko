@@ -198,19 +198,45 @@ async function runLessonGeneration(
     getDb().update(artifacts).set({ narrationJson, updatedAt: now }).where(eq(artifacts.id, artifactId)).run()
 
     const synthesize = async (text: string, voice: string, rate: number) =>
-      synthesizeSpeech(text, voice, rate, null, null)
-    const succeeded = await prebuildNarrationAudio(artifactId, narration, synthesize)
-    getDb().update(artifacts).set({ audioReady: 1, updatedAt: Date.now() }).where(eq(artifacts.id, artifactId)).run()
-    logger.info('Lesson', '产物音频预生成完成', { artifactId, total: narration.length, succeeded })
+      synthesizeSpeech(text, voice, rate, null, null, 'course')
 
-    // 逐段推送已生成的本地音频，播放阶段不再实时合成
-    for (let index = 0; index < narration.length; index++) {
+    const pushSegment = (index: number): void => {
       const segment = narration[index]
       const audio = readPrebuiltAudio(artifactId, index)
       if (audio) {
-        const payload: AudioReadyPayload = { ...audio, block_id: segment.block_id, section: segment.section }
+        const payload: AudioReadyPayload = {
+          ...audio,
+          block_id: segment.block_id,
+          section: segment.section,
+          source: 'course',
+          index,
+        }
         send(IpcEvent.lessonAudioReady, payload)
       }
+    }
+
+    // 首批 = 开场念白 + 第一张卡片全部讲稿，先合成先播，缩短首句等待
+    const firstBlockEnd = narration.findIndex((n, i) => i > 0 && n.block_id !== narration[0].block_id)
+    const firstBatchEnd = firstBlockEnd === -1 ? Math.min(narration.length, 5) : firstBlockEnd
+    const firstBatch = narration.slice(0, firstBatchEnd)
+    await prebuildNarrationAudio(artifactId, firstBatch, synthesize)
+    for (let index = 0; index < firstBatchEnd; index++) pushSegment(index)
+    logger.info('Lesson', '课程首批音频已推送', { artifactId, count: firstBatchEnd })
+
+    // 其余段落后台并发预生成，完成后按顺序推送
+    const rest = narration.slice(firstBatchEnd)
+    if (rest.length > 0) {
+      void prebuildNarrationAudio(artifactId, rest, synthesize, firstBatchEnd).then((succeeded) => {
+        getDb().update(artifacts).set({ audioReady: 1, updatedAt: Date.now() }).where(eq(artifacts.id, artifactId)).run()
+        logger.info('Lesson', '产物音频预生成完成', { artifactId, total: narration.length, succeeded })
+        for (let index = firstBatchEnd; index < narration.length; index++) pushSegment(index)
+        const endPayload: StreamEndPayload = { session_id: sessionId }
+        send(IpcEvent.lessonStreamEnd, endPayload)
+      })
+    } else {
+      getDb().update(artifacts).set({ audioReady: 1, updatedAt: Date.now() }).where(eq(artifacts.id, artifactId)).run()
+      const endPayload: StreamEndPayload = { session_id: sessionId }
+      send(IpcEvent.lessonStreamEnd, endPayload)
     }
     const endPayload: StreamEndPayload = { session_id: sessionId }
     send(IpcEvent.lessonStreamEnd, endPayload)

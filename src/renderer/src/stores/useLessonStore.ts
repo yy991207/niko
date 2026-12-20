@@ -51,8 +51,11 @@ interface LessonState {
   audioPaused: boolean
   interactionStage: 'text' | 'voice' | null
   playbackRate: number
+  canResumeCourse: boolean
   toggleAudioPause: () => void
   cyclePlaybackRate: () => void
+  resumeCourse: () => void
+  setCanResumeCourse: (ready: boolean) => void
 
   loadSessions: () => Promise<void>
   loadSession: (id: string) => Promise<void>
@@ -110,7 +113,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
   ): Promise<InteractionResult | null> => {
     const { sessionId, chapterInput } = get()
     if (!sessionId) return null
-    audioQueue.stopAll()
+    audioQueue.interruptForQuestion()
     audioQueue.markUserAudio()
 
     // 提问类事件：用户发言即时显示在会话中，划词内容加说明前缀
@@ -124,11 +127,12 @@ export const useLessonStore = create<LessonState>((set, get) => {
             : ''
     if (questionText) {
       set((state) => ({
+        interactionStage: 'text',
         messages: [
           ...state.messages,
           { id: nextMessageId(), role: 'user', kind: 'text', text: questionText, createdAt: Date.now() },
+          { id: nextMessageId(), role: 'assistant', kind: 'text', text: '我来看看…', createdAt: Date.now() },
         ],
-        interactionStage: 'text',
       }))
     }
 
@@ -141,7 +145,17 @@ export const useLessonStore = create<LessonState>((set, get) => {
       set((state) => {
         const nextVariants = { ...state.variants }
         const nextMessages = [...state.messages]
-        if (result.text) {
+        // 用正式回复替换“我来看看…”占位
+        const placeholderIndex = nextMessages.findIndex((m) => m.text === '我来看看…')
+        if (placeholderIndex >= 0) {
+          nextMessages[placeholderIndex] = {
+            id: nextMessages[placeholderIndex].id,
+            role: 'assistant',
+            kind: 'text',
+            text: result.text,
+            createdAt: Date.now(),
+          }
+        } else if (result.text) {
           nextMessages.push({
             id: nextMessageId(),
             role: 'assistant',
@@ -194,6 +208,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
     audioPaused: false,
     interactionStage: null,
     playbackRate: 1,
+    canResumeCourse: false,
 
     toggleAudioPause: () => {
       audioQueue.togglePause()
@@ -206,6 +221,13 @@ export const useLessonStore = create<LessonState>((set, get) => {
       audioQueue.setPlaybackRate(next)
       set({ playbackRate: next })
     },
+
+    resumeCourse: () => {
+      audioQueue.resumeCourse()
+      set({ canResumeCourse: false })
+    },
+
+    setCanResumeCourse: (ready) => set({ canResumeCourse: ready }),
 
     loadSessions: async () => {
       try {

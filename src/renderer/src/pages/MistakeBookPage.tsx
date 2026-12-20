@@ -15,7 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../components/ui/dialog'
-import MathText from '../components/textbook/MathText'
+import PlainMath from '../components/textbook/PlainMath'
 import { cn } from '@renderer/lib/utils'
 
 function formatTime(timestamp: number): string {
@@ -91,18 +91,18 @@ export default function MistakeBookPage(): ReactElement {
                 </div>
               </CardHeader>
               <CardContent className="space-y-2 p-4 pt-0 text-sm">
-                <MathText text={mistake.question.content.question} />
+                <PlainMath text={mistake.question.content.question} />
                 <p className="text-xs text-muted-foreground">
                   你的答案：{mistake.wrong_key}　正确答案：{mistake.question.content.correct_answer}
                   　重练次数：{mistake.retry_count}
                 </p>
                 <div className="rounded-lg bg-muted p-3">
                   <p className="mb-1 font-semibold">解析</p>
-                  <MathText text={mistake.question.content.analysis} />
+                  <PlainMath text={mistake.question.content.analysis} />
                 </div>
                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
                   <span className="font-semibold">注意：</span>
-                  <MathText text={mistake.question.content.attention} />
+                  <PlainMath text={mistake.question.content.attention} />
                 </div>
                 <Button size="sm" variant="outline" onClick={() => openRetry(mistake)}>
                   一键重练
@@ -154,7 +154,7 @@ export default function MistakeBookPage(): ReactElement {
                 <DialogDescription>{retrying.chapter}</DialogDescription>
               </DialogHeader>
               <div className="space-y-3 text-sm">
-                <MathText text={retrying.question.content.question} />
+                <PlainMath text={retrying.question.content.question} />
                 <div className="space-y-2">
                   {retrying.question.content.options.map((option) => {
                     const isSelected = selectedKey === option.key
@@ -175,7 +175,7 @@ export default function MistakeBookPage(): ReactElement {
                         )}
                       >
                         <span className="font-semibold">{option.key}.</span>
-                        <MathText text={option.text} className="flex-1" />
+                        <PlainMath text={option.text} className="flex-1" />
                       </button>
                     )
                   })}
@@ -192,11 +192,11 @@ export default function MistakeBookPage(): ReactElement {
                     </div>
                     <div className="rounded-lg bg-muted p-3">
                       <p className="mb-1 font-semibold">解析</p>
-                      <MathText text={retrying.question.content.analysis} />
+                      <PlainMath text={retrying.question.content.analysis} />
                     </div>
                     <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
                       <span className="font-semibold">注意：</span>
-                      <MathText text={retrying.question.content.attention} />
+                      <PlainMath text={retrying.question.content.attention} />
                     </div>
                   </div>
                 )}

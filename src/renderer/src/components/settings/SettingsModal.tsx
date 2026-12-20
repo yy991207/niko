@@ -18,7 +18,6 @@ import {
 import { Input } from '../ui/input'
 import { Label } from '../ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
-import { Slider } from '../ui/slider'
 import { Switch } from '../ui/switch'
 import { Separator } from '../ui/separator'
 
@@ -59,7 +58,7 @@ export default function SettingsModal({ open, onClose }: Props): ReactElement | 
       if (!s) return
       setBaseUrl(s.baseUrl)
       setModelName(s.modelName)
-      setSpeechRate(s.speechRate)
+      setSpeechRate(1.0)
       setAutoPlayAudio(s.autoPlayAudio)
       setTtsVoice(s.ttsVoice || DEFAULT_TTS_VOICE)
       setHasApiKey(s.hasApiKey)
@@ -234,19 +233,6 @@ export default function SettingsModal({ open, onClose }: Props): ReactElement | 
                   ))}
                 </SelectContent>
               </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="speechRate" className="text-xs text-muted-foreground">
-                语速：{speechRate.toFixed(1)}x
-              </Label>
-              <Slider
-                id="speechRate"
-                min={0.8}
-                max={1.5}
-                step={0.1}
-                value={[speechRate]}
-                onValueChange={(values) => setSpeechRate(values[0])}
-              />
             </div>
             <div className="flex items-center justify-between">
               <Label htmlFor="autoPlayAudio" className="text-sm font-normal">

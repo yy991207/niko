@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react'
 import type { ExampleProblemBlock } from '@shared/schemas/lesson.schema'
-import MathText from './MathText'
+import PlainMath from './PlainMath'
 import TextbookCard from './TextbookCard'
 import Section from './Section'
 
@@ -33,15 +33,15 @@ export default function ExampleCard({
     >
       <Section section="question" activeSection={activeSection}>
         <p className="mb-1 font-semibold">题目</p>
-        <MathText text={block.content.question} />
+        <PlainMath text={block.content.question} />
       </Section>
       <Section section="analysis" activeSection={activeSection} className="rounded-lg bg-muted p-3">
         <p className="mb-1 font-semibold">解析</p>
-        <MathText text={block.content.analysis} />
+        <PlainMath text={block.content.analysis} />
       </Section>
       <Section section="solution" activeSection={activeSection}>
         <p className="mb-1 font-semibold">解</p>
-        <MathText text={block.content.solution} />
+        <PlainMath text={block.content.solution} />
       </Section>
     </TextbookCard>
   )

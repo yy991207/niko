@@ -63,6 +63,10 @@ export const AudioReadyPayloadSchema = z.object({
   mime_type: z.enum(['audio/mpeg', 'audio/wav']),
   data_base64: z.string(),
   rate: z.number().min(0.8).max(1.5),
+  // course=课程讲解（可续播），temp=答疑等临时语音（播完即止）
+  source: z.enum(['course', 'temp']).default('course'),
+  // 在课程中的分段序号，用于断点续播
+  index: z.number().optional(),
 })
 export type AudioReadyPayload = z.infer<typeof AudioReadyPayloadSchema>
 

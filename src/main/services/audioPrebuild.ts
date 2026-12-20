@@ -6,8 +6,8 @@ import type { AudioReadyPayload } from '@shared/schemas/ipc'
 import { getSettingsDTO } from './settings'
 import { logger } from '../logger'
 
-// TTS 服务端并发上限：排队提交，完成一个补一个，避免限流
-const TTS_CONCURRENCY = 5
+// 课程讲稿预生成的本地 worker 数：与调度器课程通道上限一致
+const COURSE_WORKERS = 2
 
 function audioDir(artifactId: string): string {
   return join(app.getPath('userData'), 'audio-cache', artifactId)
@@ -43,18 +43,20 @@ export function readPrebuiltAudio(
 export async function prebuildNarrationAudio(
   artifactId: string,
   narration: NarrationSegment[],
-  synthesize: (text: string, voice: string, rate: number) => Promise<AudioReadyPayload>
+  synthesize: (text: string, voice: string, rate: number) => Promise<AudioReadyPayload>,
+  startIndex = 0
 ): Promise<number> {
   mkdirSync(audioDir(artifactId), { recursive: true })
   const settings = await getSettingsDTO()
-  let nextIndex = 0
+  let nextOffset = 0
   let succeeded = 0
 
   const worker = async (): Promise<void> => {
     while (true) {
-      const index = nextIndex++
-      if (index >= narration.length) return
-      const segment = narration[index]
+      const offset = nextOffset++
+      if (offset >= narration.length) return
+      const index = startIndex + offset
+      const segment = narration[offset]
       try {
         const audio = await synthesize(segment.text, settings.ttsVoice, settings.speechRate)
         writeFileSync(segmentFile(artifactId, index), Buffer.from(audio.data_base64, 'base64'))
@@ -71,7 +73,7 @@ export async function prebuildNarrationAudio(
     }
   }
 
-  const workers = Array.from({ length: Math.min(TTS_CONCURRENCY, narration.length) }, () => worker())
+  const workers = Array.from({ length: Math.min(COURSE_WORKERS, narration.length) }, () => worker())
   await Promise.all(workers)
   return succeeded
 }

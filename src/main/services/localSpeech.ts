@@ -42,6 +42,7 @@ export async function synthesizeLocalSpeech(
       mime_type: 'audio/wav',
       data_base64: readFileSync(wavPath).toString('base64'),
       rate,
+      source: 'temp',
     }
   } finally {
     rmSync(wavPath, { force: true })
