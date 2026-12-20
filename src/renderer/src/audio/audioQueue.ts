@@ -45,12 +45,20 @@ class AudioQueue {
     if (payload.source === 'course') {
       this.courseQueue.push(payload)
     } else {
-      // 临时语音：打断当前课程，冻结课程队列
-      if (this.current && this.currentPayload?.source === 'course') {
-        this.current.pause()
-        this.cleanup()
-        this.courseFrozen = true
+      // 临时语音（答疑/重听/提示）：抢占正在播放/暂停的课程音频，或用户暂停住的旧临时音频；
+      // 同一批连续到达的临时音频不能被互相打断
+      if (this.current) {
+        if (this.currentPayload?.source === 'course') {
+          this.courseFrozen = true
+          this.current.pause()
+          this.cleanup()
+          this.emitCourseReady()
+        } else if (this.paused) {
+          this.current.pause()
+          this.cleanup()
+        }
       }
+      if (!this.current) this.paused = false
       this.tempQueue.push(payload)
     }
     this.playNext()
@@ -74,16 +82,20 @@ class AudioQueue {
     this.currentUrl = url
     this.paused = false
     audio.onended = () => {
+      if (this.current !== audio) return
       this.cleanup()
       this.playNext()
     }
     audio.onerror = () => {
+      if (this.current !== audio) return
       this.cleanup()
       this.playNext()
     }
     this.onActive?.(next.block_id, next.section ?? null)
     this.emitState()
     void audio.play().catch(() => {
+      // 已被抢占的旧音频不再影响当前播放
+      if (this.current !== audio) return
       this.cleanup()
       this.playNext()
     })
@@ -109,9 +121,11 @@ class AudioQueue {
   // 继续播放被暂停的语音
   resume(): void {
     if (!this.current || !this.paused) return
+    const audio = this.current
     this.paused = false
     this.emitState()
-    void this.current.play().catch(() => {
+    void audio.play().catch(() => {
+      if (this.current !== audio) return
       this.cleanup()
       this.playNext()
     })
@@ -151,12 +165,27 @@ class AudioQueue {
     this.emitCourseReady()
   }
 
-  // 继续上课：解冻课程队列并从断点继续
+  // 继续上课：若当前在播/暂停的是临时语音则直接掐断，从课程断点继续
   resumeCourse(): void {
-    if (!this.courseFrozen) return
+    if (this.current && this.currentPayload?.source !== 'course') {
+      this.current.pause()
+      this.cleanup()
+    }
     this.courseFrozen = false
+    this.paused = false
     this.emitCourseReady()
+    if (this.current) {
+      // 课程音频只是被暂停，直接恢复播放
+      this.resume()
+      return
+    }
     this.playNext()
+  }
+
+  // 开播前冻结课程队列：等倒计时结束或用户点开始再放开
+  freezeCourse(): void {
+    this.courseFrozen = true
+    this.emitCourseReady()
   }
 
   get canResumeCourse(): boolean {

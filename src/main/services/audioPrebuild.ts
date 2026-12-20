@@ -8,6 +8,8 @@ import { logger } from '../logger'
 
 // 课程讲稿预生成的本地 worker 数：与调度器课程通道上限一致
 const COURSE_WORKERS = 2
+// 朗读文本版本：版本变化后旧缓存自动失效，按新讲稿重新合成
+const SPEECH_VERSION = 2
 
 function audioDir(artifactId: string): string {
   return join(app.getPath('userData'), 'audio-cache', artifactId)
@@ -30,13 +32,28 @@ export function readPrebuiltAudio(
   const meta = segmentMeta(artifactId, index)
   if (!existsSync(mp3) || !existsSync(meta)) return null
   try {
-    const payload = JSON.parse(readFileSync(meta, 'utf-8')) as AudioReadyPayload & { failed?: boolean }
-    if (payload.failed) return null
+    const payload = JSON.parse(readFileSync(meta, 'utf-8')) as AudioReadyPayload & {
+      failed?: boolean
+      speechVersion?: number
+    }
+    if (payload.failed || payload.speechVersion !== SPEECH_VERSION) return null
     payload.data_base64 = readFileSync(mp3).toString('base64')
     return payload
   } catch {
     return null
   }
+}
+
+// 写入单段预生成音频与元信息，供即时重新合成后复用
+function writePrebuiltAudio(artifactId: string, index: number, audio: AudioReadyPayload): void {
+  mkdirSync(audioDir(artifactId), { recursive: true })
+  writeFileSync(segmentFile(artifactId, index), Buffer.from(audio.data_base64, 'base64'))
+  const { data_base64: _data, ...meta } = audio
+  writeFileSync(segmentMeta(artifactId, index), JSON.stringify({ ...meta, speechVersion: SPEECH_VERSION }))
+}
+
+export function cachePrebuiltAudio(artifactId: string, index: number, audio: AudioReadyPayload): void {
+  writePrebuiltAudio(artifactId, index, audio)
 }
 
 // 以产物为单位预生成整份逐字稿音频：并发上限 5，全部完成后返回
@@ -58,11 +75,13 @@ export async function prebuildNarrationAudio(
       const index = startIndex + offset
       const segment = narration[offset]
       try {
-        const audio = await synthesize(segment.text, settings.ttsVoice, settings.speechRate)
-        writeFileSync(segmentFile(artifactId, index), Buffer.from(audio.data_base64, 'base64'))
-        // 元信息只保留索引相关字段，音频正文落在 mp3 文件里
-        const { data_base64: _data, ...meta } = audio
-        writeFileSync(segmentMeta(artifactId, index), JSON.stringify(meta))
+        // 朗读用补过标题与区块标签的讲稿，页面显示文字不受影响
+        const audio = await synthesize(
+          segment.speech ?? segment.text,
+          settings.ttsVoice,
+          settings.speechRate
+        )
+        writePrebuiltAudio(artifactId, index, audio)
         succeeded++
       } catch (err) {
         // 单段失败不影响整份产物：该段标记为空文件，播放时跳过

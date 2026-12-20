@@ -17,6 +17,7 @@ import { LessonError, streamChat, type ChatConfig } from '../agent/client'
 import { getPlainApiKey, getSettingsDTO } from './settings'
 import { synthesizeSpeech } from './speech'
 import { prebuildNarrationAudio, readPrebuiltAudio } from './audioPrebuild'
+import { buildSpeechText, isNarrationSection } from './speechScript'
 import { createRuntime, getRuntime } from './lessonState'
 import { logger } from '../logger'
 
@@ -189,8 +190,17 @@ async function runLessonGeneration(
     // 文字全部生成完成后，按产物汇总整份逐字稿并预生成音频（并发上限 5）
     const narration: NarrationSegment[] = []
     for (const block of blocks) {
+      // 每张卡片的第一段正文前带上卡片标题，念白与衔接语原样朗读
+      let titlePending = true
       for (const segment of splitVoiceScript(block.voice_script)) {
-        narration.push({ section: segment.section, text: segment.text, block_id: block.block_id })
+        const isFirst = titlePending && !isNarrationSection(segment.section)
+        if (isFirst) titlePending = false
+        narration.push({
+          section: segment.section,
+          text: segment.text,
+          block_id: block.block_id,
+          speech: buildSpeechText(block, segment.section, segment.text, isFirst),
+        })
       }
     }
     const narrationJson = JSON.stringify(narration)

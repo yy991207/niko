@@ -56,11 +56,16 @@ export default function QuizCard({
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <span>{DIFFICULTY_LABEL[block.difficulty]}</span>
       </div>
-      <Section section="question" activeSection={activeSection}>
+      <Section section="question" activeSection={activeSection} cardActive={active}>
         <PlainMath text={block.content.question} />
       </Section>
 
-      <Section section="options" activeSection={activeSection} className="space-y-2">
+      <Section
+        section="options"
+        activeSection={activeSection}
+        cardActive={active}
+        className="space-y-2"
+      >
         {block.content.options.map((option) => {
           const isSelected = answer?.selected === option.key
           const isCorrect = option.key === correctKey

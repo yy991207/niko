@@ -9,7 +9,6 @@ export const UserEventSchema = z.object({
     'OPTION_CLICK', // 点击小测选项
     'HINT_CLICK', // 点击求助提示
     'BLOCK_REPLAY', // 点击卡片重听
-    'IDLE_TIMEOUT', // 30秒无操作卡壳超时
     'TEXT_SELECTION_ASK', // 划词点击“没看懂这步”
     'CHIP_QUESTION_CLICK', // 点击“猜你想问”胶囊
     'PACE_ADJUST', // 点击“太快了 / 太简单”
@@ -21,7 +20,6 @@ export const UserEventSchema = z.object({
     chip_question: z.string().optional(), // 点击的预设问题文本
     pace_direction: z.enum(['SLOWER', 'FASTER']).optional(),
     user_message: z.string().optional(), // 自由输入文本
-    idle_seconds: z.number().optional(),
   }),
 })
 
@@ -34,7 +32,6 @@ export const InteractionResultSchema = z.object({
     'FEEDBACK_WRONG', // 答错纠偏（附解析与变式题）
     'HINT', // 启发式提示（不泄底）
     'EXPLANATION', // 划词/胶囊/自由提问的专项解答
-    'CARE', // 30 秒卡壳关怀
     'PACE_ACK', // 节奏调节确认
     'REPLAY', // 重听（文本由前端本地卡片给出）
   ]),

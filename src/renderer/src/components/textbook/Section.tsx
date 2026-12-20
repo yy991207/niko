@@ -4,6 +4,8 @@ import { cn } from '@renderer/lib/utils'
 interface Props {
   section: string
   activeSection?: string | null
+  // 是否属于当前播放的卡片：避免不同卡片同名区块同时高亮
+  cardActive?: boolean
   className?: string
   children: ReactNode
 }
@@ -12,10 +14,11 @@ interface Props {
 export default function Section({
   section,
   activeSection,
+  cardActive = true,
   className,
   children,
 }: Props): ReactElement {
-  const active = Boolean(activeSection) && activeSection === section
+  const active = cardActive && Boolean(activeSection) && activeSection === section
   return (
     <div
       data-section={section}

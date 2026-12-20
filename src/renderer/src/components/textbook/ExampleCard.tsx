@@ -31,15 +31,20 @@ export default function ExampleCard({
       onReplay={onReplay}
       onPace={onPace}
     >
-      <Section section="question" activeSection={activeSection}>
+      <Section section="question" activeSection={activeSection} cardActive={active}>
         <p className="mb-1 font-semibold">题目</p>
         <PlainMath text={block.content.question} />
       </Section>
-      <Section section="analysis" activeSection={activeSection} className="rounded-lg bg-muted p-3">
+      <Section
+        section="analysis"
+        activeSection={activeSection}
+        cardActive={active}
+        className="rounded-lg bg-muted p-3"
+      >
         <p className="mb-1 font-semibold">解析</p>
         <PlainMath text={block.content.analysis} />
       </Section>
-      <Section section="solution" activeSection={activeSection}>
+      <Section section="solution" activeSection={activeSection} cardActive={active}>
         <p className="mb-1 font-semibold">解</p>
         <PlainMath text={block.content.solution} />
       </Section>

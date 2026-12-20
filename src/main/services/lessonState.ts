@@ -13,7 +13,6 @@ export interface SessionRuntime {
   resolvedQuiz: Set<string>
   variantToMistake: Map<string, string>
   variantToQuiz: Map<string, string>
-  idleTriggered: Set<string>
   pace: PaceMode
   quizTotal: number
   answeredCount: number
@@ -39,7 +38,6 @@ export function createRuntime(
     resolvedQuiz: new Set(),
     variantToMistake: new Map(),
     variantToQuiz: new Map(),
-    idleTriggered: new Set(),
     pace: 'NORMAL',
     quizTotal: 0,
     answeredCount: 0,

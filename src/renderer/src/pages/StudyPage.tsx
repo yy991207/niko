@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type ReactElement,
+} from 'react'
 import { FileText, PanelLeft, Pause, Play, Plus, Send, Trash2, X } from 'lucide-react'
 import { useLessonStore } from '../stores/useLessonStore'
 import { Badge } from '../components/ui/badge'
@@ -51,7 +58,6 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const error = useLessonStore((s) => s.error)
   const errorCode = useLessonStore((s) => s.errorCode)
   const mastered = useLessonStore((s) => s.mastered)
-  const idleTriggered = useLessonStore((s) => s.idleTriggered)
   const audioPlaying = useLessonStore((s) => s.audioPlaying)
   const audioPaused = useLessonStore((s) => s.audioPaused)
   const interactionStage = useLessonStore((s) => s.interactionStage)
@@ -70,15 +76,26 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const askSelection = useLessonStore((s) => s.askSelection)
   const clickChip = useLessonStore((s) => s.clickChip)
   const adjustPace = useLessonStore((s) => s.adjustPace)
-  const triggerIdle = useLessonStore((s) => s.triggerIdle)
   const sendUserInput = useLessonStore((s) => s.sendUserInput)
   const toggleAudioPause = useLessonStore((s) => s.toggleAudioPause)
   const playbackRate = useLessonStore((s) => s.playbackRate)
   const cyclePlaybackRate = useLessonStore((s) => s.cyclePlaybackRate)
   const canResumeCourse = useLessonStore((s) => s.canResumeCourse)
   const resumeCourse = useLessonStore((s) => s.resumeCourse)
+  const autoPlayCountdown = useLessonStore((s) => s.autoPlayCountdown)
+  const startPlaybackNow = useLessonStore((s) => s.startPlaybackNow)
+  const cancelAutoPlay = useLessonStore((s) => s.cancelAutoPlay)
 
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  // 左右分栏宽度：可拖动调整，并记住上次宽度
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('study.sidebarWidth'))
+    return Number.isFinite(saved) && saved >= 180 && saved <= 420 ? saved : 256
+  })
+  const [artifactWidth, setArtifactWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('study.artifactWidth'))
+    return Number.isFinite(saved) && saved >= 320 && saved <= 960 ? saved : 520
+  })
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const chatEndRef = useRef<HTMLDivElement>(null)
@@ -87,6 +104,33 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   useEffect(() => {
     void loadSessions()
   }, [loadSessions])
+
+  // 拖动分隔条调整左栏 / 右侧产物面板宽度
+  const beginResize =
+    (kind: 'sidebar' | 'artifact') =>
+    (event: ReactMouseEvent): void => {
+      event.preventDefault()
+      const onMove = (ev: MouseEvent): void => {
+        if (kind === 'sidebar') {
+          const next = Math.min(420, Math.max(180, ev.clientX))
+          setSidebarWidth(next)
+          localStorage.setItem('study.sidebarWidth', String(next))
+          return
+        }
+        const max = Math.max(320, Math.min(960, window.innerWidth - 360))
+        const next = Math.min(max, Math.max(320, window.innerWidth - ev.clientX))
+        setArtifactWidth(next)
+        localStorage.setItem('study.artifactWidth', String(next))
+      }
+      const onUp = (): void => {
+        window.removeEventListener('mousemove', onMove)
+        window.removeEventListener('mouseup', onUp)
+        document.body.style.userSelect = ''
+      }
+      document.body.style.userSelect = 'none'
+      window.addEventListener('mousemove', onMove)
+      window.addEventListener('mouseup', onUp)
+    }
 
   // 对话区自动滚动到底部
   useEffect(() => {
@@ -97,34 +141,6 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   useEffect(() => {
     cardPanelRef.current?.scrollTo({ top: 0 })
   }, [openArtifactId])
-
-  // 30 秒卡壳关怀：停留在未作答练习题界面且无任何操作时触发一次
-  const unansweredQuizId = useMemo(() => {
-    const all = [...blocks, ...Object.values(variants)]
-    const quiz = all.find(
-      (block) => block.type === 'INTERACTIVE_QUIZ' && !answers[block.block_id]
-    )
-    return quiz ? quiz.block_id : null
-  }, [blocks, variants, answers])
-
-  useEffect(() => {
-    if (!unansweredQuizId || streaming || idleTriggered[unansweredQuizId]) return
-    let timer = window.setTimeout(() => {
-      void triggerIdle(unansweredQuizId)
-    }, 30000)
-    const resetTimer = (): void => {
-      window.clearTimeout(timer)
-      timer = window.setTimeout(() => {
-        void triggerIdle(unansweredQuizId)
-      }, 30000)
-    }
-    const events: (keyof WindowEventMap)[] = ['mousedown', 'keydown', 'scroll', 'mousemove']
-    events.forEach((name) => window.addEventListener(name, resetTimer))
-    return () => {
-      window.clearTimeout(timer)
-      events.forEach((name) => window.removeEventListener(name, resetTimer))
-    }
-  }, [unansweredQuizId, streaming, idleTriggered, triggerIdle])
 
   const handleSend = async (): Promise<void> => {
     const value = input.trim()
@@ -161,8 +177,9 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
       <aside
         className={cn(
           'flex shrink-0 flex-col overflow-hidden border-r bg-card transition-all duration-200',
-          sidebarOpen ? 'w-64 border-r' : 'w-0 border-r-0'
+          !sidebarOpen && 'border-r-0'
         )}
+        style={{ width: sidebarOpen ? sidebarWidth : 0 }}
       >
         <div className="p-3">
           <Button className="w-full" onClick={() => newSession()}>
@@ -209,6 +226,16 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
         </div>
       </aside>
 
+      {sidebarOpen && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          title="拖动调整会话列表宽度"
+          onMouseDown={beginResize('sidebar')}
+          className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-primary/20"
+        />
+      )}
+
       {/* 中间：对话框与生成进度 */}
       <section className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-12 shrink-0 items-center gap-2 border-b bg-card px-4">
@@ -231,9 +258,9 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
               已掌握
             </Badge>
           )}
-          {(audioPlaying || playbackRate !== 1 || canResumeCourse) && (
+          {(audioPlaying || playbackRate !== 1 || canResumeCourse || autoPlayCountdown !== null) && (
             <div className="ml-auto flex shrink-0 items-center gap-2">
-              {canResumeCourse && (
+              {canResumeCourse && autoPlayCountdown === null && (
                 <Button size="sm" onClick={resumeCourse}>
                   继续上课
                 </Button>
@@ -255,6 +282,18 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
             </div>
           )}
         </div>
+
+        {autoPlayCountdown !== null && (
+          <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            <span className="flex-1">{autoPlayCountdown} 秒后开始播放讲解</span>
+            <Button size="sm" onClick={startPlaybackNow}>
+              立即播放
+            </Button>
+            <Button size="sm" variant="outline" onClick={cancelAutoPlay}>
+              暂不播放
+            </Button>
+          </div>
+        )}
 
         {error && (
           <div
@@ -417,9 +456,21 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
         </div>
       </section>
 
-      {/* 右侧：产物预览面板（可关闭） */}
+      {/* 右侧：产物预览面板（可关闭、可拖动调宽） */}
       {artifactOpen && (
-        <section className="flex w-[46%] min-w-[380px] max-w-[640px] shrink-0 flex-col border-l bg-muted/20">
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          title="拖动调整产物面板宽度"
+          onMouseDown={beginResize('artifact')}
+          className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-primary/20"
+        />
+      )}
+      {artifactOpen && (
+        <section
+          className="flex min-w-0 shrink-0 flex-col border-l bg-muted/20"
+          style={{ width: artifactWidth }}
+        >
           <div className="flex h-12 shrink-0 items-center justify-between border-b bg-card px-4">
             <span className="truncate text-sm font-medium">{chapterInput}</span>
             <Button

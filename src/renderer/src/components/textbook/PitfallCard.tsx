@@ -32,11 +32,16 @@ export default function PitfallCard({
       onReplay={onReplay}
       onPace={onPace}
     >
-      <Section section="pitfall" activeSection={activeSection}>
+      <Section section="pitfall" activeSection={activeSection} cardActive={active}>
         <span className="font-semibold">易错点：</span>
         <PlainMath text={block.content.pitfall_name} />
       </Section>
-      <Section section="trap" activeSection={activeSection} className="rounded-lg bg-muted p-3">
+      <Section
+        section="trap"
+        activeSection={activeSection}
+        cardActive={active}
+        className="rounded-lg bg-muted p-3"
+      >
         <p className="mb-1 font-semibold">陷阱例题</p>
         <PlainMath text={block.content.trap_question} />
         <p className="mt-2">
@@ -44,7 +49,12 @@ export default function PitfallCard({
           <PlainMath text={block.content.answer} />
         </p>
       </Section>
-      <Section section="attention" activeSection={activeSection} className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+      <Section
+        section="attention"
+        activeSection={activeSection}
+        cardActive={active}
+        className="rounded-lg border border-amber-200 bg-amber-50 p-3"
+      >
         <span className="font-semibold">注意：</span>
         <PlainMath text={block.content.attention} />
       </Section>

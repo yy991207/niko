@@ -11,6 +11,8 @@ export type VoiceSegment = z.infer<typeof VoiceSegmentSchema>
 // 产物级逐字稿：开场、卡片讲解、衔接语、收束语按播放顺序串成一份
 export const NarrationSegmentSchema = VoiceSegmentSchema.extend({
   block_id: z.string().nullable().default(null),
+  // 朗读文本：在正文前补上卡片标题与区块标签，页面显示仍用 text
+  speech: z.string().optional(),
 })
 export const NarrationSchema = z.array(NarrationSegmentSchema)
 export type NarrationSegment = z.infer<typeof NarrationSegmentSchema>

@@ -28,8 +28,9 @@ import {
   buildVariantQuizMessages,
 } from '../teaching/prompt'
 import { getPlainApiKey, getSettingsDTO } from './settings'
+import { buildSpeechText, isNarrationSection } from './speechScript'
 import { synthesizeSpeech } from './speech'
-import { readPrebuiltAudio } from './audioPrebuild'
+import { cachePrebuiltAudio, readPrebuiltAudio } from './audioPrebuild'
 import { createRuntime, getRuntime, type SessionRuntime } from './lessonState'
 import { logger } from '../logger'
 import { textToSpeech } from '@shared/utils/text'
@@ -152,11 +153,11 @@ function parseNarration(json: string) {
 }
 
 // 重听整张卡片：优先读取产物预生成的音频，播放时逐段高亮
-function sendBlockAudio(
+async function sendBlockAudio(
   sender: WebContents,
   runtime: SessionRuntime,
   block: LessonBlock | InteractiveQuizBlock
-): void {
+): Promise<void> {
   if (!runtime.artifactId) return
   const row = getDb().select().from(artifacts).where(eq(artifacts.id, runtime.artifactId)).get()
   const narration = parseNarration(row?.narrationJson ?? '[]')
@@ -164,13 +165,37 @@ function sendBlockAudio(
     .map((segment, index) => ({ segment, index }))
     .filter(({ segment }) => segment.block_id === block.block_id)
   if (indexes.length === 0) return
+  const blockSegments = indexes.map(({ segment }) => segment)
+  const firstContent = blockSegments.find((segment) => !isNarrationSection(segment.section))
+  const settings = await getSettingsDTO()
   for (const { segment, index } of indexes) {
-    const audio = readPrebuiltAudio(runtime.artifactId, index)
-    if (audio && !sender.isDestroyed()) {
+    let audio = readPrebuiltAudio(runtime.artifactId, index)
+    if (!audio) {
+      // 旧缓存缺少标题与区块标签，按新讲稿即时合成并写回缓存
+      try {
+        const speech =
+          segment.speech ??
+          buildSpeechText(block, segment.section, segment.text, segment === firstContent)
+        audio = await synthesizeSpeech(
+          speech,
+          settings.ttsVoice,
+          settings.speechRate,
+          block.block_id,
+          segment.section,
+          'temp'
+        )
+        cachePrebuiltAudio(runtime.artifactId, index, audio)
+      } catch (err) {
+        logger.error('Speech', '卡片重听语音合成失败', err)
+        continue
+      }
+    }
+    if (!sender.isDestroyed()) {
       sender.send(IpcEvent.lessonAudioReady, {
         ...audio,
         block_id: block.block_id,
         section: segment.section,
+        source: 'temp',
       })
     }
   }
@@ -468,7 +493,7 @@ async function handleInteractionCore(
 
     case 'BLOCK_REPLAY': {
       if (!block) throw new LessonError('UNKNOWN', '未找到要重听的卡片')
-      sendBlockAudio(sender, runtime, block)
+      await sendBlockAudio(sender, runtime, block)
       return {
         kind: 'REPLAY',
         text: block.title,
@@ -509,16 +534,6 @@ async function handleInteractionCore(
           : '好的，基础概念我尽量精简，直接讲重点和易错点。'
       sendAudio(sender, runtime, text, null)
       return { kind: 'PACE_ACK', text, voice_script: text }
-    }
-
-    case 'IDLE_TIMEOUT': {
-      if (blockId && runtime.idleTriggered.has(blockId)) {
-        return { kind: 'CARE', text: '', voice_script: '' }
-      }
-      if (blockId) runtime.idleTriggered.add(blockId)
-      const text = '是不是被绕晕啦？需要我给你一点小提示吗？'
-      sendAudio(sender, runtime, text, null)
-      return { kind: 'CARE', text, voice_script: text }
     }
 
     case 'USER_INPUT': {

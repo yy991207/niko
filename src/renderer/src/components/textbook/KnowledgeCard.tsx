@@ -34,7 +34,7 @@ export default function KnowledgeCard({
       onReplay={onReplay}
       onPace={onPace}
     >
-      <Section section="definition" activeSection={activeSection}>
+      <Section section="definition" activeSection={activeSection} cardActive={active}>
         <span className="font-semibold">概念定义：</span>
         <PlainMath text={block.content.definition} />
       </Section>
@@ -45,7 +45,7 @@ export default function KnowledgeCard({
           <ol className="list-decimal space-y-1 pl-5">
             {block.content.tips.map((tip, index) => (
               <li key={index}>
-                <Section section={`tip${index}`} activeSection={activeSection}>
+                <Section section={`tip${index}`} activeSection={activeSection} cardActive={active}>
                   <PlainMath text={tip} />
                 </Section>
               </li>

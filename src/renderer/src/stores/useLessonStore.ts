@@ -13,6 +13,9 @@ import { audioQueue } from '../audio/audioQueue'
 import type { NarrationSegment } from '@shared/schemas/lesson.schema'
 import { useSettingsStore } from './useSettingsStore'
 
+// 会写入聊天区的交互回复类型
+const CHAT_KINDS = new Set(['EXPLANATION', 'FEEDBACK_CORRECT', 'FEEDBACK_WRONG'])
+
 export interface QuizAnswerState {
   selected: 'A' | 'B' | 'C' | 'D'
   correct: boolean
@@ -46,15 +49,19 @@ interface LessonState {
   errorBlockId: string | null
   errorRetryText: string | null
   mastered: boolean
-  idleTriggered: Record<string, boolean>
   audioPlaying: boolean
   audioPaused: boolean
   interactionStage: 'text' | 'voice' | null
   playbackRate: number
   canResumeCourse: boolean
+  autoPlayCountdown: number | null
+  // 本次课程是否还没开始自动播放（等首段音频到达后再起倒计时）
+  awaitingAutoPlay: boolean
   toggleAudioPause: () => void
   cyclePlaybackRate: () => void
   resumeCourse: () => void
+  startPlaybackNow: () => void
+  cancelAutoPlay: () => void
   setCanResumeCourse: (ready: boolean) => void
 
   loadSessions: () => Promise<void>
@@ -74,7 +81,6 @@ interface LessonState {
   askSelection: (blockId: string | null, text: string) => Promise<void>
   clickChip: (blockId: string, question: string) => Promise<void>
   adjustPace: (direction: 'SLOWER' | 'FASTER') => Promise<void>
-  triggerIdle: (blockId: string) => Promise<void>
   sendUserInput: (message: string) => Promise<void>
   onBlockReady: (block: LessonBlock) => void
   onAudioReady: (payload: AudioReadyPayload) => void
@@ -96,6 +102,15 @@ function nextMessageId(): string {
   return `m-${++messageSeq}`
 }
 
+// 生成完成后的开播倒计时，给用户留出看内容的时间
+let autoPlayTimer: ReturnType<typeof setInterval> | null = null
+function stopAutoPlayTimer(): void {
+  if (autoPlayTimer) {
+    clearInterval(autoPlayTimer)
+    autoPlayTimer = null
+  }
+}
+
 function artifactMessage(artifactId: string, title: string): ChatMessage {
   return {
     id: nextMessageId(),
@@ -113,6 +128,9 @@ export const useLessonStore = create<LessonState>((set, get) => {
   ): Promise<InteractionResult | null> => {
     const { sessionId, chapterInput } = get()
     if (!sessionId) return null
+    // 用户主动操作时取消开播倒计时
+    stopAutoPlayTimer()
+    set({ autoPlayCountdown: null, awaitingAutoPlay: false })
     audioQueue.interruptForQuestion()
     audioQueue.markUserAudio()
 
@@ -155,7 +173,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
             text: result.text,
             createdAt: Date.now(),
           }
-        } else if (result.text) {
+        } else if (result.text && CHAT_KINDS.has(result.kind)) {
+          // 只有讲解类回复进聊天区；重听/提示/节奏等卡片操作只在右侧生效
           nextMessages.push({
             id: nextMessageId(),
             role: 'assistant',
@@ -203,12 +222,13 @@ export const useLessonStore = create<LessonState>((set, get) => {
     errorBlockId: null,
     errorRetryText: null,
     mastered: false,
-    idleTriggered: {},
     audioPlaying: false,
     audioPaused: false,
     interactionStage: null,
     playbackRate: 1,
     canResumeCourse: false,
+    autoPlayCountdown: null,
+    awaitingAutoPlay: false,
 
     toggleAudioPause: () => {
       audioQueue.togglePause()
@@ -223,8 +243,22 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     resumeCourse: () => {
+      stopAutoPlayTimer()
+      set({ autoPlayCountdown: null })
       audioQueue.resumeCourse()
       set({ canResumeCourse: false })
+    },
+
+    startPlaybackNow: () => {
+      stopAutoPlayTimer()
+      set({ autoPlayCountdown: null })
+      audioQueue.resumeCourse()
+    },
+
+    cancelAutoPlay: () => {
+      // 暂不播放：取消倒计时，保持课程冻结，由“继续上课”按钮手动开始
+      stopAutoPlayTimer()
+      set({ autoPlayCountdown: null })
     },
 
     setCanResumeCourse: (ready) => set({ canResumeCourse: ready }),
@@ -239,7 +273,9 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     loadSession: async (id) => {
+      stopAutoPlayTimer()
       audioQueue.stopAll()
+      set({ autoPlayCountdown: null, awaitingAutoPlay: false })
       try {
         const detail = await window.tutorApi.getSession(id)
         if (!detail) return
@@ -281,7 +317,6 @@ export const useLessonStore = create<LessonState>((set, get) => {
           errorBlockId: null,
           errorRetryText: null,
           mastered: detail.status === 'MASTERED',
-          idleTriggered: {},
           messages,
         })
       } catch (err) {
@@ -302,7 +337,9 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     newSession: () => {
+      stopAutoPlayTimer()
       audioQueue.stopAll()
+      set({ autoPlayCountdown: null, awaitingAutoPlay: false })
       set({
         sessionId: null,
         artifactId: null,
@@ -321,14 +358,16 @@ export const useLessonStore = create<LessonState>((set, get) => {
         errorBlockId: null,
         errorRetryText: null,
         mastered: false,
-        idleTriggered: {},
       })
     },
 
     openArtifact: (id) => set({ openArtifactId: id }),
 
     startLesson: async (chapterInput) => {
+      stopAutoPlayTimer()
       audioQueue.stopAll()
+      // 开课前就置位：首段音频到达时先冻结并起倒计时（主进程整个生成过程才返回）
+      set({ autoPlayCountdown: null, awaitingAutoPlay: true })
       set({
         sessionId: null,
         artifactId: null,
@@ -347,7 +386,6 @@ export const useLessonStore = create<LessonState>((set, get) => {
         errorBlockId: null,
         errorRetryText: null,
         mastered: false,
-        idleTriggered: {},
       })
       try {
         const { sessionId, artifactId } = await window.tutorApi.startLesson(chapterInput)
@@ -454,17 +492,6 @@ export const useLessonStore = create<LessonState>((set, get) => {
       })
     },
 
-    triggerIdle: async (blockId) => {
-      const state = get()
-      if (state.idleTriggered[blockId]) return
-      set({ idleTriggered: { ...state.idleTriggered, [blockId]: true } })
-      await sendEvent({
-        active_block_id: blockId,
-        event_type: 'IDLE_TIMEOUT',
-        payload: { idle_seconds: 30 },
-      })
-    },
-
     sendUserInput: async (message) => {
       const { activeBlockId } = get()
       await sendEvent({
@@ -488,6 +515,26 @@ export const useLessonStore = create<LessonState>((set, get) => {
       const autoPlay = useSettingsStore.getState().settings?.autoPlayAudio ?? true
       const userTriggered = audioQueue.takeUserAudio()
       if (!autoPlay && !userTriggered) return
+      // 首段课程音频到达：先不放，给 3 秒倒计时让用户看清内容再开播
+      if (autoPlay && !userTriggered && payload.source === 'course' && get().awaitingAutoPlay) {
+        set({ awaitingAutoPlay: false, autoPlayCountdown: 3 })
+        audioQueue.freezeCourse()
+        stopAutoPlayTimer()
+        autoPlayTimer = setInterval(() => {
+          const left = get().autoPlayCountdown
+          if (left === null) {
+            stopAutoPlayTimer()
+            return
+          }
+          if (left <= 1) {
+            stopAutoPlayTimer()
+            set({ autoPlayCountdown: null })
+            audioQueue.resumeCourse()
+          } else {
+            set({ autoPlayCountdown: left - 1 })
+          }
+        }, 1000)
+      }
       audioQueue.enqueue(payload)
     },
 
