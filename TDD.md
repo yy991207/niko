@@ -184,7 +184,8 @@ main: startLesson
 
 | 事件 | 处理要点 | 返回 kind | 语音 |
 | :--- | :--- | :--- | :--- |
-| `OPTION_CLICK` | 原始题：首次作答计数；答对加入 `resolvedQuiz`，全对则 `learning_sessions.status='MASTERED'`；答错写 `mistake_records` 并 `generateVariant`。变式题：`retryCount+1`、答对置 `is_resolved=1`（只升不降）且加入原题的 `resolvedQuiz`；答错再生成下一道变式（仍基于原题）。返回 `variant_quiz` 用于切换。`text` 固定为空。**变式上限**：每道原题在 `runtime.variantCounts` 计数，已生成 3 道（`MAX_VARIANT_ROUNDS`）后再答错不再调模型，返回 `variant_limit: true`、`variant_quiz: null` | `FEEDBACK_CORRECT` / `FEEDBACK_WRONG` | 无 |
+| `OPTION_CLICK` | 原始题：首次作答计数；答对加入 `resolvedQuiz`，全对则 `learning_sessions.status='MASTERED'`；答错写 `mistake_records` 并记入 `runtime.quizToMistake`，**不自动生成变式题**。变式题：`retryCount+1`、答对置 `is_resolved=1`（只升不降）且加入原题的 `resolvedQuiz`；答错只记录。`text` 固定为空，`variant_quiz` 固定为 null | `FEEDBACK_CORRECT` / `FEEDBACK_WRONG` | 无 |
+| `VARIANT_REQUEST` | 学生主动请求同类变式题（`active_block_id` 为当前题，可为原题或变式题）：定位原题，按 `runtime.variantCounts`（上限 `MAX_VARIANT_ROUNDS = 3`）判定；达上限返回 `variant_limit: true, variant_quiz: null`；否则 `generateVariant` 并继承错题关联（`variantToMistake` / `variantToQuiz`），返回 `variant_quiz` | `FEEDBACK_WRONG` | 无 |
 | `QUIZ_EXPLAIN` | `buildQuizExplainMessages(chapter, quizJson, selectedKey)` → 解析 `{text}` → `sendReplyAudio` | `EXPLANATION` | 临时 |
 | `HINT_CLICK` | 取题目 `hint`，`sendAudio` 异步合成（不阻塞返回） | `HINT` | 临时 |
 | `BLOCK_REPLAY` | 小测题：`buildQuizReplayMessages`（是否已作答影响口径）→ `sendLiveAudio`；普通卡片：`sendBlockAudio` 逐段推送预生成音频 | `REPLAY` | 临时 |
@@ -233,7 +234,8 @@ store 字段：`quizMode`、`quizQueue: string[]`、`quizIndex`、`quizFinished`
 | 动作 | 规则 |
 | :--- | :--- |
 | `enterQuiz(blockId?)` | 以原始小测卡片（非 `v-` 开头）初始化队列，已存在的队列保留并补齐；设置 `quizMode=true` 并打开本课产物面板 |
-| `submitOption(blockId, key)` | `quizBusy` 或已有答案时直接忽略；**前端先本地判对错并立即显示解析**（`answers[blockId]`），再调 `OPTION_CLICK`；返回 `variant_quiz` 时插入到当前题之后并把 `quizIndex` 切到该变式题；返回 `variant_limit` 时置 `limitReached[blockId]=true`（答题页显示先放一放提示，仅剩「听老师讲讲这道题 / 下一题」）；`quizBusy=false`；`result.resolved` 置 `mastered` |
+| `submitOption(blockId, key)` | `quizBusy` 或已有答案时直接忽略；**前端先本地判对错并立即显示解析**（`answers[blockId]`），再调 `OPTION_CLICK`；不再自动接收变式题，只收尾 `quizBusy=false` 与 `mastered` |
+| `requestVariant(blockId)` | 学生点「来道同类题练练」：`variantBusy=true` 后发 `VARIANT_REQUEST`；返回 `variant_quiz` 时插入当前题之后并把 `quizIndex` 切到变式题；返回 `variant_limit` 时置 `limitReached[blockId]=true`（答题页隐藏该按钮并提示先看解析去错题本）；结束置 `variantBusy=false` |
 | 失败处理 | `catch` 只清 `quizBusy` 并显示错误提示；因答案已写入 `answers`，该题无法再次提交（已知问题） |
 | `nextQuiz` | 末题时置 `quizFinished=true`，否则 `quizIndex+1` |
 | `explainQuiz(blockId)` | 发 `QUIZ_EXPLAIN`，带 `selected_key`（取 `answers`） |
@@ -346,7 +348,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 
 现状：`UserEventSchema = { session_id, chapter, active_block_id: string|null, event_type: 枚举10种, payload: { selected_key?, selected_text?, chip_question?, pace_direction?, user_message? } }`，payload 字段全部可选。
 
-事件枚举：`OPTION_CLICK`、`HINT_CLICK`、`BLOCK_REPLAY`、`CHECKPOINT_RETRY`、`FEYNMAN_EXPLAIN`、`QUIZ_EXPLAIN`、`TEXT_SELECTION_ASK`、`CHIP_QUESTION_CLICK`、`PACE_ADJUST`、`USER_INPUT`。
+事件枚举：`OPTION_CLICK`、`VARIANT_REQUEST`、`HINT_CLICK`、`BLOCK_REPLAY`、`CHECKPOINT_RETRY`、`FEYNMAN_EXPLAIN`、`QUIZ_EXPLAIN`、`TEXT_SELECTION_ASK`、`CHIP_QUESTION_CLICK`、`PACE_ADJUST`、`USER_INPUT`。
 
 问题：每种事件需要的字段不同但全部可选，校验只能靠运行时判空；`QUIZ_EXPLAIN` 依赖 `active_block_id` 定位题目。改进方案见 11.1。
 
@@ -629,10 +631,10 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
   4. 任何 UI 提示条状态都必须能从队列状态推导（`canResumeCourse = courseFrozen && courseQueue.length > 0`）。
 * 改进：把状态转移表补成显式单测用例（见 11.5 测试建议）。
 
-### 11.3 变式题轮次上限与出口 `[已实现]`
-* 主进程 `teaching.ts` 常量 `MAX_VARIANT_ROUNDS = 3`；`runtime.variantCounts`（`Map<原题 block_id, 已生成变式数>`）记录每道原始小测题已生成的变式题数量，原题答错与变式题答错共用计数。
-* 达到上限后再答错：不调模型、不新增变式，返回 `variant_quiz: null, variant_limit: true`（原题首次答错仍先写入 `mistake_records`）。
-* 前端：store `limitReached: Record<blockId, boolean>`；`QuizPage` 在答错且达上限时显示「这道题已经换了几道同类变式题，先放一放，看看解析，回头去错题本再练」，只保留「听老师讲讲这道题 / 下一题」。
+### 11.3 变式题按需生成与轮次上限 `[已实现]`
+* 答错不再自动生成变式题：`OPTION_CLICK` 只做判定、错题入库与记录 `quizToMistake`；答题页展示解析后提供「听老师讲讲这道题 / 来道同类题练练 / 下一题」。
+* 学生点「来道同类题练练」→ 发 `VARIANT_REQUEST`；服务端定位原题并受 `MAX_VARIANT_ROUNDS = 3` 限制（`runtime.variantCounts` 按原题计数，原题与变式题共用），达上限返回 `variant_limit: true`。
+* 前端：`requestVariant(blockId)` 按需请求，生成中显示「正在生成同类变式题…」（store `variantBusy`），返回变式题后插入当前题后并切过去；`limitReached[blockId]` 为真时隐藏按钮并提示先看解析去错题本。
 * 限制：`variantCounts` 仅在内存 runtime 中，重载会话或重启后重新计数（与变式题不恢复一致，见 K10）。
 
 ### 11.4 错题 `is_resolved` 判定 `[已实现]`

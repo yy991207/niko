@@ -7,6 +7,7 @@ export const UserEventSchema = z.object({
   active_block_id: z.string().nullable(),
   event_type: z.enum([
     'OPTION_CLICK', // 点击小测选项
+    'VARIANT_REQUEST', // 学生主动请求生成同类变式题（答错后不默认生成）
     'HINT_CLICK', // 点击求助提示
     'BLOCK_REPLAY', // 点击卡片重听
     'CHECKPOINT_RETRY', // 检查点没听懂，换个说法重讲

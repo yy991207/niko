@@ -44,7 +44,7 @@ th{background:#f9fafb}
 <li><strong>临时语音优先级</strong>：<code>enqueue</code> 时临时语音会抢占被暂停的旧临时语音与课程音频；同一批连续到达的临时语音不互相打断。用户交互统一走 <code>interruptForQuestion</code> 冻结课程。</li>
 <li><strong>答题页与讲义分离</strong>：讲义里 <code>INTERACTIVE_QUIZ</code> 卡片只读且不出现在讲义预览中（<code>ArtifactPreview</code> 在 interactive 模式过滤），作答只在 <code>QuizPage</code>；变式题 <code>block_id</code> 以 <code>v-</code> 开头，只进答题队列，不进讲义。</li>
 <li><strong>答疑所见即所听</strong>：答疑与实时讲解统一用 <code>{text, voice_script:""}</code>，语音由 <code>textToSpeech(reply.text)</code> 生成，页面文字与朗读内容一致；课程讲稿则用 <code>narration[].speech</code>（补标题与区块标签）。</li>
-<li><strong>变式题上限</strong>：主进程 <code>teaching.ts</code> 的 <code>MAX_VARIANT_ROUNDS = 3</code>，计数在 <code>runtime.variantCounts</code>（按原题 <code>block_id</code>）；达上限返回 <code>variant_limit: true</code>，前端 store <code>limitReached</code> 控制答题页提示与出口。</li>
+<li><strong>变式题按需生成与上限</strong>：<code>OPTION_CLICK</code> 答错只入库、不生成变式题；学生点「来道同类题练练」发 <code>VARIANT_REQUEST</code> 才生成（store <code>requestVariant</code> / <code>variantBusy</code>）。主进程 <code>teaching.ts</code> 的 <code>MAX_VARIANT_ROUNDS = 3</code>，计数在 <code>runtime.variantCounts</code>（按原题 <code>block_id</code>）；达上限返回 <code>variant_limit: true</code>，前端 store <code>limitReached</code> 隐藏按钮并提示。</li>
 <li><strong>节奏偏好</strong>：<code>runtime.pace</code> 只影响后续临时讲解 Prompt（<code>prompt.ts</code> 的 <code>paceRule</code> 注入检查点重讲/讲题/小测重听），不回溯已预生成的课程讲稿。</li>
 <li><strong>跟随滚动</strong>：默认关闭，开关存 localStorage <code>study.followPlayback</code>；靠 <code>[data-block-id] [data-section]</code> 与 <code>[data-narration-section]</code> 定位元素。</li>
 <li><strong>安全存储</strong>：Electron 45 使用 <code>safeStorage</code> 的异步接口（<code>isAsyncEncryptionAvailable</code> / <code>encryptStringAsync</code> / <code>decryptStringAsync</code>）；明文 Key 只在主进程使用，不传渲染进程。</li>

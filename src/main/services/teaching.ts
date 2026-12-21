@@ -468,28 +468,8 @@ async function handleInteractionCore(
           updateSessionStatus(event.session_id, mastered)
           return { kind: 'FEEDBACK_CORRECT', text: '', voice_script: '', resolved: mastered }
         }
-        const original = originalQuizId ? runtime.blocks.get(originalQuizId) : undefined
-        const originalQuiz =
-          original && original.type === 'INTERACTIVE_QUIZ' ? (original as InteractiveQuizBlock) : quiz
-        // 变式题轮次上限：达到后不再生成新变式，由答题页引导看解析去错题本巩固
-        const usedRounds = runtime.variantCounts.get(originalQuiz.block_id) ?? 0
-        if (usedRounds >= MAX_VARIANT_ROUNDS) {
-          return {
-            kind: 'FEEDBACK_WRONG',
-            text: '',
-            voice_script: '',
-            variant_quiz: null,
-            variant_limit: true,
-          }
-        }
-        const nextVariant = await generateVariant(runtime, originalQuiz, signal)
-        runtime.variantCounts.set(originalQuiz.block_id, usedRounds + 1)
-        runtime.variantToMistake.set(
-          nextVariant.block_id,
-          runtime.variantToMistake.get(quiz.block_id) ?? ''
-        )
-        if (originalQuizId) runtime.variantToQuiz.set(nextVariant.block_id, originalQuizId)
-        return { kind: 'FEEDBACK_WRONG', text: '', voice_script: '', variant_quiz: nextVariant }
+        // 答错不再自动出题，只记录错题重练次数；变式题由学生主动请求（VARIANT_REQUEST）
+        return { kind: 'FEEDBACK_WRONG', text: '', voice_script: '', variant_quiz: null }
       }
 
       if (runtime.answered.has(quiz.block_id)) {
@@ -506,7 +486,7 @@ async function handleInteractionCore(
         return { kind: 'FEEDBACK_CORRECT', text: '', voice_script: '', resolved: mastered }
       }
 
-      // 答错：错题入库 + 生成一道同类变式题；文本解析由答题页直接展示，不自动语音讲解
+      // 答错：只写入错题本；不自动生成变式题，由答题页学生点按钮后再请求
       const mistakeId = randomUUID()
       getDb()
         .insert(mistakeRecords)
@@ -521,8 +501,26 @@ async function handleInteractionCore(
           createdAt: Date.now(),
         })
         .run()
-      // 变式题轮次上限：达到后只保留错题记录，不再生成新变式题
-      const usedRounds = runtime.variantCounts.get(quiz.block_id) ?? 0
+      runtime.quizToMistake.set(quiz.block_id, mistakeId)
+      return { kind: 'FEEDBACK_WRONG', text: '', voice_script: '', variant_quiz: null }
+    }
+
+    case 'VARIANT_REQUEST': {
+      // 学生主动要求生成同类变式题：按原题计数并受轮次上限限制
+      if (!block || block.type !== 'INTERACTIVE_QUIZ') {
+        throw new LessonError('UNKNOWN', '未找到要生成同类题的题目')
+      }
+      const quiz = block as InteractiveQuizBlock
+      const isVariant = runtime.variants.has(quiz.block_id)
+      const originalQuizId = isVariant
+        ? (runtime.variantToQuiz.get(quiz.block_id) ?? quiz.block_id)
+        : quiz.block_id
+      const original = runtime.blocks.get(originalQuizId)
+      const originalQuiz =
+        original && original.type === 'INTERACTIVE_QUIZ'
+          ? (original as InteractiveQuizBlock)
+          : quiz
+      const usedRounds = runtime.variantCounts.get(originalQuiz.block_id) ?? 0
       if (usedRounds >= MAX_VARIANT_ROUNDS) {
         return {
           kind: 'FEEDBACK_WRONG',
@@ -532,10 +530,13 @@ async function handleInteractionCore(
           variant_limit: true,
         }
       }
-      const variant = await generateVariant(runtime, quiz, signal)
-      runtime.variantCounts.set(quiz.block_id, usedRounds + 1)
-      runtime.variantToMistake.set(variant.block_id, mistakeId)
-      runtime.variantToQuiz.set(variant.block_id, quiz.block_id)
+      const variant = await generateVariant(runtime, originalQuiz, signal)
+      runtime.variantCounts.set(originalQuiz.block_id, usedRounds + 1)
+      const mistakeId = isVariant
+        ? runtime.variantToMistake.get(quiz.block_id)
+        : runtime.quizToMistake.get(quiz.block_id)
+      if (mistakeId) runtime.variantToMistake.set(variant.block_id, mistakeId)
+      runtime.variantToQuiz.set(variant.block_id, originalQuiz.block_id)
       return {
         kind: 'FEEDBACK_WRONG',
         text: '',

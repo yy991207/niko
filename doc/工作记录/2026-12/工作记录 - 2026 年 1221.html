@@ -127,5 +127,30 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>未用真实大模型跑完整课程生成/答疑/检查点/打断端到端流程（仅做了模拟服务与 WS 握手验证）；页面 UI 同期有并行设计改动，未做界面回归。</li>
 <li>多实例端口冲突场景仅验证日志记录，未验证 <code>AI_TUTOR_WS_PORT</code> 错端口后的页面重连。</li>
 </ul>
+
+<h2>第五轮：答错后改为用户选择才生成同类变式题</h2>
+<h3>改动背景</h3>
+<p>用户反馈答题页答错后默认出现「正在生成同类变式题…」并自动出题不合理，改为由学生自己选择是否生成变式题。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>共享契约 <code>shared/schemas/event.schema.ts</code>：新增交互事件 <code>VARIANT_REQUEST</code>（学生主动请求生成同类变式题）。</li>
+<li>主进程 <code>lessonState.ts</code>：运行时新增 <code>quizToMistake</code>（原题答错对应的错题记录）；<code>teaching.ts</code>：<code>OPTION_CLICK</code> 答错不再调用 <code>generateVariant</code>，只入库/记录重练次数并返回 <code>variant_quiz: null</code>；新增 <code>VARIANT_REQUEST</code> 分支，定位原题、校验轮次上限（3 道）后生成变式题并继承错题关联。</li>
+<li>渲染进程：<code>useLessonStore</code> 新增 <code>variantBusy</code> 与 <code>requestVariant(blockId)</code>，<code>submitOption</code> 去掉自动插入变式题逻辑；<code>QuizPage</code> 答错且未达上限时在「听老师讲讲这道题」旁新增「来道同类题练练」按钮，生成中显示「正在生成同类变式题…」，达上限隐藏按钮并保留先放一放提示。</li>
+<li>文档：PRD 5.4/5.5/7 与 TDD 3.3/3.5/4.3/11.3、开发手册《关键机制速查》同步按需生成与 VARIANT_REQUEST。</li>
+</ul>
+<h3>异常处理</h3>
+<p>生成中重复点击由 <code>variantBusy</code> 拦截；达上限返回 <code>variant_limit</code>，前端隐藏入口；生成失败结束 loading 并走失败提示。</p>
+<h3>涉及模块</h3>
+<p>shared/schemas/event.schema.ts、src/main/services（lessonState、teaching）、src/renderer/src/stores/useLessonStore.ts、src/renderer/src/components/textbook/QuizPage.tsx、PRD.md、TDD.md、doc/开发手册/关键机制速查.html。</p>
+<h3>影响范围</h3>
+<p>答题页答错后的流程与按钮；变式题生成时机；错题本入库不变。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未启动界面实测「来道同类题练练」点击后的生成与切换、连续 3 道后的上限提示。</li>
+</ul>
 </body>
 </html>

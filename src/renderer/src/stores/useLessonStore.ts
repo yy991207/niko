@@ -82,6 +82,8 @@ interface LessonState {
   quizIndex: number
   quizFinished: boolean
   quizBusy: boolean
+  // 学生点按钮后正在生成同类变式题（按需生成，不默认生成）
+  variantBusy: boolean
   toggleAudioPause: () => void
   cyclePlaybackRate: () => void
   resumeCourse: () => void
@@ -105,6 +107,7 @@ interface LessonState {
   clearError: () => void
   retryError: () => Promise<void>
   submitOption: (blockId: string, key: 'A' | 'B' | 'C' | 'D') => Promise<void>
+  requestVariant: (blockId: string) => Promise<void>
   enterQuiz: (blockId?: string) => void
   exitQuiz: () => void
   nextQuiz: () => void
@@ -322,6 +325,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
     quizIndex: 0,
     quizFinished: false,
     quizBusy: false,
+    variantBusy: false,
 
     toggleAudioPause: () => {
       audioQueue.togglePause()
@@ -541,6 +545,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         quizIndex: 0,
         quizFinished: false,
         quizBusy: false,
+        variantBusy: false,
       })
       try {
         const detail = await window.tutorApi.getSession(id)
@@ -618,6 +623,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         quizIndex: 0,
         quizFinished: false,
         quizBusy: false,
+        variantBusy: false,
       })
       set({
         sessionId: null,
@@ -659,6 +665,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         quizIndex: 0,
         quizFinished: false,
         quizBusy: false,
+        variantBusy: false,
       })
       set({
         sessionId: null,
@@ -753,9 +760,35 @@ export const useLessonStore = create<LessonState>((set, get) => {
           },
           state.sessionId
         )
+        // 答错不再自动生成变式题，由学生点「来道同类题练练」主动请求
+        set({ quizBusy: false, mastered: result.resolved ? true : state.mastered })
+      } catch (err) {
+        set({ quizBusy: false, error: extractErrorMessage(err) })
+      }
+    },
+
+    requestVariant: async (blockId) => {
+      const state = get()
+      if (!state.sessionId || state.variantBusy) return
+      stopAutoPlayTimer()
+      set({ autoPlayCountdown: null, awaitingAutoPlay: false, variantBusy: true })
+      audioQueue.interruptForQuestion()
+      audioQueue.markUserAudio()
+      try {
+        const result = await agentSocket.request<InteractionResult>(
+          AgentClientMessage.interaction,
+          {
+            session_id: state.sessionId,
+            chapter: state.chapterInput,
+            active_block_id: blockId,
+            event_type: 'VARIANT_REQUEST',
+            payload: {},
+          },
+          state.sessionId
+        )
         const variant = result.variant_quiz ?? null
         if (variant) {
-          // 答错自动接着出变式题：插入到当前题后面，并直接切到变式题
+          // 新变式题插到当前题后面并切过去
           set((s) => {
             const queue = [...s.quizQueue]
             const at = queue.indexOf(blockId)
@@ -767,22 +800,20 @@ export const useLessonStore = create<LessonState>((set, get) => {
               variants: { ...s.variants, [variant.block_id]: variant },
               quizQueue: queue,
               quizIndex: nextIndex >= 0 ? nextIndex : s.quizIndex,
-              quizBusy: false,
-              mastered: result.resolved ? true : s.mastered,
+              variantBusy: false,
             }
           })
         } else if (result.variant_limit) {
-          // 达到变式题上限：标记本题，答题页不再等待新变式题，引导看解析去错题本
           set((s) => ({
-            quizBusy: false,
+            variantBusy: false,
             limitReached: { ...s.limitReached, [blockId]: true },
-            mastered: result.resolved ? true : s.mastered,
           }))
         } else {
-          set({ quizBusy: false, mastered: result.resolved ? true : state.mastered })
+          set({ variantBusy: false })
         }
       } catch (err) {
-        set({ quizBusy: false, error: extractErrorMessage(err) })
+        set({ variantBusy: false })
+        failInteraction(err)
       }
     },
 

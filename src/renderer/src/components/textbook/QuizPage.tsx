@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import { ArrowLeft, CheckCircle2, Lightbulb, Volume2, XCircle } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, Lightbulb, RefreshCw, Volume2, XCircle } from 'lucide-react'
 import type { InteractiveQuizBlock } from '@shared/schemas/lesson.schema'
 import { useLessonStore } from '../../stores/useLessonStore'
 import { Button } from '../ui/button'
@@ -22,8 +22,10 @@ export default function QuizPage(): ReactElement {
   const quizIndex = useLessonStore((s) => s.quizIndex)
   const quizFinished = useLessonStore((s) => s.quizFinished)
   const quizBusy = useLessonStore((s) => s.quizBusy)
+  const variantBusy = useLessonStore((s) => s.variantBusy)
   const exitQuiz = useLessonStore((s) => s.exitQuiz)
   const submitOption = useLessonStore((s) => s.submitOption)
+  const requestVariant = useLessonStore((s) => s.requestVariant)
   const nextQuiz = useLessonStore((s) => s.nextQuiz)
   const explainQuiz = useLessonStore((s) => s.explainQuiz)
   const explainAllQuiz = useLessonStore((s) => s.explainAllQuiz)
@@ -54,13 +56,13 @@ export default function QuizPage(): ReactElement {
               if (!quiz) return null
               const answer = answers[id]
               return (
-                <div key={id} className="rounded-lg border bg-card p-3">
+                <div key={id} className="rounded-xl border border-border/80 bg-card p-3.5 personal:rounded-lg">
                   <div className="flex items-center gap-2 text-xs text-muted-foreground">
                     <span>第 {i + 1} 题</span>
                     <span>{quiz.title}</span>
                     {answer &&
                       (answer.correct ? (
-                        <span className="flex items-center gap-1 text-emerald-600">
+                        <span className="flex items-center gap-1 text-success">
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           答对
                         </span>
@@ -123,12 +125,12 @@ export default function QuizPage(): ReactElement {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b bg-card px-4 py-2">
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border/70 bg-card px-4 py-2">
         <Button variant="ghost" size="sm" onClick={exitQuiz}>
           <ArrowLeft className="h-4 w-4" />
           返回讲义
         </Button>
-        <span className="text-sm font-medium">
+        <span className="text-[13px] font-medium tabular-nums">
           第 {quizIndex + 1} / {quizQueue.length} 题
         </span>
       </div>
@@ -137,7 +139,7 @@ export default function QuizPage(): ReactElement {
         <div className="flex flex-wrap items-center gap-2">
           <span
             className={cn(
-              'rounded px-2 py-0.5 text-xs font-medium',
+              'rounded-full px-2 py-0.5 text-[11px] font-medium personal:rounded-md',
               isVariant ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
             )}
           >
@@ -146,7 +148,7 @@ export default function QuizPage(): ReactElement {
           <span className="text-xs text-muted-foreground">{DIFFICULTY_LABEL[quiz.difficulty]}</span>
         </div>
 
-        <div className="rounded-lg bg-card text-sm leading-relaxed">
+        <div className="rounded-xl border border-border/80 bg-card p-4 text-sm leading-7 personal:rounded-lg">
           <PlainMath text={quiz.content.question} />
         </div>
 
@@ -163,10 +165,10 @@ export default function QuizPage(): ReactElement {
                 disabled={answered || quizBusy}
                 onClick={() => void submitOption(currentId, option.key)}
                 className={cn(
-                  'flex w-full items-start gap-2 rounded-lg border bg-card px-3 py-2 text-left text-sm transition-colors',
-                  !answered && 'hover:border-primary hover:bg-primary/5',
-                  showCorrect && 'border-emerald-500 bg-emerald-50',
-                  showWrong && 'border-destructive bg-red-50',
+                  'flex w-full items-start gap-2 rounded-xl border border-border/80 bg-card px-3.5 py-2.5 text-left text-sm transition-colors personal:rounded-lg',
+                  !answered && 'hover:border-primary/40 hover:bg-primary/[0.04]',
+                  showCorrect && 'border-success/50 bg-success/[0.08]',
+                  showWrong && 'border-destructive/50 bg-destructive/[0.06]',
                   answered && !showCorrect && !showWrong && 'opacity-60'
                 )}
               >
@@ -188,30 +190,30 @@ export default function QuizPage(): ReactElement {
           <div className="space-y-2">
             <div
               className={cn(
-                'rounded-lg p-3 text-sm',
-                answer?.correct ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'
+                'rounded-xl border p-3.5 text-[13px] leading-relaxed personal:rounded-lg',
+                answer?.correct ? 'border-success/25 bg-success/[0.07] text-success' : 'border-destructive/25 bg-destructive/[0.06] text-destructive'
               )}
             >
               {answer?.correct
                 ? `回答正确：${correctKey}`
                 : `回答错误：你选了 ${answer?.selected}，正确答案是 ${correctKey}`}
             </div>
-            <div className="rounded-lg bg-muted p-3">
+            <div className="rounded-xl bg-muted/60 p-3.5 ring-1 ring-inset ring-border/50 personal:rounded-lg">
               <p className="mb-1 font-semibold">解析</p>
               <PlainMath text={quiz.content.analysis} />
             </div>
-            <div className="rounded-lg bg-muted p-3">
+            <div className="rounded-xl bg-muted/60 p-3.5 ring-1 ring-inset ring-border/50 personal:rounded-lg">
               <span className="font-semibold">注意：</span>
               <PlainMath text={quiz.content.attention} />
             </div>
 
             {!answer?.correct && limitReached[currentId] && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+              <div className="rounded-xl border border-warning/30 bg-warning/[0.08] p-3.5 text-[13px] leading-relaxed personal:rounded-lg">
                 这道题已经换了几道同类变式题，先放一放，看看解析，回头去错题本再练。
               </div>
             )}
 
-            {quizBusy ? (
+            {variantBusy ? (
               <div className="text-sm text-muted-foreground">正在生成同类变式题…</div>
             ) : (
               <div className="flex flex-wrap gap-2">
@@ -223,6 +225,16 @@ export default function QuizPage(): ReactElement {
                   <Volume2 className="h-3.5 w-3.5" />
                   听老师讲讲这道题
                 </Button>
+                {!answer?.correct && !limitReached[currentId] && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void requestVariant(currentId)}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    来道同类题练练
+                  </Button>
+                )}
                 <Button size="sm" onClick={nextQuiz}>
                   下一题
                 </Button>
