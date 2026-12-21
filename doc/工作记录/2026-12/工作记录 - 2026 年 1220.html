@@ -156,5 +156,27 @@ h1{font-size:20px}h2{font-size:16px;margin-top:20px}li{margin:4px 0}code{backgro
 <ul>
 <li>“全部听一遍”连续播放的实际听感与变式题较多时结果页的排版需人工确认。</li>
 </ul>
+
+<h2>第十九轮：讲义里的答题入口统一</h2>
+<h3>改动背景</h3>
+<p>用户要求把同步小测改为统一答题入口，不再每道题单独放展示入口。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>新增 QuizEntryCard：讲义里只保留一个“同步小测 · 共 N 题”入口卡片，按钮“开始答题/继续答题”，点击进入右侧答题页。</li>
+<li>ArtifactPreview 在学习页（interactive）隐藏各道小测卡片和变式题卡片，仅在讲义末尾渲染统一入口；产物页只读视图保持原样展示题目。</li>
+<li>QuizCard 去掉单题“去答题”按钮及相关参数。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>src/renderer/src/components/textbook/QuizEntryCard.tsx（新增）、ArtifactPreview.tsx、QuizCard.tsx、pages/StudyPage.tsx</p>
+<h3>影响范围</h3>
+<p>仅讲义展示与入口；答题页与答题逻辑不变。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code>、<code>npm run build</code> 通过；实测讲义中“去答题”按钮数量为 0，只有 1 个统一“开始答题”入口，点击后右侧切到答题页。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>产物页只读视图与错题本展示需人工确认无异常。</li>
+</ul>
 </body>
 </html>

@@ -5,6 +5,7 @@ import KnowledgeCard from './KnowledgeCard'
 import ExampleCard from './ExampleCard'
 import PitfallCard from './PitfallCard'
 import QuizCard from './QuizCard'
+import QuizEntryCard from './QuizEntryCard'
 
 interface Props {
   blocks: LessonBlock[]
@@ -14,7 +15,6 @@ interface Props {
   interactive?: boolean
   containerRef?: RefObject<HTMLDivElement | null>
   emptyText?: string
-  onEnterQuiz?: (blockId: string) => void
   onReplay?: (blockId: string) => void
   onPace?: (direction: 'SLOWER' | 'FASTER') => void
   onChipClick?: (blockId: string, question: string) => void
@@ -29,7 +29,6 @@ export default function ArtifactPreview({
   interactive = true,
   containerRef,
   emptyText = '暂无内容',
-  onEnterQuiz,
   onReplay,
   onPace,
   onChipClick,
@@ -57,10 +56,15 @@ export default function ArtifactPreview({
     <NarrationLine key={key} text={line.text} active={activeSection === line.section} />
   )
 
+  // 学习页里所有小测题统一在右侧答题页作答：讲义只显示一个统一答题入口
+  const displayBlocks = interactive
+    ? blocks.filter((b) => b.type !== 'INTERACTIVE_QUIZ')
+    : blocks
+
   return (
     <div ref={containerRef} className="space-y-4">
       {opening.map((line, i) => renderNarration(line, `opening-${i}`))}
-      {blocks.map((block, blockIndex) => {
+      {displayBlocks.map((block) => {
         const active = activeBlockId === block.block_id
         const readOnly = !interactive
         const card = (() => {
@@ -113,7 +117,6 @@ export default function ArtifactPreview({
                 readOnly={readOnly}
                 onReplay={() => onReplay?.(block.block_id)}
                 onPace={(d) => onPace?.(d)}
-                onEnterQuiz={(id) => onEnterQuiz?.(id)}
               />
             )
         }
@@ -124,13 +127,13 @@ export default function ArtifactPreview({
             {(afterBlock.get(block.block_id) ?? []).map((line, i) =>
               renderNarration(line, `${block.block_id}-narration-${i}`)
             )}
-            {blockIndex === blocks.length - 1 &&
-              narration
-                .filter((n) => n.section === 'closing')
-                .map((line, i) => renderNarration(line, `closing-${i}`))}
           </div>
         )
       })}
+      {interactive && <QuizEntryCard />}
+      {narration
+        .filter((n) => n.section === 'closing')
+        .map((line, i) => renderNarration(line, `closing-${i}`))}
     </div>
   )
 }

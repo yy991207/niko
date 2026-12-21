@@ -84,7 +84,6 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const checkpoint = useLessonStore((s) => s.checkpoint)
   const feynman = useLessonStore((s) => s.feynman)
   const quizMode = useLessonStore((s) => s.quizMode)
-  const enterQuiz = useLessonStore((s) => s.enterQuiz)
   const exitQuiz = useLessonStore((s) => s.exitQuiz)
   const continueAfterCheckpoint = useLessonStore((s) => s.continueAfterCheckpoint)
   const skipFeynman = useLessonStore((s) => s.skipFeynman)
@@ -536,7 +535,6 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                 emptyText={
                   streaming ? '正在生成同步教辅内容，请稍候…' : '该会话暂无教辅内容'
                 }
-                onEnterQuiz={(blockId) => enterQuiz(blockId)}
                 onReplay={(blockId) => void replayBlock(blockId)}
                 onPace={(d) => void adjustPace(d)}
                 onChipClick={(blockId, q) => void clickChip(blockId, q)}

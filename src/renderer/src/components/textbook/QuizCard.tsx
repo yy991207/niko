@@ -1,6 +1,5 @@
 import type { ReactElement } from 'react'
 import type { InteractiveQuizBlock } from '@shared/schemas/lesson.schema'
-import { Button } from '../ui/button'
 import PlainMath from './PlainMath'
 import TextbookCard from './TextbookCard'
 import Section from './Section'
@@ -13,7 +12,6 @@ interface Props {
   activeSection?: string | null
   onReplay: () => void
   onPace: (direction: 'SLOWER' | 'FASTER') => void
-  onEnterQuiz?: (blockId: string) => void
 }
 
 const DIFFICULTY_LABEL: Record<InteractiveQuizBlock['difficulty'], string> = {
@@ -31,7 +29,6 @@ export default function QuizCard({
   activeSection = null,
   onReplay,
   onPace,
-  onEnterQuiz,
 }: Props): ReactElement {
   return (
     <TextbookCard
@@ -68,11 +65,6 @@ export default function QuizCard({
         ))}
       </Section>
 
-      {!readOnly && (
-        <Button size="sm" onClick={() => onEnterQuiz?.(block.block_id)}>
-          去答题
-        </Button>
-      )}
     </TextbookCard>
   )
 }
