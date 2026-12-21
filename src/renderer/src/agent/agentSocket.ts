@@ -1,0 +1,179 @@
+import {
+  AGENT_WS_DEFAULT_PORT,
+  AgentClientMessage,
+  AgentServerEvent,
+} from '@shared/schemas/agent.schema'
+
+// 页面与 Agent 服务之间的 WebSocket 客户端：负责请求/响应、事件订阅与断线重连
+
+type EventListener = (
+  payload: unknown,
+  message: { type: string; session_id?: string | null }
+) => void
+
+interface PendingRequest {
+  resolve: (value: unknown) => void
+  reject: (err: Error) => void
+}
+
+class AgentSocket {
+  private ws: WebSocket | null = null
+  private connecting: Promise<void> | null = null
+  private listeners = new Map<string, Set<EventListener>>()
+  private pending = new Map<string, PendingRequest>()
+  private seq = 0
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  private url = `ws://127.0.0.1:${AGENT_WS_DEFAULT_PORT}`
+
+  configure(url: string): void {
+    if (url) this.url = url
+  }
+
+  private ensureConnected(): Promise<void> {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      return Promise.resolve()
+    }
+    if (this.connecting) return this.connecting
+    this.connecting = new Promise((resolve, reject) => {
+      let settled = false
+      const ws = new WebSocket(this.url)
+      ws.onopen = () => {
+        this.ws = ws
+        this.connecting = null
+        settled = true
+        resolve()
+      }
+      ws.onerror = () => {
+        if (!settled) {
+          settled = true
+          this.connecting = null
+          reject(new Error('无法连接本地教学服务，请重启应用'))
+        }
+      }
+      ws.onclose = () => {
+        if (this.ws === ws) this.ws = null
+        if (!settled) {
+          settled = true
+          this.connecting = null
+          reject(new Error('与本地教学服务的连接已断开'))
+        }
+        for (const [, p] of this.pending) {
+          p.reject(new Error('与本地教学服务的连接已断开'))
+        }
+        this.pending.clear()
+        this.scheduleReconnect()
+      }
+      ws.onmessage = (event) => {
+        if (typeof event.data === 'string') this.handleMessage(event.data)
+      }
+    })
+    return this.connecting
+  }
+
+  // 断线后自动重连（有订阅或请求失败时按 1.5 秒重试，不叠加）
+  private scheduleReconnect(): void {
+    if (this.reconnectTimer || this.listeners.size === 0) return
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null
+      if (this.listeners.size === 0) return
+      this.ensureConnected().catch(() => {
+        this.scheduleReconnect()
+      })
+    }, 1500)
+  }
+
+  private handleMessage(data: string): void {
+    let msg: {
+      type?: string
+      id?: string | null
+      ok?: boolean
+      result?: unknown
+      error?: { code?: string; message?: string }
+      session_id?: string | null
+      payload?: unknown
+    }
+    try {
+      msg = JSON.parse(data)
+    } catch {
+      return
+    }
+    if (msg.type === AgentServerEvent.response && typeof msg.id === 'string') {
+      const pending = this.pending.get(msg.id)
+      if (!pending) return
+      this.pending.delete(msg.id)
+      if (msg.ok) {
+        pending.resolve(msg.result)
+      } else {
+        const err = new Error(msg.error?.message || '操作失败，请重试') as Error & {
+          code?: string
+        }
+        err.code = msg.error?.code
+        pending.reject(err)
+      }
+      return
+    }
+    if (!msg.type) return
+    const set = this.listeners.get(msg.type)
+    if (!set) return
+    for (const cb of set) {
+      cb(msg.payload, { type: msg.type, session_id: msg.session_id ?? null })
+    }
+  }
+
+  // 发起请求并等待服务端 response（带 id 配对）
+  async request<T>(type: string, payload?: unknown, sessionId?: string | null): Promise<T> {
+    await this.ensureConnected()
+    const ws = this.ws
+    if (!ws) throw new Error('与本地教学服务的连接已断开')
+    const id = `r-${++this.seq}`
+    return new Promise<T>((resolve, reject) => {
+      this.pending.set(id, {
+        resolve: (value) => resolve(value as T),
+        reject,
+      })
+      try {
+        ws.send(JSON.stringify({ type, id, session_id: sessionId ?? null, payload }))
+      } catch (err) {
+        this.pending.delete(id)
+        reject(err instanceof Error ? err : new Error('发送失败，请重试'))
+      }
+    })
+  }
+
+  // 单向通知（不等返回）
+  notify(type: string, payload?: unknown, sessionId?: string | null): void {
+    void this.ensureConnected()
+      .then(() => {
+        this.ws?.send(JSON.stringify({ type, session_id: sessionId ?? null, payload }))
+      })
+      .catch(() => {
+        // 连接不可用时忽略，后续用户操作会重连
+      })
+  }
+
+  // 打断当前会话进行中的模型生成（barge-in）
+  interrupt(sessionId?: string | null): void {
+    void this.ensureConnected()
+      .then(() =>
+        this.request(AgentClientMessage.interrupt, {}, sessionId ?? null).catch(() => undefined)
+      )
+      .catch(() => undefined)
+  }
+
+  on(type: string, cb: EventListener): () => void {
+    let set = this.listeners.get(type)
+    if (!set) {
+      set = new Set()
+      this.listeners.set(type, set)
+    }
+    set.add(cb)
+    void this.ensureConnected().catch(() => {
+      this.scheduleReconnect()
+    })
+    return () => {
+      set?.delete(cb)
+    }
+  }
+}
+
+export const agentSocket = new AgentSocket()

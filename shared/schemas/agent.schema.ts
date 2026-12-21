@@ -1,0 +1,100 @@
+import { z } from 'zod'
+
+// Agent 服务与页面之间的 WebSocket 契约：JSON 文本帧控制/事件，二进制帧预留给后续语音输入（电话模式）
+
+export const AGENT_WS_DEFAULT_PORT = 17321
+export const AGENT_WS_PROTOCOL = 1
+
+// 服务端 -> 客户端（事件名与旧 IPC 推送同名，便于前端平滑迁移）
+export const AgentServerEvent = {
+  hello: 'hello',
+  response: 'response',
+  lessonTextDelta: 'lesson:text-delta',
+  lessonBlockReady: 'lesson:block-ready',
+  lessonAudioReady: 'lesson:audio-ready',
+  lessonStreamEnd: 'lesson:stream-end',
+  lessonError: 'lesson:error',
+  interactionStage: 'lesson:interaction-stage',
+  humanRequest: 'human:request',
+  humanCancel: 'human:cancel',
+  humanResult: 'human:result',
+} as const
+
+// 客户端 -> 服务端
+export const AgentClientMessage = {
+  lessonStart: 'lesson:start',
+  interaction: 'teaching:handle-event',
+  humanResponse: 'human:response',
+  checkpoint: 'lesson:checkpoint',
+  interrupt: 'interrupt',
+  ping: 'ping',
+} as const
+
+// 通用消息信封：请求带 id，服务端回 response；事件为单向下行
+export const AgentEnvelopeSchema = z.object({
+  type: z.string().min(1),
+  id: z.string().optional(),
+  session_id: z.string().nullable().optional(),
+  payload: z.unknown().optional(),
+})
+export type AgentEnvelope = z.infer<typeof AgentEnvelopeSchema>
+
+// 服务端统一返回：ok=true 带 result，ok=false 带 error
+export const AgentResponseSchema = z.object({
+  type: z.literal(AgentServerEvent.response),
+  id: z.string().nullable(),
+  ok: z.boolean(),
+  result: z.unknown().optional(),
+  error: z.object({ code: z.string(), message: z.string() }).optional(),
+})
+
+// 大模型原始文本增量（课程生成 scope=lesson，答疑/讲题 scope=interaction）
+export const AgentTextDeltaPayloadSchema = z.object({
+  delta: z.string(),
+  scope: z.enum(['lesson', 'interaction']),
+})
+export type AgentTextDeltaPayload = z.infer<typeof AgentTextDeltaPayloadSchema>
+
+// human-in-loop：Agent 主动向人提问并挂起等待回答
+export const HumanAnswerSchema = z.enum(['CONTINUE', 'RETRY'])
+export type HumanAnswer = z.infer<typeof HumanAnswerSchema>
+
+export const HumanRequestPayloadSchema = z.object({
+  request_id: z.string(),
+  kind: z.literal('checkpoint'),
+  block_id: z.string(),
+  prompt: z.string(),
+  options: z.array(z.object({ key: HumanAnswerSchema, label: z.string() })),
+})
+export type HumanRequestPayload = z.infer<typeof HumanRequestPayloadSchema>
+
+export const HumanResponsePayloadSchema = z.object({
+  request_id: z.string(),
+  answer: HumanAnswerSchema,
+})
+export type HumanResponsePayload = z.infer<typeof HumanResponsePayloadSchema>
+
+export const HumanCancelPayloadSchema = z.object({
+  request_id: z.string(),
+  reason: z.string(),
+})
+
+// human:response 为 RETRY 时，服务端处理完重讲后回推的结果
+export const HumanResultPayloadSchema = z.object({
+  request_id: z.string(),
+  result: z.unknown().optional(),
+  error: z.object({ code: z.string(), message: z.string() }).optional(),
+})
+export type HumanResultPayload = z.infer<typeof HumanResultPayloadSchema>
+
+// 页面通知服务端「课程播放到了检查点」，由服务端下发 human:request
+export const CheckpointNotifyPayloadSchema = z.object({
+  block_id: z.string().min(1),
+})
+
+// 预留：语音输入与电话模式（后续实现）
+// 客户端 -> 服务端：voice:start / voice:chunk（二进制帧）/ voice:end
+export const AgentVoiceMessage = {
+  voiceStart: 'voice:start',
+  voiceEnd: 'voice:end',
+} as const

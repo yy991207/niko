@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { LessonErrorCode } from '@shared/schemas/ipc'
 import { logger } from '../logger'
 
@@ -11,122 +13,238 @@ export class LessonError extends Error {
   }
 }
 
-// 兼容各家 OpenAI 兼容接口：base 带版本号路径则直接拼 /chat/completions，否则补 /v1
-export function resolveChatCompletionsUrl(baseUrl: string): string {
-  const base = baseUrl.trim().replace(/\/+$/, '')
-  if (/\/chat\/completions$/.test(base)) return base
-  if (/\/v\d+[a-z]*$/i.test(base)) return `${base}/chat/completions`
-  return `${base}/v1/chat/completions`
-}
-
-function mapHttpError(status: number, bodyText: string): LessonError {
-  if (status === 401 || status === 403) {
-    return new LessonError('INVALID_API_KEY', 'API Key 无效或没有访问权限，请前往设置检查')
-  }
-  if (status === 402 || status === 429) {
-    return new LessonError('INSUFFICIENT_BALANCE', '账户余额不足或请求被限流，请检查账户状态')
-  }
-  const brief = bodyText.slice(0, 120)
-  return new LessonError('MODEL_ERROR', `模型接口返回错误（${status}）${brief ? '：' + brief : ''}`)
-}
-
 export interface ChatConfig {
   baseUrl: string
   apiKey: string
   model: string
 }
 
-interface ChatMessage {
+export interface ChatMessage {
   role: 'system' | 'user' | 'assistant'
   content: string
 }
 
-// 流式调用 OpenAI 兼容接口，逐段回调正文增量，返回完整正文
+export interface ChatOptions {
+  // 打断信号：中断时取消当前 Pi Agent 运行并抛 INTERRUPTED
+  signal?: AbortSignal
+  timeoutMs?: number
+  // 原始文本增量回调（WS 流式输出用）
+  onDelta?: (delta: string) => void
+}
+
+// 把设置里的接口地址规整为 Pi 需要的 API 基地址：去掉 /chat/completions，缺少版本号时补 /v1
+export function resolveProviderBaseUrl(baseUrl: string): string {
+  let base = baseUrl.trim().replace(/\/+$/, '')
+  if (/\/chat\/completions$/i.test(base)) {
+    base = base.replace(/\/chat\/completions$/i, '')
+  }
+  if (!/\/v\d+[a-z]*$/i.test(base)) {
+    base = `${base}/v1`
+  }
+  return base
+}
+
+// 把 Pi Agent / 上游接口的错误信息映射为统一错误码与中文提示（不记录、不回显密钥）
+function mapModelError(message: string): LessonError {
+  const lower = message.toLowerCase()
+  if (/\b401\b|\b403\b|unauthorized|invalid api key|incorrect api key|authentication/.test(lower)) {
+    return new LessonError('INVALID_API_KEY', 'API Key 无效或没有访问权限，请前往设置检查')
+  }
+  if (/\b402\b|\b429\b|quota|insufficient|balance|rate limit|too many requests/.test(lower)) {
+    return new LessonError('INSUFFICIENT_BALANCE', '账户余额不足或请求被限流，请检查账户状态')
+  }
+  if (/\b404\b|model not found|no such model|not found/.test(lower)) {
+    return new LessonError('MODEL_ERROR', '接口地址或模型名称不正确，请检查设置')
+  }
+  if (/timeout|timed out|etimedout/.test(lower)) {
+    return new LessonError('TIMEOUT', '模型接口请求超时，请检查网络后重试')
+  }
+  if (/enotfound|econnrefused|econnreset|fetch failed|network|socket/.test(lower)) {
+    return new LessonError('NETWORK_ERROR', '网络请求失败，请检查接口地址与网络连接')
+  }
+  const brief = message.slice(0, 120)
+  return new LessonError('MODEL_ERROR', `模型接口返回错误${brief ? '：' + brief : ''}`)
+}
+
+// 单次模型调用的 Pi Agent 会话：内存会话、禁用工具、不加载用户全局配置，用完即销毁
+async function runPiAgent(
+  config: ChatConfig,
+  messages: ChatMessage[],
+  options: ChatOptions
+): Promise<string> {
+  if (!config.baseUrl?.trim() || !config.model?.trim() || !config.apiKey?.trim()) {
+    throw new LessonError('NOT_CONFIGURED', '请先在设置中配置大模型接口地址、API Key 与模型名称')
+  }
+  const pi = await import('@earendil-works/pi-coding-agent')
+  const systemPrompt = messages
+    .filter((m) => m.role === 'system')
+    .map((m) => m.content)
+    .join('\n\n')
+  const promptText = messages
+    .filter((m) => m.role !== 'system')
+    .map((m) => (m.role === 'user' ? m.content : `（此前回复）${m.content}`))
+    .join('\n\n')
+
+  const baseUrl = resolveProviderBaseUrl(config.baseUrl)
+  const runtime = await pi.ModelRuntime.create({
+    modelsPath: null,
+    authPath: join(tmpdir(), 'ai-tutor-pi-agent-auth.json'),
+    allowModelNetwork: false,
+    refreshOnCreate: false,
+  })
+  runtime.registerProvider('ai-tutor', {
+    name: 'AI Tutor',
+    baseUrl,
+    apiKey: config.apiKey,
+    api: 'openai-completions',
+    models: [
+      {
+        id: config.model,
+        name: config.model,
+        reasoning: false,
+        input: ['text'],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 128000,
+        maxTokens: 8192,
+      },
+    ],
+  })
+  const model = runtime.getModel('ai-tutor', config.model)
+  if (!model) {
+    throw new LessonError('MODEL_ERROR', '模型配置无效，请检查模型名称')
+  }
+
+  const cwd = tmpdir()
+  const resourceLoader: import('@earendil-works/pi-coding-agent').ResourceLoader = {
+    getExtensions: () => ({
+      extensions: [],
+      errors: [],
+      runtime: pi.createExtensionRuntime(),
+    }),
+    getSkills: () => ({ skills: [], diagnostics: [] }),
+    getPrompts: () => ({ prompts: [], diagnostics: [] }),
+    getThemes: () => ({ themes: [], diagnostics: [] }),
+    getAgentsFiles: () => ({ agentsFiles: [] }),
+    getSystemPrompt: () => systemPrompt,
+    getSystemPromptSource: () => undefined,
+    getAppendSystemPrompt: () => [],
+    getAppendSystemPromptSources: () => [],
+    extendResources: () => {},
+    reload: async () => {},
+  }
+
+  const { session } = await pi.createAgentSession({
+    cwd,
+    agentDir: join(tmpdir(), 'ai-tutor-pi-agent'),
+    modelRuntime: runtime,
+    model,
+    thinkingLevel: 'off',
+    sessionManager: pi.SessionManager.inMemory(cwd),
+    settingsManager: pi.SettingsManager.inMemory({
+      compaction: { enabled: false },
+      retry: { enabled: false },
+    }),
+    resourceLoader,
+    noTools: 'all',
+  })
+
+  let text = ''
+  let lastAssistantError = ''
+  let abortedByUser = false
+  let timedOut = false
+
+  const timeoutMs = options.timeoutMs ?? 180000
+  const timer = setTimeout(() => {
+    timedOut = true
+    void session.abort()
+  }, timeoutMs)
+  const handleAbort = (): void => {
+    abortedByUser = true
+    void session.abort()
+  }
+  options.signal?.addEventListener('abort', handleAbort, { once: true })
+
+  const unsubscribe = session.subscribe((event) => {
+    if (
+      event.type === 'message_update' &&
+      event.assistantMessageEvent.type === 'text_delta'
+    ) {
+      const delta = event.assistantMessageEvent.delta
+      if (delta) {
+        text += delta
+        options.onDelta?.(delta)
+      }
+    }
+    if (event.type === 'message_end' && event.message.role === 'assistant') {
+      const assistant = event.message as {
+        stopReason?: string
+        errorMessage?: string
+      }
+      if (assistant.stopReason === 'error' && assistant.errorMessage) {
+        lastAssistantError = assistant.errorMessage
+      }
+    }
+  })
+
+  try {
+    await session.prompt(promptText, { expandPromptTemplates: false })
+    if (abortedByUser) {
+      throw new LessonError('INTERRUPTED', '已打断当前回答')
+    }
+    if (timedOut) {
+      throw new LessonError('TIMEOUT', '模型接口请求超时，请检查网络后重试')
+    }
+    const finalText = text.trim() ? text : (session.getLastAssistantText() ?? '')
+    if (lastAssistantError) {
+      // 部分兼容接口不返回 finish_reason 但正文完整，这种情况以正文为准
+      const recoverable =
+        /stream ended without finish_reason/i.test(lastAssistantError) &&
+        finalText.trim().length > 0
+      if (!recoverable) {
+        logger.error('LLM', '模型接口返回错误', lastAssistantError.slice(0, 300))
+        throw mapModelError(lastAssistantError)
+      }
+    }
+    if (!finalText.trim()) {
+      throw new LessonError('MODEL_ERROR', '模型接口未返回内容')
+    }
+    return finalText
+  } catch (err) {
+    if (err instanceof LessonError) throw err
+    if (abortedByUser) throw new LessonError('INTERRUPTED', '已打断当前回答')
+    if (timedOut) throw new LessonError('TIMEOUT', '模型接口请求超时，请检查网络后重试')
+    const raw = err instanceof Error ? err.message : String(err)
+    logger.error('LLM', '模型接口请求异常', raw.slice(0, 300))
+    throw mapModelError(raw)
+  } finally {
+    clearTimeout(timer)
+    options.signal?.removeEventListener('abort', handleAbort)
+    unsubscribe()
+    try {
+      session.dispose()
+    } catch {
+      // 会话已销毁时忽略
+    }
+  }
+}
+
+// 流式调用（通过 Pi Agent 会话逐段回调正文增量），返回完整正文
 export async function streamChat(
   config: ChatConfig,
   messages: ChatMessage[],
-  onDelta: (delta: string) => void
+  onDelta: (delta: string) => void,
+  options: ChatOptions = {}
 ): Promise<string> {
-  const url = resolveChatCompletionsUrl(config.baseUrl)
-  let response: Response
-  try {
-    response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${config.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: config.model,
-        messages,
-        stream: true,
-        temperature: 0.4,
-      }),
-      signal: AbortSignal.timeout(180000),
-    })
-  } catch (err) {
-    logger.error('LLM', '模型接口请求异常', err)
-    if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
-      throw new LessonError('TIMEOUT', '模型接口请求超时，请检查网络后重试')
-    }
-    throw new LessonError('NETWORK_ERROR', '网络请求失败，请检查接口地址与网络连接')
-  }
-
-  if (!response.ok) {
-    const bodyText = await response.text().catch(() => '')
-    logger.error('LLM', `模型接口返回 HTTP ${response.status}`, bodyText.slice(0, 300))
-    throw mapHttpError(response.status, bodyText)
-  }
-  if (!response.body) {
-    throw new LessonError('MODEL_ERROR', '模型接口未返回内容')
-  }
-
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder('utf-8')
-  let buffer = ''
-  let fullText = ''
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      let newlineIndex = buffer.indexOf('\n')
-      while (newlineIndex >= 0) {
-        const line = buffer.slice(0, newlineIndex).trim()
-        buffer = buffer.slice(newlineIndex + 1)
-        newlineIndex = buffer.indexOf('\n')
-        if (!line.startsWith('data:')) continue
-        const data = line.slice(5).trim()
-        if (!data || data === '[DONE]') continue
-        try {
-          const parsed = JSON.parse(data)
-          const delta = parsed?.choices?.[0]?.delta
-          // 推理模型会先输出 reasoning_content，这里只取最终正文
-          const content: string = typeof delta?.content === 'string' ? delta.content : ''
-          if (content) {
-            fullText += content
-            onDelta(content)
-          }
-        } catch {
-          // 忽略无法解析的 SSE 片段
-        }
-      }
-    }
-  } catch (err) {
-    if (err instanceof LessonError) throw err
-    if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
-      throw new LessonError('TIMEOUT', '模型接口响应超时，请检查网络后重试')
-    }
-    throw new LessonError('NETWORK_ERROR', '读取模型返回内容失败，请检查网络连接')
-  }
-
-  return fullText
+  return runPiAgent(config, messages, { ...options, onDelta })
 }
 
-// 非流式文本调用：把流式正文收集后返回
-export async function completeText(config: ChatConfig, messages: ChatMessage[]): Promise<string> {
-  return streamChat(config, messages, () => {})
+// 非流式文本调用：不关心增量，只取完整正文
+export async function completeText(
+  config: ChatConfig,
+  messages: ChatMessage[],
+  options: ChatOptions = {}
+): Promise<string> {
+  return runPiAgent(config, messages, options)
 }
 
 // 从模型输出中提取 JSON（容错处理代码块包裹与前后说明文字）

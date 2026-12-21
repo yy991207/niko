@@ -12,6 +12,12 @@ import type { InteractiveQuizBlock } from '@shared/schemas/lesson.schema'
 import { audioQueue } from '../audio/audioQueue'
 import type { NarrationSegment } from '@shared/schemas/lesson.schema'
 import { useSettingsStore } from './useSettingsStore'
+import { agentSocket } from '../agent/agentSocket'
+import {
+  AgentClientMessage,
+  type HumanRequestPayload,
+  type HumanResultPayload,
+} from '@shared/schemas/agent.schema'
 
 // 会写入聊天区的交互回复类型
 const CHAT_KINDS = new Set([
@@ -64,8 +70,8 @@ interface LessonState {
   playbackRate: number
   canResumeCourse: boolean
   autoPlayCountdown: number | null
-  // 知识点检查点：讲完一张知识卡片后停下来等学生确认
-  checkpoint: { blockId: string } | null
+  // 知识点检查点（human-in-loop）：Agent 发 human:request 后挂起，等学生回答
+  checkpoint: { blockId: string; requestId: string } | null
   // 费曼挑战：学生听懂了，随机邀请他用自己的话复述知识点
   feynman: { blockId: string } | null
   // 本次课程是否还没开始自动播放（等首段音频到达后再起倒计时）
@@ -79,7 +85,7 @@ interface LessonState {
   toggleAudioPause: () => void
   cyclePlaybackRate: () => void
   resumeCourse: () => void
-  continueAfterCheckpoint: () => void
+  continueAfterCheckpoint: () => Promise<void>
   skipFeynman: () => void
   retryCheckpoint: () => Promise<void>
   onSegmentEnd: (payload: AudioReadyPayload) => boolean
@@ -115,6 +121,9 @@ interface LessonState {
   onStreamEnd: () => void
   onLessonError: (payload: LessonErrorPayload) => void
   onInteractionStage: (payload: InteractionStagePayload) => void
+  onHumanRequest: (payload: HumanRequestPayload) => void
+  onHumanCancel: (payload: { request_id: string; reason?: string }) => void
+  onHumanResult: (payload: HumanResultPayload) => void
 }
 
 function extractErrorMessage(err: unknown): string {
@@ -151,14 +160,67 @@ function artifactMessage(artifactId: string, title: string): ChatMessage {
 }
 
 export const useLessonStore = create<LessonState>((set, get) => {
+  // 统一的交互结果写入：替换占位、追加聊天、记录变式题与掌握状态
+  const applyInteractionResult = (result: InteractionResult): void => {
+    set((state) => {
+      const nextVariants = { ...state.variants }
+      const nextMessages = [...state.messages]
+      // 用正式回复替换“我来看看…”占位
+      const placeholderIndex = nextMessages.findIndex((m) => m.text === '我来看看…')
+      if (placeholderIndex >= 0) {
+        nextMessages[placeholderIndex] = {
+          id: nextMessages[placeholderIndex].id,
+          role: 'assistant',
+          kind: 'text',
+          text: result.text,
+          createdAt: Date.now(),
+        }
+      } else if (result.text && CHAT_KINDS.has(result.kind)) {
+        // 只有讲解类回复进聊天区；重听/提示/节奏等卡片操作只在右侧生效
+        nextMessages.push({
+          id: nextMessageId(),
+          role: 'assistant',
+          kind: 'text',
+          text: result.text,
+          createdAt: Date.now(),
+        })
+      }
+      if (result.variant_quiz) {
+        nextVariants[result.variant_quiz.block_id] = result.variant_quiz
+      }
+      return {
+        messages: nextMessages,
+        variants: nextVariants,
+        interactionStage: null,
+        mastered: result.resolved ? true : state.mastered,
+      }
+    })
+    if (result.resolved) {
+      void get().loadSessions()
+    }
+  }
+
+  // 交互失败统一处理：被打断时清占位不报错，其余情况清占位并提示
+  const failInteraction = (err: unknown): void => {
+    const code = (err as { code?: string } | null)?.code
+    set((state) => ({
+      interactionStage: null,
+      messages: state.messages.filter((m) => m.text !== '我来看看…'),
+      ...(code === 'INTERRUPTED'
+        ? {}
+        : { error: extractErrorMessage(err), errorCode: null }),
+    }))
+  }
+
   const sendEvent = async (
     event: Omit<UserEvent, 'session_id' | 'chapter'>
   ): Promise<InteractionResult | null> => {
     const { sessionId, chapterInput } = get()
     if (!sessionId) return null
-    // 用户主动操作时取消开播倒计时
+    // 用户主动操作时取消开播倒计时；若上一轮回答还在生成则先打断（barge-in）
     stopAutoPlayTimer()
     set({ autoPlayCountdown: null, awaitingAutoPlay: false })
+    if (get().interactionStage) agentSocket.interrupt(sessionId)
     audioQueue.interruptForQuestion()
     audioQueue.markUserAudio()
 
@@ -208,55 +270,20 @@ export const useLessonStore = create<LessonState>((set, get) => {
     }
 
     try {
-      const result = await window.tutorApi.sendInteraction({
-        ...event,
-        session_id: sessionId,
-        chapter: chapterInput,
-      })
-      set((state) => {
-        const nextVariants = { ...state.variants }
-        const nextMessages = [...state.messages]
-        // 用正式回复替换“我来看看…”占位
-        const placeholderIndex = nextMessages.findIndex((m) => m.text === '我来看看…')
-        if (placeholderIndex >= 0) {
-          nextMessages[placeholderIndex] = {
-            id: nextMessages[placeholderIndex].id,
-            role: 'assistant',
-            kind: 'text',
-            text: result.text,
-            createdAt: Date.now(),
-          }
-        } else if (result.text && CHAT_KINDS.has(result.kind)) {
-          // 只有讲解类回复进聊天区；重听/提示/节奏等卡片操作只在右侧生效
-          nextMessages.push({
-            id: nextMessageId(),
-            role: 'assistant',
-            kind: 'text',
-            text: result.text,
-            createdAt: Date.now(),
-          })
-        }
-        if (result.variant_quiz) {
-          nextVariants[result.variant_quiz.block_id] = result.variant_quiz
-        }
-        return {
-          messages: nextMessages,
-          variants: nextVariants,
-          interactionStage: null,
-          mastered: result.resolved ? true : state.mastered,
-        }
-      })
+      const result = await agentSocket.request<InteractionResult>(
+        AgentClientMessage.interaction,
+        { ...event, session_id: sessionId, chapter: chapterInput },
+        sessionId
+      )
+      applyInteractionResult(result)
       if (event.event_type === 'FEYNMAN_EXPLAIN') {
         // 费曼讲了，点评语音播完后自动继续上课
         set({ feynman: null })
         audioQueue.releaseCourse()
       }
-      if (result.resolved) {
-        void get().loadSessions()
-      }
       return result
     } catch (err) {
-      set({ error: extractErrorMessage(err), errorCode: null, interactionStage: null })
+      failInteraction(err)
       return null
     }
   }
@@ -327,8 +354,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
       set({ autoPlayCountdown: null })
     },
 
-    continueAfterCheckpoint: () => {
-      const { checkpoint } = get()
+    continueAfterCheckpoint: async () => {
+      const { checkpoint, sessionId } = get()
       if (!checkpoint) return
       // 操作也在聊天区留一条用户发言
       set((state) => ({
@@ -337,6 +364,18 @@ export const useLessonStore = create<LessonState>((set, get) => {
           { id: nextMessageId(), role: 'user', kind: 'text', text: '听懂了，继续', createdAt: Date.now() },
         ],
       }))
+      // human-in-loop：先回复 Agent 的提问，让其结束挂起等待
+      if (sessionId) {
+        try {
+          await agentSocket.request(
+            AgentClientMessage.humanResponse,
+            { request_id: checkpoint.requestId, answer: 'CONTINUE' },
+            sessionId
+          )
+        } catch {
+          // 提问已失效时仍允许继续课程
+        }
+      }
       // 费曼学习法：随机约三分之一概率，邀请学生用自己的话复述这个知识点
       if (Math.random() < 0.35) {
         set({ checkpoint: null, feynman: { blockId: checkpoint.blockId } })
@@ -381,13 +420,43 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     retryCheckpoint: async () => {
-      const { checkpoint } = get()
-      if (!checkpoint) return
-      await sendEvent({
-        active_block_id: checkpoint.blockId,
-        event_type: 'CHECKPOINT_RETRY',
-        payload: {},
-      })
+      const { checkpoint, sessionId } = get()
+      if (!checkpoint || !sessionId) return
+      stopAutoPlayTimer()
+      set({ autoPlayCountdown: null, awaitingAutoPlay: false })
+      if (get().interactionStage) agentSocket.interrupt(sessionId)
+      audioQueue.interruptForQuestion()
+      audioQueue.markUserAudio()
+      set((state) => ({
+        interactionStage: 'text',
+        messages: [
+          ...state.messages,
+          {
+            id: nextMessageId(),
+            role: 'user',
+            kind: 'text',
+            text: '这部分没听懂，换个说法再讲讲',
+            createdAt: Date.now(),
+          },
+          {
+            id: nextMessageId(),
+            role: 'assistant',
+            kind: 'text',
+            text: '我来看看…',
+            createdAt: Date.now(),
+          },
+        ],
+      }))
+      try {
+        // human-in-loop：回答「没听懂」，由服务端复用 CHECKPOINT_RETRY 流程并通过 human:result 回推结果
+        await agentSocket.request(
+          AgentClientMessage.humanResponse,
+          { request_id: checkpoint.requestId, answer: 'RETRY' },
+          sessionId
+        )
+      } catch (err) {
+        failInteraction(err)
+      }
     },
 
     onSegmentEnd: (payload) => {
@@ -399,26 +468,51 @@ export const useLessonStore = create<LessonState>((set, get) => {
       }
       // 检查点标记由主进程按讲稿结构打在每个讲稿卡片最后一段上，前端不自己算
       if (payload.checkpoint !== true) return false
-      const { checkpoint, feynman } = get()
+      const { checkpoint, feynman, sessionId } = get()
       if (checkpoint || feynman) return false
       const blockId = payload.block_id
-      if (!blockId) return false
-      set({ checkpoint: { blockId } })
-      // 语音询问是否听懂，交还提问权（关闭自动朗读时不主动开口）
+      if (!blockId || !sessionId) return false
+      // 通知 Agent 服务，由它下发 human:request 并挂起等待（human-in-loop）
+      agentSocket.notify(AgentClientMessage.checkpoint, { block_id: blockId }, sessionId)
+      return true
+    },
+
+    // 收到 Agent 的 human:request：展示检查点横幅并语音询问
+    onHumanRequest: (payload) => {
+      if (payload.kind !== 'checkpoint') return
+      const { checkpoint, feynman } = get()
+      if (checkpoint || feynman) return
+      set({ checkpoint: { blockId: payload.block_id, requestId: payload.request_id } })
       const autoPlay = useSettingsStore.getState().settings?.autoPlayAudio ?? true
       if (autoPlay) {
         // 合成好后再确认仍停在这个检查点才播放，避免过期提示音打断续播
         void window.tutorApi
-          .speak('这部分听懂了吗？有哪里没懂，可以直接打字问我。', blockId, null)
+          .speak(payload.prompt, payload.block_id, null)
           .then((audio) => {
-            if (get().checkpoint?.blockId !== blockId || get().feynman) return
+            if (get().checkpoint?.requestId !== payload.request_id || get().feynman) return
             if (audio) audioQueue.enqueue({ ...audio, source: 'temp' })
           })
           .catch(() => {
             // 提示音失败不影响检查点交互
           })
       }
-      return true
+    },
+
+    onHumanCancel: (payload) => {
+      const { checkpoint } = get()
+      if (!checkpoint || checkpoint.requestId !== payload.request_id) return
+      set({ checkpoint: null })
+    },
+
+    onHumanResult: (payload) => {
+      if (payload.result) {
+        applyInteractionResult(payload.result as InteractionResult)
+      } else if (payload.error) {
+        const err = Object.assign(new Error(payload.error.message), {
+          code: payload.error.code,
+        })
+        failInteraction(err)
+      }
     },
 
     setCanResumeCourse: (ready) => set({ canResumeCourse: ready }),
@@ -434,6 +528,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
 
     loadSession: async (id) => {
       stopAutoPlayTimer()
+      const prevSessionId = get().sessionId
+      if (prevSessionId && prevSessionId !== id) agentSocket.interrupt(prevSessionId)
       audioQueue.stopAll()
       set({
         autoPlayCountdown: null,
@@ -509,6 +605,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
 
     newSession: () => {
       stopAutoPlayTimer()
+      const prevSessionId = get().sessionId
+      if (prevSessionId) agentSocket.interrupt(prevSessionId)
       audioQueue.stopAll()
       set({
         autoPlayCountdown: null,
@@ -547,6 +645,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
 
     startLesson: async (chapterInput) => {
       stopAutoPlayTimer()
+      const prevSessionId = get().sessionId
+      if (prevSessionId) agentSocket.interrupt(prevSessionId)
       audioQueue.stopAll()
       // 开课前就置位：首段音频到达时先冻结并起倒计时（主进程整个生成过程才返回）
       set({
@@ -581,7 +681,10 @@ export const useLessonStore = create<LessonState>((set, get) => {
         mastered: false,
       })
       try {
-        const { sessionId, artifactId } = await window.tutorApi.startLesson(chapterInput)
+        const { sessionId, artifactId } = await agentSocket.request<{
+          sessionId: string
+          artifactId: string
+        }>(AgentClientMessage.lessonStart, { chapter: chapterInput })
         // 课程一开始就打开右侧产物面板，保证文字卡片与语音同步展示
         set({ sessionId, artifactId, openArtifactId: artifactId })
         void get().loadSessions()
@@ -639,13 +742,17 @@ export const useLessonStore = create<LessonState>((set, get) => {
         quizBusy: true,
       })
       try {
-        const result = await window.tutorApi.sendInteraction({
-          session_id: state.sessionId ?? '',
-          chapter: state.chapterInput,
-          active_block_id: blockId,
-          event_type: 'OPTION_CLICK',
-          payload: { selected_key: key },
-        })
+        const result = await agentSocket.request<InteractionResult>(
+          AgentClientMessage.interaction,
+          {
+            session_id: state.sessionId ?? '',
+            chapter: state.chapterInput,
+            active_block_id: blockId,
+            event_type: 'OPTION_CLICK',
+            payload: { selected_key: key },
+          },
+          state.sessionId
+        )
         const variant = result.variant_quiz ?? null
         if (variant) {
           // 答错自动接着出变式题：插入到当前题后面，并直接切到变式题

@@ -3,6 +3,7 @@ import { join } from 'path'
 import { initDatabase, closeDatabase } from './database'
 import { registerIpcHandlers } from './ipc'
 import { initLogger, logger } from './logger'
+import { startAgentWsServer, stopAgentWsServer } from './agent/wsServer'
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -36,6 +37,8 @@ app.whenReady().then(() => {
   initLogger()
   initDatabase()
   registerIpcHandlers()
+  // Agent 服务与页面通过本地 WebSocket 通信（模型调用、流式输出、human-in-loop）
+  startAgentWsServer()
   createWindow()
 
   app.on('activate', () => {
@@ -59,5 +62,6 @@ app.on('window-all-closed', () => {
 })
 
 app.on('before-quit', () => {
+  stopAgentWsServer()
   closeDatabase()
 })

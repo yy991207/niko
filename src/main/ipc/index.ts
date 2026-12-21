@@ -3,9 +3,6 @@ import { IpcInvoke, IpcSchemas } from '@shared/schemas/ipc'
 import { getSettingsDTO, saveSettings } from '../services/settings'
 import { testConnection } from '../services/llm'
 import { synthesizeSpeech, testTts } from '../services/speech'
-import { IpcEvent } from '@shared/schemas/ipc'
-import { startLesson } from '../services/lesson'
-import { handleInteraction } from '../services/teaching'
 import {
   answerMistake,
   deleteArtifact,
@@ -79,17 +76,7 @@ export function registerIpcHandlers(): void {
     return audio
   })
 
-  // 开始学习：立即返回 sessionId，卡片与音频通过事件流式推送
-  handle(IpcInvoke.lessonStart, async (event, raw) => {
-    const input = IpcSchemas.lessonStart.parse(raw)
-    return startLesson(input.chapter, event.sender)
-  })
-
-  // 处理页面交互事件（答题、提示、划词、提问等）
-  handle(IpcInvoke.lessonInteraction, async (event, raw) => {
-    const input = IpcSchemas.lessonInteraction.parse(raw)
-    return handleInteraction(input, event.sender)
-  })
+  // 课程生成、交互问答、流式推送均走 Agent WebSocket 服务（见 main/agent/wsServer.ts），不再使用 IPC
 
   // 本地学情与错题本
   handle(IpcInvoke.sessionsList, () => listSessions())

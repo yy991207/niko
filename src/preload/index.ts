@@ -1,13 +1,13 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import { IpcEvent, IpcInvoke, type TutorBridgeApi } from '@shared/schemas/ipc'
+import { contextBridge, ipcRenderer } from 'electron'
+import { IpcInvoke, type TutorBridgeApi } from '@shared/schemas/ipc'
+import { AGENT_WS_DEFAULT_PORT } from '@shared/schemas/agent.schema'
 
-function subscribe<T>(channel: string, callback: (payload: T) => void): () => void {
-  const listener = (_event: IpcRendererEvent, payload: T) => callback(payload)
-  ipcRenderer.on(channel, listener)
-  return () => ipcRenderer.removeListener(channel, listener)
-}
+// Agent 服务与页面之间的流式通信改走 WebSocket，这里只把服务地址交给渲染进程
+const wsPort = Number(process.env.AI_TUTOR_WS_PORT) || AGENT_WS_DEFAULT_PORT
 
 const api: TutorBridgeApi = {
+  agentWsUrl: `ws://127.0.0.1:${wsPort}`,
+
   // 1. 配置管理
   getSettings: () => ipcRenderer.invoke(IpcInvoke.settingsGet),
   saveSettings: (input) => ipcRenderer.invoke(IpcInvoke.settingsSave, input),
@@ -16,18 +16,7 @@ const api: TutorBridgeApi = {
   speak: (text, blockId, section) =>
     ipcRenderer.invoke(IpcInvoke.speechSpeak, { text, blockId, section: section ?? null }),
 
-  // 2. 教学指令
-  startLesson: (chapter) => ipcRenderer.invoke(IpcInvoke.lessonStart, { chapter }),
-  sendInteraction: (event) => ipcRenderer.invoke(IpcInvoke.lessonInteraction, event),
-
-  // 3. 流式下行事件监听
-  onBlockReady: (callback) => subscribe(IpcEvent.lessonBlockReady, callback),
-  onAudioReady: (callback) => subscribe(IpcEvent.lessonAudioReady, callback),
-  onStreamEnd: (callback) => subscribe(IpcEvent.lessonStreamEnd, callback),
-  onLessonError: (callback) => subscribe(IpcEvent.lessonError, callback),
-  onInteractionStage: (callback) => subscribe(IpcEvent.interactionStage, callback),
-
-  // 4. 本地学情与错题本
+  // 2. 本地学情与错题本
   listSessions: () => ipcRenderer.invoke(IpcInvoke.sessionsList),
   getSession: (id) => ipcRenderer.invoke(IpcInvoke.sessionGet, id),
   deleteSession: (id) => ipcRenderer.invoke(IpcInvoke.sessionDelete, id),

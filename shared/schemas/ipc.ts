@@ -23,8 +23,6 @@ export const IpcInvoke = {
   settingsTest: 'settings:test',
   speechTest: 'speech:test',
   speechSpeak: 'speech:speak',
-  lessonStart: 'lesson:start',
-  lessonInteraction: 'teaching:handle-event',
   sessionsList: 'sessions:list',
   sessionGet: 'sessions:get',
   sessionDelete: 'sessions:delete',
@@ -38,15 +36,7 @@ export const IpcInvoke = {
   mistakesAnswer: 'mistakes:answer',
 } as const
 
-// ========== IPC 事件名（send：Main -> Renderer 流式推送） ==========
-export const IpcEvent = {
-  lessonBlockReady: 'lesson:block-ready',
-  lessonAudioReady: 'lesson:audio-ready',
-  lessonStreamEnd: 'lesson:stream-end',
-  lessonError: 'lesson:error',
-  interactionStage: 'lesson:interaction-stage',
-} as const
-
+// ========== 答疑阶段进度（通过 Agent WebSocket 推送，见 agent.schema.ts） ==========
 // 答疑处理的两个阶段：文本生成完成 / 语音生成完成
 export const InteractionStagePayloadSchema = z.object({
   session_id: z.string(),
@@ -88,6 +78,7 @@ export const LessonErrorCodeSchema = z.enum([
   'NETWORK_ERROR',
   'MODEL_ERROR',
   'PARSE_ERROR',
+  'INTERRUPTED',
   'UNKNOWN',
 ])
 export type LessonErrorCode = z.infer<typeof LessonErrorCodeSchema>
@@ -180,6 +171,9 @@ export type AnswerMistakeResult = z.infer<typeof AnswerMistakeResultSchema>
 
 // ========== preload 暴露给渲染进程的强类型桥接 API ==========
 export interface TutorBridgeApi {
+  // Agent WebSocket 服务地址（教学流式通信走 WS，不走 IPC）
+  readonly agentWsUrl: string
+
   // 1. 配置管理
   getSettings: () => Promise<AppSettingsDTO>
   saveSettings: (input: SaveSettingsInput) => Promise<{ success: boolean }>
@@ -191,18 +185,7 @@ export interface TutorBridgeApi {
     section?: string | null
   ) => Promise<AudioReadyPayload>
 
-  // 2. 教学指令（触发主进程流式生成）
-  startLesson: (chapter: string) => Promise<{ sessionId: string; artifactId: string }>
-  sendInteraction: (event: UserEvent) => Promise<InteractionResult>
-
-  // 3. 流式下行事件监听（Main -> Renderer），返回取消监听函数
-  onBlockReady: (callback: (block: LessonBlock) => void) => () => void
-  onAudioReady: (callback: (payload: AudioReadyPayload) => void) => () => void
-  onStreamEnd: (callback: (payload: StreamEndPayload) => void) => () => void
-  onLessonError: (callback: (payload: LessonErrorPayload) => void) => () => void
-  onInteractionStage: (callback: (payload: InteractionStagePayload) => void) => () => void
-
-  // 4. 本地学情与错题本
+  // 2. 本地学情与错题本
   listSessions: () => Promise<LearningSessionDTO[]>
   getSession: (id: string) => Promise<LearningSessionDetailDTO | null>
   deleteSession: (id: string) => Promise<{ success: boolean }>
@@ -245,8 +228,6 @@ export const IpcSchemas = {
   settingsTest: TestConnectionInputSchema,
   speechTest: TestTtsInputSchema,
   speechSpeak: SpeakInputSchema,
-  lessonStart: StartLessonInputSchema,
-  lessonInteraction: InteractionInputSchema,
   artifactRename: RenameArtifactInputSchema,
   mistakesAnswer: AnswerMistakeInputSchema,
   interactionResult: InteractionResultSchema,

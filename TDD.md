@@ -24,7 +24,8 @@
 | 公式与文本 | `@shared/utils/text`（自研） | 不再用 KaTeX 渲染，卡片与聊天统一转可读纯文本与口语文本 |
 | Markdown | `marked` 18 | 对话区消息渲染 |
 | 主进程运行时 | Node.js + TypeScript | 教学编排、音频调度、数据存储、IPC |
-| 大模型调用 | 自研 `src/main/agent/client.ts` | `fetch` + SSE 流式解析（OpenAI 兼容 `/chat/completions`），未使用 Pi Agent |
+| 大模型调用 | Pi Agent SDK（`@earendil-works/pi-coding-agent` 1.10） | 单次调用建内存会话（`createAgentSession` + `SessionManager.inMemory()` + `noTools: 'all'`），用设置里的 baseUrl / apiKey / model 注册自定义 provider，订阅 `message_update` 的 `text_delta` 取流式正文；不再自写 HTTP/SSE 客户端 |
+| Agent 通信 | WebSocket（`ws`） | 主进程起本地 Agent WS 服务（`ws://127.0.0.1:17321`，环境变量 `AI_TUTOR_WS_PORT` 可覆盖），页面通过 `renderer/src/agent/agentSocket.ts` 请求/订阅；支持 `lesson:text-delta` 流式输出、打断、human-in-loop；二进制帧与 `voice:*` 预留语音输入（电话模式） |
 | 流式卡片解析 | 自研 `JsonBlockScanner` | 按花括号配对从流式输出切出完整卡片 JSON；未使用 `partial-json` |
 | 本地存储 | SQLite（`better-sqlite3` 13）+ Drizzle ORM 0.45 | 5 张表，建表语句 + 幂等补列 |
 | 在线 TTS | `node-edge-tts` | 4 个中文在线音色，输出 mp3；429 退避重试 |
@@ -43,6 +44,7 @@ ai-tutor/
 │   │   ├── lesson.schema.ts            # 四类卡片、讲稿分段、产物逐字稿
 │   │   ├── event.schema.ts             # 交互事件与交互结果
 │   │   ├── settings.schema.ts          # 设置、音色列表
+│   │   ├── agent.schema.ts             # Agent WebSocket 协议（信封、事件名、human-in-loop、文本增量）
 │   │   └── ipc.ts                      # IPC 通道名、事件载荷、DTO、Bridge 接口、输入 Schema
 │   ├── types/index.ts                  # 统一导出
 │   └── utils/text.ts                   # LaTeX 转可读文本 / 转口语
@@ -51,8 +53,10 @@ ai-tutor/
 │   │   ├── index.ts                    # 应用入口、窗口创建（contextIsolation）、日志与数据库初始化
 │   │   ├── logger.ts                   # 日志写入 logs/app.log
 │   │   ├── agent/
-│   │   │   ├── client.ts               # SSE 流式调用、错误映射、JSON 提取
-│   │   │   └── blockScanner.ts         # 流式 JSON 数组拆块
+│   │   │   ├── client.ts               # Pi Agent 封装（流式/非流式）、错误映射、JSON 提取
+│   │   │   ├── blockScanner.ts         # 流式 JSON 数组拆块
+│   │   │   ├── wsServer.ts             # Agent WebSocket 服务（请求路由、流式广播、打断、human-in-loop）
+│   │   │   └── sender.ts               # 教学服务向页面推送事件的最小发送接口
 │   │   ├── teaching/prompt.ts          # 课程 / 变式题 / 各类答疑 Prompt
 │   │   ├── services/
 │   │   │   ├── lesson.ts               # 课程生成、逐字稿汇总、首批与后台音频推送
@@ -69,12 +73,13 @@ ai-tutor/
 │   │   ├── database/
 │   │   │   ├── index.ts                # SQLite 初始化、WAL、建表、幂等补列
 │   │   │   └── schema.ts               # Drizzle 表定义（5 张表）
-│   │   └── ipc/index.ts                # 18 个 invoke 处理器、统一异常日志
+│   │   └── ipc/index.ts                # 16 个 invoke 处理器（设置/语音/本地学情），统一异常日志
 │   ├── preload/
 │   │   ├── index.ts                    # contextBridge 暴露 window.tutorApi；渲染错误转发
 │   │   └── global.d.ts                 # window.tutorApi 类型声明
 │   └── renderer/src/
-│       ├── App.tsx                     # 顶部导航、页面切换、流式事件订阅、音频队列联动
+│       ├── App.tsx                     # 顶部导航、页面切换、Agent WS 事件订阅、音频队列联动
+│       ├── agent/agentSocket.ts        # 页面侧 WebSocket 客户端（请求/响应配对、事件订阅、断线重连）
 │       ├── audio/audioQueue.ts         # 课程/临时双队列播放、冻结续播、倍速、检查点回调
 │       ├── stores/
 │       │   ├── useLessonStore.ts       # 学习页全部状态与动作
@@ -95,7 +100,7 @@ ai-tutor/
 ### 1.4 窗口与进程安全 `[已实现]`
 * `BrowserWindow`：`contextIsolation: true`、`nodeIntegration: false`、`sandbox: false`；最小尺寸 1024×720。
 * 开发模式追加 `remote-debugging-port=9222` 供自动化验证。
-* 渲染进程只通过 `window.tutorApi` 访问主进程能力。
+* 渲染进程只能通过 `window.tutorApi`（非 Agent 的 IPC 能力与 WS 地址）与本地 Agent WebSocket 服务访问主进程能力。
 
 ---
 
@@ -108,7 +113,9 @@ ai-tutor/
 | `services/library.ts` | 会话/消息/产物/错题本的读写与 DTO 组装 | 调用大模型、音频 |
 | `services/speech*.ts` / `ttsLimiter.ts` | 语音合成、并发限制、限流重试、本地引擎、朗读文本拼装 | 播放队列（在渲染进程） |
 | `services/audioPrebuild.ts` | 逐字稿分段音频的本地缓存与预生成 | 何时播放、播放顺序 |
-| `agent/*` | 模型 HTTP/SSE 与流式 JSON 拆块 | 业务规则 |
+| `agent/client.ts` | Pi Agent 会话调用与错误映射、JSON 提取 | 业务规则、会话状态 |
+| `agent/wsServer.ts` | Agent WebSocket 服务：请求路由、流式广播、打断、human-in-loop 挂起与恢复、控制器管理 | 教学判定、模型调用细节 |
+| `renderer/agent/agentSocket.ts` | WS 连接管理、请求/响应配对、事件订阅、断线重连 | 业务状态（在 store） |
 | `renderer/audio/audioQueue.ts` | 双队列播放、抢占/冻结/续播、停顿、高亮回调、倍速 | 状态持久化、业务判定 |
 | `renderer/stores/useLessonStore.ts` | 学习页状态机（生成、讲课、检查点、费曼、答题、产物、错误） | DOM 渲染与音频元素操作 |
 | `renderer/components/textbook/*` | 卡片与区块展示、高亮、答题页交互展示 | 业务判定 |
@@ -121,7 +128,7 @@ ai-tutor/
 
 ```text
 [用户发送章节] renderer: startLesson(chapter)
-    │ invoke('lesson:start', { chapter })
+    │ WS request { type:'lesson:start', id, payload:{ chapter } }
     ▼
 main: startLesson
     ├─ 创建 artifact（id=artifactId, sessionId, title, blocks_json='[]'）
@@ -131,7 +138,8 @@ main: startLesson
     └─ 立即返回 { sessionId, artifactId }；后台 runLessonGeneration
           │
           ├─ 读取设置与明文 Key → 未配置抛 NOT_CONFIGURED
-          ├─ streamChat(buildLessonMessages(chapter))  ← SSE 流式，temperature 0.4，超时 180s
+          ├─ streamChat(buildLessonMessages(chapter))  ← Pi Agent 内存会话，超时 180s，可被 interrupt 取消
+          │     ├─ onDelta → WS 广播 lesson:text-delta { delta, scope:'lesson' }
           │     └─ onDelta → JsonBlockScanner.push → 每个完整卡片 JSON
           │            → LessonBlockSchema.parse（失败抛 PARSE_ERROR）
           │            → blocks.push / runtime.blocks.set / quizTotal++
@@ -428,7 +436,9 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 
 ## 6. IPC 接口规范（`src/preload` → `window.tutorApi`）
 
-### 6.1 invoke 通道（Renderer → Main，18 个） `[已实现]`
+> 课程生成、交互问答、流式推送与 human-in-loop 已全部迁移到 Agent WebSocket（见 6.2 / 6.4）；IPC 只保留非 Agent 能力。
+
+### 6.1 invoke 通道（Renderer → Main，16 个） `[已实现]`
 
 | 通道 | 入参校验 | 返回 |
 | :--- | :--- | :--- |
@@ -437,8 +447,6 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `settings:test` | `TestConnectionInputSchema` | `{ ok, message }` |
 | `speech:test` | `TestTtsInputSchema` | `TestTtsResult` |
 | `speech:speak` | `SpeakInputSchema { text, blockId, section? }` | `AudioReadyPayload`（temp） |
-| `lesson:start` | `StartLessonInputSchema { chapter }` | `{ sessionId, artifactId }` |
-| `teaching:handle-event` | `UserEventSchema` | `InteractionResult` |
 | `sessions:list` | — | `LearningSessionDTO[]` |
 | `sessions:get` | id | `LearningSessionDetailDTO \| null` |
 | `sessions:delete` | id | `{ success: true }` |
@@ -453,21 +461,60 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 
 所有处理器统一包裹：异常写 `logger.error('IPC', ...)` 后抛回渲染进程。
 
-### 6.2 事件通道（Main → Renderer，5 个） `[已实现]`
+### 6.2 IPC 事件 `[已实现]`
 
-| 通道 | 载荷 | 触发时机 |
-| :--- | :--- | :--- |
-| `lesson:block-ready` | `LessonBlock` | 每解析出一张卡片 |
-| `lesson:audio-ready` | `AudioReadyPayload` | 首批/剩余课程段、交互语音 |
-| `lesson:stream-end` | `StreamEndPayload` | 课程生成与音频推送结束（当前会重复发送一次） |
-| `lesson:error` | `LessonErrorPayload` | 课程生成失败、语音失败 |
-| `lesson:interaction-stage` | `InteractionStagePayload` | 答疑文本完成 / 语音完成 |
-
-另有单向日志通道 `log:client-error`（preload 转发渲染进程 `error` / `unhandledrejection`）。
+原 Agent 相关的 5 个 IPC 推送事件已下线，改由 Agent WebSocket 广播（见 6.4，事件名保持不变）；仅保留单向日志通道 `log:client-error`（preload 转发渲染进程 `error` / `unhandledrejection`）。
 
 ### 6.3 桥接接口 `TutorBridgeApi` `[已实现]`
 
-即 6.1 与 6.2 的 Promise 化封装与 `onXxx(cb) => unsubscribe` 订阅函数，见 `shared/schemas/ipc.ts` 末尾定义。
+`shared/schemas/ipc.ts` 中的 `TutorBridgeApi`：`agentWsUrl` 常量（由 preload 根据 `AI_TUTOR_WS_PORT` 或默认端口生成）+ 6.1 的 Promise 化封装；不含 Agent 方法。
+
+### 6.4 Agent WebSocket 协议 `[已实现]`
+
+契约定义：`shared/schemas/agent.schema.ts`；服务端：`src/main/agent/wsServer.ts`；客户端：`src/renderer/src/agent/agentSocket.ts`。
+
+* 监听：`127.0.0.1:17321`（`AI_TUTOR_WS_PORT` 可覆盖），仅本机回环；服务启动日志写入 `logs/app.log`。
+* 帧格式：JSON 文本帧 `{ type, id?, session_id?, payload? }`；请求带 `id`，服务端回 `{ type:'response', id, ok, result?, error? }`；二进制帧与 `voice:start` / `voice:end` 预留给后续语音输入与电话模式（当前收到二进制帧回错误响应）。
+* 连接时服务端先推 `hello { protocol: 1, server: 'ai-tutor' }`；事件广播给所有已连接页面（重连后可继续收到进行中的生成）。
+
+客户端 → 服务端：
+
+| type | payload | 说明 |
+| :--- | :--- | :--- |
+| `lesson:start` | `{ chapter }` | 开始课程，返回 `{ sessionId, artifactId }` |
+| `teaching:handle-event` | `UserEvent` | 交互事件（答题/提示/重听/划词/胶囊/重讲/节奏/费曼/提问），返回 `InteractionResult` |
+| `lesson:checkpoint` | `{ block_id }` | 页面播放到检查点，通知服务端下发 `human:request` |
+| `human:response` | `{ request_id, answer: 'CONTINUE' \| 'RETRY' }` | human-in-loop 回答；RETRY 的服务端结果通过 `human:result` 回推 |
+| `interrupt` | `{}` | 取消该会话（或全部）进行中的模型生成；不取消挂起中的 human 提问 |
+| `ping` | `{}` | 连接保活，返回 `{ pong: true }` |
+
+服务端 → 客户端（广播事件，`type` 与旧 IPC 事件同名）：
+
+| type | payload | 说明 |
+| :--- | :--- | :--- |
+| `lesson:text-delta` | `{ delta, scope: 'lesson' \| 'interaction' }` | 模型原始文本增量（流式输出） |
+| `lesson:block-ready` | `LessonBlock` | 每解析出一张卡片 |
+| `lesson:audio-ready` | `AudioReadyPayload` | 首批/剩余课程段、交互语音 |
+| `lesson:stream-end` | `StreamEndPayload` | 课程生成与音频推送结束 |
+| `lesson:error` | `LessonErrorPayload` | 课程生成失败、语音失败 |
+| `lesson:interaction-stage` | `InteractionStagePayload` | 答疑文本完成 / 语音完成 |
+| `human:request` | `{ request_id, kind:'checkpoint', block_id, prompt, options }` | Agent 主动提问并挂起等待（human-in-loop） |
+| `human:cancel` | `{ request_id, reason }` | 挂起提问被取消（断连/服务关闭） |
+| `human:result` | `{ request_id, result?, error? }` | `human:response` 为 RETRY 时，服务端重讲完成的结果或错误 |
+
+human-in-loop 流程（检查点）：
+
+1. 前端 `audioQueue.onSegmentEnd` 遇到 `checkpoint: true` → 发 `lesson:checkpoint` 并冻结课程队列。
+2. 服务端 `handleCheckpoint` 下发 `human:request`，在 `humanWaiters` 中挂起等待。
+3. 前端收到 `human:request` → 展示检查点横幅（可选语音询问）。
+4. 学生点「听懂了，继续」→ 前端发 `human:response(CONTINUE)`，服务端解除挂起，前端继续费曼或续播；
+   点「没听懂，再讲讲」→ 前端发 `human:response(RETRY)`，服务端复用 `CHECKPOINT_RETRY` 交互（生成讲解与语音、写聊天）并广播 `human:result`，前端用结果替换占位。
+5. 连接断开或服务关闭时取消全部挂起请求并广播 `human:cancel`；`interrupt` 不取消挂起提问（允许检查点期间自由提问）。
+
+实现要点：
+* `activeControllers: Map<sessionId, Set<AbortController>>` 跟踪进行中的模型调用，`interrupt` 逐个 `abort()`；`runPiAgent` 收到 abort 抛 `INTERRUPTED`。
+* 前端 `sendEvent` 若上一轮回答还在生成（`interactionStage` 非空）先发 `interrupt`；失败统一调用 `failInteraction`，`INTERRUPTED` 只清占位不报错。
+* 多个应用实例会争抢 17321 端口（`EADDRINUSE` 写日志）；本地开发需要并行时用 `AI_TUTOR_WS_PORT` 错开端口。
 
 ---
 
@@ -520,11 +567,12 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `NOT_CONFIGURED` | 未配置 baseUrl / modelName / apiKey | 请先在设置中配置大模型接口地址、API Key 与模型名称 |
 | `INVALID_API_KEY` | HTTP 401/403 | API Key 无效或没有访问权限，请前往设置检查 |
 | `INSUFFICIENT_BALANCE` | HTTP 402/429 | 账户余额不足或请求被限流 |
-| `MODEL_ERROR` | 其它非 2xx、接口未返回内容、HTTP 404 等 | 模型接口返回错误（状态码 + 响应前 120 字） |
-| `TIMEOUT` | 请求或读取超时（AbortSignal.timeout 180s） | 模型接口请求超时 / 响应超时 |
-| `NETWORK_ERROR` | fetch 异常或读取流异常 | 网络请求失败 / 读取模型返回内容失败 |
+| `MODEL_ERROR` | Pi Agent 返回其他错误、HTTP 404、未返回内容 | 模型接口返回错误（错误前 120 字） |
+| `TIMEOUT` | 单次调用超过 180s（测试连通性 15s） | 模型接口请求超时，请检查网络后重试 |
+| `NETWORK_ERROR` | 网络异常（连接失败/复位等） | 网络请求失败，请检查接口地址与网络连接 |
 | `PARSE_ERROR` | 卡片 JSON 校验失败、无有效卡片、答疑/变式解析失败 | 格式不符合规范 / 答疑内容解析失败 / 变式题生成失败 |
 | `TTS_FAILED` | 语音合成失败（交互语音） | 语音暂时没合成出来，不影响看文字，点「重试语音」再试一次 |
+| `INTERRUPTED` | 模型生成被用户 `interrupt` 取消 | 已打断当前回答（前端不弹提示，清掉占位） |
 | `UNKNOWN` | 会话不存在、参数缺失、未支持操作等 | 具体中文说明 |
 
 * 前端提示条按钮规则见 PRD 5.7；`TTS_FAILED` 用黄色提示条且不中断课程生成。
@@ -622,11 +670,6 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * 注入范围：`buildCheckpointRetryMessages`（检查点重讲）、`buildQuizExplainMessages`（听老师讲讲）、`buildQuizReplayMessages`（小测重听）；`teaching.ts` 调用时传入 `runtime.pace`。
 * 已预生成的课程讲稿不回溯；`runtime.pace` 仅内存保存，重载会话后恢复 `NORMAL`。
 
-### 11.11 播放跟随滚动 `[已实现，默认关闭]`
-* `StudyPage` 在右侧面板标题栏增加「跟随滚动」开关（`followPlayback`），开关记入 localStorage `study.followPlayback`（`'1'` 开 / 其它关），默认关闭；答题页不显示。
-* 开启后监听 `activeBlockId` / `activeSection`：在卡片面板内查找 `[data-block-id="<当前卡片>"] [data-section="<当前区块>"]`，念白段退化为 `[data-narration-section="<section>"]`（`NarrationLine` 新增 `section` 属性输出该 data 属性），找到后 `scrollIntoView({ behavior:'smooth', block:'center' })`。
-* 仅影响视觉滚动，不改变播放队列与高亮判定。
-
 ### 11.10 清理与修复 `[待实现]`
 * 移除未使用依赖：`partial-json`、`react-idle-timer`、`react-katex`、`katex`（及 `MathText.tsx`、`types/react-katex.d.ts`、`index.css` 中 katex 样式引用若存在）。
 * 修复 `lesson:stream-end` 重复发送：只在全部流程结束后发送一次（其余段非空时删除函数末尾的同步发送，或改为统一的完成路径）。
@@ -635,6 +678,20 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * 统一判定归属：由主进程判定对错并返回，前端不用本地答案先行渲染对错（或明确本地先行、失败回滚）。
 * `accuracy` 重启丢失：随 11.5 作答持久化一并解决。
 
+### 11.11 播放跟随滚动 `[已实现，默认关闭]`
+* `StudyPage` 在右侧面板标题栏增加「跟随滚动」开关（`followPlayback`），开关记入 localStorage `study.followPlayback`（`'1'` 开 / 其它关），默认关闭；答题页不显示。
+* 开启后监听 `activeBlockId` / `activeSection`：在卡片面板内查找 `[data-block-id="<当前卡片>"] [data-section="<当前区块>"]`，念白段退化为 `[data-narration-section="<section>"]`（`NarrationLine` 新增 `section` 属性输出该 data 属性），找到后 `scrollIntoView({ behavior:'smooth', block:'center' })`。
+* 仅影响视觉滚动，不改变播放队列与高亮判定。
+
+### 11.12 Pi Agent 与 Agent WebSocket 改造 `[已实现]`
+* 模型调用：`src/main/agent/client.ts` 内部改为 Pi Agent SDK（`import('@earendil-works/pi-coding-agent')` 动态导入 ESM）；每次调用新建 `ModelRuntime` + 内存 `SessionManager` + `SettingsManager.inMemory({ compaction:false, retry:false })` + 最小 `ResourceLoader`（无扩展/技能/模板/上下文文件，systemPrompt 用我们的 Prompt） + `noTools:'all'`；设置里的 baseUrl 经 `resolveProviderBaseUrl` 规整（去 `/chat/completions`，缺版本号补 `/v1`），以 `ai-tutor` 自定义 provider（`api:'openai-completions'`）挂载模型；流式取 `message_update → assistantMessageEvent.type==='text_delta'`；超时 / 打断通过 `session.abort()`；错误按消息归一到现有错误码，新增 `INTERRUPTED`；部分兼容接口缺 `finish_reason` 但正文完整时按正文处理。
+* 测试连通性：`services/llm.ts` 改为走 `completeText`（15s 超时，最小问候）。
+* 传输：`src/main/agent/wsServer.ts` 在 `main/index.ts` 启动/退出时启停；`lesson.ts` / `teaching.ts` 的 `sender` 参数改为 `AgentSender`（`send(channel, payload, sessionId)`）；main/ipc、preload、shared `IpcInvoke` / `IpcEvent` / `TutorBridgeApi` 删除 Agent 相关通道；renderer 新增 `agentSocket` 并在 `App.tsx` 订阅全部 WS 事件。
+* 流式输出：课程生成与答疑/讲题均广播 `lesson:text-delta`；前端暂未渲染原始增量（仅作为协议输出，供后续流式展示与语音模式使用）。
+* human-in-loop：检查点通过 `lesson:checkpoint → human:request → human:response → human:result` 闭环；`retryCheckpoint` 不再发 `CHECKPOINT_RETRY` 事件，而是回 `human:response(RETRY)` 由服务端复用重讲流程；`continueAfterCheckpoint` 回复 `CONTINUE` 后继续费曼/续播。
+* 打断：`interrupt` 取消会话进行中的模型请求（`INTERRUPTED`），新提问覆盖旧回答时自动触发；不取消挂起的检查点提问。
+* 语音预留：协议常量 `AgentVoiceMessage`（`voice:start` / `voice:end`）与二进制帧预留；当前收到二进制帧回错误响应。
+
 ---
 
 ## 12. 测试与验证方式 `[已实现]`
@@ -642,6 +699,7 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * 类型检查：`npx tsc --noEmit`。
 * 构建：`npm run build`。
 * 桌面实机自动化：开发模式开启 CDP 端口 9222，通过 `chrome-devtools` MCP 连接验证界面交互与接口返回；关键流程（生成课程、检查点、答题、变式题、结果页点播、错题本、产物管理、设置）逐项验证。
+* Agent WS 接口验证：用 `ws` 客户端连接 `ws://127.0.0.1:17321`，先收到 `hello`，发 `{ type:'ping', id, payload:{} }` 应收到 `{ type:'response', id, ok:true, result:{ pong:true } }`；页面日志 `logs/app.log` 应有「Agent WebSocket 服务已启动」「页面已连接 Agent 服务」。
 * 日志：查看 `logs/app.log` 定位主进程错误。
 * 建议补充（`[待实现]`）：音频队列状态机单测、事件 Schema 单测、错题判定单测。
 
@@ -667,3 +725,5 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 | K14 | 未使用依赖与死代码（`partial-json`、`react-idle-timer`、`react-katex`、`MathText.tsx`） | 包体积、误导 | 11.10 |
 | K15 | `speechRate` 契约仍为 0.8~1.5 且界面固定 1.0 | 文档/契约与界面不一致 | 明确为固定值或改契约 |
 | K16 | 数据无上限/无分页（聊天消息、错题、产物、音频缓存） | 长期使用体积增长 | 11.5 |
+| K17 | Agent WS 单实例绑定 17321；页面断线重连后不补发断开期间的事件，也不恢复进行中的请求回包 | 并行多开实例会 EADDRINUSE（已写日志）；重连后需重新操作 | 用 `AI_TUTOR_WS_PORT` 错端口；后续可按需做事件重放 |
+| K18 | Pi Agent 每次模型调用新建 `ModelRuntime` 与内存会话（不缓存） | 每次调用多一点初始化开销（相对模型耗时很小） | 暂不优化，需要时按配置缓存 runtime |

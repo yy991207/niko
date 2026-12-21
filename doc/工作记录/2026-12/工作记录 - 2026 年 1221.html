@@ -93,5 +93,39 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>无。</li>
 </ul>
+
+<h2>第四轮：Agent 框架改为 Pi Agent 并新增 WebSocket 流式通信</h2>
+<h3>改动背景</h3>
+<p>按文档需求把主进程大模型调用从自写 fetch+SSE 客户端改为 Pi Agent SDK；新增本地 Agent WebSocket 服务，作为 Agent 服务与页面之间的主通信通道，支持流式文本输出、打断（barge-in）与 human-in-loop，并为后续语音输入（电话模式）预留二进制帧与 <code>voice:*</code> 消息类型。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>依赖：新增 <code>@earendil-works/pi-coding-agent@1.10.0</code>、<code>ws</code>、<code>@types/ws</code>。</li>
+<li>Pi Agent：<code>src/main/agent/client.ts</code> 内部改为 Pi Agent SDK（动态导入 ESM；每次调用新建 <code>ModelRuntime</code> + 内存 <code>SessionManager</code>/<code>SettingsManager</code> + 最小 <code>ResourceLoader</code> + <code>noTools:'all'</code>；用设置里的 baseUrl/apiKey/model 注册自定义 provider；<code>message_update → text_delta</code> 取流式正文；<code>session.abort()</code> 实现超时与打断；错误映射保留原有错误码并新增 <code>INTERRUPTED</code>；兼容缺 <code>finish_reason</code> 但正文完整的接口）。<code>services/llm.ts</code> 测试连通性也改走 Pi Agent。</li>
+<li>WS 协议：新增 <code>shared/schemas/agent.schema.ts</code>（信封、事件名、human-in-loop 载荷、文本增量、预留 <code>voice:start/end</code>）；新增 <code>src/main/agent/wsServer.ts</code>（127.0.0.1:17321，<code>AI_TUTOR_WS_PORT</code> 可覆盖；请求路由：<code>lesson:start</code>、<code>teaching:handle-event</code>、<code>lesson:checkpoint</code>、<code>human:response</code>、<code>interrupt</code>、<code>ping</code>；广播事件：hello / response / lesson:text-delta / lesson:block-ready / lesson:audio-ready / lesson:stream-end / lesson:error / lesson:interaction-stage / human:request / human:cancel / human:result）；新增 <code>src/main/agent/sender.ts</code> 发送接口并在 <code>main/index.ts</code> 启停 WS 服务。</li>
+<li>下线：原 Agent 相关 IPC（<code>lesson:start</code>、<code>teaching:handle-event</code>、5 个推送事件）从 <code>IpcInvoke</code>/<code>IpcEvent</code>/<code>TutorBridgeApi</code>/main ipc/preload 中删除；非 Agent IPC（设置、试听、会话/产物/错题本）保留。<code>lesson.ts</code>/<code>teaching.ts</code> 的 sender 改为 <code>AgentSender</code>，并在模型增量回调中广播 <code>lesson:text-delta</code>、透传打断信号。</li>
+<li>页面侧：新增 <code>src/renderer/src/agent/agentSocket.ts</code>（请求/响应配对、事件订阅、断线重连）；<code>App.tsx</code> 改用 agentSocket 订阅全部 WS 事件；<code>useLessonStore</code> 的开始学习、交互、答题提交改走 WS；检查点改为 human-in-loop（发 <code>lesson:checkpoint</code>、收到 <code>human:request</code> 后展示横幅、按钮回 <code>human:response</code>，RETRY 结果由 <code>human:result</code> 回推）；新增 <code>interrupt</code> 打断（新提问覆盖旧回答时自动触发，<code>INTERRUPTED</code> 只清占位不报错）。</li>
+<li>文档：PRD/TDD/开发手册《关键机制速查》同步 Pi Agent 与 WebSocket 通信、错误码 INTERRUPTED、协议表、human-in-loop 流程、已知问题 K17/K18。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>Pi Agent 错误按信息归一到现有中文错误码；超时与打断通过 <code>session.abort()</code>；无 <code>finish_reason</code> 但正文完整时按正文处理。</li>
+<li>WS 连接断开/服务关闭：取消所有挂起 human 请求并广播 <code>human:cancel</code>，取消进行中的模型请求；端口被占（多实例）写 <code>EADDRINUSE</code> 日志。</li>
+<li>页面侧连接失败自动重连（1.5 秒）；请求断线时 reject 并清 pending。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>package.json、shared/schemas（agent.schema、ipc）、src/main（agent/client、agent/wsServer、agent/sender、index、ipc、services/lesson、services/llm、services/teaching）、src/preload、src/renderer/src（agent/agentSocket、App、stores/useLessonStore）、PRD.md、TDD.md、doc/开发手册/关键机制速查.html。</p>
+<h3>影响范围</h3>
+<p>所有大模型调用的底层实现；页面与主进程间 Agent 相关通信方式；检查点交互与提问打断；原有非 Agent IPC 不变。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过，构建产物保留 <code>import("@earendil-works/pi-coding-agent")</code> 与 <code>require("ws")</code>。</li>
+<li>Pi Agent 隔离验证：用本地模拟 OpenAI 兼容服务验证自定义 provider 注册、Bearer Key、<code>/v1/chat/completions</code>、流式 <code>text_delta</code> 汇总、401 错误信息可映射；验证无 <code>finish_reason</code> 时正文仍可用。</li>
+<li>实机验证：开发态启动后 <code>logs/app.log</code> 出现「Agent WebSocket 服务已启动 ws://127.0.0.1:17321」「页面已连接 Agent 服务」；用 <code>ws</code> 客户端收到 <code>hello</code> 且 <code>ping</code> 返回 <code>{pong:true}</code>。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未用真实大模型跑完整课程生成/答疑/检查点/打断端到端流程（仅做了模拟服务与 WS 握手验证）；页面 UI 同期有并行设计改动，未做界面回归。</li>
+<li>多实例端口冲突场景仅验证日志记录，未验证 <code>AI_TUTOR_WS_PORT</code> 错端口后的页面重连。</li>
+</ul>
 </body>
 </html>

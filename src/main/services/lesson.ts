@@ -1,15 +1,15 @@
 import { randomUUID } from 'node:crypto'
-import type { WebContents } from 'electron'
 import { eq } from 'drizzle-orm'
 import { getDb } from '../database'
 import { artifacts, chatMessages, learningSessions } from '../database/schema'
 import {
-  IpcEvent,
   type AudioReadyPayload,
   type LessonErrorCode,
   type LessonErrorPayload,
   type StreamEndPayload,
 } from '@shared/schemas/ipc'
+import { AgentServerEvent } from '@shared/schemas/agent.schema'
+import type { AgentSender } from '../agent/sender'
 import { LessonBlockSchema, splitVoiceScript, type LessonBlock, type NarrationSegment } from '@shared/schemas/lesson.schema'
 import { buildLessonMessages } from '../teaching/prompt'
 import { JsonBlockScanner } from '../agent/blockScanner'
@@ -31,7 +31,8 @@ function splitChapter(input: string): { subject: string; chapter: string } {
 
 export async function startLesson(
   chapterInput: string,
-  sender: WebContents
+  sender: AgentSender,
+  signal?: AbortSignal
 ): Promise<{ sessionId: string; artifactId: string }> {
   const sessionId = randomUUID()
   const artifactId = randomUUID()
@@ -78,7 +79,7 @@ export async function startLesson(
 
   logger.info('Lesson', '开始生成课程', { sessionId, artifactId, chapter: title })
   createRuntime(sessionId, subject, chapter, artifactId)
-  void runLessonGeneration(sessionId, artifactId, title, chapter, sender)
+  void runLessonGeneration(sessionId, artifactId, title, chapter, sender, signal)
   return { sessionId, artifactId }
 }
 
@@ -87,11 +88,12 @@ async function runLessonGeneration(
   artifactId: string,
   title: string,
   chapter: string,
-  sender: WebContents
+  sender: AgentSender,
+  signal?: AbortSignal
 ): Promise<void> {
   const send = (channel: string, payload: unknown): void => {
     if (!sender.isDestroyed()) {
-      sender.send(channel, payload)
+      sender.send(channel, payload, sessionId)
     }
   }
   const sendError = (
@@ -100,7 +102,7 @@ async function runLessonGeneration(
     extra?: { block_id?: string | null; retry_text?: string }
   ): void => {
     const payload: LessonErrorPayload = { code, message, session_id: sessionId, ...extra }
-    send(IpcEvent.lessonError, payload)
+    send(AgentServerEvent.lessonError, payload)
   }
 
   try {
@@ -127,6 +129,8 @@ async function runLessonGeneration(
         config,
         buildLessonMessages(runtime.subject ? `${runtime.subject} ${chapter}` : chapter),
         (delta) => {
+          // 原始文本增量同样经 WS 实时输出，供流式展示与后续语音模式使用
+          send(AgentServerEvent.lessonTextDelta, { delta, scope: 'lesson' })
           for (const raw of scanner.push(delta)) {
             let block: LessonBlock
             try {
@@ -151,9 +155,10 @@ async function runLessonGeneration(
               .set({ blocksJson, updatedAt: now })
               .where(eq(learningSessions.id, sessionId))
               .run()
-            send(IpcEvent.lessonBlockReady, block)
+            send(AgentServerEvent.lessonBlockReady, block)
           }
-        }
+        },
+        { signal }
       )
       if (blocks.length === 0) {
         throw new LessonError('PARSE_ERROR', '模型没有返回有效的教辅卡片')
@@ -243,7 +248,7 @@ async function runLessonGeneration(
           pause_ms: segment.pause_ms,
           checkpoint: isCheckpointIndex(index),
         }
-        send(IpcEvent.lessonAudioReady, payload)
+        send(AgentServerEvent.lessonAudioReady, payload)
       }
     }
 
@@ -263,15 +268,13 @@ async function runLessonGeneration(
         logger.info('Lesson', '产物音频预生成完成', { artifactId, total: narration.length, succeeded })
         for (let index = firstBatchEnd; index < narration.length; index++) pushSegment(index)
         const endPayload: StreamEndPayload = { session_id: sessionId }
-        send(IpcEvent.lessonStreamEnd, endPayload)
+        send(AgentServerEvent.lessonStreamEnd, endPayload)
       })
     } else {
       getDb().update(artifacts).set({ audioReady: 1, updatedAt: Date.now() }).where(eq(artifacts.id, artifactId)).run()
       const endPayload: StreamEndPayload = { session_id: sessionId }
-      send(IpcEvent.lessonStreamEnd, endPayload)
+      send(AgentServerEvent.lessonStreamEnd, endPayload)
     }
-    const endPayload: StreamEndPayload = { session_id: sessionId }
-    send(IpcEvent.lessonStreamEnd, endPayload)
   } catch (err) {
     const code: LessonErrorCode = err instanceof LessonError ? err.code : 'UNKNOWN'
     const message = err instanceof Error ? err.message : '课程生成失败，请稍后重试'

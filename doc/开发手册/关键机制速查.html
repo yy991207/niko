@@ -26,13 +26,19 @@ th{background:#f9fafb}
 <tr><td>改语音合成、并发、限流重试、本地音色</td><td><code>src/main/services/speech.ts</code>、<code>localSpeech.ts</code>、<code>ttsLimiter.ts</code>、<code>audioPrebuild.ts</code></td></tr>
 <tr><td>改朗读文本拼装或停顿</td><td><code>src/main/services/speechScript.ts</code>、<code>shared/utils/text.ts</code></td></tr>
 <tr><td>改 IPC 通道或入参校验</td><td><code>shared/schemas/ipc.ts</code>、<code>src/main/ipc/index.ts</code>、<code>src/preload/index.ts</code>（三处同步）</td></tr>
+<tr><td>改 Agent 通信协议 / 流式输出 / 打断 / human-in-loop</td><td><code>shared/schemas/agent.schema.ts</code>、<code>src/main/agent/wsServer.ts</code>、<code>src/renderer/src/agent/agentSocket.ts</code>（三处同步）</td></tr>
+<tr><td>改大模型调用 / 接入框架</td><td><code>src/main/agent/client.ts</code>（Pi Agent SDK 封装，对外保持 <code>streamChat</code> / <code>completeText</code>）</td></tr>
 <tr><td>改学习页交互与状态机</td><td><code>src/renderer/src/stores/useLessonStore.ts</code>、<code>pages/StudyPage.tsx</code>、<code>components/textbook/*</code></td></tr>
 <tr><td>改播放队列 / 抢占 / 续播 / 倍速</td><td><code>src/renderer/src/audio/audioQueue.ts</code>（配合 <code>App.tsx</code> 的回调注册）</td></tr>
 </table>
 
 <h2>二、链路要点（易踩坑）</h2>
 <ul>
-<li><strong>课程下行</strong>：<code>startLesson</code> 先立即返回 sessionId/artifactId，卡片与音频全部靠事件推送；卡片在 <code>lesson:block-ready</code>，音频在 <code>lesson:audio-ready</code>，结束在 <code>lesson:stream-end</code>，错误在 <code>lesson:error</code>。</li>
+<li><strong>Agent 通信</strong>：课程生成、交互问答、流式推送、打断与 human-in-loop 全部走本地 WebSocket（<code>ws://127.0.0.1:17321</code>，<code>AI_TUTOR_WS_PORT</code> 可覆盖）；设置、会话/产物/错题本、试听等非 Agent 能力仍走 IPC。不要新增 Agent 类 IPC 通道。</li>
+<li><strong>课程下行</strong>：<code>startLesson</code> 经 WS <code>lesson:start</code> 立即返回 sessionId/artifactId，原始文本增量在 <code>lesson:text-delta</code>，卡片在 <code>lesson:block-ready</code>，音频在 <code>lesson:audio-ready</code>，结束在 <code>lesson:stream-end</code>，错误在 <code>lesson:error</code>。</li>
+<li><strong>human-in-loop 检查点</strong>：前端播到 <code>checkpoint:true</code> 的段 → 发 <code>lesson:checkpoint</code> → 服务端下发 <code>human:request</code> 并挂起 → 前端回 <code>human:response</code>（CONTINUE / RETRY）；RETRY 由服务端复用重讲流程并广播 <code>human:result</code>。断连或服务关闭时服务端广播 <code>human:cancel</code>。</li>
+<li><strong>打断</strong>：WS <code>interrupt</code> 取消会话进行中的模型请求（服务端按 <code>AbortController</code> 取消 Pi Agent 会话，返回错误码 <code>INTERRUPTED</code>）；不取消挂起的检查点提问，所以检查点期间可以自由打字提问。</li>
+<li><strong>Pi Agent</strong>：<code>client.ts</code> 每次调用新建内存会话（<code>noTools:'all'</code>、最小 ResourceLoader），用设置里的 baseUrl / apiKey / model 注册自定义 provider；改模型接入只改 <code>client.ts</code>，业务层不直接调模型 HTTP。</li>
 <li><strong>音频两段式</strong>：首批（开场 + 第一张卡片）合成完即推送；其余段在后台预生成完后一次推送。前端首段到达时冻结队列并起 3 秒倒计时。</li>
 <li><strong>检查点</strong>：由主进程 <code>isCheckpointIndex</code> 在知识梳理/典例精讲/易错剖析卡片最后一段正文上打 <code>checkpoint:true</code>；前端只认这个标记，不自己算。检查点期间课程队列冻结，必须由「听懂了，继续」或费曼流程解冻。</li>
 <li><strong>临时语音优先级</strong>：<code>enqueue</code> 时临时语音会抢占被暂停的旧临时语音与课程音频；同一批连续到达的临时语音不互相打断。用户交互统一走 <code>interruptForQuestion</code> 冻结课程。</li>

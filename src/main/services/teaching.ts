@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import type { WebContents } from 'electron'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../database'
 import { artifacts, chatMessages, learningSessions, mistakeRecords } from '../database/schema'
 import {
-  IpcEvent,
   type AudioReadyPayload,
   type InteractionResult,
   type InteractionStagePayload,
   type LessonErrorPayload,
   type UserEvent,
 } from '@shared/schemas/ipc'
+import { AgentServerEvent } from '@shared/schemas/agent.schema'
+import type { AgentSender } from '../agent/sender'
 import {
   InteractiveQuizBlockSchema,
   LessonBlockSchema,
@@ -50,14 +50,14 @@ const MAX_VARIANT_ROUNDS = 3
 type Reply = z.infer<typeof ReplySchema>
 
 // 发送答疑阶段进度事件，前端据此显示两段 loading
-function sendStage(sender: WebContents, sessionId: string, stage: InteractionStagePayload['stage']): void {
+function sendStage(sender: AgentSender, sessionId: string, stage: InteractionStagePayload['stage']): void {
   if (sender.isDestroyed()) return
-  sender.send(IpcEvent.interactionStage, { session_id: sessionId, stage })
+  sender.send(AgentServerEvent.interactionStage, { session_id: sessionId, stage }, sessionId)
 }
 
 // 答疑语音直接朗读页面显示的回答文字，仅做 markdown/LaTeX 口语化转换，保证所见即所听
 async function sendReplyAudio(
-  sender: WebContents,
+  sender: AgentSender,
   runtime: SessionRuntime,
   reply: Reply,
   blockId: string | null
@@ -80,7 +80,7 @@ async function sendReplyAudio(
       'temp'
     )
     if (!sender.isDestroyed()) {
-      sender.send(IpcEvent.lessonAudioReady, audio)
+      sender.send(AgentServerEvent.lessonAudioReady, audio, runtime.sessionId)
     }
   } catch (err) {
     logger.error('Speech', '答疑语音合成失败', err)
@@ -92,7 +92,7 @@ async function sendReplyAudio(
         block_id: blockId,
         retry_text: spokenText,
       }
-      sender.send(IpcEvent.lessonError, payload)
+      sender.send(AgentServerEvent.lessonError, payload, runtime.sessionId)
     }
   }
   sendStage(sender, runtime.sessionId, 'voice_done')
@@ -100,7 +100,7 @@ async function sendReplyAudio(
 
 // 实时讲解语音：把展示文字转口语后用临时通道合成并推送（题目讲评、重讲等）
 async function sendLiveAudio(
-  sender: WebContents,
+  sender: AgentSender,
   runtime: SessionRuntime,
   text: string,
   blockId: string | null,
@@ -119,7 +119,7 @@ async function sendLiveAudio(
       'temp'
     )
     if (!sender.isDestroyed()) {
-      sender.send(IpcEvent.lessonAudioReady, audio)
+      sender.send(AgentServerEvent.lessonAudioReady, audio, runtime.sessionId)
     }
   } catch (err) {
     logger.error('Speech', '实时讲解语音合成失败', err)
@@ -131,7 +131,7 @@ async function sendLiveAudio(
         block_id: blockId,
         retry_text: spoken,
       }
-      sender.send(IpcEvent.lessonError, payload)
+      sender.send(AgentServerEvent.lessonError, payload, runtime.sessionId)
     }
   }
 }
@@ -146,7 +146,7 @@ async function loadChatConfig(): Promise<ChatConfig> {
 }
 
 function sendAudio(
-  sender: WebContents,
+  sender: AgentSender,
   runtime: SessionRuntime,
   voiceScript: string,
   blockId: string | null,
@@ -165,7 +165,7 @@ function sendAudio(
         section
       )
       if (!sender.isDestroyed()) {
-        sender.send(IpcEvent.lessonAudioReady, audio)
+        sender.send(AgentServerEvent.lessonAudioReady, audio, runtime.sessionId)
       }
     } catch (err) {
       logger.error('Speech', '交互语音合成失败', err)
@@ -177,7 +177,7 @@ function sendAudio(
           block_id: blockId,
           retry_text: retryText ?? voiceScript,
         }
-        sender.send(IpcEvent.lessonError, payload)
+        sender.send(AgentServerEvent.lessonError, payload, runtime.sessionId)
       }
     }
   })()
@@ -193,7 +193,7 @@ function parseNarration(json: string) {
 
 // 重听整张卡片：优先读取产物预生成的音频，播放时逐段高亮
 async function sendBlockAudio(
-  sender: WebContents,
+  sender: AgentSender,
   runtime: SessionRuntime,
   block: LessonBlock | InteractiveQuizBlock
 ): Promise<void> {
@@ -230,12 +230,16 @@ async function sendBlockAudio(
       }
     }
     if (!sender.isDestroyed()) {
-      sender.send(IpcEvent.lessonAudioReady, {
-        ...audio,
-        block_id: block.block_id,
-        section: segment.section,
-        source: 'temp',
-      })
+      sender.send(
+        AgentServerEvent.lessonAudioReady,
+        {
+          ...audio,
+          block_id: block.block_id,
+          section: segment.section,
+          source: 'temp',
+        },
+        runtime.sessionId
+      )
     }
   }
 }
@@ -290,13 +294,15 @@ function updateSessionStatus(sessionId: string, mastered: boolean): void {
 
 async function generateVariant(
   runtime: SessionRuntime,
-  original: InteractiveQuizBlock
+  original: InteractiveQuizBlock,
+  signal?: AbortSignal
 ): Promise<InteractiveQuizBlock> {
   const config = await loadChatConfig()
   const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
   const raw = await completeText(
     config,
-    buildVariantQuizMessages(chapterText, JSON.stringify(original))
+    buildVariantQuizMessages(chapterText, JSON.stringify(original)),
+    { signal }
   )
   try {
     const parsed = JSON.parse(extractJson(raw))
@@ -363,10 +369,12 @@ function appendChatMessage(
 }
 
 async function askLlm(
-  messages: { role: 'system' | 'user'; content: string }[]
+  messages: { role: 'system' | 'user'; content: string }[],
+  signal?: AbortSignal,
+  onDelta?: (delta: string) => void
 ): Promise<Reply> {
   const config = await loadChatConfig()
-  const raw = await completeText(config, messages)
+  const raw = await completeText(config, messages, { signal, onDelta })
   try {
     return ReplySchema.parse(JSON.parse(extractJson(raw)))
   } catch (err) {
@@ -377,10 +385,11 @@ async function askLlm(
 
 export async function handleInteraction(
   event: UserEvent,
-  sender: WebContents
+  sender: AgentSender,
+  signal?: AbortSignal
 ): Promise<InteractionResult> {
   // 用户发言由前端即时写入会话，主进程只负责回复，避免重复
-  const result = await handleInteractionCore(event, sender)
+  const result = await handleInteractionCore(event, sender, signal)
   // 卡片类操作（重听/节奏/关怀/提示）只作用于右侧卡片，不写入中间聊天区
   const chatKinds = new Set([
     'EXPLANATION',
@@ -403,7 +412,8 @@ export async function handleInteraction(
 
 async function handleInteractionCore(
   event: UserEvent,
-  sender: WebContents
+  sender: AgentSender,
+  signal?: AbortSignal
 ): Promise<InteractionResult> {
   const runtime = getRuntime(event.session_id) ?? restoreRuntime(event.session_id)
   if (!runtime) {
@@ -411,6 +421,15 @@ async function handleInteractionCore(
   }
   const blockId = event.active_block_id
   const block = findBlock(runtime, blockId)
+  // 答疑类回复的原始文本增量经 WS 实时输出，并透传打断信号
+  const ask = (messages: { role: 'system' | 'user'; content: string }[]): Promise<Reply> =>
+    askLlm(messages, signal, (delta) => {
+      sender.send(
+        AgentServerEvent.lessonTextDelta,
+        { delta, scope: 'interaction' },
+        event.session_id
+      )
+    })
 
   switch (event.event_type) {
     case 'OPTION_CLICK': {
@@ -463,7 +482,7 @@ async function handleInteractionCore(
             variant_limit: true,
           }
         }
-        const nextVariant = await generateVariant(runtime, originalQuiz)
+        const nextVariant = await generateVariant(runtime, originalQuiz, signal)
         runtime.variantCounts.set(originalQuiz.block_id, usedRounds + 1)
         runtime.variantToMistake.set(
           nextVariant.block_id,
@@ -513,7 +532,7 @@ async function handleInteractionCore(
           variant_limit: true,
         }
       }
-      const variant = await generateVariant(runtime, quiz)
+      const variant = await generateVariant(runtime, quiz, signal)
       runtime.variantCounts.set(quiz.block_id, usedRounds + 1)
       runtime.variantToMistake.set(variant.block_id, mistakeId)
       runtime.variantToQuiz.set(variant.block_id, quiz.block_id)
@@ -540,7 +559,7 @@ async function handleInteractionCore(
         attention: block.content.attention,
       })
       const selectedKey = event.payload.selected_key ?? null
-      const reply = await askLlm(
+      const reply = await ask(
         buildQuizExplainMessages(chapterText, quizJson, selectedKey, runtime.pace)
       )
       await sendReplyAudio(sender, runtime, reply, block.block_id)
@@ -571,7 +590,7 @@ async function handleInteractionCore(
           analysis: block.content.analysis,
           attention: block.content.attention,
         })
-        const reply = await askLlm(
+        const reply = await ask(
           buildQuizReplayMessages(
             chapterText,
             quizJson,
@@ -596,7 +615,7 @@ async function handleInteractionCore(
       const selectedText = event.payload.selected_text?.trim()
       if (!selectedText) throw new LessonError('UNKNOWN', '没有选中任何内容')
       const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
-      const reply = await askLlm(
+      const reply = await ask(
         buildExplainMessages(chapterText, blockContext(block), selectedText)
       )
       await sendReplyAudio(sender, runtime, reply, blockId)
@@ -607,7 +626,7 @@ async function handleInteractionCore(
       const question = event.payload.chip_question?.trim()
       if (!question) throw new LessonError('UNKNOWN', '没有收到问题内容')
       const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
-      const reply = await askLlm(
+      const reply = await ask(
         buildQuestionAnswerMessages(chapterText, blockContext(block), question)
       )
       await sendReplyAudio(sender, runtime, reply, blockId)
@@ -617,7 +636,7 @@ async function handleInteractionCore(
     case 'CHECKPOINT_RETRY': {
       if (!block) throw new LessonError('UNKNOWN', '未找到要重讲的知识点')
       const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
-      const reply = await askLlm(
+      const reply = await ask(
         buildCheckpointRetryMessages(chapterText, blockContext(block), runtime.pace)
       )
       await sendReplyAudio(sender, runtime, reply, block.block_id)
@@ -639,7 +658,7 @@ async function handleInteractionCore(
       const message = event.payload.user_message?.trim()
       if (!message) throw new LessonError('UNKNOWN', '请输入你的讲解')
       const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
-      const reply = await askLlm(
+      const reply = await ask(
         buildFeynmanMessages(chapterText, blockContext(block), message)
       )
       await sendReplyAudio(sender, runtime, reply, block?.block_id ?? blockId)
@@ -650,7 +669,7 @@ async function handleInteractionCore(
       const message = event.payload.user_message?.trim()
       if (!message) throw new LessonError('UNKNOWN', '请输入你的问题')
       const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
-      const reply = await askLlm(
+      const reply = await ask(
         buildQuestionAnswerMessages(chapterText, blockContext(block), message)
       )
       const text = `${reply.text}\n\n需要继续当前课程吗？`
