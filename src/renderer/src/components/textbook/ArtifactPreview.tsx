@@ -1,4 +1,5 @@
 import type { ReactElement, RefObject } from 'react'
+import { BookOpen } from 'lucide-react'
 import type { LessonBlock, NarrationSegment } from '@shared/schemas/lesson.schema'
 import NarrationLine from './NarrationLine'
 import KnowledgeCard from './KnowledgeCard'
@@ -35,7 +36,8 @@ export default function ArtifactPreview({
 }: Props): ReactElement {
   if (blocks.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+      <div className="flex flex-col items-center gap-2.5 rounded-2xl border border-dashed border-border/80 bg-card/60 px-6 py-10 text-center text-sm text-muted-foreground personal:rounded-xl">
+        <BookOpen className="h-5 w-5 text-muted-foreground/70" />
         {emptyText}
       </div>
     )
@@ -67,7 +69,7 @@ export default function ArtifactPreview({
     : blocks
 
   return (
-    <div ref={containerRef} className="space-y-4">
+    <div ref={containerRef} className="space-y-4 personal:space-y-3">
       {opening.map((line, i) => renderNarration(line, `opening-${i}`))}
       {displayBlocks.map((block) => {
         const active = activeBlockId === block.block_id

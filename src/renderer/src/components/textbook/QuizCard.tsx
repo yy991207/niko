@@ -42,7 +42,9 @@ export default function QuizCard({
       onPace={onPace}
     >
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span>{DIFFICULTY_LABEL[block.difficulty]}</span>
+        <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] personal:rounded-md">
+          {DIFFICULTY_LABEL[block.difficulty]}
+        </span>
       </div>
       <Section section="question" activeSection={activeSection} cardActive={active}>
         <PlainMath text={block.content.question} />
@@ -57,14 +59,13 @@ export default function QuizCard({
         {block.content.options.map((option) => (
           <div
             key={option.key}
-            className="flex w-full items-start gap-2 rounded-lg border bg-card px-3 py-2 text-left text-sm"
+            className="flex w-full items-start gap-2 rounded-xl border border-border/80 bg-card px-3.5 py-2.5 text-left text-sm personal:rounded-lg"
           >
             <span className="font-semibold">{option.key}.</span>
             <PlainMath text={option.text} className="flex-1" />
           </div>
         ))}
       </Section>
-
     </TextbookCard>
   )
 }

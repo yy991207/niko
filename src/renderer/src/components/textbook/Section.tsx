@@ -23,10 +23,10 @@ export default function Section({
     <div
       data-section={section}
       className={cn(
-        'rounded transition-colors',
+        'rounded-md transition-colors',
+        className,
         // 向内描边，不向盒子外溢出，避免视觉上压到上下相邻行
-        active && 'bg-amber-50 ring-1 ring-inset ring-amber-300',
-        className
+        active && 'bg-highlight/[0.12] ring-1 ring-inset ring-highlight/40'
       )}
     >
       {children}

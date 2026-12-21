@@ -40,9 +40,9 @@ export default function PitfallCard({
         section="trap"
         activeSection={activeSection}
         cardActive={active}
-        className="rounded-lg bg-muted p-3"
+        className="rounded-xl bg-muted/60 p-3.5 ring-1 ring-inset ring-border/50 personal:rounded-lg"
       >
-        <p className="mb-1 font-semibold">陷阱例题</p>
+        <p className="mb-1 text-[13px] font-semibold">陷阱例题</p>
         <PlainMath text={block.content.trap_question} />
         <p className="mt-2">
           <span className="font-semibold">答案：</span>
@@ -53,7 +53,7 @@ export default function PitfallCard({
         section="attention"
         activeSection={activeSection}
         cardActive={active}
-        className="rounded-lg bg-muted p-3"
+        className="rounded-xl bg-muted/60 p-3.5 ring-1 ring-inset ring-border/50 personal:rounded-lg"
       >
         <span className="font-semibold">注意：</span>
         <PlainMath text={block.content.attention} />

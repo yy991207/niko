@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState, type ReactElement } from 'react'
-import { Package, Pencil, Trash2, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
+import { BookOpen, Package, Pencil, Trash2, X } from 'lucide-react'
 import type { ArtifactDTO, ArtifactDetailDTO } from '@shared/schemas/ipc'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { Label } from '../components/ui/label'
+import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip'
 import {
   Dialog,
   DialogContent,
@@ -12,8 +13,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../components/ui/dialog'
+import PanelHeader from '../components/common/PanelHeader'
+import ListItem from '../components/common/ListItem'
+import EmptyState from '../components/common/EmptyState'
+import ConfirmDialog from '../components/common/ConfirmDialog'
 import ArtifactPreview from '../components/textbook/ArtifactPreview'
-import { cn } from '@renderer/lib/utils'
 
 function formatTime(timestamp: number): string {
   const date = new Date(timestamp)
@@ -23,7 +27,11 @@ function formatTime(timestamp: number): string {
   )}:${pad(date.getMinutes())}`
 }
 
-export default function ArtifactsPage(): ReactElement {
+interface Props {
+  onGoStudy?: () => void
+}
+
+export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
   const [artifacts, setArtifacts] = useState<ArtifactDTO[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [detail, setDetail] = useState<ArtifactDetailDTO | null>(null)
@@ -31,9 +39,10 @@ export default function ArtifactsPage(): ReactElement {
   const [renameTarget, setRenameTarget] = useState<ArtifactDTO | null>(null)
   const [renameTitle, setRenameTitle] = useState('')
   const [error, setError] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<ArtifactDTO | null>(null)
+  const initialOpenedRef = useRef(false)
 
   const load = useCallback(async (): Promise<void> => {
-    setLoading(true)
     try {
       setArtifacts(await window.tutorApi.listArtifacts())
     } finally {
@@ -41,15 +50,22 @@ export default function ArtifactsPage(): ReactElement {
     }
   }, [])
 
+  const open = useCallback(async (id: string): Promise<void> => {
+    setActiveId(id)
+    const data = await window.tutorApi.getArtifact(id)
+    setDetail(data)
+  }, [])
+
   useEffect(() => {
     void load()
   }, [load])
 
-  const open = async (id: string): Promise<void> => {
-    setActiveId(id)
-    const data = await window.tutorApi.getArtifact(id)
-    setDetail(data)
-  }
+  // 首次加载后自动打开第一份产物，少点一步
+  useEffect(() => {
+    if (loading || initialOpenedRef.current || artifacts.length === 0) return
+    initialOpenedRef.current = true
+    void open(artifacts[0].id)
+  }, [loading, artifacts, open])
 
   const close = (): void => {
     setActiveId(null)
@@ -77,10 +93,10 @@ export default function ArtifactsPage(): ReactElement {
     await load()
   }
 
-  const handleDelete = async (artifact: ArtifactDTO): Promise<void> => {
-    if (!window.confirm(`确定删除产物「${artifact.title}」吗？`)) return
-    await window.tutorApi.deleteArtifact(artifact.id)
-    if (activeId === artifact.id) {
+  const handleDelete = async (): Promise<void> => {
+    if (!deleteTarget) return
+    await window.tutorApi.deleteArtifact(deleteTarget.id)
+    if (activeId === deleteTarget.id) {
       close()
     }
     await load()
@@ -88,69 +104,125 @@ export default function ArtifactsPage(): ReactElement {
 
   return (
     <div className="flex min-h-0 flex-1">
-      <aside className="flex w-72 shrink-0 flex-col border-r bg-card">
-        <div className="border-b px-4 py-3 text-sm font-medium">全部产物</div>
-        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
-          {!loading && artifacts.length === 0 && (
-            <p className="px-2 py-1 text-xs text-muted-foreground">
-              还没有产物，先去学习页生成一节课吧
-            </p>
-          )}
-          {artifacts.map((artifact) => (
-            <div
-              key={artifact.id}
-              className={cn(
-                'group flex items-start gap-1 rounded-lg transition-colors hover:bg-muted',
-                activeId === artifact.id && 'bg-muted'
-              )}
-            >
-              <button
-                type="button"
-                onClick={() => void open(artifact.id)}
-                className="min-w-0 flex-1 px-3 py-2 text-left text-sm"
-              >
-                <div className="flex items-center gap-2">
-                  <Package className="h-4 w-4 shrink-0 text-primary" />
-                  <span className="truncate font-medium">{artifact.title}</span>
-                </div>
-                <div className="mt-0.5 text-xs text-muted-foreground">
-                  {artifact.block_count} 张卡片 · {formatTime(artifact.updated_at)}
-                </div>
-              </button>
-              <div className="flex shrink-0 items-center gap-0.5 pr-1 pt-2 opacity-0 transition-opacity group-hover:opacity-100">
-                <button
-                  type="button"
-                  title="重命名产物"
-                  onClick={() => openRename(artifact)}
-                  className="rounded p-1 text-muted-foreground hover:bg-gray-200 hover:text-foreground"
+      <aside className="flex w-[288px] shrink-0 flex-col border-r border-border/70 bg-card personal:w-[272px]">
+        <PanelHeader
+          title="全部产物"
+          actions={
+            <span className="text-[11px] tabular-nums text-muted-foreground">
+              {artifacts.length} 份
+            </span>
+          }
+        />
+        <div className="min-h-0 flex-1 overflow-y-auto p-2">
+          {loading ? (
+            <div className="space-y-2 p-1">
+              {[0, 1, 2].map((index) => (
+                <div
+                  key={index}
+                  className="animate-pulse rounded-xl border border-border/60 bg-card p-3 personal:rounded-lg"
                 >
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  title="删除产物"
-                  onClick={() => void handleDelete(artifact)}
-                  className="rounded p-1 text-muted-foreground hover:bg-red-50 hover:text-destructive"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
+                  <div className="h-3.5 w-2/3 rounded bg-muted" />
+                  <div className="mt-2 h-3 w-1/2 rounded bg-muted/70" />
+                </div>
+              ))}
             </div>
-          ))}
+          ) : artifacts.length === 0 ? (
+            <EmptyState
+              compact
+              className="pt-10"
+              icon={<Package />}
+              title="还没有产物"
+              description="去学习页输入章节，生成第一份同步教辅。"
+              action={
+                onGoStudy && (
+                  <Button variant="soft" size="sm" onClick={onGoStudy}>
+                    去学习页
+                  </Button>
+                )
+              }
+            />
+          ) : (
+            <div className="space-y-0.5">
+              {artifacts.map((artifact) => (
+                <ListItem
+                  key={artifact.id}
+                  active={activeId === artifact.id}
+                  onSelect={() => void open(artifact.id)}
+                  icon={
+                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/[0.08] text-primary ring-1 ring-inset ring-primary/10 personal:rounded-md">
+                      <Package className="h-3.5 w-3.5" />
+                    </span>
+                  }
+                  title={artifact.title}
+                  meta={
+                    <span className="tabular-nums">
+                      {artifact.block_count} 张卡片 · {formatTime(artifact.updated_at)}
+                    </span>
+                  }
+                  actions={
+                    <>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                            aria-label="重命名产物"
+                            onClick={() => openRename(artifact)}
+                          >
+                            <Pencil />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>重命名产物</TooltipContent>
+                      </Tooltip>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="h-7 w-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                            aria-label="删除产物"
+                            onClick={() => setDeleteTarget(artifact)}
+                          >
+                            <Trash2 />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>删除产物</TooltipContent>
+                      </Tooltip>
+                    </>
+                  }
+                />
+              ))}
+            </div>
+          )}
         </div>
       </aside>
 
       <section className="flex min-w-0 flex-1 flex-col">
         {detail ? (
           <>
-            <div className="flex h-12 shrink-0 items-center justify-between border-b bg-card px-4">
-              <span className="truncate text-sm font-medium">{detail.title}</span>
-              <Button variant="ghost" size="icon" title="关闭产物预览" onClick={close}>
-                <X />
-              </Button>
-            </div>
+            <PanelHeader
+              title={<span className="min-w-0 truncate">{detail.title}</span>}
+              subtitle={`${detail.block_count} 张卡片 · 更新于 ${formatTime(detail.updated_at)}`}
+              actions={
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                      aria-label="关闭产物预览"
+                      onClick={close}
+                    >
+                      <X />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>关闭产物预览</TooltipContent>
+                </Tooltip>
+              }
+            />
             <div className="min-h-0 flex-1 overflow-y-auto p-4">
-              <div className="mx-auto max-w-3xl">
+              <div className="mx-auto w-full max-w-3xl">
                 <ArtifactPreview
                   blocks={detail.blocks}
                   narration={detail.narration}
@@ -161,8 +233,23 @@ export default function ArtifactsPage(): ReactElement {
             </div>
           </>
         ) : (
-          <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-            点击左侧产物查看内容
+          <div className="canvas-bg flex flex-1 items-center justify-center p-6">
+            <EmptyState
+              icon={<BookOpen />}
+              title={loading ? '正在加载产物…' : '选择一份产物开始查看'}
+              description={
+                artifacts.length === 0
+                  ? '还没有生成过产物，先去学习页学一节课吧。'
+                  : '在左侧点击任意一份产物，这里会展示完整的教辅内容。'
+              }
+              action={
+                artifacts.length === 0 && onGoStudy ? (
+                  <Button variant="soft" size="sm" onClick={onGoStudy}>
+                    去学习页
+                  </Button>
+                ) : undefined
+              }
+            />
           </div>
         )}
       </section>
@@ -186,13 +273,17 @@ export default function ArtifactsPage(): ReactElement {
               id="artifactTitle"
               value={renameTitle}
               maxLength={100}
-              onChange={(e) => setRenameTitle(e.target.value)}
+              autoFocus
+              onChange={(e) => {
+                setRenameTitle(e.target.value)
+                if (error) setError('')
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') void submitRename()
               }}
               placeholder="例如：相反数 同步教辅"
             />
-            {error && <p className="text-sm text-destructive">{error}</p>}
+            {error && <p className="text-xs text-destructive">{error}</p>}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRenameTarget(null)}>
@@ -202,6 +293,22 @@ export default function ArtifactsPage(): ReactElement {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null)
+        }}
+        title="删除这份产物？"
+        description={
+          deleteTarget
+            ? `「${deleteTarget.title}」删除后无法恢复，对应的对话记录会保留。`
+            : undefined
+        }
+        confirmText="删除"
+        destructive
+        onConfirm={handleDelete}
+      />
     </div>
   )
 }

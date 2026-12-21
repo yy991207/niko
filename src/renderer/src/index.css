@@ -3,44 +3,171 @@
 @tailwind utilities;
 
 @layer base {
+  /* 家庭教育模式：暖纸书本感（默认） */
   :root {
-    --background: 210 20% 98%;
-    --foreground: 222.2 47.4% 11.2%;
+    --background: 40 33% 96%;
+    --foreground: 30 20% 15%;
+    --card: 44 60% 99%;
+    --card-foreground: 30 20% 15%;
+    --popover: 44 60% 99%;
+    --popover-foreground: 30 20% 15%;
+    --primary: 167 50% 27%;
+    --primary-foreground: 42 45% 97%;
+    --secondary: 40 28% 92%;
+    --secondary-foreground: 30 20% 20%;
+    --muted: 40 24% 93%;
+    --muted-foreground: 32 10% 43%;
+    --accent: 40 30% 92%;
+    --accent-foreground: 167 42% 22%;
+    --destructive: 4 66% 48%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 154 46% 32%;
+    --success-foreground: 0 0% 100%;
+    --warning: 30 84% 44%;
+    --warning-foreground: 36 90% 97%;
+    --highlight: 36 82% 42%;
+    --highlight-foreground: 30 60% 20%;
+    --border: 38 20% 86%;
+    --input: 38 18% 82%;
+    --ring: 167 50% 34%;
+    --radius: 0.75rem;
+    --radius-card: 0.95rem;
+    --radius-panel: 1.125rem;
+    /* 对话区画布底纹：淡点阵练习本 */
+    --canvas-pattern: radial-gradient(hsl(32 28% 52% / 0.14) 1px, transparent 1px);
+    --canvas-pattern-size: 22px 22px;
+  }
+
+  /* 个人教育模式：冷静书桌感 */
+  [data-edu-mode='personal'] {
+    --background: 210 24% 96%;
+    --foreground: 215 30% 14%;
     --card: 0 0% 100%;
-    --card-foreground: 222.2 47.4% 11.2%;
+    --card-foreground: 215 30% 14%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 47.4% 11.2%;
-    --primary: 221.2 83.2% 53.3%;
+    --popover-foreground: 215 30% 14%;
+    --primary: 215 56% 27%;
     --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 221.2 83.2% 53.3%;
+    --secondary: 213 20% 93%;
+    --secondary-foreground: 215 28% 18%;
+    --muted: 213 22% 94%;
+    --muted-foreground: 215 12% 44%;
+    --accent: 214 24% 93%;
+    --accent-foreground: 215 50% 24%;
+    --destructive: 4 64% 48%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 154 44% 31%;
+    --warning: 30 82% 43%;
+    --highlight: 205 68% 36%;
+    --highlight-foreground: 210 40% 98%;
+    --border: 214 18% 87%;
+    --input: 214 18% 82%;
+    --ring: 215 56% 34%;
     --radius: 0.5rem;
+    --radius-card: 0.625rem;
+    --radius-panel: 0.75rem;
+    /* 对话区画布底纹：细网格 */
+    --canvas-pattern:
+      linear-gradient(hsl(215 22% 52% / 0.07) 1px, transparent 1px),
+      linear-gradient(90deg, hsl(215 22% 52% / 0.07) 1px, transparent 1px);
+    --canvas-pattern-size: 28px 28px, 28px 28px;
   }
 
   * {
     @apply border-border;
   }
 
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
     font-family:
       system-ui,
       -apple-system,
       'Segoe UI',
       'Microsoft YaHei',
       sans-serif;
+    font-feature-settings: 'tnum' 0;
+  }
+
+  ::selection {
+    background: hsl(var(--primary) / 0.18);
+  }
+}
+
+@layer utilities {
+  /* 对话/产物区画布底纹 */
+  .canvas-bg {
+    background-color: transparent;
+    background-image: var(--canvas-pattern);
+    background-size: var(--canvas-pattern-size);
+  }
+}
+
+/* 细滚动条：列表、对话、讲义统一 */
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: hsl(var(--muted-foreground) / 0.28);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: hsl(var(--muted-foreground) / 0.45);
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* 答疑等待中的三点动效 */
+.typing-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: hsl(var(--muted-foreground) / 0.65);
+  animation: typing-bounce 1.2s infinite ease-in-out;
+}
+.typing-dot:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.typing-dot:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes typing-bounce {
+  0%,
+  80%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  40% {
+    transform: translateY(-3px);
+    opacity: 1;
   }
 }
 
 .katex {
   font-size: 1.05em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

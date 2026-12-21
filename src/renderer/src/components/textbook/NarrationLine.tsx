@@ -16,18 +16,20 @@ export default function NarrationLine({ text, active, section }: Props): ReactEl
     <div
       data-narration-section={section}
       className={cn(
-        'rounded-lg border border-dashed px-3 py-2 text-sm italic text-muted-foreground transition-colors',
-        active && 'border-amber-300 bg-amber-50 text-amber-800 ring-1 ring-amber-300'
+        'rounded-xl border border-dashed border-border/80 bg-card/60 px-3.5 py-2.5 text-[13px] leading-relaxed text-muted-foreground transition-colors personal:rounded-lg',
+        active && 'border-highlight/50 bg-highlight/[0.08] text-foreground ring-1 ring-highlight/30'
       )}
     >
       {active && (
-        <span className="mb-1 flex items-center gap-1 text-xs not-italic text-amber-700">
+        <span className="mb-1 flex items-center gap-1 text-[11px] font-medium not-italic text-highlight">
           <Volume2 className="h-3.5 w-3.5" />
           正在讲解
         </span>
       )}
-      <span className="mr-1 not-italic font-semibold">老师念白：</span>
-      {stripLatexForDisplay(text)}
+      <span className="mr-1.5 inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium not-italic text-muted-foreground personal:rounded">
+        老师念白
+      </span>
+      <span className="italic">{stripLatexForDisplay(text)}</span>
     </div>
   )
 }
