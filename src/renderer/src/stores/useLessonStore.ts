@@ -14,7 +14,14 @@ import type { NarrationSegment } from '@shared/schemas/lesson.schema'
 import { useSettingsStore } from './useSettingsStore'
 
 // 会写入聊天区的交互回复类型
-const CHAT_KINDS = new Set(['EXPLANATION', 'FEEDBACK_CORRECT', 'FEEDBACK_WRONG'])
+const CHAT_KINDS = new Set([
+  'EXPLANATION',
+  'FEEDBACK_CORRECT',
+  'FEEDBACK_WRONG',
+  'HINT',
+  'PACE_ACK',
+  'REPLAY',
+])
 
 export interface QuizAnswerState {
   selected: 'A' | 'B' | 'C' | 'D'
@@ -153,19 +160,40 @@ export const useLessonStore = create<LessonState>((set, get) => {
     audioQueue.interruptForQuestion()
     audioQueue.markUserAudio()
 
-    // 提问类事件：用户发言即时显示在会话中，划词内容加说明前缀
-    const questionText =
-      event.event_type === 'TEXT_SELECTION_ASK'
-        ? `帮我解释这段：${event.payload.selected_text ?? ''}`
-        : event.event_type === 'CHIP_QUESTION_CLICK'
-          ? (event.payload.chip_question ?? '')
-          : event.event_type === 'USER_INPUT' || event.event_type === 'FEYNMAN_EXPLAIN'
-            ? (event.payload.user_message ?? '')
-            : ''
-    if (!questionText && event.event_type === 'CHECKPOINT_RETRY') {
-      // 换说法重讲是实时生成的，先显示生成中
-      set({ interactionStage: 'text' })
-    }
+    // 所有按钮操作都在聊天区留下对应的用户发言，再显示老师回复
+    const state = get()
+    const findBlock = (id: string | null | undefined) =>
+      (id ? state.variants[id] ?? state.blocks.find((b) => b.block_id === id) : undefined) as
+        | InteractiveQuizBlock
+        | undefined
+    const activeBlock = findBlock(event.active_block_id)
+    const questionText = ((): string => {
+      switch (event.event_type) {
+        case 'TEXT_SELECTION_ASK':
+          return `帮我解释这段：${event.payload.selected_text ?? ''}`
+        case 'CHIP_QUESTION_CLICK':
+          return event.payload.chip_question ?? ''
+        case 'USER_INPUT':
+        case 'FEYNMAN_EXPLAIN':
+          return event.payload.user_message ?? ''
+        case 'QUIZ_EXPLAIN':
+          return activeBlock?.content?.question
+            ? `老师，帮我讲讲这道题：${activeBlock.content.question}`
+            : '老师，帮我讲讲这道题'
+        case 'CHECKPOINT_RETRY':
+          return '这部分没听懂，换个说法再讲讲'
+        case 'BLOCK_REPLAY':
+          return `再讲一遍「${activeBlock?.title ?? '这部分'}」`
+        case 'HINT_CLICK':
+          return '给我一点提示'
+        case 'PACE_ADJUST':
+          return event.payload.pace_direction === 'FASTER'
+            ? '太简单了，直接讲重点'
+            : '讲得太快了'
+        default:
+          return ''
+      }
+    })()
     if (questionText) {
       set((state) => ({
         interactionStage: 'text',
@@ -299,6 +327,13 @@ export const useLessonStore = create<LessonState>((set, get) => {
     continueAfterCheckpoint: () => {
       const { checkpoint } = get()
       if (!checkpoint) return
+      // 操作也在聊天区留一条用户发言
+      set((state) => ({
+        messages: [
+          ...state.messages,
+          { id: nextMessageId(), role: 'user', kind: 'text', text: '听懂了，继续', createdAt: Date.now() },
+        ],
+      }))
       // 费曼学习法：随机约三分之一概率，邀请学生用自己的话复述这个知识点
       if (Math.random() < 0.35) {
         set({ checkpoint: null, feynman: { blockId: checkpoint.blockId } })
@@ -326,7 +361,19 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     skipFeynman: () => {
-      set({ feynman: null })
+      set((state) => ({
+        feynman: null,
+        messages: [
+          ...state.messages,
+          {
+            id: nextMessageId(),
+            role: 'user',
+            kind: 'text',
+            text: '先跳过复述，继续听课',
+            createdAt: Date.now(),
+          },
+        ],
+      }))
       audioQueue.releaseCourse()
     },
 

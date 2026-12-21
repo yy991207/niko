@@ -379,7 +379,14 @@ export async function handleInteraction(
   // 用户发言由前端即时写入会话，主进程只负责回复，避免重复
   const result = await handleInteractionCore(event, sender)
   // 卡片类操作（重听/节奏/关怀/提示）只作用于右侧卡片，不写入中间聊天区
-  const chatKinds = new Set(['EXPLANATION', 'FEEDBACK_CORRECT', 'FEEDBACK_WRONG'])
+  const chatKinds = new Set([
+    'EXPLANATION',
+    'FEEDBACK_CORRECT',
+    'FEEDBACK_WRONG',
+    'HINT',
+    'PACE_ACK',
+    'REPLAY',
+  ])
   if (result.text && chatKinds.has(result.kind)) {
     appendChatMessage(event.session_id, 'assistant', result.text)
   }
@@ -544,7 +551,7 @@ async function handleInteractionCore(
       await sendBlockAudio(sender, runtime, block)
       return {
         kind: 'REPLAY',
-        text: block.title,
+        text: `好的，我再讲一遍「${block.title}」。`,
         voice_script: splitVoiceScript(block.voice_script)
           .map((s) => s.text)
           .join('\n'),
