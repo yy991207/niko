@@ -197,5 +197,45 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>未用真实大模型重跑完整课程生成/答疑/检查点端到端流程（本轮只做界面检查；同期 Agent WebSocket 轮次做过模拟服务与握手验证）。</li>
 <li>Tooltip 悬停效果、产物重命名/删除确认的实际执行、错题本页在个人教育模式下的截图未逐一检查；错题本页内部个别旧配色（暖黄提示块）未统一重做。</li>
 </ul>
+
+<h2>第六轮：删除空会话写死开课逻辑，改为 Pi Agent 意图识别 + 普通对话</h2>
+<h3>改动背景</h3>
+<p>旧逻辑在空会话发送任何文字都直接 startLesson（写死），输入「你好」也会触发备课生成课程。改为由 Pi Agent 判定意图：明确要学某章节才开课，其余作为普通对话回复。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>共享契约 <code>shared/schemas/agent.schema.ts</code>：新增 WS 客户端消息 <code>conversation:send</code> 及返回类型 <code>ConversationReply</code>（<code>LESSON</code> / <code>CHAT</code>）。</li>
+<li>Prompt：<code>prompt.ts</code> 新增 <code>buildConversationMessages</code>（一次调用同时做意图判定与普通对话回复，输出 JSON，附带历史对话）。</li>
+<li>后端：新增 <code>services/conversation.ts</code>（<code>judgeConversation</code>）；<code>library.ts</code> 新增 <code>createChatSession</code> 与统一导出的 <code>appendChatMessage</code>（<code>teaching.ts</code> 改用后者，<code>loadChatConfig</code> 导出）；<code>lesson.ts</code> 的 <code>startLesson</code> 支持传入已存在的纯聊天会话复用开课（保留历史、更新章节与产物关联）；<code>wsServer.ts</code> 新增 <code>conversation:send</code> 路由（LESSON 开课 / CHAT 建纯聊天会话并落库两条消息）。</li>
+<li>前端：<code>StudyPage.handleSend</code> 删除 <code>if (!sessionId) startLesson(value)</code>，改为空会话或纯聊天会话（<code>chatOnly</code>）走 <code>sendConversation</code>；store 新增 <code>chatOnly</code> / <code>chatThinking</code> / <code>sendConversation</code>；思考中显示「正在思考…」；普通对话错误不显示课程「重试」按钮，<code>retryError</code> 仅在 <code>errorCode</code> 存在时重新开课。</li>
+<li>文档：PRD 4.1 / 5.7 / 5.8 / 7，TDD 目录 / 6.4 / 8 / 11.13 / K19，开发手册《关键机制速查》同步。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>shared/schemas/agent.schema.ts、src/main（teaching/prompt、services/conversation、services/library、services/lesson、services/teaching、agent/wsServer）、src/renderer/src（pages/StudyPage、stores/useLessonStore）、PRD.md、TDD.md、doc/开发手册/关键机制速查.html。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未用真实模型实测「你好」→ 普通对话与「七年级数学上册 1.2.4 绝对值」→ 开课的区分效果；纯聊天会话内再开课、历史回看需实机确认。</li>
+</ul>
+
+<h2>第七轮：单实例锁（修复多实例缓存拒绝访问与 WS 端口占用）</h2>
+<h3>改动背景</h3>
+<p>同时运行多个 Electron 实例时日志出现 <code>Unable to move/create cache: 拒绝访问 (0x5)</code>（多个实例争抢同一用户数据目录）以及 <code>Agent WebSocket 服务异常 listen EADDRINUSE 127.0.0.1:17321</code>（WS 端口被旧实例占用）。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>src/main/index.ts</code>：使用 <code>app.requestSingleInstanceLock()</code>，未拿到锁的第二个实例直接退出；已有实例收到 <code>second-instance</code> 时恢复并聚焦主窗口；应用初始化与退出清理逻辑放入持锁分支。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>src/main/index.ts</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未验证双击二次启动时旧窗口聚焦的表现；需重启后确认日志不再出现缓存拒绝访问与 EADDRINUSE。</li>
+</ul>
 </body>
 </html>

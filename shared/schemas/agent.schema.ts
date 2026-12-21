@@ -23,6 +23,7 @@ export const AgentServerEvent = {
 // 客户端 -> 服务端
 export const AgentClientMessage = {
   lessonStart: 'lesson:start',
+  conversationSend: 'conversation:send',
   interaction: 'teaching:handle-event',
   humanResponse: 'human:response',
   checkpoint: 'lesson:checkpoint',
@@ -86,6 +87,19 @@ export const HumanResultPayloadSchema = z.object({
   error: z.object({ code: z.string(), message: z.string() }).optional(),
 })
 export type HumanResultPayload = z.infer<typeof HumanResultPayloadSchema>
+
+// 普通对话入口：由 Agent 判断是开课还是普通对话（空会话/纯聊天会话发送消息）
+export const ConversationSendPayloadSchema = z.object({
+  session_id: z.string().nullable().optional(),
+  message: z.string().trim().min(1),
+})
+export type ConversationSendPayload = z.infer<typeof ConversationSendPayloadSchema>
+
+export const ConversationReplySchema = z.discriminatedUnion('intent', [
+  z.object({ intent: z.literal('LESSON'), sessionId: z.string(), artifactId: z.string() }),
+  z.object({ intent: z.literal('CHAT'), sessionId: z.string(), reply: z.string() }),
+])
+export type ConversationReply = z.infer<typeof ConversationReplySchema>
 
 // 页面通知服务端「课程播放到了检查点」，由服务端下发 human:request
 export const CheckpointNotifyPayloadSchema = z.object({

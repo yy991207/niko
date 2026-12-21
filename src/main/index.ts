@@ -28,26 +28,6 @@ function createWindow(): void {
   }
 }
 
-// 开发模式开放远程调试端口，便于自动化验证界面
-if (!app.isPackaged) {
-  app.commandLine.appendSwitch('remote-debugging-port', '9222')
-}
-
-app.whenReady().then(() => {
-  initLogger()
-  initDatabase()
-  registerIpcHandlers()
-  // Agent 服务与页面通过本地 WebSocket 通信（模型调用、流式输出、human-in-loop）
-  startAgentWsServer()
-  createWindow()
-
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow()
-    }
-  })
-})
-
 process.on('uncaughtException', (err) => {
   logger.error('Process', '未捕获异常', err)
 })
@@ -55,13 +35,46 @@ process.on('unhandledRejection', (reason) => {
   logger.error('Process', '未处理的 Promise 拒绝', reason)
 })
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit()
-  }
-})
+// 单实例锁：多个实例同时运行会争抢同一用户数据目录（缓存拒绝访问）和 Agent WS 端口（EADDRINUSE）
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    const win = BrowserWindow.getAllWindows()[0]
+    if (win) {
+      if (win.isMinimized()) win.restore()
+      win.focus()
+    }
+  })
 
-app.on('before-quit', () => {
-  stopAgentWsServer()
-  closeDatabase()
-})
+  // 开发模式开放远程调试端口，便于自动化验证界面
+  if (!app.isPackaged) {
+    app.commandLine.appendSwitch('remote-debugging-port', '9222')
+  }
+
+  app.whenReady().then(() => {
+    initLogger()
+    initDatabase()
+    registerIpcHandlers()
+    // Agent 服务与页面通过本地 WebSocket 通信（模型调用、流式输出、human-in-loop）
+    startAgentWsServer()
+    createWindow()
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow()
+      }
+    })
+  })
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') {
+      app.quit()
+    }
+  })
+
+  app.on('before-quit', () => {
+    stopAgentWsServer()
+    closeDatabase()
+  })
+}

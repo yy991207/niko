@@ -59,8 +59,9 @@ ai-tutor/
 │   │   │   └── sender.ts               # 教学服务向页面推送事件的最小发送接口
 │   │   ├── teaching/prompt.ts          # 课程 / 变式题 / 各类答疑 Prompt
 │   │   ├── services/
-│   │   │   ├── lesson.ts               # 课程生成、逐字稿汇总、首批与后台音频推送
-│   │   │   ├── teaching.ts             # 10 类交互事件路由、错题与变式、答疑语音
+│   │   │   ├── lesson.ts               # 课程生成、逐字稿汇总、首批与后台音频推送；支持复用纯聊天会话开课
+│   │   │   ├── conversation.ts         # 普通对话入口：Pi Agent 意图判定（开课 / 普通对话）
+│   │   │   ├── teaching.ts             # 交互事件路由、错题与变式、答疑语音
 │   │   │   ├── lessonState.ts          # 会话内存运行时（卡片、变式、作答统计、节奏）
 │   │   │   ├── audioPrebuild.ts        # 产物级音频预生成、缓存读写、朗读版本号
 │   │   │   ├── speechScript.ts         # 朗读文本拼装（标题/区块标签）、段后停顿
@@ -492,6 +493,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | type | payload | 说明 |
 | :--- | :--- | :--- |
 | `lesson:start` | `{ chapter }` | 开始课程，返回 `{ sessionId, artifactId }` |
+| `conversation:send` | `{ session_id?, message }` | 普通对话入口（空会话/纯聊天会话）：Pi Agent 判定意图；返回 `{ intent:'LESSON', sessionId, artifactId }`（已后台开始生成课程）或 `{ intent:'CHAT', sessionId, reply }`（已写入纯聊天会话与消息） |
 | `teaching:handle-event` | `UserEvent` | 交互事件（答题/提示/重听/划词/胶囊/重讲/节奏/费曼/提问），返回 `InteractionResult` |
 | `lesson:checkpoint` | `{ block_id }` | 页面播放到检查点，通知服务端下发 `human:request` |
 | `human:response` | `{ request_id, answer: 'CONTINUE' \| 'RETRY' }` | human-in-loop 回答；RETRY 的服务端结果通过 `human:result` 回推 |
@@ -557,6 +559,7 @@ human-in-loop 流程（检查点）：
 
 | 构造函数 | 用途 | 规则要点 |
 | :--- | :--- | :--- |
+| `buildConversationMessages` | 普通对话入口的意图判定 + 回复 | 输出 JSON：`{"intent":"LESSON"}` 或 `{"intent":"CHAT","reply":"..."}`；附带历史对话；CHAT 回复 80 字以内、口语化、不超纲、闲聊引导到章节、拒绝无关话题 |
 | `buildLessonMessages` | 整节课程卡片 | `TEACHING_RULES` 10 条 + `SCHEMA_DESCRIPTION`；固定体例与数量；voice_script 分段并带 `opening`/`transition-a/b/c`/`closing`；小测讲稿留空；强调重复与口语提示 |
 | `buildVariantQuizMessages` | 错题同源变式题 | 输出单张 `INTERACTIVE_QUIZ` JSON；同知识点同类型、换数字或情境 |
 | `buildQuizExplainMessages` | 主动点播讲题 | 输出 `{text, voice_script:""}`；先评所选选项再讲正确思路；150 字内 |
@@ -712,6 +715,13 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * **智能滚动**：`StudyPage` 记录 `atBottomRef`（距底 < 96px 视为在底部）；新消息/流式更新时只在底部跟随，用户上翻后不抢滚动并显示「回到最新」按钮；切换会话重置到底部。
 * **其余样式统一**：右侧产物面板正文 `max-w-2xl` 居中，标题栏用 Switch + Tooltip 控制跟随滚动；产物页首次加载自动打开第一份产物、加载骨架、空状态带「去学习页」入口、预览标题栏显示卡片数与更新时间；讲义卡片去掉 emoji，改用 Turtle / Rabbit 图标；`Section` 高亮改用 `highlight` 令牌并调整 class 合并顺序避免被内层背景覆盖；问答/产物/讲义的删除确认统一走 `ConfirmDialog`。
 
+### 11.13 普通对话与开课意图识别 `[已实现]`
+* 移除前端写死逻辑：`StudyPage.handleSend` 不再 `if (!sessionId) startLesson(value)`；改为空会话或纯聊天会话（store `chatOnly`）发 `conversation:send`（`sendConversation`）。
+* 服务端 `services/conversation.ts`：`judgeConversation(history, message, signal)` 用一次 Pi Agent 调用返回 `LESSON` 或 `CHAT + reply`（`buildConversationMessages`）；解析失败抛 `PARSE_ERROR`。
+* WS `wsServer.ts` 路由：`LESSON` → `startLesson(message, sender, signal, session_id?)`（传入已有纯聊天会话 ID 时复用会话：保留历史消息、更新章节/状态/产物关联；新建时为普通开课）；`CHAT` → 无会话则 `createChatSession(message)`（纯聊天会话，`artifact_id=''`、`blocks_json='[]'`，chapter 暂存首条消息供列表展示），`appendChatMessage` 写入 user 与 assistant 消息，回复 `{ intent:'CHAT', sessionId, reply }`。
+* 前端 store：新增 `chatOnly`（纯聊天会话标记，加载会话时由 `artifactId 为空且 blocks 为空` 判定）、`chatThinking`（正在思考）与 `sendConversation`；收到 `LESSON` 时进入原课程生成状态并保留已有聊天消息，收到 `CHAT` 时追加老师回复。
+* 防误触：普通对话错误不设 `errorCode`，界面不显示课程「重试」按钮；`retryError` 只在 `errorCode` 存在时重新开课。
+
 ---
 
 ## 12. 测试与验证方式 `[已实现]`
@@ -747,3 +757,4 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 | K16 | 数据无上限/无分页（聊天消息、错题、产物、音频缓存） | 长期使用体积增长 | 11.5 |
 | K17 | Agent WS 单实例绑定 17321；页面断线重连后不补发断开期间的事件，也不恢复进行中的请求回包 | 并行多开实例会 EADDRINUSE（已写日志）；重连后需重新操作 | 用 `AI_TUTOR_WS_PORT` 错端口；后续可按需做事件重放 |
 | K18 | Pi Agent 每次模型调用新建 `ModelRuntime` 与内存会话（不缓存） | 每次调用多一点初始化开销（相对模型耗时很小） | 暂不优化，需要时按配置缓存 runtime |
+| K19 | 纯聊天会话的标题暂存在 `learning_sessions.chapter`（首条消息截断 60 字） | 后续开课时该列会被章节覆盖，聊天历史仍保留在 `chat_messages` | 可接受；后续可加独立标题列 |

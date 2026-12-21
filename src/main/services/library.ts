@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { asc, desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../database'
@@ -81,6 +82,55 @@ export function getSession(id: string): LearningSessionDetailDTO | null {
     blocks,
     narration: artifact ? parseNarration(artifact.narrationJson) : [],
   }
+}
+
+// 创建纯聊天会话（普通对话，不含产物）：章节列暂存首条消息用于列表展示
+export function createChatSession(title: string): string {
+  const id = randomUUID()
+  const now = Date.now()
+  getDb()
+    .insert(learningSessions)
+    .values({
+      id,
+      subject: '',
+      chapter: title.slice(0, 60),
+      status: 'IN_PROGRESS',
+      artifactId: '',
+      blocksJson: '[]',
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run()
+  return id
+}
+
+// 写入一条聊天消息并刷新会话最近学习时间（教学服务与普通对话共用）
+export function appendChatMessage(
+  sessionId: string,
+  role: 'user' | 'assistant',
+  content: string,
+  artifactId: string | null = null,
+  kind: 'text' | 'artifact' = 'text'
+): void {
+  if (!content.trim()) return
+  const now = Date.now()
+  getDb()
+    .insert(chatMessages)
+    .values({
+      id: randomUUID(),
+      sessionId,
+      role,
+      kind,
+      content,
+      artifactId,
+      createdAt: now,
+    })
+    .run()
+  getDb()
+    .update(learningSessions)
+    .set({ updatedAt: now })
+    .where(eq(learningSessions.id, sessionId))
+    .run()
 }
 
 // 删除会话只删除对话历史，产物内容保留在 artifacts 表中

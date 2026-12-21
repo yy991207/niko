@@ -99,6 +99,9 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const clickChip = useLessonStore((s) => s.clickChip)
   const adjustPace = useLessonStore((s) => s.adjustPace)
   const sendUserInput = useLessonStore((s) => s.sendUserInput)
+  const sendConversation = useLessonStore((s) => s.sendConversation)
+  const chatOnly = useLessonStore((s) => s.chatOnly)
+  const chatThinking = useLessonStore((s) => s.chatThinking)
   const toggleAudioPause = useLessonStore((s) => s.toggleAudioPause)
   const playbackRate = useLessonStore((s) => s.playbackRate)
   const cyclePlaybackRate = useLessonStore((s) => s.cyclePlaybackRate)
@@ -229,10 +232,11 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
 
   const handleSend = async (): Promise<void> => {
     const value = input.trim()
-    if (!value || sending || streaming) return
+    if (!value || sending || streaming || chatThinking) return
     setInput('')
-    if (!sessionId) {
-      await startLesson(value)
+    // 空会话或纯聊天会话：交给 Agent 做意图识别，判定为开课才生成课程，否则按普通对话回复
+    if (!sessionId || chatOnly) {
+      await sendConversation(value)
     } else {
       setSending(true)
       try {
@@ -258,11 +262,13 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
 
   const placeholder = feynman
     ? '用你自己的话把这个知识点讲一遍…'
-    : sessionId
-      ? isFamily
-        ? '有没听懂的地方，直接问老师…'
-        : '输入你的问题，继续深入学习…'
-      : '输入年级、学科和章节，例如：七年级数学上册 1.2.4 绝对值'
+    : chatOnly
+      ? '继续和老师聊聊，或输入想学的章节…'
+      : sessionId
+        ? isFamily
+          ? '有没听懂的地方，直接问老师…'
+          : '输入你的问题，继续深入学习…'
+        : '和老师聊聊，或输入年级/学科和章节，例如：七年级数学上册 1.2.4 绝对值'
 
   const composerHint = feynman ? '费曼挑战 · 用自己的话讲一遍' : 'Enter 发送 · Shift+Enter 换行'
 
@@ -528,7 +534,8 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                           重试语音
                         </Button>
                       )}
-                      {errorCode !== 'TTS_FAILED' &&
+                      {Boolean(errorCode) &&
+                        errorCode !== 'TTS_FAILED' &&
                         errorCode !== 'NOT_CONFIGURED' &&
                         chapterInput && (
                           <Button
@@ -660,6 +667,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                     }
                   />
                 )}
+                {chatThinking && <ChatTyping label="正在思考…" />}
                 {interactionStage === 'text' && <ChatTyping label="正在生成回答…" />}
                 {interactionStage === 'voice' && <ChatTyping label="回答已生成，正在生成语音…" />}
                 <div ref={chatEndRef} className="h-px" />
@@ -684,7 +692,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
             value={input}
             onChange={setInput}
             onSend={() => void handleSend()}
-            sending={sending}
+            sending={sending || chatThinking}
             streaming={streaming}
             placeholder={placeholder}
             hint={composerHint}

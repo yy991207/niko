@@ -32,9 +32,10 @@ function splitChapter(input: string): { subject: string; chapter: string } {
 export async function startLesson(
   chapterInput: string,
   sender: AgentSender,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  existingSessionId?: string
 ): Promise<{ sessionId: string; artifactId: string }> {
-  const sessionId = randomUUID()
+  const sessionId = existingSessionId ?? randomUUID()
   const artifactId = randomUUID()
   const { subject, chapter } = splitChapter(chapterInput)
   const now = Date.now()
@@ -51,19 +52,42 @@ export async function startLesson(
       updatedAt: now,
     })
     .run()
-  getDb()
-    .insert(learningSessions)
-    .values({
-      id: sessionId,
-      subject,
-      chapter,
-      status: 'IN_PROGRESS',
-      artifactId,
-      blocksJson: '[]',
-      createdAt: now,
-      updatedAt: now,
-    })
-    .run()
+  // 纯聊天会话开课时复用原会话（保留历史消息，更新章节与关联产物）；否则新建会话
+  const existing = existingSessionId
+    ? getDb()
+        .select()
+        .from(learningSessions)
+        .where(eq(learningSessions.id, existingSessionId))
+        .get()
+    : undefined
+  if (existing) {
+    getDb()
+      .update(learningSessions)
+      .set({
+        subject,
+        chapter,
+        status: 'IN_PROGRESS',
+        artifactId,
+        blocksJson: '[]',
+        updatedAt: now,
+      })
+      .where(eq(learningSessions.id, sessionId))
+      .run()
+  } else {
+    getDb()
+      .insert(learningSessions)
+      .values({
+        id: sessionId,
+        subject,
+        chapter,
+        status: 'IN_PROGRESS',
+        artifactId,
+        blocksJson: '[]',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run()
+  }
   getDb()
     .insert(chatMessages)
     .values({

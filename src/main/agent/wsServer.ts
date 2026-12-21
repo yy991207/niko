@@ -7,7 +7,9 @@ import {
   AgentEnvelopeSchema,
   AgentServerEvent,
   CheckpointNotifyPayloadSchema,
+  ConversationSendPayloadSchema,
   HumanResponsePayloadSchema,
+  type ConversationReply,
   type HumanAnswer,
 } from '@shared/schemas/agent.schema'
 import { InteractionInputSchema, StartLessonInputSchema } from '@shared/schemas/ipc'
@@ -16,6 +18,8 @@ import { LessonError } from './client'
 import type { AgentSender } from './sender'
 import { startLesson } from '../services/lesson'
 import { handleInteraction } from '../services/teaching'
+import { judgeConversation } from '../services/conversation'
+import { appendChatMessage, createChatSession, listSessionMessages } from '../services/library'
 import { logger } from '../logger'
 
 // Agent WebSocket 服务：页面与 Agent 服务的统一通信通道（流式输出、human-in-loop、打断）
@@ -192,6 +196,49 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         const result = await startLesson(input.chapter, createSender(), controller.signal)
         trackController(result.sessionId, controller)
         reply(result)
+        return
+      }
+      case AgentClientMessage.conversationSend: {
+        // 普通对话入口：由 Pi Agent 判断意图，是开课才生成课程，否则按普通对话回复
+        const input = ConversationSendPayloadSchema.parse(payload)
+        const controller = new AbortController()
+        const untrack = trackController(input.session_id ?? '__new__', controller)
+        try {
+          const history = input.session_id
+            ? listSessionMessages(input.session_id)
+                .filter((m) => m.kind === 'text')
+                .map((m) => ({ role: m.role, content: m.content }))
+            : []
+          const judgement = await judgeConversation(history, input.message, controller.signal)
+          if (judgement.intent === 'LESSON') {
+            // 已有纯聊天会话时复用原会话，保留历史消息
+            const result = await startLesson(
+              input.message,
+              createSender(),
+              controller.signal,
+              input.session_id ?? undefined
+            )
+            trackController(result.sessionId, controller)
+            const response: ConversationReply = {
+              intent: 'LESSON',
+              sessionId: result.sessionId,
+              artifactId: result.artifactId,
+            }
+            reply(response)
+          } else {
+            const sessionId = input.session_id ?? createChatSession(input.message)
+            appendChatMessage(sessionId, 'user', input.message)
+            appendChatMessage(sessionId, 'assistant', judgement.reply)
+            const response: ConversationReply = {
+              intent: 'CHAT',
+              sessionId,
+              reply: judgement.reply,
+            }
+            reply(response)
+          }
+        } finally {
+          untrack()
+        }
         return
       }
       case AgentClientMessage.interaction: {

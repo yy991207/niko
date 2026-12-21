@@ -36,6 +36,7 @@ import { buildSpeechText, isNarrationSection } from './speechScript'
 import { synthesizeSpeech } from './speech'
 import { cachePrebuiltAudio, readPrebuiltAudio } from './audioPrebuild'
 import { createRuntime, getRuntime, type SessionRuntime } from './lessonState'
+import { appendChatMessage } from './library'
 import { logger } from '../logger'
 import { textToSpeech } from '@shared/utils/text'
 
@@ -136,7 +137,7 @@ async function sendLiveAudio(
   }
 }
 
-async function loadChatConfig(): Promise<ChatConfig> {
+export async function loadChatConfig(): Promise<ChatConfig> {
   const settings = await getSettingsDTO()
   const apiKey = await getPlainApiKey()
   if (!settings.baseUrl || !settings.modelName || !apiKey) {
@@ -343,28 +344,6 @@ function appendVariantToArtifact(runtime: SessionRuntime, variant: InteractiveQu
     .update(learningSessions)
     .set({ blocksJson, updatedAt: now })
     .where(eq(learningSessions.id, runtime.sessionId))
-    .run()
-}
-
-function appendChatMessage(
-  sessionId: string,
-  role: 'user' | 'assistant',
-  content: string,
-  artifactId: string | null = null,
-  kind: 'text' | 'artifact' = 'text'
-): void {
-  if (!content.trim()) return
-  getDb()
-    .insert(chatMessages)
-    .values({
-      id: randomUUID(),
-      sessionId,
-      role,
-      kind,
-      content,
-      artifactId,
-      createdAt: Date.now(),
-    })
     .run()
 }
 

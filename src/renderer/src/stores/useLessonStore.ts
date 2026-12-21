@@ -15,6 +15,7 @@ import { useSettingsStore } from './useSettingsStore'
 import { agentSocket } from '../agent/agentSocket'
 import {
   AgentClientMessage,
+  type ConversationReply,
   type HumanRequestPayload,
   type HumanResultPayload,
 } from '@shared/schemas/agent.schema'
@@ -84,6 +85,10 @@ interface LessonState {
   quizBusy: boolean
   // 学生点按钮后正在生成同类变式题（按需生成，不默认生成）
   variantBusy: boolean
+  // 当前会话是纯聊天会话（还没开课）
+  chatOnly: boolean
+  // 普通对话意图识别/回复中
+  chatThinking: boolean
   toggleAudioPause: () => void
   cyclePlaybackRate: () => void
   resumeCourse: () => void
@@ -119,6 +124,7 @@ interface LessonState {
   clickChip: (blockId: string, question: string) => Promise<void>
   adjustPace: (direction: 'SLOWER' | 'FASTER') => Promise<void>
   sendUserInput: (message: string) => Promise<void>
+  sendConversation: (message: string) => Promise<void>
   onBlockReady: (block: LessonBlock) => void
   onAudioReady: (payload: AudioReadyPayload) => void
   onStreamEnd: () => void
@@ -326,6 +332,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
     quizFinished: false,
     quizBusy: false,
     variantBusy: false,
+    chatOnly: false,
+    chatThinking: false,
 
     toggleAudioPause: () => {
       audioQueue.togglePause()
@@ -589,6 +597,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
           errorBlockId: null,
           errorRetryText: null,
           mastered: detail.status === 'MASTERED',
+          chatOnly: !detail.artifact_id && detail.blocks.length === 0,
+          chatThinking: false,
           messages,
         })
       } catch (err) {
@@ -624,6 +634,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
         quizFinished: false,
         quizBusy: false,
         variantBusy: false,
+        chatOnly: false,
+        chatThinking: false,
       })
       set({
         sessionId: null,
@@ -666,6 +678,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
         quizFinished: false,
         quizBusy: false,
         variantBusy: false,
+        chatOnly: false,
+        chatThinking: false,
       })
       set({
         sessionId: null,
@@ -728,7 +742,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
         }
         return
       }
-      if (chapterInput) {
+      // 仅对明确的课程生成错误重试，避免普通对话出错时误触发生成课程
+      if (errorCode && chapterInput) {
         await get().startLesson(chapterInput)
       }
     },
@@ -921,6 +936,77 @@ export const useLessonStore = create<LessonState>((set, get) => {
         event_type: feynman ? 'FEYNMAN_EXPLAIN' : 'USER_INPUT',
         payload: { user_message: message },
       })
+    },
+
+    // 普通对话入口：由 Agent 判断意图，开课则进入课程生成，否则展示普通对话回复
+    sendConversation: async (message) => {
+      const { sessionId, chatOnly, chatThinking, streaming } = get()
+      if (chatThinking || streaming) return
+      const prevSessionId = sessionId
+      if (prevSessionId && get().interactionStage) agentSocket.interrupt(prevSessionId)
+      set((state) => ({
+        chatThinking: true,
+        error: null,
+        errorCode: null,
+        errorBlockId: null,
+        errorRetryText: null,
+        messages: [
+          ...state.messages,
+          { id: nextMessageId(), role: 'user', kind: 'text', text: message, createdAt: Date.now() },
+        ],
+      }))
+      try {
+        const res = await agentSocket.request<ConversationReply>(
+          AgentClientMessage.conversationSend,
+          { session_id: chatOnly ? sessionId : null, message },
+          chatOnly ? sessionId : null
+        )
+        if (res.intent === 'LESSON') {
+          stopAutoPlayTimer()
+          audioQueue.stopAll()
+          set({
+            chatThinking: false,
+            chatOnly: false,
+            sessionId: res.sessionId,
+            artifactId: res.artifactId,
+            chapterInput: message,
+            blocks: [],
+            narration: [],
+            variants: {},
+            answers: {},
+            limitReached: {},
+            activeBlockId: null,
+            openArtifactId: res.artifactId,
+            streaming: true,
+            awaitingAutoPlay: true,
+            autoPlayCountdown: null,
+            checkpoint: null,
+            feynman: null,
+            quizMode: false,
+            quizQueue: [],
+            quizIndex: 0,
+            quizFinished: false,
+            quizBusy: false,
+            variantBusy: false,
+            interactionStage: null,
+            mastered: false,
+          })
+          void get().loadSessions()
+        } else {
+          set((state) => ({
+            chatThinking: false,
+            chatOnly: true,
+            sessionId: res.sessionId,
+            messages: [
+              ...state.messages,
+              { id: nextMessageId(), role: 'assistant', kind: 'text', text: res.reply, createdAt: Date.now() },
+            ],
+          }))
+          void get().loadSessions()
+        }
+      } catch (err) {
+        set({ chatThinking: false, error: extractErrorMessage(err), errorCode: null })
+      }
     },
 
     onBlockReady: (block) => {

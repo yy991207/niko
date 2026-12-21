@@ -40,6 +40,37 @@ const SCHEMA_DESCRIPTION = `
 要求：小测共 3 张卡片，difficulty 依次为 BASIC、APPLICATION、TRAP；题目数量与顺序必须严格按上面来。
 `
 
+// 普通对话与开课意图识别：一次模型调用同时完成意图判定与普通对话回复
+const CONVERSATION_RULES = `
+你是中小学同步教辅伴学软件里的 AI 老师。先判断学生这条消息的意图：
+1. 明确要求开始学习/讲解某个具体章节或知识点（如“七年级数学上册 1.2.4 绝对值”“讲讲一元二次方程”“学一下相反数”）：意图为 LESSON，只输出 {"intent":"LESSON"}。
+2. 其他情况（打招呼、闲聊、感谢、问你是谁、问使用方法、学习或情绪相关问题但没有指定要学的章节）：意图为 CHAT，输出 {"intent":"CHAT","reply":"回复内容"}。
+CHAT 回复要求：亲切、简洁、口语化，80 字以内；数学公式用 $...$；不超纲；打招呼或闲聊时友好回应并引导他说出想学的年级、学科和章节；与学习无关的娱乐八卦等礼貌拒绝并引回学习；不要用 Markdown 标题、列表或代码块。只输出一个 JSON 对象，不要任何解释或代码块标记。
+`
+
+export interface ConversationHistoryItem {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export function buildConversationMessages(
+  history: ConversationHistoryItem[],
+  message: string
+): { role: 'system' | 'user'; content: string }[] {
+  const historyText = history
+    .map((item) => `${item.role === 'user' ? '学生' : '老师'}：${item.content}`)
+    .join('\n')
+  return [
+    { role: 'system', content: CONVERSATION_RULES },
+    {
+      role: 'user',
+      content: historyText
+        ? `此前的对话：\n${historyText}\n\n学生刚才说：${message}`
+        : `学生刚才说：${message}`,
+    },
+  ]
+}
+
 export function buildLessonMessages(chapter: string): { role: 'system' | 'user'; content: string }[] {
   return [
     { role: 'system', content: TEACHING_RULES + '\n' + SCHEMA_DESCRIPTION },
