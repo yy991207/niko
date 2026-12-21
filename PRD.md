@@ -175,6 +175,8 @@
 
 **界面公式显示**：右侧卡片与聊天区不使用 LaTeX 渲染，统一把 `$...$` 与常见 LaTeX 命令转成可读纯文本（如分数、根号、上下标、希腊字母、常见符号），以等宽样式展示。
 
+**教学体例来源**：教学体例、硬性约束与区块标识由 Pi 技能 `textbook-tutor-and-quiz`（`textbook-tutor-and-quiz/SKILL.md`）提供；课程生成时由 Agent 框架（Pi Agent + `DefaultResourceLoader`，`additionalSkillPaths` 指向技能目录）加载技能并强制注入完整技能内容；`prompt.ts` 只保留本软件的 JSON 输出协议与补充要求（小测不写讲稿、重点重复、语气提示等）。修改 SKILL.md 即生效，无需再改 `prompt.ts`。
+
 **讲稿规则**：
 * 讲稿与页面文字严格一致：讲哪块读哪块，数字、结论不改动；不得出现 `$`、`\frac`、`^` 等 LaTeX 源码符号（分数读作「几分之几」，负号读作「负」）。
 * 小测卡片不写讲稿（`voice_script` 为空数组），仅最后一张小测卡片带收束语。

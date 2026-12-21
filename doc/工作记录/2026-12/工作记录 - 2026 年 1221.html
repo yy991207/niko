@@ -237,5 +237,27 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>未验证双击二次启动时旧窗口聚焦的表现；需重启后确认日志不再出现缓存拒绝访问与 EADDRINUSE。</li>
 </ul>
+
+<h2>第八轮：按 Pi 原生技能机制加载 textbook-tutor-and-quiz</h2>
+<h3>改动背景</h3>
+<p>之前 SKILL.md 只是写 prompt 的参考，规则被硬编码进 prompt.ts，Pi Agent 的 ResourceLoader 把技能关掉了。用户要求改为方案 B：ResourceLoader 换成 Pi 的 DefaultResourceLoader 并配 additionalSkillPaths 指向 textbook-tutor-and-quiz，让技能走 Pi 原生机制。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>src/main/agent/client.ts</code>：最小 ResourceLoader 换成 <code>DefaultResourceLoader</code>（<code>additionalSkillPaths: [app.getAppPath()/textbook-tutor-and-quiz]</code>，<code>noExtensions/noPromptTemplates/noThemes/noContextFiles</code>，<code>systemPromptOverride</code> 返回本次 system prompt，<code>reload()</code> 后读取 <code>getSkills()</code> 把技能清单补进系统提示，因为 <code>noTools:'all'</code> 时 Pi 原生不列技能）；<code>ChatOptions</code> 新增 <code>skill</code>，传入时把提示词包成 <code>/skill:技能名 提示词</code> 并开启 <code>expandPromptTemplates</code> 强制展开技能全文。</li>
+<li><code>src/main/services/lesson.ts</code>：课程生成 <code>streamChat</code> 传入 <code>skill: 'textbook-tutor-and-quiz'</code>。</li>
+<li><code>src/main/teaching/prompt.ts</code>：<code>TEACHING_RULES</code> 拆为 <code>APP_RULES</code>（JSON 输出协议 + 本软件补充要求，明确技能里的 Markdown 排版仅作参考、最终只输出 JSON）与 <code>VARIANT_RULES</code>；教辅体例/硬性约束以 SKILL.md 为准。</li>
+<li>文档：PRD 5.2、TDD 1.2/8.1/11.12、开发手册《关键机制速查》同步技能加载方式。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>src/main/agent/client.ts、src/main/services/lesson.ts、src/main/teaching/prompt.ts、PRD.md、TDD.md、doc/开发手册/关键机制速查.html。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
+<li>用本地模拟 OpenAI 服务验证 DefaultResourceLoader 从 textbook-tutor-and-quiz 加载到技能 <code>textbook-tutor-and-quiz</code>；<code>/skill:textbook-tutor-and-quiz 提示词</code> 展开后模型收到的用户消息包含 SKILL.md 全文（<code>&lt;skill ...&gt;…&lt;/skill&gt;</code>）与原始提示词。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未用真实模型跑一次完整课程生成验证模型是否按技能 + JSON 协议输出；<code>references/考点手册 数学人教版 7a.md</code> 未自动注入（工具已禁用，仅作说明）。</li>
+</ul>
 </body>
 </html>

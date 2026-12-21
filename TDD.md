@@ -24,7 +24,7 @@
 | 公式与文本 | `@shared/utils/text`（自研） | 不再用 KaTeX 渲染，卡片与聊天统一转可读纯文本与口语文本 |
 | Markdown | `marked` 18 | 对话区消息渲染 |
 | 主进程运行时 | Node.js + TypeScript | 教学编排、音频调度、数据存储、IPC |
-| 大模型调用 | Pi Agent SDK（`@earendil-works/pi-coding-agent` 1.10） | 单次调用建内存会话（`createAgentSession` + `SessionManager.inMemory()` + `noTools: 'all'`），用设置里的 baseUrl / apiKey / model 注册自定义 provider，订阅 `message_update` 的 `text_delta` 取流式正文；不再自写 HTTP/SSE 客户端 |
+| 大模型调用 | Pi Agent SDK（`@earendil-works/pi-coding-agent` 1.10） | 单次调用建内存会话（`createAgentSession` + `SessionManager.inMemory()` + `noTools: 'all'`），用设置里的 baseUrl / apiKey / model 注册自定义 provider，订阅 `message_update` 的 `text_delta` 取流式正文；不再自写 HTTP/SSE 客户端。课程生成资源用 `DefaultResourceLoader`（`additionalSkillPaths` 指向 `textbook-tutor-and-quiz`），并用 `/skill:textbook-tutor-and-quiz` 强制注入技能全文 |
 | Agent 通信 | WebSocket（`ws`） | 主进程起本地 Agent WS 服务（`ws://127.0.0.1:17321`，环境变量 `AI_TUTOR_WS_PORT` 可覆盖），页面通过 `renderer/src/agent/agentSocket.ts` 请求/订阅；支持 `lesson:text-delta` 流式输出、打断、human-in-loop；二进制帧与 `voice:*` 预留语音输入（电话模式） |
 | 流式卡片解析 | 自研 `JsonBlockScanner` | 按花括号配对从流式输出切出完整卡片 JSON；未使用 `partial-json` |
 | 本地存储 | SQLite（`better-sqlite3` 13）+ Drizzle ORM 0.45 | 5 张表，建表语句 + 幂等补列 |
@@ -557,6 +557,13 @@ human-in-loop 流程（检查点）：
 
 ## 8. 教学 Prompt 体系（`src/main/teaching/prompt.ts`） `[已实现]`
 
+### 8.1 技能（Skill）加载方式 `[已实现]`
+* `src/main/agent/client.ts` 每次模型调用用 Pi 的 `DefaultResourceLoader`：`additionalSkillPaths` 指向 `app.getAppPath()/textbook-tutor-and-quiz`（存在时），`noExtensions/noPromptTemplates/noThemes/noContextFiles` 为 true，`systemPromptOverride` 返回本次调用的 system prompt。`loader.reload()` 后技能清单已加载（验证得到 `skills: ['textbook-tutor-and-quiz']`）。
+* 因本项目用 `noTools:'all'`（禁用 read/bash），Pi 原生的「技能列出到系统提示」条件（需声明 read/bash 工具）不满足；因此在 `reload()` 后用 `getSkills()` 把已加载技能的名称/描述/路径补进 system prompt。
+* 课程生成（`lesson.ts` 的 `streamChat`）传 `skill: 'textbook-tutor-and-quiz'`：`client.ts` 把用户提示词包成 `/skill:textbook-tutor-and-quiz <原始提示词>` 并开启 `expandPromptTemplates`，Pi 将 `SKILL.md` 正文展开为 `<skill ...>…</skill>` 块随用户消息发给模型，保证每次生成课程都按技能体例与硬性约束（不依赖模型自己决定是否读技能）；技能中的 Markdown 输出格式由 `APP_RULES` 明确改为本软件 JSON 协议。
+* 其它调用（变式题、答疑、讲题、检查点重讲、普通对话意图识别）不注入技能全文，用各自的精简规则。`prompt.ts` 原 `TEACHING_RULES` 已拆为 `APP_RULES`（JSON 协议 + 补充要求）与 `VARIANT_RULES`。
+* 注意：`references/考点手册 数学人教版 7a.md` 未被自动注入（技能正文仅作说明，且工具已禁用）。
+
 | 构造函数 | 用途 | 规则要点 |
 | :--- | :--- | :--- |
 | `buildConversationMessages` | 普通对话入口的意图判定 + 回复 | 输出 JSON：`{"intent":"LESSON"}` 或 `{"intent":"CHAT","reply":"..."}`；附带历史对话；CHAT 回复 80 字以内、口语化、不超纲、闲聊引导到章节、拒绝无关话题 |
@@ -697,7 +704,7 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * 仅影响视觉滚动，不改变播放队列与高亮判定。
 
 ### 11.12 Pi Agent 与 Agent WebSocket 改造 `[已实现]`
-* 模型调用：`src/main/agent/client.ts` 内部改为 Pi Agent SDK（`import('@earendil-works/pi-coding-agent')` 动态导入 ESM）；每次调用新建 `ModelRuntime` + 内存 `SessionManager` + `SettingsManager.inMemory({ compaction:false, retry:false })` + 最小 `ResourceLoader`（无扩展/技能/模板/上下文文件，systemPrompt 用我们的 Prompt） + `noTools:'all'`；设置里的 baseUrl 经 `resolveProviderBaseUrl` 规整（去 `/chat/completions`，缺版本号补 `/v1`），以 `ai-tutor` 自定义 provider（`api:'openai-completions'`）挂载模型；流式取 `message_update → assistantMessageEvent.type==='text_delta'`；超时 / 打断通过 `session.abort()`；错误按消息归一到现有错误码，新增 `INTERRUPTED`；部分兼容接口缺 `finish_reason` 但正文完整时按正文处理。
+* 模型调用：`src/main/agent/client.ts` 内部改为 Pi Agent SDK（`import('@earendil-works/pi-coding-agent')` 动态导入 ESM）；每次调用新建 `ModelRuntime` + 内存 `SessionManager` + `SettingsManager.inMemory({ compaction:false, retry:false })` + `DefaultResourceLoader`（加载项目技能 textbook-tutor-and-quiz，技能注入见 8.1） + `noTools:'all'`；设置里的 baseUrl 经 `resolveProviderBaseUrl` 规整（去 `/chat/completions`，缺版本号补 `/v1`），以 `ai-tutor` 自定义 provider（`api:'openai-completions'`）挂载模型；流式取 `message_update → assistantMessageEvent.type==='text_delta'`；超时 / 打断通过 `session.abort()`；错误按消息归一到现有错误码，新增 `INTERRUPTED`；部分兼容接口缺 `finish_reason` 但正文完整时按正文处理。
 * 测试连通性：`services/llm.ts` 改为走 `completeText`（15s 超时，最小问候）。
 * 传输：`src/main/agent/wsServer.ts` 在 `main/index.ts` 启动/退出时启停；`lesson.ts` / `teaching.ts` 的 `sender` 参数改为 `AgentSender`（`send(channel, payload, sessionId)`）；main/ipc、preload、shared `IpcInvoke` / `IpcEvent` / `TutorBridgeApi` 删除 Agent 相关通道；renderer 新增 `agentSocket` 并在 `App.tsx` 订阅全部 WS 事件。
 * 流式输出：课程生成与答疑/讲题均广播 `lesson:text-delta`；前端暂未渲染原始增量（仅作为协议输出，供后续流式展示与语音模式使用）。

@@ -1,12 +1,14 @@
 // 《七天学案·同步考点手册》体例的教学 Prompt 模板
-// 参考 textbook-tutor-and-quiz/SKILL.md 与 references/考点手册 数学人教版 7a.md
+// 教学体例与硬性约束以 Pi 技能 textbook-tutor-and-quiz（textbook-tutor-and-quiz/SKILL.md）为准，
+// 课程生成时通过 /skill:textbook-tutor-and-quiz 强制注入；这里只保留本软件的 JSON 输出协议与补充要求。
 
-const TEACHING_RULES = `
-你是《七天学案·同步考点手册》风格的同步教辅金牌讲师，面向中小学生做同步伴学。
+const APP_RULES = `
+你是《七天学案·同步考点手册》风格的同步教辅讲师，面向中小学生做同步伴学。
+你已加载 textbook-tutor-and-quiz 技能：教学体例、硬性约束、区块标识以该技能为准；但本软件使用结构化输出，技能中的「标准输出格式」Markdown 排版仅作内容结构参考，最终必须只输出符合下方 JSON 协议的数组，不要输出 Markdown 标题、代码块标记或解释文字。
 
-硬性要求：
+本软件补充要求：
 1. 严格控纲：只能使用所讲章节及之前已经学过的概念与方法，禁止超纲。
-2. 体例固定：知识梳理（1~3 个知识点）→ 典例精讲（1~2 道母题）→ 易错剖析（1~2 个易错点）→ 同步小测（3 道题：基础概念题、计算/应用题、易错陷阱题各 1 道）。
+2. 四类卡片与数量：知识梳理 1~3 张（每个知识点一张）、典例精讲 1~2 张、易错剖析 1~2 张、同步小测固定 3 张（difficulty 依次为 BASIC 基础概念题、APPLICATION 计算/应用题、TRAP 易错陷阱题）。
 3. 所有文字简洁、严谨、通俗，数学公式用 LaTeX 写在 $...$ 中。
 4. voice_script 是给语音朗读的口语化讲稿数组：每一项对应页面上一个区块，section 必须使用下面约定的区块标识，text 是这一块的口语讲稿。严禁出现 LaTeX 源码符号（如 $、\\frac、^ 等），分数要读作“八分之七”，负号读作“负”，幂要读作“几的几次方”。
 5. 每个 block 的 block_id 唯一，用 k1/k2、e1、p1、q1/q2/q3 这类短标识。
@@ -15,6 +17,11 @@ const TEACHING_RULES = `
 8. 讲稿必须与本卡片的页面文字严格一致：讲哪块就读哪块，数字与结论不能改动。
 9. 同步小测的题干、选项、解析都不写讲稿（voice_script 留空数组即可），学生作答后由系统实时生成讲解；最后一张小测只需写 closing 收束语。
 10. 重点要有强调感：结论、易错点这类关键话在讲稿里重复说一遍（例如“记住，符号不同、数字相同。再说一遍，符号不同、数字相同。”），并可用“划重点”“这里最容易错”这类口语提示，让讲课有起伏。
+`
+
+// 变式题生成不走技能注入，单独给最短规则
+const VARIANT_RULES = `
+你是《七天学案·同步考点手册》风格的同步教辅讲师。严格控纲，只能使用当前章节及之前已学过的概念与方法。文字简洁、严谨、通俗，数学公式用 $...$，口语稿不得出现 LaTeX 源码符号。
 `
 
 const SCHEMA_DESCRIPTION = `
@@ -73,7 +80,7 @@ export function buildConversationMessages(
 
 export function buildLessonMessages(chapter: string): { role: 'system' | 'user'; content: string }[] {
   return [
-    { role: 'system', content: TEACHING_RULES + '\n' + SCHEMA_DESCRIPTION },
+    { role: 'system', content: APP_RULES + '\n' + SCHEMA_DESCRIPTION },
     {
       role: 'user',
       content: `请生成【${chapter}】这一节的完整同步教辅内容，直接输出 JSON 数组。`,
@@ -89,7 +96,7 @@ export function buildVariantQuizMessages(
     {
       role: 'system',
       content:
-        TEACHING_RULES +
+        VARIANT_RULES +
         '\n' +
         `只输出一张同步小测卡片的 JSON 对象（不要数组、不要代码块标记），结构如下：
 {"block_id":"v1","type":"INTERACTIVE_QUIZ","title":"变式训练","difficulty":"BASIC","content":{"question":"题干","options":[{"key":"A","text":"..."},{"key":"B","text":"..."},{"key":"C","text":"..."},{"key":"D","text":"..."}],"correct_answer":"A","hint":"启发式提示","analysis":"完整解析","attention":"易错提醒"},"voice_script":[{"section":"question","text":"读题干的口语稿"},{"section":"options","text":"逐个读选项的口语稿"}]}

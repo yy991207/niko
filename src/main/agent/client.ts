@@ -1,5 +1,7 @@
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { app } from 'electron'
 import type { LessonErrorCode } from '@shared/schemas/ipc'
 import { logger } from '../logger'
 
@@ -30,6 +32,8 @@ export interface ChatOptions {
   timeoutMs?: number
   // 原始文本增量回调（WS 流式输出用）
   onDelta?: (delta: string) => void
+  // 需要强制加载的 Pi 技能名（如 textbook-tutor-and-quiz），通过 /skill:name 注入完整技能内容
+  skill?: string
 }
 
 // 把设置里的接口地址规整为 Pi 需要的 API 基地址：去掉 /chat/completions，缺少版本号时补 /v1
@@ -115,35 +119,44 @@ async function runPiAgent(
   }
 
   const cwd = tmpdir()
-  const resourceLoader: import('@earendil-works/pi-coding-agent').ResourceLoader = {
-    getExtensions: () => ({
-      extensions: [],
-      errors: [],
-      runtime: pi.createExtensionRuntime(),
-    }),
-    getSkills: () => ({ skills: [], diagnostics: [] }),
-    getPrompts: () => ({ prompts: [], diagnostics: [] }),
-    getThemes: () => ({ themes: [], diagnostics: [] }),
-    getAgentsFiles: () => ({ agentsFiles: [] }),
-    getSystemPrompt: () => systemPrompt,
-    getSystemPromptSource: () => undefined,
-    getAppendSystemPrompt: () => [],
-    getAppendSystemPromptSources: () => [],
-    extendResources: () => {},
-    reload: async () => {},
+  const agentDir = join(tmpdir(), 'ai-tutor-pi-agent')
+  const settingsManager = pi.SettingsManager.inMemory({
+    compaction: { enabled: false },
+    retry: { enabled: false },
+  })
+  // 走 Pi 原生技能机制：DefaultResourceLoader 从项目目录加载 textbook-tutor-and-quiz 技能
+  const skillDir = join(app.getAppPath(), 'textbook-tutor-and-quiz')
+  let finalSystemPrompt = systemPrompt
+  const resourceLoader = new pi.DefaultResourceLoader({
+    cwd,
+    agentDir,
+    settingsManager,
+    additionalSkillPaths: existsSync(skillDir) ? [skillDir] : [],
+    noExtensions: true,
+    noPromptTemplates: true,
+    noThemes: true,
+    noContextFiles: true,
+    systemPromptOverride: () => finalSystemPrompt,
+    appendSystemPromptOverride: () => [],
+  })
+  await resourceLoader.reload()
+  // Pi 只在启用 read/bash 工具时才把技能清单写进系统提示；本项目禁用工具，这里把已加载的技能清单补进系统提示
+  const loadedSkills = resourceLoader.getSkills().skills
+  if (loadedSkills.length > 0) {
+    const skillLines = loadedSkills.map(
+      (skill) => `- ${skill.name}：${skill.description}（路径：${skill.filePath}）`
+    )
+    finalSystemPrompt = `${systemPrompt}\n\n可用技能（已加载，可在请求开头用 /skill:技能名 强制展开）：\n${skillLines.join('\n')}`
   }
 
   const { session } = await pi.createAgentSession({
     cwd,
-    agentDir: join(tmpdir(), 'ai-tutor-pi-agent'),
+    agentDir,
     modelRuntime: runtime,
     model,
     thinkingLevel: 'off',
     sessionManager: pi.SessionManager.inMemory(cwd),
-    settingsManager: pi.SettingsManager.inMemory({
-      compaction: { enabled: false },
-      retry: { enabled: false },
-    }),
+    settingsManager,
     resourceLoader,
     noTools: 'all',
   })
@@ -187,7 +200,9 @@ async function runPiAgent(
   })
 
   try {
-    await session.prompt(promptText, { expandPromptTemplates: false })
+    // 需要时用 /skill:name 强制展开技能全文（技能名后必须以空格接请求，Pi 才能识别），否则按普通提示词发送
+    const finalPrompt = options.skill ? `/skill:${options.skill} ${promptText}` : promptText
+    await session.prompt(finalPrompt, { expandPromptTemplates: Boolean(options.skill) })
     if (abortedByUser) {
       throw new LessonError('INTERRUPTED', '已打断当前回答')
     }
