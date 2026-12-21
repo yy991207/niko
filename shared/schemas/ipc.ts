@@ -69,6 +69,8 @@ export const AudioReadyPayloadSchema = z.object({
   index: z.number().optional(),
   // 该段播完后的停顿毫秒数
   pause_ms: z.number().optional(),
+  // 该段播完是否为知识点检查点（由主进程按讲稿结构判定，前端不用自己算）
+  checkpoint: z.boolean().optional(),
 })
 export type AudioReadyPayload = z.infer<typeof AudioReadyPayloadSchema>
 
@@ -183,7 +185,11 @@ export interface TutorBridgeApi {
   saveSettings: (input: SaveSettingsInput) => Promise<{ success: boolean }>
   testConnection: (input: TestConnectionInput) => Promise<{ ok: boolean; message: string }>
   testTts: (input: TestTtsInput) => Promise<TestTtsResult>
-  speak: (text: string, blockId: string | null, section?: string | null) => Promise<void>
+  speak: (
+    text: string,
+    blockId: string | null,
+    section?: string | null
+  ) => Promise<AudioReadyPayload>
 
   // 2. 教学指令（触发主进程流式生成）
   startLesson: (chapter: string) => Promise<{ sessionId: string; artifactId: string }>

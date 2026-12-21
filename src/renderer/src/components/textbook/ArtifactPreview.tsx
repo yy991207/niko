@@ -1,6 +1,5 @@
 import type { ReactElement, RefObject } from 'react'
 import type { LessonBlock, NarrationSegment } from '@shared/schemas/lesson.schema'
-import type { QuizAnswerState } from '../../stores/useLessonStore'
 import NarrationLine from './NarrationLine'
 import KnowledgeCard from './KnowledgeCard'
 import ExampleCard from './ExampleCard'
@@ -10,14 +9,12 @@ import QuizCard from './QuizCard'
 interface Props {
   blocks: LessonBlock[]
   narration?: NarrationSegment[]
-  answers?: Record<string, QuizAnswerState>
   activeBlockId?: string | null
   activeSection?: string | null
   interactive?: boolean
   containerRef?: RefObject<HTMLDivElement | null>
   emptyText?: string
-  onSelectOption?: (blockId: string, key: 'A' | 'B' | 'C' | 'D') => void
-  onHint?: (blockId: string) => void
+  onEnterQuiz?: (blockId: string) => void
   onReplay?: (blockId: string) => void
   onPace?: (direction: 'SLOWER' | 'FASTER') => void
   onChipClick?: (blockId: string, question: string) => void
@@ -27,14 +24,12 @@ interface Props {
 export default function ArtifactPreview({
   blocks,
   narration = [],
-  answers = {},
   activeBlockId = null,
   activeSection = null,
   interactive = true,
   containerRef,
   emptyText = '暂无内容',
-  onSelectOption,
-  onHint,
+  onEnterQuiz,
   onReplay,
   onPace,
   onChipClick,
@@ -113,14 +108,12 @@ export default function ArtifactPreview({
                 key={block.block_id}
                 block={block}
                 isVariant={block.block_id.startsWith('v-')}
-                answer={answers[block.block_id]}
                 active={active}
                 activeSection={activeSection}
                 readOnly={readOnly}
-                onSelect={(key) => onSelectOption?.(block.block_id, key)}
-                onHint={() => onHint?.(block.block_id)}
                 onReplay={() => onReplay?.(block.block_id)}
                 onPace={(d) => onPace?.(d)}
+                onEnterQuiz={(id) => onEnterQuiz?.(id)}
               />
             )
         }

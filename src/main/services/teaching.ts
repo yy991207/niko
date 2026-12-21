@@ -25,8 +25,9 @@ import { LessonError, completeText, extractJson, type ChatConfig } from '../agen
 import {
   buildCheckpointRetryMessages,
   buildExplainMessages,
+  buildFeynmanMessages,
   buildQuestionAnswerMessages,
-  buildQuizFeedbackMessages,
+  buildQuizExplainMessages,
   buildQuizReplayMessages,
   buildVariantQuizMessages,
 } from '../teaching/prompt'
@@ -411,15 +412,6 @@ async function handleInteractionCore(
       const quiz = block as InteractiveQuizBlock
       const isVariant = runtime.variants.has(quiz.block_id)
       const correct = selected === quiz.content.correct_answer
-      const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
-      const quizJson = JSON.stringify({
-        title: quiz.title,
-        question: quiz.content.question,
-        options: quiz.content.options,
-        correct_answer: quiz.content.correct_answer,
-        analysis: quiz.content.analysis,
-        attention: quiz.content.attention,
-      })
 
       if (isVariant) {
         const mistakeId = runtime.variantToMistake.get(quiz.block_id)
@@ -441,19 +433,11 @@ async function handleInteractionCore(
               .run()
           }
         }
-        // 结合学生所选选项与解析实时生成讲评
-        const reply = await askLlm(
-          buildQuizFeedbackMessages(chapterText, quizJson, selected, true)
-        )
         if (correct) {
           if (originalQuizId) runtime.resolvedQuiz.add(originalQuizId)
           const mastered = checkMastered(runtime)
           updateSessionStatus(event.session_id, mastered)
-          const text = mastered
-            ? `${reply.text}\n这一节的内容你已经全部掌握啦，可以进入下一节学习。`
-            : reply.text
-          await sendLiveAudio(sender, runtime, text, quiz.block_id)
-          return { kind: 'FEEDBACK_CORRECT', text, voice_script: text, resolved: mastered }
+          return { kind: 'FEEDBACK_CORRECT', text: '', voice_script: '', resolved: mastered }
         }
         const original = originalQuizId ? runtime.blocks.get(originalQuizId) : undefined
         const originalQuiz =
@@ -464,17 +448,11 @@ async function handleInteractionCore(
           runtime.variantToMistake.get(quiz.block_id) ?? ''
         )
         if (originalQuizId) runtime.variantToQuiz.set(nextVariant.block_id, originalQuizId)
-        const text = `${reply.text}\n我们再来一道同类题试试。`
-        await sendLiveAudio(sender, runtime, text, quiz.block_id)
-        return { kind: 'FEEDBACK_WRONG', text, voice_script: text, variant_quiz: nextVariant }
+        return { kind: 'FEEDBACK_WRONG', text: '', voice_script: '', variant_quiz: nextVariant }
       }
 
       if (runtime.answered.has(quiz.block_id)) {
-        return {
-          kind: 'FEEDBACK_CORRECT',
-          text: '这道题已经答过啦。',
-          voice_script: '',
-        }
+        return { kind: 'FEEDBACK_CORRECT', text: '', voice_script: '' }
       }
       runtime.answered.add(quiz.block_id)
       runtime.answeredCount++
@@ -484,17 +462,10 @@ async function handleInteractionCore(
         runtime.resolvedQuiz.add(quiz.block_id)
         const mastered = checkMastered(runtime)
         updateSessionStatus(event.session_id, mastered)
-        const reply = await askLlm(
-          buildQuizFeedbackMessages(chapterText, quizJson, selected, false)
-        )
-        const text = mastered
-          ? `${reply.text}\n这一节的内容你已经全部掌握啦，可以进入下一节学习。`
-          : reply.text
-        await sendLiveAudio(sender, runtime, text, quiz.block_id)
-        return { kind: 'FEEDBACK_CORRECT', text, voice_script: text, resolved: mastered }
+        return { kind: 'FEEDBACK_CORRECT', text: '', voice_script: '', resolved: mastered }
       }
 
-      // 答错：错题入库 + 实时讲评 + 生成变式题
+      // 答错：错题入库 + 生成一道同类变式题；文本解析由答题页直接展示，不自动语音讲解
       const mistakeId = randomUUID()
       getDb()
         .insert(mistakeRecords)
@@ -512,17 +483,32 @@ async function handleInteractionCore(
       const variant = await generateVariant(runtime, quiz)
       runtime.variantToMistake.set(variant.block_id, mistakeId)
       runtime.variantToQuiz.set(variant.block_id, quiz.block_id)
-      const reply = await askLlm(
-        buildQuizFeedbackMessages(chapterText, quizJson, selected, false)
-      )
-      const text = `${reply.text}\n我们来做一道同类题巩固一下。`
-      await sendLiveAudio(sender, runtime, text, quiz.block_id)
       return {
         kind: 'FEEDBACK_WRONG',
-        text,
-        voice_script: text,
+        text: '',
+        voice_script: '',
         variant_quiz: variant,
       }
+    }
+
+    case 'QUIZ_EXPLAIN': {
+      // 学生主动要求讲解某道做过的题：结合所选选项生成语音讲解
+      if (!block || block.type !== 'INTERACTIVE_QUIZ') {
+        throw new LessonError('UNKNOWN', '未找到要讲解的题目')
+      }
+      const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
+      const quizJson = JSON.stringify({
+        title: block.title,
+        question: block.content.question,
+        options: block.content.options,
+        correct_answer: block.content.correct_answer,
+        analysis: block.content.analysis,
+        attention: block.content.attention,
+      })
+      const selectedKey = event.payload.selected_key ?? null
+      const reply = await askLlm(buildQuizExplainMessages(chapterText, quizJson, selectedKey))
+      await sendReplyAudio(sender, runtime, reply, block.block_id)
+      return { kind: 'EXPLANATION', text: reply.text, voice_script: reply.text }
     }
 
     case 'HINT_CLICK': {
@@ -604,6 +590,17 @@ async function handleInteractionCore(
           : '好的，基础概念我尽量精简，直接讲重点和易错点。'
       sendAudio(sender, runtime, text, null)
       return { kind: 'PACE_ACK', text, voice_script: text }
+    }
+
+    case 'FEYNMAN_EXPLAIN': {
+      const message = event.payload.user_message?.trim()
+      if (!message) throw new LessonError('UNKNOWN', '请输入你的讲解')
+      const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
+      const reply = await askLlm(
+        buildFeynmanMessages(chapterText, blockContext(block), message)
+      )
+      await sendReplyAudio(sender, runtime, reply, block?.block_id ?? blockId)
+      return { kind: 'EXPLANATION', text: reply.text, voice_script: reply.text }
     }
 
     case 'USER_INPUT': {

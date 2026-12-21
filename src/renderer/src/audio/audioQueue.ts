@@ -207,6 +207,13 @@ class AudioQueue {
     this.playNext()
   }
 
+  // 放开课程队列但不打断当前临时语音（费曼挑战点评播完后自动接着上课）
+  releaseCourse(): void {
+    this.courseFrozen = false
+    this.emitCourseReady()
+    this.playNext()
+  }
+
   // 开播前冻结课程队列：等倒计时结束或用户点开始再放开
   freezeCourse(): void {
     this.courseFrozen = true

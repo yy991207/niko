@@ -12,6 +12,7 @@ import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
 import { Textarea } from '../components/ui/textarea'
 import ArtifactPreview from '../components/textbook/ArtifactPreview'
+import QuizPage from '../components/textbook/QuizPage'
 import SelectionPopover from '../components/tracker/SelectionPopover'
 import Markdown from '../components/Markdown'
 import { cn } from '@renderer/lib/utils'
@@ -48,7 +49,6 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const blocks = useLessonStore((s) => s.blocks)
   const narration = useLessonStore((s) => s.narration)
   const variants = useLessonStore((s) => s.variants)
-  const answers = useLessonStore((s) => s.answers)
   const activeBlockId = useLessonStore((s) => s.activeBlockId)
   const activeSection = useLessonStore((s) => s.activeSection)
   const openArtifactId = useLessonStore((s) => s.openArtifactId)
@@ -70,8 +70,6 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const startLesson = useLessonStore((s) => s.startLesson)
   const clearError = useLessonStore((s) => s.clearError)
   const retryError = useLessonStore((s) => s.retryError)
-  const submitOption = useLessonStore((s) => s.submitOption)
-  const requestHint = useLessonStore((s) => s.requestHint)
   const replayBlock = useLessonStore((s) => s.replayBlock)
   const askSelection = useLessonStore((s) => s.askSelection)
   const clickChip = useLessonStore((s) => s.clickChip)
@@ -84,7 +82,12 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const resumeCourse = useLessonStore((s) => s.resumeCourse)
   const autoPlayCountdown = useLessonStore((s) => s.autoPlayCountdown)
   const checkpoint = useLessonStore((s) => s.checkpoint)
+  const feynman = useLessonStore((s) => s.feynman)
+  const quizMode = useLessonStore((s) => s.quizMode)
+  const enterQuiz = useLessonStore((s) => s.enterQuiz)
+  const exitQuiz = useLessonStore((s) => s.exitQuiz)
   const continueAfterCheckpoint = useLessonStore((s) => s.continueAfterCheckpoint)
+  const skipFeynman = useLessonStore((s) => s.skipFeynman)
   const retryCheckpoint = useLessonStore((s) => s.retryCheckpoint)
   const startPlaybackNow = useLessonStore((s) => s.startPlaybackNow)
   const cancelAutoPlay = useLessonStore((s) => s.cancelAutoPlay)
@@ -263,7 +266,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
           )}
           {(audioPlaying || playbackRate !== 1 || canResumeCourse || autoPlayCountdown !== null) && (
             <div className="ml-auto flex shrink-0 items-center gap-2">
-              {canResumeCourse && autoPlayCountdown === null && !checkpoint && (
+              {canResumeCourse && autoPlayCountdown === null && !checkpoint && !feynman && (
                 <Button size="sm" onClick={resumeCourse}>
                   继续上课
                 </Button>
@@ -301,13 +304,24 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
         {checkpoint && (
           <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
             <span className="flex-1">
-              这个知识点讲完了，听懂了吗？有哪里没懂，可以直接打字问我。
+              这部分讲完了，听懂了吗？有哪里没懂，可以直接打字问我。
             </span>
             <Button size="sm" variant="outline" onClick={() => void retryCheckpoint()}>
               没听懂，再讲讲
             </Button>
             <Button size="sm" onClick={continueAfterCheckpoint}>
               听懂了，继续
+            </Button>
+          </div>
+        )}
+
+        {feynman && (
+          <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+            <span className="flex-1">
+              费曼挑战：用你自己的话把这个知识点讲一遍，发给我，我来看看有没有漏的。
+            </span>
+            <Button size="sm" variant="outline" onClick={skipFeynman}>
+              跳过，继续听课
             </Button>
           </div>
         )}
@@ -454,9 +468,11 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                 }
               }}
               placeholder={
-                sessionId
-                  ? '有没听懂的地方，直接问 AI 老师（Enter 发送）'
-                  : '输入年级/学科 + 章节或知识点，例如：七年级数学上册 1.2.3 相反数'
+                feynman
+                  ? '用你自己的话讲讲这个知识点（Enter 发送）'
+                  : sessionId
+                    ? '有没听懂的地方，直接问 AI 老师（Enter 发送）'
+                    : '输入年级/学科 + 章节或知识点，例如：七年级数学上册 1.2.3 相反数'
               }
               className="min-h-[44px] flex-1 resize-none"
               rows={1}
@@ -489,35 +505,44 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
           style={{ width: artifactWidth }}
         >
           <div className="flex h-12 shrink-0 items-center justify-between border-b bg-card px-4">
-            <span className="truncate text-sm font-medium">{chapterInput}</span>
+            <span className="truncate text-sm font-medium">
+              {quizMode ? '同步小测' : chapterInput}
+            </span>
             <Button
               variant="ghost"
               size="icon"
               title="关闭卡片面板"
-              onClick={() => openArtifact(null)}
+              onClick={() => {
+                exitQuiz()
+                openArtifact(null)
+              }}
             >
               <X />
             </Button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-4">
-            <ArtifactPreview
-              blocks={previewBlocks}
-              narration={narration}
-              answers={answers}
-              activeBlockId={activeBlockId}
-              activeSection={activeSection}
-              interactive
-              containerRef={cardPanelRef}
-              emptyText={
-                streaming ? '正在生成同步教辅内容，请稍候…' : '该会话暂无教辅内容'
-              }
-              onSelectOption={(blockId, key) => void submitOption(blockId, key)}
-              onHint={(blockId) => void requestHint(blockId)}
-              onReplay={(blockId) => void replayBlock(blockId)}
-              onPace={(d) => void adjustPace(d)}
-              onChipClick={(blockId, q) => void clickChip(blockId, q)}
-            />
-          </div>
+          {quizMode ? (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <QuizPage />
+            </div>
+          ) : (
+            <div className="min-h-0 flex-1 overflow-y-auto p-4">
+              <ArtifactPreview
+                blocks={previewBlocks}
+                narration={narration}
+                activeBlockId={activeBlockId}
+                activeSection={activeSection}
+                interactive
+                containerRef={cardPanelRef}
+                emptyText={
+                  streaming ? '正在生成同步教辅内容，请稍候…' : '该会话暂无教辅内容'
+                }
+                onEnterQuiz={(blockId) => enterQuiz(blockId)}
+                onReplay={(blockId) => void replayBlock(blockId)}
+                onPace={(d) => void adjustPace(d)}
+                onChipClick={(blockId, q) => void clickChip(blockId, q)}
+              />
+            </div>
+          )}
         </section>
       )}
 

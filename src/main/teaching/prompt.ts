@@ -35,7 +35,7 @@ const SCHEMA_DESCRIPTION = `
 
 4) 同步小测卡片：
 {"block_id":"q1","type":"INTERACTIVE_QUIZ","title":"同步小测 1","difficulty":"BASIC","content":{"question":"题干","options":[{"key":"A","text":"..."},{"key":"B","text":"..."},{"key":"C","text":"..."},{"key":"D","text":"..."}],"correct_answer":"A","hint":"启发式提示","analysis":"完整解析","attention":"易错提醒"},"voice_script":[]}
-注意：小测卡片的 voice_script 统一留空数组，不写题干与选项讲稿（作答后系统实时生成讲解）。只有最后一张小测卡片的 voice_script 加 {"section":"closing","text":"收束语，提示学生作答并发回答案"}。
+注意：小测卡片的 voice_script 统一留空数组，不写题干与选项讲稿（作答后系统实时生成讲解）。只有最后一张小测卡片的 voice_script 加 {"section":"closing","text":"收束语，提示接下来进入同步小测，请学生独立作答"}。
 
 要求：小测共 3 张卡片，difficulty 依次为 BASIC、APPLICATION、TRAP；题目数量与顺序必须严格按上面来。
 `
@@ -79,30 +79,29 @@ voice_script 字段固定填空字符串即可，不需要单独写讲稿。
 严格控纲，不得超纲。
 `
 
-// 答题后的实时讲评：结合学生所选选项与题目解析做针对性讲解
-const QUIZ_FEEDBACK_RULES = `
+// 学生主动要求讲解某道题时的针对性讲解（结合其所选选项）
+const QUIZ_EXPLAIN_RULES = `
 你是同步教辅答疑老师。学生刚做完一道题，请结合这道题的解析做即时讲评。
 text 是展示给学生的讲评，也是语音朗读的唯一内容：口语化短句，数学用 $...$ 标注，系统会自动转成口语朗读。
 voice_script 字段固定填空字符串即可。
 严格控纲。
 `
 
-export function buildQuizFeedbackMessages(
+export function buildQuizExplainMessages(
   chapter: string,
   quizJson: string,
-  selectedKey: string,
-  isVariant: boolean
+  selectedKey: string | null
 ): { role: 'system' | 'user'; content: string }[] {
   return [
     {
       role: 'system',
       content:
-        QUIZ_FEEDBACK_RULES +
-        '\n只输出一个 JSON 对象：{"text":"讲评（口语化，120 字以内）","voice_script":""}。\n要求：\n1. 答对：先肯定一句，再用一两句话讲清这题考什么、关键在哪，不要啰嗦。\n2. 答错：先直接指出他选的这个选项错在哪，再讲正确思路并带一句易错提醒，不要责备。\n3. 不要重复整道题干。',
+        QUIZ_EXPLAIN_RULES +
+        '\n只输出一个 JSON 对象：{"text":"讲题（口语化，150 字以内）","voice_script":""}。\n要求：\n1. 学生选了选项时，先指出这个选项错在哪（或对在哪），再讲正确思路。\n2. 结合解析讲清关键一步，并给一句易错提醒，不要责备。\n3. 不要逐字重复整道题干。',
     },
     {
       role: 'user',
-      content: `章节：${chapter}\n${isVariant ? '这是一道变式题。' : ''}\n题目信息：\n${quizJson}\n学生所选选项：${selectedKey}`,
+      content: `章节：${chapter}\n题目信息：\n${quizJson}\n学生所选选项：${selectedKey ?? '未作答/不确定'}`,
     },
   ]
 }
@@ -117,7 +116,7 @@ export function buildQuizReplayMessages(
     {
       role: 'system',
       content:
-        QUIZ_FEEDBACK_RULES +
+        QUIZ_EXPLAIN_RULES +
         '\n只输出一个 JSON 对象：{"text":"口语化讲解（100 字以内）","voice_script":""}。\n要求：不要逐字念整道题；' +
         (answered
           ? '学生已经作答，请把解题思路和易错点点出来。'
@@ -140,6 +139,33 @@ export function buildCheckpointRetryMessages(
         '\n学生说这个知识点没听懂。只输出一个 JSON 对象：{"text":"换个说法的讲解（口语化，150 字以内）","voice_script":""}。\n要求：换一种更通俗的说法或生活例子重讲核心要点，可分两小步讲，不要照抄原文。',
     },
     { role: 'user', content: `章节：${chapter}\n知识点内容：\n${contextText}` },
+  ]
+}
+
+// 费曼挑战：学生用自己的话讲知识点，老师点评讲对与漏掉的点
+const FEYNMAN_RULES = `
+你是同步教辅答疑老师。学生正用自己的话复述一个知识点（费曼学习法）。
+text 是展示给学生的点评，也是语音朗读的唯一内容：口语化短句，数学用 $...$ 标注，系统会自动转成口语朗读。
+voice_script 字段固定填空字符串即可。
+严格控纲。
+`
+
+export function buildFeynmanMessages(
+  chapter: string,
+  contextText: string,
+  explanation: string
+): { role: 'system' | 'user'; content: string }[] {
+  return [
+    {
+      role: 'system',
+      content:
+        FEYNMAN_RULES +
+        '\n只输出一个 JSON 对象：{"text":"点评（口语化，120 字以内）","voice_script":""}。\n要求：\n1. 先肯定学生讲对的地方。\n2. 再补充他漏掉的要点或纠正讲错的地方（对照知识点内容），最多两句话。\n3. 语气亲切鼓励，不要复述整段原文。',
+    },
+    {
+      role: 'user',
+      content: `章节：${chapter}\n知识点内容：\n${contextText}\n学生的复述：\n${explanation}`,
+    },
   ]
 }
 

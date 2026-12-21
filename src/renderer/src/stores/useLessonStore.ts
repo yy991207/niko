@@ -57,12 +57,21 @@ interface LessonState {
   autoPlayCountdown: number | null
   // 知识点检查点：讲完一张知识卡片后停下来等学生确认
   checkpoint: { blockId: string } | null
+  // 费曼挑战：学生听懂了，随机邀请他用自己的话复述知识点
+  feynman: { blockId: string } | null
   // 本次课程是否还没开始自动播放（等首段音频到达后再起倒计时）
   awaitingAutoPlay: boolean
+  // 答题页状态：右侧面板切换到答题模式，一次一道题
+  quizMode: boolean
+  quizQueue: string[]
+  quizIndex: number
+  quizFinished: boolean
+  quizBusy: boolean
   toggleAudioPause: () => void
   cyclePlaybackRate: () => void
   resumeCourse: () => void
   continueAfterCheckpoint: () => void
+  skipFeynman: () => void
   retryCheckpoint: () => Promise<void>
   onSegmentEnd: (payload: AudioReadyPayload) => boolean
   startPlaybackNow: () => void
@@ -81,6 +90,11 @@ interface LessonState {
   clearError: () => void
   retryError: () => Promise<void>
   submitOption: (blockId: string, key: 'A' | 'B' | 'C' | 'D') => Promise<void>
+  enterQuiz: (blockId?: string) => void
+  exitQuiz: () => void
+  nextQuiz: () => void
+  explainQuiz: (blockId: string) => Promise<void>
+  explainAllQuiz: () => Promise<void>
   requestHint: (blockId: string) => Promise<void>
   replayBlock: (blockId: string) => Promise<void>
   askSelection: (blockId: string | null, text: string) => Promise<void>
@@ -145,11 +159,11 @@ export const useLessonStore = create<LessonState>((set, get) => {
         ? `帮我解释这段：${event.payload.selected_text ?? ''}`
         : event.event_type === 'CHIP_QUESTION_CLICK'
           ? (event.payload.chip_question ?? '')
-          : event.event_type === 'USER_INPUT'
+          : event.event_type === 'USER_INPUT' || event.event_type === 'FEYNMAN_EXPLAIN'
             ? (event.payload.user_message ?? '')
             : ''
-    if (!questionText && (event.event_type === 'OPTION_CLICK' || event.event_type === 'CHECKPOINT_RETRY')) {
-      // 答题讲评与重讲是实时生成的，先显示生成中
+    if (!questionText && event.event_type === 'CHECKPOINT_RETRY') {
+      // 换说法重讲是实时生成的，先显示生成中
       set({ interactionStage: 'text' })
     }
     if (questionText) {
@@ -202,6 +216,11 @@ export const useLessonStore = create<LessonState>((set, get) => {
           mastered: result.resolved ? true : state.mastered,
         }
       })
+      if (event.event_type === 'FEYNMAN_EXPLAIN') {
+        // 费曼讲了，点评语音播完后自动继续上课
+        set({ feynman: null })
+        audioQueue.releaseCourse()
+      }
       if (result.resolved) {
         void get().loadSessions()
       }
@@ -239,6 +258,12 @@ export const useLessonStore = create<LessonState>((set, get) => {
     autoPlayCountdown: null,
     awaitingAutoPlay: false,
     checkpoint: null,
+    feynman: null,
+    quizMode: false,
+    quizQueue: [],
+    quizIndex: 0,
+    quizFinished: false,
+    quizBusy: false,
 
     toggleAudioPause: () => {
       audioQueue.togglePause()
@@ -272,8 +297,37 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     continueAfterCheckpoint: () => {
+      const { checkpoint } = get()
+      if (!checkpoint) return
+      // 费曼学习法：随机约三分之一概率，邀请学生用自己的话复述这个知识点
+      if (Math.random() < 0.35) {
+        set({ checkpoint: null, feynman: { blockId: checkpoint.blockId } })
+        const autoPlay = useSettingsStore.getState().settings?.autoPlayAudio ?? true
+        if (autoPlay) {
+          // 合成好后再检查状态：期间用户可能已跳过或开始下一段，过期提示音直接丢弃
+          void window.tutorApi
+            .speak(
+              '听懂啦？那你用自己的话把刚才这部分讲给我听听，我看看有没有漏掉的。',
+              checkpoint.blockId,
+              null
+            )
+            .then((audio) => {
+              if (get().feynman?.blockId !== checkpoint.blockId) return
+              if (audio) audioQueue.enqueue({ ...audio, source: 'temp' })
+            })
+            .catch(() => {
+              // 提示音失败不影响费曼挑战本身
+            })
+        }
+        return
+      }
       set({ checkpoint: null })
       audioQueue.resumeCourse()
+    },
+
+    skipFeynman: () => {
+      set({ feynman: null })
+      audioQueue.releaseCourse()
     },
 
     retryCheckpoint: async () => {
@@ -287,24 +341,32 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     onSegmentEnd: (payload) => {
-      const { narration, blocks, checkpoint } = get()
-      if (payload.source !== 'course' || payload.index == null || checkpoint) return false
-      if (narration.length === 0) return false
-      const block = blocks.find((b) => b.block_id === payload.block_id)
-      if (!block || block.type !== 'KNOWLEDGE_POINT') return false
-      // 只在该卡片最后一段讲完后停：下一段仍属于同一张卡片就继续播
-      const next = narration[payload.index + 1]
-      if (next && next.block_id === payload.block_id) return false
-      set({ checkpoint: { blockId: block.block_id } })
+      if (payload.source !== 'course') return false
+      // 讲完收束语：自动切到右侧答题页，开始同步小测
+      if (payload.section === 'closing') {
+        get().enterQuiz()
+        return false
+      }
+      // 检查点标记由主进程按讲稿结构打在每个讲稿卡片最后一段上，前端不自己算
+      if (payload.checkpoint !== true) return false
+      const { checkpoint, feynman } = get()
+      if (checkpoint || feynman) return false
+      const blockId = payload.block_id
+      if (!blockId) return false
+      set({ checkpoint: { blockId } })
       // 语音询问是否听懂，交还提问权（关闭自动朗读时不主动开口）
       const autoPlay = useSettingsStore.getState().settings?.autoPlayAudio ?? true
       if (autoPlay) {
-        audioQueue.markUserAudio()
-        void window.tutorApi.speak(
-          '这个知识点听懂了吗？有哪里没懂，可以直接打字问我。',
-          block.block_id,
-          null
-        )
+        // 合成好后再确认仍停在这个检查点才播放，避免过期提示音打断续播
+        void window.tutorApi
+          .speak('这部分听懂了吗？有哪里没懂，可以直接打字问我。', blockId, null)
+          .then((audio) => {
+            if (get().checkpoint?.blockId !== blockId || get().feynman) return
+            if (audio) audioQueue.enqueue({ ...audio, source: 'temp' })
+          })
+          .catch(() => {
+            // 提示音失败不影响检查点交互
+          })
       }
       return true
     },
@@ -323,7 +385,17 @@ export const useLessonStore = create<LessonState>((set, get) => {
     loadSession: async (id) => {
       stopAutoPlayTimer()
       audioQueue.stopAll()
-      set({ autoPlayCountdown: null, awaitingAutoPlay: false, checkpoint: null })
+      set({
+        autoPlayCountdown: null,
+        awaitingAutoPlay: false,
+        checkpoint: null,
+        feynman: null,
+        quizMode: false,
+        quizQueue: [],
+        quizIndex: 0,
+        quizFinished: false,
+        quizBusy: false,
+      })
       try {
         const detail = await window.tutorApi.getSession(id)
         if (!detail) return
@@ -387,7 +459,17 @@ export const useLessonStore = create<LessonState>((set, get) => {
     newSession: () => {
       stopAutoPlayTimer()
       audioQueue.stopAll()
-      set({ autoPlayCountdown: null, awaitingAutoPlay: false, checkpoint: null })
+      set({
+        autoPlayCountdown: null,
+        awaitingAutoPlay: false,
+        checkpoint: null,
+        feynman: null,
+        quizMode: false,
+        quizQueue: [],
+        quizIndex: 0,
+        quizFinished: false,
+        quizBusy: false,
+      })
       set({
         sessionId: null,
         artifactId: null,
@@ -415,7 +497,17 @@ export const useLessonStore = create<LessonState>((set, get) => {
       stopAutoPlayTimer()
       audioQueue.stopAll()
       // 开课前就置位：首段音频到达时先冻结并起倒计时（主进程整个生成过程才返回）
-      set({ autoPlayCountdown: null, awaitingAutoPlay: true, checkpoint: null })
+      set({
+        autoPlayCountdown: null,
+        awaitingAutoPlay: true,
+        checkpoint: null,
+        feynman: null,
+        quizMode: false,
+        quizQueue: [],
+        quizIndex: 0,
+        quizFinished: false,
+        quizBusy: false,
+      })
       set({
         sessionId: null,
         artifactId: null,
@@ -465,7 +557,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
           await get().replayBlock(errorBlockId)
         } else if (errorRetryText) {
           try {
-            await window.tutorApi.speak(errorRetryText, null)
+            const audio = await window.tutorApi.speak(errorRetryText, null)
+            if (audio) audioQueue.enqueue({ ...audio, source: 'temp' })
           } catch (err) {
             set({ error: extractErrorMessage(err), errorCode: null })
           }
@@ -479,21 +572,104 @@ export const useLessonStore = create<LessonState>((set, get) => {
 
     submitOption: async (blockId, key) => {
       const state = get()
-      if (state.answers[blockId]) return
+      // 防连点 / 已回答：每次只处理当前题的一次提交
+      if (state.quizBusy || state.answers[blockId]) return
       const quiz =
         state.variants[blockId] ??
         (state.blocks.find((b) => b.block_id === blockId) as InteractiveQuizBlock | undefined)
       if (!quiz || quiz.type !== 'INTERACTIVE_QUIZ') return
       const correct = key === quiz.content.correct_answer
+      // 立刻显示文字判定与解析（不生成语音、不写聊天）
       set({
         activeBlockId: blockId,
         answers: { ...state.answers, [blockId]: { selected: key, correct } },
+        quizBusy: true,
       })
+      try {
+        const result = await window.tutorApi.sendInteraction({
+          session_id: state.sessionId ?? '',
+          chapter: state.chapterInput,
+          active_block_id: blockId,
+          event_type: 'OPTION_CLICK',
+          payload: { selected_key: key },
+        })
+        const variant = result.variant_quiz ?? null
+        if (variant) {
+          // 答错自动接着出变式题：插入到当前题后面，并直接切到变式题
+          set((s) => {
+            const queue = [...s.quizQueue]
+            const at = queue.indexOf(blockId)
+            if (!queue.includes(variant.block_id)) {
+              queue.splice(at >= 0 ? at + 1 : s.quizIndex + 1, 0, variant.block_id)
+            }
+            const nextIndex = queue.indexOf(variant.block_id)
+            return {
+              variants: { ...s.variants, [variant.block_id]: variant },
+              quizQueue: queue,
+              quizIndex: nextIndex >= 0 ? nextIndex : s.quizIndex,
+              quizBusy: false,
+              mastered: result.resolved ? true : s.mastered,
+            }
+          })
+        } else {
+          set({ quizBusy: false, mastered: result.resolved ? true : state.mastered })
+        }
+      } catch (err) {
+        set({ quizBusy: false, error: extractErrorMessage(err) })
+      }
+    },
+
+    enterQuiz: (blockId) => {
+      const state = get()
+      const base = state.blocks.filter(
+        (b): b is InteractiveQuizBlock =>
+          b.type === 'INTERACTIVE_QUIZ' && !/^v-/.test(b.block_id)
+      )
+      if (base.length === 0) return
+      let queue = [...state.quizQueue]
+      if (queue.length === 0) {
+        queue = base.map((b) => b.block_id)
+      } else {
+        for (const b of base) {
+          if (!queue.includes(b.block_id)) queue.push(b.block_id)
+        }
+      }
+      const target = blockId ? queue.indexOf(blockId) : state.quizIndex
+      set({
+        quizMode: true,
+        quizQueue: queue,
+        quizIndex: target >= 0 ? target : 0,
+        quizFinished: false,
+        openArtifactId: state.artifactId,
+      })
+    },
+
+    exitQuiz: () => set({ quizMode: false }),
+
+    nextQuiz: () => {
+      const { quizIndex, quizQueue } = get()
+      if (quizIndex + 1 >= quizQueue.length) {
+        set({ quizFinished: true })
+      } else {
+        set({ quizIndex: quizIndex + 1 })
+      }
+    },
+
+    explainQuiz: async (blockId) => {
+      const { answers } = get()
       await sendEvent({
         active_block_id: blockId,
-        event_type: 'OPTION_CLICK',
-        payload: { selected_key: key },
+        event_type: 'QUIZ_EXPLAIN',
+        payload: { selected_key: answers[blockId]?.selected },
       })
+    },
+
+    explainAllQuiz: async () => {
+      // 每题只讲一次：只讲原始同步小测题，变式题与原题合并
+      const ids = [...new Set(get().quizQueue.filter((id) => !id.startsWith('v-')))]
+      for (const id of ids) {
+        await get().explainQuiz(id)
+      }
     },
 
     requestHint: async (blockId) => {
@@ -541,10 +717,10 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     sendUserInput: async (message) => {
-      const { activeBlockId } = get()
+      const { activeBlockId, feynman } = get()
       await sendEvent({
-        active_block_id: activeBlockId,
-        event_type: 'USER_INPUT',
+        active_block_id: feynman?.blockId ?? activeBlockId,
+        event_type: feynman ? 'FEYNMAN_EXPLAIN' : 'USER_INPUT',
         payload: { user_message: message },
       })
     },

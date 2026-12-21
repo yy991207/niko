@@ -44,7 +44,7 @@ export default function TextbookCard({
         {!readOnly && (
           <Button variant="ghost" size="sm" onClick={onReplay} className="shrink-0">
             <Volume2 />
-            再讲一遍
+            讲解
           </Button>
         )}
       </div>

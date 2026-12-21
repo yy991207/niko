@@ -213,6 +213,23 @@ async function runLessonGeneration(
     const synthesize = async (text: string, voice: string, rate: number) =>
       synthesizeSpeech(text, voice, rate, null, null, 'course')
 
+    const blockTypeById = new Map(blocks.map((block) => [block.block_id, block.type]))
+    // 该段结束是否为检查点：知识点/典例/易错点都算“讲”的部分，讲完每张卡片都停下来问学生是否听懂
+    const isCheckpointIndex = (index: number): boolean => {
+      const segment = narration[index]
+      if (!segment) return false
+      const type = blockTypeById.get(segment.block_id ?? '')
+      if (type !== 'KNOWLEDGE_POINT' && type !== 'EXAMPLE_PROBLEM' && type !== 'PITFALL_ANALYSIS') {
+        return false
+      }
+      // 念白与衔接语本身不作为检查点
+      if (isNarrationSection(segment.section)) return false
+      const next = narration[index + 1]
+      if (!next) return true
+      if (next.block_id !== segment.block_id) return true
+      return next.section.startsWith('transition')
+    }
+
     const pushSegment = (index: number): void => {
       const segment = narration[index]
       const audio = readPrebuiltAudio(artifactId, index)
@@ -224,6 +241,7 @@ async function runLessonGeneration(
           source: 'course',
           index,
           pause_ms: segment.pause_ms,
+          checkpoint: isCheckpointIndex(index),
         }
         send(IpcEvent.lessonAudioReady, payload)
       }

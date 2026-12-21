@@ -39,11 +39,14 @@ export default function App(): ReactElement {
     audioQueue.onSegmentEnd = (payload) =>
       useLessonStore.getState().onSegmentEnd(payload)
     audioQueue.onActive = (blockId, section) => {
+      const state = useLessonStore.getState()
       if (blockId) {
-        useLessonStore.getState().setActiveBlock(blockId)
+        state.setActiveBlock(blockId)
       }
+      // 检查点/费曼提问期间保留当前段落高亮，等继续播放时再更新
+      if (!section && (state.checkpoint || state.feynman)) return
       // blockId 为 null 表示音频队列清空，只清除段落高亮，保留卡片选中状态
-      useLessonStore.getState().setActiveSection(section)
+      state.setActiveSection(section)
     }
     audioQueue.onStateChange = (state) => {
       useLessonStore.setState({ audioPlaying: state.playing, audioPaused: state.paused })

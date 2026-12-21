@@ -64,8 +64,8 @@ export function registerIpcHandlers(): void {
     return testTts(input.voice, input.rate)
   })
 
-  // 手动重试语音：重新合成并推送音频
-  handle(IpcInvoke.speechSpeak, async (event, raw) => {
+  // 手动合成一段语音并返回给渲染层自行决定是否播放（检查点提示、重试语音等，避免过期音频打断播放）
+  handle(IpcInvoke.speechSpeak, async (_event, raw) => {
     const input = IpcSchemas.speechSpeak.parse(raw)
     const settings = await getSettingsDTO()
     const audio = await synthesizeSpeech(
@@ -73,11 +73,10 @@ export function registerIpcHandlers(): void {
       settings.ttsVoice,
       settings.speechRate,
       input.blockId,
-      input.section ?? null
+      input.section ?? null,
+      'temp'
     )
-    if (!event.sender.isDestroyed()) {
-      event.sender.send(IpcEvent.lessonAudioReady, audio)
-    }
+    return audio
   })
 
   // 开始学习：立即返回 sessionId，卡片与音频通过事件流式推送

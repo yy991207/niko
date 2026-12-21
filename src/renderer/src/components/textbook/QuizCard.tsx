@@ -1,24 +1,19 @@
 import type { ReactElement } from 'react'
-import { Lightbulb } from 'lucide-react'
 import type { InteractiveQuizBlock } from '@shared/schemas/lesson.schema'
-import type { QuizAnswerState } from '../../stores/useLessonStore'
 import { Button } from '../ui/button'
-import { cn } from '@renderer/lib/utils'
 import PlainMath from './PlainMath'
 import TextbookCard from './TextbookCard'
 import Section from './Section'
 
 interface Props {
   block: InteractiveQuizBlock
-  answer?: QuizAnswerState
   isVariant?: boolean
   active: boolean
   readOnly?: boolean
   activeSection?: string | null
-  onSelect: (key: 'A' | 'B' | 'C' | 'D') => void
-  onHint: () => void
   onReplay: () => void
   onPace: (direction: 'SLOWER' | 'FASTER') => void
+  onEnterQuiz?: (blockId: string) => void
 }
 
 const DIFFICULTY_LABEL: Record<InteractiveQuizBlock['difficulty'], string> = {
@@ -27,21 +22,17 @@ const DIFFICULTY_LABEL: Record<InteractiveQuizBlock['difficulty'], string> = {
   TRAP: '易错陷阱题',
 }
 
+// 讲义里的同步小测卡片：只展示题目，作答统一在右侧答题页完成
 export default function QuizCard({
   block,
-  answer,
   isVariant = false,
   active,
   readOnly = false,
   activeSection = null,
-  onSelect,
-  onHint,
   onReplay,
   onPace,
+  onEnterQuiz,
 }: Props): ReactElement {
-  const answered = Boolean(answer) || readOnly
-  const correctKey = block.content.correct_answer
-
   return (
     <TextbookCard
       blockId={block.block_id}
@@ -66,62 +57,21 @@ export default function QuizCard({
         cardActive={active}
         className="space-y-2"
       >
-        {block.content.options.map((option) => {
-          const isSelected = answer?.selected === option.key
-          const isCorrect = option.key === correctKey
-          const showCorrect = answered && isCorrect
-          const showWrong = answered && isSelected && !isCorrect
-          return (
-            <button
-              key={option.key}
-              type="button"
-              disabled={answered}
-              onClick={() => onSelect(option.key)}
-              className={cn(
-                'flex w-full items-start gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors',
-                !answered && 'hover:border-primary hover:bg-primary/5',
-                showCorrect && 'border-emerald-500 bg-emerald-50',
-                showWrong && 'border-destructive bg-red-50',
-                answered && !showCorrect && !showWrong && 'opacity-60'
-              )}
-            >
-              <span className="font-semibold">{option.key}.</span>
-              <PlainMath text={option.text} className="flex-1" />
-            </button>
-          )
-        })}
+        {block.content.options.map((option) => (
+          <div
+            key={option.key}
+            className="flex w-full items-start gap-2 rounded-lg border bg-card px-3 py-2 text-left text-sm"
+          >
+            <span className="font-semibold">{option.key}.</span>
+            <PlainMath text={option.text} className="flex-1" />
+          </div>
+        ))}
       </Section>
 
-      {!answered && (
-        <Button variant="outline" size="sm" onClick={onHint}>
-          <Lightbulb />
-          💡 我需要一点提示
+      {!readOnly && (
+        <Button size="sm" onClick={() => onEnterQuiz?.(block.block_id)}>
+          去答题
         </Button>
-      )}
-
-      {answered && (
-        <div className="space-y-2">
-          {answer && (
-            <div
-              className={cn(
-                'rounded-lg p-3 text-sm',
-                answer.correct ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'
-              )}
-            >
-              {answer.correct
-                ? `回答正确：${correctKey}`
-                : `回答错误：你选了 ${answer.selected}，正确答案是 ${correctKey}`}
-            </div>
-          )}
-          <div className="rounded-lg bg-muted p-3">
-            <p className="mb-1 font-semibold">解析</p>
-            <PlainMath text={block.content.analysis} />
-          </div>
-          <div className="rounded-lg bg-muted p-3">
-            <span className="font-semibold">注意：</span>
-            <PlainMath text={block.content.attention} />
-          </div>
-        </div>
       )}
     </TextbookCard>
   )
