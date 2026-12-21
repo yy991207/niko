@@ -152,5 +152,50 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>未启动界面实测「来道同类题练练」点击后的生成与切换、连续 3 道后的上限提示。</li>
 </ul>
+
+<h2>第六轮：界面组件化重构与家庭教育 / 个人教育双模式主题</h2>
+
+<h3>改动背景</h3>
+<p>原对话页、产物展示、学习记录列表、产物列表与输入框样式各自手写、颜色和圆角不统一，输入框存在浏览器拖拽手柄、占位文字被裁、中文输入法回车误发、AI 回复期间整框禁用、无字数上限等问题；同时产品定位覆盖家庭教育与个人（成人）教育两类场景，需要用户首次进入时选择教育模式，并在顶部随时切换两套界面风格。</p>
+
+<h3>主要修改点</h3>
+<ul>
+<li><strong>双模式主题</strong>：<code>index.css</code> 增加两套 CSS 变量与 <code>html[data-edu-mode]</code> 切换：家庭教育为暖纸底 + 松墨绿 + 暖黄高亮 + 大圆角 + 淡点阵底纹，个人教育为冷灰底 + 墨蓝 + 钢青高亮 + 小圆角 + 细网格底纹；新增语义色 <code>success / warning / highlight</code>，Tailwind 的 <code>rounded-xl / 2xl</code> 改读圆角令牌，并注册 <code>personal:</code> / <code>family:</code> 变体做少量密度差异；自定义细滚动条、等待三点动效与减少动效适配。<code>stores/useEduMode.ts</code> 持久化 <code>edu.mode</code> 并同步主题属性；<code>components/ModePicker.tsx</code> 为首次进入的模式选择页；顶部栏加分段切换开关。模式只影响界面风格与文案，不改业务逻辑与 Prompt。</li>
+<li><strong>公共组件</strong>：新增 <code>common/PanelHeader</code>、<code>common/ListItem</code>（会话与产物列表共用，选中浅主色底加描边，操作按钮悬停/聚焦出现并配 Tooltip）、<code>common/EmptyState</code>、<code>common/ConfirmDialog</code>（替代 <code>window.confirm</code>）、<code>chat/StatusBanner</code>、<code>chat/ChatMessage</code>（含 <code>ChatTyping</code>）、<code>chat/ChatComposer</code>、<code>ui/tooltip</code>；<code>App.tsx</code> 根部挂载 <code>TooltipProvider</code>；按钮/徽标/卡片/输入框/文本域/弹窗/开关按新主题调整变体与圆角、焦点样式。</li>
+<li><strong>学习页</strong>：左侧「学习记录」列表改为公共列表项并显示条数与状态圆点；中间对话区气泡区分角色、加老师头像与三点等待态、「本课产物」改两行入口条、四类提示条统一为 StatusBanner、输入框改为 ChatComposer（1~5 行自动增高、去掉拖拽手柄、500 字上限与接近上限计数、Enter 发送 / Shift+Enter 换行、输入法组合态回车不发送、回复期间可继续打字只禁发送、发送后焦点回输入框、切换会话自动聚焦）；新增智能滚动（仅在接近底部时跟随，上翻历史时不抢滚动并出现「回到最新」）；右侧面板标题栏改用 Switch + Tooltip 控制跟随滚动，正文限宽居中，打开/切换回顶部，拖动调宽时给对话区保留约 380px。</li>
+<li><strong>产物页</strong>：产物列表复用 ListItem 与加载骨架，标题栏显示份数，首次加载自动打开第一份产物；预览标题栏显示卡片数与更新时间；空状态带图标与「去学习页」入口；删除改为应用内确认弹窗。</li>
+<li><strong>讲义与答题页样式</strong>：TextbookCard 头部改为类型徽标 + 标题 + 讲解图标按钮；温馨提示、解析、注意等浅底块统一；「猜你想问」改胶囊按钮；「太快了 / 太简单」去掉 emoji 改用 Turtle / Rabbit 图标；<code>Section</code> 高亮改用 <code>highlight</code> 令牌并修正 class 合并顺序；<code>ArtifactPreview</code> 空状态与间距调整；<code>QuizPage</code> 选项、判定、解析块改用语义色与统一圆角（与同期「变式题按需生成」改动合并，保留双方逻辑）。</li>
+<li><strong>边界</strong>：未新增依赖；未改主进程业务、数据库、IPC 与教学内容；App.tsx 同期的 Agent WebSocket 事件订阅改造已合并保留。</li>
+</ul>
+
+<h3>异常处理</h3>
+<ul>
+<li>输入法组合态按 Enter（<code>isComposing</code> 或 keyCode 229）直接返回，不发送也不清空输入。</li>
+<li>AI 回复/备课期间 <code>streaming</code> 只禁用发送按钮并给出提示，输入框保持可编辑，避免用户草稿丢失。</li>
+<li>确认弹窗内置 <code>busy</code> 防连点，异步操作失败时保留弹窗由调用方处理。</li>
+<li>滚动、按钮与等待动效在 <code>prefers-reduced-motion</code> 下关闭过渡与动画。</li>
+<li>模式尚未选择时不渲染主界面；主题属性在模块初始化与 App 副作用中双重同步，避免刷新闪烁。</li>
+</ul>
+
+<h3>涉及模块</h3>
+<p><code>tailwind.config.js</code>、<code>src/renderer/src/index.css</code>、<code>src/renderer/src/App.tsx</code>（样式与模式切换，合并同期 WS 改动）、<code>src/renderer/src/stores/useEduMode.ts</code>、<code>src/renderer/src/components/ModePicker.tsx</code>、<code>components/common/*</code>、<code>components/chat/*</code>、<code>components/ui/{button,badge,card,dialog,input,textarea,switch,tooltip}.tsx</code>、<code>pages/StudyPage.tsx</code>、<code>pages/ArtifactsPage.tsx</code>、<code>components/textbook/*</code>（QuizPage 与同期逻辑改动合并）、<code>PRD.md</code>、<code>TDD.md</code>、<code>doc/开发手册/关键机制速查.html</code>。</p>
+
+<h3>影响范围</h3>
+<p>仅渲染进程界面样式与交互：学习页、产物页、错题本页（仅继承新主题变量）、设置弹窗、首次启动流程；会话/产物/答题的数据与业务逻辑不变，个人教育模式暂沿用当前中小学同步教辅示例与课程体例。</p>
+
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
+<li>开发态（CDP 9222）实机截图检查：首次模式选择页、家庭教育空会话引导、家庭教育已加载会话与讲义卡片、个人教育对话与流式等待态、产物页列表与只读预览（含标题栏副标题）、设置弹窗、学习记录删除确认弹窗、错题本页主题适配。</li>
+<li>输入框脚本检查：<code>resize</code> 计算值为 none；4 行输入高度由 46px 增至 112px；430 字显示 <code>430/500</code> 计数、清空后计数消失；派发 <code>isComposing=true</code> 的 Enter 后文本保留未发送；确认弹窗「取消」可关闭。</li>
+</ul>
+
+<h3>未验证项</h3>
+<ul>
+<li>未在真实中文输入法下逐字验证选词回车（仅通过组合态事件模拟）。</li>
+<li>「回到最新」按钮、长会话上翻不抢滚动仅做代码走查，未在长对话里实测；分栏拖拽极端宽度与最小窗口 1024x720 未回归。</li>
+<li>未用真实大模型重跑完整课程生成/答疑/检查点端到端流程（本轮只做界面检查；同期 Agent WebSocket 轮次做过模拟服务与握手验证）。</li>
+<li>Tooltip 悬停效果、产物重命名/删除确认的实际执行、错题本页在个人教育模式下的截图未逐一检查；错题本页内部个别旧配色（暖黄提示块）未统一重做。</li>
+</ul>
 </body>
 </html>

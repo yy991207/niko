@@ -30,6 +30,9 @@ th{background:#f9fafb}
 <tr><td>改大模型调用 / 接入框架</td><td><code>src/main/agent/client.ts</code>（Pi Agent SDK 封装，对外保持 <code>streamChat</code> / <code>completeText</code>）</td></tr>
 <tr><td>改学习页交互与状态机</td><td><code>src/renderer/src/stores/useLessonStore.ts</code>、<code>pages/StudyPage.tsx</code>、<code>components/textbook/*</code></td></tr>
 <tr><td>改播放队列 / 抢占 / 续播 / 倍速</td><td><code>src/renderer/src/audio/audioQueue.ts</code>（配合 <code>App.tsx</code> 的回调注册）</td></tr>
+<tr><td>改教育模式 / 主题色板 / 圆角密度</td><td><code>src/renderer/src/index.css</code>（CSS 变量）、<code>tailwind.config.js</code>（令牌与 <code>personal:</code>/<code>family:</code> 变体）、<code>stores/useEduMode.ts</code>、<code>components/ModePicker.tsx</code></td></tr>
+<tr><td>改对话输入框 / 消息气泡 / 提示条</td><td><code>src/renderer/src/components/chat/</code>（ChatComposer、ChatMessage、StatusBanner）</td></tr>
+<tr><td>改侧栏列表 / 面板标题栏 / 空状态 / 确认弹窗</td><td><code>src/renderer/src/components/common/</code>（ListItem、PanelHeader、EmptyState、ConfirmDialog）</td></tr>
 </table>
 
 <h2>二、链路要点（易踩坑）</h2>
@@ -47,6 +50,9 @@ th{background:#f9fafb}
 <li><strong>变式题按需生成与上限</strong>：<code>OPTION_CLICK</code> 答错只入库、不生成变式题；学生点「来道同类题练练」发 <code>VARIANT_REQUEST</code> 才生成（store <code>requestVariant</code> / <code>variantBusy</code>）。主进程 <code>teaching.ts</code> 的 <code>MAX_VARIANT_ROUNDS = 3</code>，计数在 <code>runtime.variantCounts</code>（按原题 <code>block_id</code>）；达上限返回 <code>variant_limit: true</code>，前端 store <code>limitReached</code> 隐藏按钮并提示。</li>
 <li><strong>节奏偏好</strong>：<code>runtime.pace</code> 只影响后续临时讲解 Prompt（<code>prompt.ts</code> 的 <code>paceRule</code> 注入检查点重讲/讲题/小测重听），不回溯已预生成的课程讲稿。</li>
 <li><strong>跟随滚动</strong>：默认关闭，开关存 localStorage <code>study.followPlayback</code>；靠 <code>[data-block-id] [data-section]</code> 与 <code>[data-narration-section]</code> 定位元素。</li>
+<li><strong>教育模式只切界面</strong>：<code>useEduMode</code> 把模式写到 <code>html[data-edu-mode]</code> 并存 localStorage <code>edu.mode</code>；CSS 变量与 <code>personal:</code>/<code>family:</code> 变体决定色板、圆角与密度；不改变 Prompt、课程内容与任何业务数据。首次无 <code>edu.mode</code> 时 <code>App.tsx</code> 显示 <code>ModePicker</code>。</li>
+<li><strong>输入框</strong>：<code>ChatComposer</code> 统一处理自动增高（46~132px）、500 字上限与计数、输入法组合态回车保护（<code>isComposing</code> / keyCode 229）；<code>streaming</code> 时只禁用发送不禁用输入。改造输入行为只改这个组件与 <code>StudyPage</code> 的 placeholder/hint，不要在页面里再手写 textarea。</li>
+<li><strong>公共组件</strong>：列表项用 <code>common/ListItem</code>（会话与产物共用），删除确认用 <code>common/ConfirmDialog</code>（不要再用 <code>window.confirm</code>），面板标题栏用 <code>common/PanelHeader</code>；图标按钮提示依赖 App 根部的 <code>TooltipProvider</code>。</li>
 <li><strong>安全存储</strong>：Electron 45 使用 <code>safeStorage</code> 的异步接口（<code>isAsyncEncryptionAvailable</code> / <code>encryptStringAsync</code> / <code>decryptStringAsync</code>）；明文 Key 只在主进程使用，不传渲染进程。</li>
 <li><strong>日志位置</strong>：<code>logger.ts</code> 写到 <code>app.getAppPath()/logs/app.log</code>，开发态即项目根目录 <code>logs/app.log</code>。</li>
 </ul>

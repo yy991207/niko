@@ -20,7 +20,7 @@
 | :--- | :--- | :--- |
 | 桌面容器 | Electron 45 + electron-vite 6 | 主进程 / 预加载 / 渲染进程一体化构建；开发态开放 CDP 端口 9222 |
 | 前端 | React 19 + TypeScript 7 + Tailwind CSS 3 | 组件化界面；shadcn/ui 风格组件（Radix 基础组件） |
-| 状态管理 | Zustand 5 | `useLessonStore`（学习状态机）、`useSettingsStore` |
+| 状态管理 | Zustand 5 | `useLessonStore`（学习状态机）、`useSettingsStore`、`useEduMode`（教育模式，localStorage 持久化） |
 | 公式与文本 | `@shared/utils/text`（自研） | 不再用 KaTeX 渲染，卡片与聊天统一转可读纯文本与口语文本 |
 | Markdown | `marked` 18 | 对话区消息渲染 |
 | 主进程运行时 | Node.js + TypeScript | 教学编排、音频调度、数据存储、IPC |
@@ -78,23 +78,29 @@ ai-tutor/
 │   │   ├── index.ts                    # contextBridge 暴露 window.tutorApi；渲染错误转发
 │   │   └── global.d.ts                 # window.tutorApi 类型声明
 │   └── renderer/src/
-│       ├── App.tsx                     # 顶部导航、页面切换、Agent WS 事件订阅、音频队列联动
+│       ├── App.tsx                     # 顶部导航、教育模式切换与首次模式选择、页面切换、Agent WS 事件订阅、音频队列联动
+│       ├── index.css                   # 两套教育模式的 CSS 变量（色板/圆角/底纹）、细滚动条、等待三点动效
 │       ├── agent/agentSocket.ts        # 页面侧 WebSocket 客户端（请求/响应配对、事件订阅、断线重连）
 │       ├── audio/audioQueue.ts         # 课程/临时双队列播放、冻结续播、倍速、检查点回调
 │       ├── stores/
 │       │   ├── useLessonStore.ts       # 学习页全部状态与动作
-│       │   └── useSettingsStore.ts     # 设置状态
+│       │   ├── useSettingsStore.ts     # 设置状态
+│       │   └── useEduMode.ts           # 教育模式（family / personal），localStorage edu.mode，写 html[data-edu-mode]
 │       ├── pages/
 │       │   ├── StudyPage.tsx           # 三栏学习页
 │       │   ├── ArtifactsPage.tsx       # 产物列表与预览、重命名、删除
 │       │   └── MistakeBookPage.tsx     # 错题本与学习记录
 │       └── components/
+│           ├── ModePicker.tsx          # 首次进入的教育模式选择页
+│           ├── chat/                   # ChatComposer（输入框）、ChatMessage（含 ChatTyping）、StatusBanner
+│           ├── common/                 # PanelHeader、ListItem、EmptyState、ConfirmDialog
 │           ├── settings/SettingsModal.tsx
 │           ├── textbook/               # ArtifactPreview、四类卡片、QuizPage、QuizEntryCard、
 │           │                           # Section、NarrationLine、PlainMath、MathText(未使用)
 │           ├── tracker/SelectionPopover.tsx  # 划词追问气泡
 │           ├── Markdown.tsx
-│           └── ui/                     # 基础 UI 组件
+│           └── ui/                     # shadcn 风格基础组件（button、badge、card、dialog、input、
+│                                       # textarea、switch、tooltip 等）
 ```
 
 ### 1.4 窗口与进程安全 `[已实现]`
@@ -118,6 +124,8 @@ ai-tutor/
 | `renderer/agent/agentSocket.ts` | WS 连接管理、请求/响应配对、事件订阅、断线重连 | 业务状态（在 store） |
 | `renderer/audio/audioQueue.ts` | 双队列播放、抢占/冻结/续播、停顿、高亮回调、倍速 | 状态持久化、业务判定 |
 | `renderer/stores/useLessonStore.ts` | 学习页状态机（生成、讲课、检查点、费曼、答题、产物、错误） | DOM 渲染与音频元素操作 |
+| `renderer/stores/useEduMode.ts` | 教育模式状态、localStorage 持久化、同步 `html[data-edu-mode]` 主题属性 | 教学口径、课程内容与 Prompt |
+| `renderer/components/common/*`、`chat/*` | 面板标题栏、列表项、空状态、确认弹窗、提示条、消息气泡、输入框等公共界面组件 | 业务状态与判定 |
 | `renderer/components/textbook/*` | 卡片与区块展示、高亮、答题页交互展示 | 业务判定 |
 
 ---
@@ -693,6 +701,16 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * human-in-loop：检查点通过 `lesson:checkpoint → human:request → human:response → human:result` 闭环；`retryCheckpoint` 不再发 `CHECKPOINT_RETRY` 事件，而是回 `human:response(RETRY)` 由服务端复用重讲流程；`continueAfterCheckpoint` 回复 `CONTINUE` 后继续费曼/续播。
 * 打断：`interrupt` 取消会话进行中的模型请求（`INTERRUPTED`），新提问覆盖旧回答时自动触发；不取消挂起的检查点提问。
 * 语音预留：协议常量 `AgentVoiceMessage`（`voice:start` / `voice:end`）与二进制帧预留；当前收到二进制帧回错误响应。
+
+---
+
+### 11.13 界面组件化与教育模式双主题 `[已实现]`
+* **主题机制**：`index.css` 的 `:root` 为家庭教育模式默认变量（暖纸底 `40 33% 96%`、松墨绿主色 `167 50% 27%`、暖黄高亮，圆角 `--radius: 0.75rem` / `--radius-card` / `--radius-panel` 偏大，对话区淡点阵底纹）；`[data-edu-mode='personal']` 覆盖为个人教育模式（冷灰底 `210 24% 96%`、墨蓝主色 `215 56% 27%`、钢青高亮，圆角更小，细网格底纹）。`tailwind.config.js` 新增 `success` / `warning` / `highlight` 语义色，`rounded-xl/2xl` 改读圆角令牌，并注册 `personal:` / `family:` 两个数据属性变体用于少量密度差异。未新增依赖，Tooltip 使用已安装的 `@radix-ui/react-tooltip`。
+* **模式状态**：`stores/useEduMode.ts` 维护 `mode`（`'family' | 'personal'`）与 `chosen`；localStorage 键 `edu.mode` 无值时 `chosen=false`，`App.tsx` 渲染 `ModePicker`（两张带配色预览的卡片，点击即写入并记住）；主界面顶部栏提供分段开关随时切换。模式只影响界面风格与文案（学习页空状态、占位文案、等待文案、小测/产物文案等），不改 `useLessonStore` 业务逻辑与主进程。
+* **公共组件**：`common/PanelHeader`（对话区/产物面板/产物页标题栏共用）；`common/ListItem`（会话与产物列表共用：选中浅主色底 + 内描边，操作按钮绝对定位悬停/聚焦显现并配 Tooltip）；`common/EmptyState`；`common/ConfirmDialog`（替代原生 `window.confirm`，带 busy 防连点）；`chat/StatusBanner`（倒计时/检查点/费曼/错误四类提示条统一）；`chat/ChatMessage` + `ChatTyping`（用户浅主色气泡、AI 头像白底气泡、三点等待动效）；`ui/tooltip` 并在 `App.tsx` 根部挂 `TooltipProvider`。
+* **输入框 `chat/ChatComposer`**：`Textarea` 圆角容器 + `focus-within` 外圈高亮；高度 46~132px 自动增高、超出内部滚动、`resize-none` 去掉拖拽手柄；`maxLength=500`（超过 80% 显示计数，满额变红）；Enter 发送 / Shift+Enter 换行，`isComposing` 或 `keyCode === 229` 时不发送（输入法组合态保护）；`streaming` 时输入框保持可编辑，仅禁用发送并提示「AI 回复中，可以先写下一条…」；发送后焦点回到输入框；切换会话自动聚焦。
+* **智能滚动**：`StudyPage` 记录 `atBottomRef`（距底 < 96px 视为在底部）；新消息/流式更新时只在底部跟随，用户上翻后不抢滚动并显示「回到最新」按钮；切换会话重置到底部。
+* **其余样式统一**：右侧产物面板正文 `max-w-2xl` 居中，标题栏用 Switch + Tooltip 控制跟随滚动；产物页首次加载自动打开第一份产物、加载骨架、空状态带「去学习页」入口、预览标题栏显示卡片数与更新时间；讲义卡片去掉 emoji，改用 Turtle / Rabbit 图标；`Section` 高亮改用 `highlight` 令牌并调整 class 合并顺序避免被内层背景覆盖；问答/产物/讲义的删除确认统一走 `ConfirmDialog`。
 
 ---
 
