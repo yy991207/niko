@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>AI-Tutor 需求与设计评审（2026-12-21）</title>
+<style>
+body{font-family:system-ui,"Microsoft YaHei",sans-serif;max-width:860px;margin:24px auto;padding:0 16px;line-height:1.7;color:#1f2937;background:#fff}
+h1{font-size:20px}h2{font-size:16px;margin-top:22px}h3{font-size:14px;margin-top:16px}
+li{margin:4px 0}code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:8px 0}
+th,td{border:1px solid #d1d5db;padding:6px 8px;text-align:left;vertical-align:top}
+th{background:#f9fafb}
+</style>
+</head>
+<body>
+<h1>AI-Tutor 需求与设计评审（2026-12-21）</h1>
+
+<h2>一、评审背景</h2>
+<p>对根目录 <code>PRD.md</code> 与 <code>TDD.md</code> 做现状评审，对照当前代码（<code>shared/schemas</code>、<code>src/main</code>、<code>src/preload</code>、<code>src/renderer</code>）与 <code>doc/工作记录</code> 中的 18 轮改动记录。结论：两份文档明显落后于实现，且本身存在若干设计缺口，不能直接用于验收与后续开发。</p>
+
+<h2>二、主要差异（评审发现）</h2>
+<table>
+<tr><th>类别</th><th>原文档写法</th><th>当前实现</th></tr>
+<tr><td>卡壳超时</td><td>PRD 有 IDLE_TIMEOUT 30 秒关怀</td><td>已整体删除，事件枚举中不存在</td></tr>
+<tr><td>答题交互</td><td>讲义内嵌题卡、点击选项即判、答错自动语音纠偏</td><td>讲义小测只读 + 独立答题页一次一题（QuizPage）；答错只显示文字解析，不自动语音，语音由学生点「听老师讲讲这道题」触发（QUIZ_EXPLAIN）</td></tr>
+<tr><td>语速</td><td>设置里 0.8~1.5 调速，下一句立即生效</td><td>合成语速固定 1.0、界面无滑块；改为播放端 0.75/1/1.5/2 倍速；与「音频按产物预生成」本质冲突</td></tr>
+<tr><td>首屏指标</td><td>2 秒内渲染第一张卡片（靠流式增量 JSON）</td><td>整份 JSON 流式到达后逐卡校验渲染；未使用 partial-json；2 秒不可达</td></tr>
+<tr><td>未记录的新功能</td><td>无</td><td>知识点检查点、费曼挑战、错题自动变式题、产物/会话管理、多音色含本地 Huihui、产物级音频预生成、断点续播、3 秒开播倒计时、播放倍速、两段 loading</td></tr>
+<tr><td>技术栈</td><td>Pi Agent、partial-json、react-katex、3 张表、4 个 IPC</td><td>自研 SSE 客户端 + JsonBlockScanner；5 张表；18 个 invoke + 5 个事件；React 19；卡片与聊天改用纯文本公式转换</td></tr>
+<tr><td>事件路由</td><td>8 类事件</td><td>10 类事件，且 TDD 路由表缺少 CHECKPOINT_RETRY / FEYNMAN_EXPLAIN / QUIZ_EXPLAIN / BLOCK_REPLAY</td></tr>
+</table>
+
+<h2>三、优化决策（已写入 PRD 第 8 节、TDD 第 11 节）</h2>
+<table>
+<tr><th>编号</th><th>优化项</th><th>状态</th></tr>
+<tr><td>O1</td><td>交互事件契约改为 discriminatedUnion，每种事件携带必需字段（如 OPTION_CLICK/QUIZ_EXPLAIN 明确带 block_id）</td><td>已定，待实现</td></tr>
+<tr><td>O2</td><td>语音播放优先级与状态机规则成文（临时语音优先、冻结/解冻条件、四条不变式）</td><td>已定，文档化</td></tr>
+<tr><td>O3</td><td>变式题轮次上限（建议每题最多 3 道）与达上限出口</td><td>待确认</td></tr>
+<tr><td>O4</td><td>错题 is_resolved 判定统一（答对即已掌握，再次答错不撤销）</td><td>待确认</td></tr>
+<tr><td>O5</td><td>数据持久化修正：交互用户消息落库、卡片 JSON 单一数据源、删除产物联动清理、作答状态持久化、接口上限与索引</td><td>已定，待实现</td></tr>
+<tr><td>O6</td><td>时延指标重定：首卡 ≤ 15s、首批音频 ≤ 20s、答疑文本 ≤ 8s（建议值）</td><td>待确认</td></tr>
+<tr><td>O7</td><td>日志脱敏与滚动；marked 输出净化/CSP；本地 TTS 单段长度限制</td><td>已定，待实现</td></tr>
+<tr><td>O8</td><td>「太快了 / 太简单」真正生效（节奏注入后续 Prompt）或移除入口</td><td>待确认</td></tr>
+<tr><td>O9</td><td>自动滚动到当前播放区块（原 PRD 有、现未实现）</td><td>待确认</td></tr>
+<tr><td>O10</td><td>语音输入转文字：明确 V1.0 不做</td><td>待确认</td></tr>
+<tr><td>O11</td><td>清理未使用依赖与死代码（partial-json、react-idle-timer、react-katex、MathText.tsx）</td><td>已定，待实现</td></tr>
+<tr><td>O12</td><td>修复已知问题：stream-end 重复发送、提交失败无法重答、错题本重练撤销已掌握、正确率重启丢失、对错重复判定</td><td>已定，待实现</td></tr>
+</table>
+
+<h2>四、待产品拍板的问题</h2>
+<ol>
+<li>变式题轮次上限取多少（建议 3 道），达上限后是「看解析并允许进入下一题」还是其它处理。</li>
+<li>错题「已掌握」是否坚持「答对一次即已掌握、之后答错不撤销」。</li>
+<li>时延指标是否采用 PRD 6.3 的建议值；答疑是否改为「文本先显示、语音异步追加」（当前等语音合成完再显示回复）。</li>
+<li>「太快了 / 太简单」选方案 A（真正影响后续讲解）还是方案 B（V1.0 先移除）。</li>
+<li>是否做「播放时自动滚动到当前区块」（默认关闭）。</li>
+<li>语音输入转文字确认不纳入 V1.0。</li>
+</ol>
+
+<h2>五、当日落实结论（用户确认「继续」后按建议方案执行）</h2>
+<ul>
+<li>变式题上限定为每题 3 道，达上限提示看解析去错题本，保留「听老师讲讲这道题 / 下一题」（已实现）。</li>
+<li>错题「已掌握」只升不降；核对代码后确认现状已符合，仅更正文档。</li>
+<li>时延指标采用目标值（首卡 ≤15s、首批音频 ≤20s、答疑回复含语音 ≤10s）；答疑保持文字等语音完成一起出现。</li>
+<li>「太快了 / 太简单」采用方案 A：节奏偏好注入检查点重讲、听老师讲讲、小测重听的 Prompt（已实现）。</li>
+<li>播放跟随滚动做成开关（localStorage <code>study.followPlayback</code>，默认关闭）已实现。</li>
+<li>语音输入转文字确认 V1.0 不做。</li>
+</ul>
+
+<h2>六、文档落地情况</h2>
+<ul>
+<li><code>PRD.md</code> v1.2：按当前代码重写现状需求，第 6 节修订时延指标，第 8 节汇总优化项，第 9 节列明 V1.0 不做。</li>
+<li><code>TDD.md</code> v1.2：按当前代码重写架构、目录、数据流、音频队列状态机、答题状态机、数据契约、5 张表、18 个 IPC、语音子系统、Prompt 体系、错误码、日志安全；第 11 节为优化设计；第 13 节为已知问题清单 K1~K16。</li>
+<li><code>doc/开发手册/项目开发必读手册.html</code>：新建导航与文档索引，新增《项目文档维护规范》《关键机制速查》两个专题。</li>
+<li><code>doc/工作记录/2026-12/工作记录 - 2026 年 1221.html</code>：本轮修改记录。</li>
+</ul>
+</body>
+</html>

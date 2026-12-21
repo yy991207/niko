@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>工作记录 - 2026 年 1221</title>
+<style>
+body{font-family:system-ui,"Microsoft YaHei",sans-serif;max-width:860px;margin:24px auto;padding:0 16px;line-height:1.7;color:#1f2937;background:#fff}
+h1{font-size:20px}h2{font-size:16px;margin-top:20px}h3{font-size:14px;margin-top:16px}li{margin:4px 0}
+code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
+</style>
+</head>
+<body>
+<h1>工作记录 - 2026 年 12 月 21 日</h1>
+
+<h2>第一轮：需求与设计文档按当前代码对齐并纳入优化设计</h2>
+
+<h3>改动背景</h3>
+<p>评审发现根目录 <code>PRD.md</code> 与 <code>TDD.md</code> 明显落后于当前实现（IDLE_TIMEOUT 已删、答题已改为独立答题页、语速改为播放倍速、技术栈选型与数据库/IPC 数量不符等），且存在事件契约过松、语音队列规则未成文、变式题无上限、数据冗余等设计缺口。要求先按当前代码逻辑重写两份文档，再写入优化设计。</p>
+
+<h3>主要修改点</h3>
+<ul>
+<li><strong>PRD.md（v1.2）</strong>：按当前实现重写页面与信息架构（三栏学习页、产物页、错题本页、设置弹窗）、学习闭环状态机（生成 → 逐字稿与预生成 → 讲课/检查点/费曼 → 独立答题页/变式题 → 结果页点播）、4 类卡片与讲稿规则、音频预生成与并发限制、10 类交互事件清单、异常提示表、验收口径；废止「2 秒首屏」指标并给出建议时延指标（待确认）；第 8 节汇总 O1~O12 优化项（标注 <code>[已实现]</code>/<code>[待实现]</code>/<code>[待确认]</code>）；第 9 节明确 V1.0 不做清单。</li>
+<li><strong>TDD.md（v1.2）</strong>：按当前代码重写技术栈、真实目录结构与模块职责、课程生成下行链路、音频预生成与缓存规则、10 类交互事件路由表、前端音频队列状态机（双队列/冻结/续播/检查点/倒计时）、答题状态机、共享数据契约（卡片/音频载荷/事件/设置与 DTO）、5 张表结构与数据关系、18 个 invoke 与 5 个事件通道、语音子系统（在线/本地/并发/缓存/朗读文本）、Prompt 体系、错误码表、日志与安全；第 11 节写入优化设计（事件强类型化草案、队列规则不变式、变式题上限、is_resolved 判定、数据持久化修正、时延指标、日志脱敏与渲染安全、节奏生效、清理与修复）；第 13 节列已知问题 K1~K16。</li>
+<li><strong>doc/开发手册/</strong>（新建）：导航文件 <code>项目开发必读手册.html</code>，含阅读说明、专题链接、项目文档索引；新增专题 <code>项目文档维护规范.html</code>（各文档写在哪、PRD/TDD 与代码对齐硬规则、写作口径、交付检查清单）与 <code>关键机制速查.html</code>（改功能入口表、链路易踩坑、验证方式）。</li>
+<li><strong>doc/专题文档/产品设计/</strong>：新增 <code>AI-Tutor 需求与设计评审（2026-12-21）.html</code>，记录评审差异、优化决策表与 6 项待产品拍板问题。</li>
+</ul>
+
+<h3>异常处理</h3>
+<p>本轮未改动代码，无运行时异常处理变更。文档中记录了当前实现已有的异常处理（错误码映射、TTS 失败友好提示与重试、单段语音失败跳过、IPC 入参 Zod 校验等）与待加固项（日志脱敏、marked 输出净化、本地 TTS 长度限制）。</p>
+
+<h3>涉及模块</h3>
+<p>PRD.md、TDD.md、doc/开发手册/（新建 3 个文件）、doc/专题文档/产品设计/（新建 1 个文件）、doc/工作记录/2026-12/。</p>
+
+<h3>影响范围</h3>
+<p>仅文档与手册，不修改任何代码、数据表或依赖；应用行为不变。</p>
+
+<h3>测试或检查情况</h3>
+<ul>
+<li>文档事实逐项对照代码核对：<code>shared/schemas/*</code>、<code>src/main/services/*</code>、<code>src/main/database/*</code>、<code>src/main/ipc/index.ts</code>、<code>src/preload/index.ts</code>、<code>src/renderer/src/stores/useLessonStore.ts</code>、<code>src/renderer/src/audio/audioQueue.ts</code>、<code>src/renderer/src/pages/*</code>、<code>src/renderer/src/components/*</code>。</li>
+<li>本轮未改代码，未运行 <code>tsc</code> 与 <code>build</code>。</li>
+</ul>
+
+<h3>未验证项</h3>
+<ul>
+<li>PRD/TDD 中标记为 <code>[待确认]</code> 的 6 项决策（变式题上限、is_resolved 规则、时延指标与答疑显示时机、节奏按钮方案、自动滚动、语音输入）尚未经用户确认。</li>
+<li>标记为 <code>[待实现]</code> 的优化项均未编码实现，也未测试。</li>
+<li>文档中列举的现有功能以代码阅读为准，本轮未启动应用做界面实测回归。</li>
+</ul>
+
+<h2>第二轮：落实 6 项待确认设计并同步文档</h2>
+<h3>改动背景</h3>
+<p>用户要求说明待确认项的落地方案并继续实现。按建议方案落实：变式题上限 3 道与出口、错题已掌握只升不降（核对后确认现状已符合，仅更正文档）、时延指标按目标值定稿（答疑保持文字等语音完成一起出现）、节奏按钮注入后续临时讲解 Prompt、播放跟随滚动开关（默认关闭）、语音输入确认 V1.0 不做。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>共享契约 <code>shared/schemas/event.schema.ts</code>：<code>InteractionResultSchema</code> 新增可选字段 <code>variant_limit</code>。</li>
+<li>主进程：<code>lessonState.ts</code> 运行时新增 <code>variantCounts</code>（按原题记录已生成变式数）；<code>teaching.ts</code> 新增 <code>MAX_VARIANT_ROUNDS = 3</code>，原题与变式题答错达上限时不再调模型，返回 <code>variant_quiz: null, variant_limit: true</code>；<code>PACE_ADJUST</code> 的节奏偏好传入讲题/重听/检查点重讲 Prompt。</li>
+<li>主进程 <code>teaching/prompt.ts</code>：新增 <code>paceRule(pace)</code>（SLOWER 拆步多举例、FASTER 精简直奔重点），加入 <code>buildQuizExplainMessages</code>、<code>buildQuizReplayMessages</code>、<code>buildCheckpointRetryMessages</code>。</li>
+<li>渲染进程：<code>useLessonStore</code> 新增 <code>limitReached</code>（新会话/切会话/开始学习时清空），<code>submitOption</code> 按 <code>variant_limit</code> 标记；<code>QuizPage</code> 达上限时显示先放一放提示并只保留讲题/下一题。<code>StudyPage</code> 右侧面板标题栏新增「跟随滚动」开关（localStorage <code>study.followPlayback</code>，默认关闭），开启后按 <code>activeBlockId/activeSection</code> 平滑滚到区块居中；<code>NarrationLine</code> 输出 <code>data-narration-section</code>，<code>ArtifactPreview</code> 传入 section。</li>
+<li>文档：<code>PRD.md</code>、<code>TDD.md</code> 同步 5 个已实现项与 2 个确认结论，修正错题已掌握规则（只升不降）与 TDD 已知问题 K4/K5/K8/K9/K10；新增 TDD 11.11 跟随滚动。</li>
+</ul>
+<h3>异常处理</h3>
+<p>变式题达上限时不调用大模型，避免无意义请求；答题页仅展示解析与出口按钮，不阻塞进入下一题。跟随滚动未找到目标区块时不做任何处理。</p>
+<h3>涉及模块</h3>
+<p>shared/schemas/event.schema.ts；src/main/services（lessonState、teaching）、src/main/teaching/prompt.ts；src/renderer/src（stores/useLessonStore、pages/StudyPage、components/textbook/QuizPage、NarrationLine、ArtifactPreview）；PRD.md、TDD.md。</p>
+<h3>影响范围</h3>
+<p>答题链路（仅新增达上限分支，正常答题与变式生成逻辑不变）；卡片底部节奏按钮后续讲解口径；右侧面板标题栏新增一个开关；文档状态更新。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过。</li>
+<li><code>npm run build</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未启动应用做界面实测：变式题连续答错 3 次后的提示与按钮、跟随滚动开关的滚动效果与持久化、节奏偏好对重讲/讲题生成内容的实际影响。</li>
+<li>仍待实现的优化项（O1 事件强类型、O5 数据持久化修正、O7 日志与渲染安全、O11 依赖清理、O12 已知问题修复）本轮未动。</li>
+</ul>
+
+<h2>第三轮：建立自动提交规则并提交当前改动</h2>
+<h3>改动背景</h3>
+<p>用户要求每次修改后自动提交修改。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>在 <code>doc/开发手册/项目文档维护规范.html</code> 的交付检查清单中增加「每轮修改完成后自动执行 git 提交」规则，明确代码与文档分开提交。</li>
+<li>将当前工作区的代码改动（讲义小测统一答题入口、变式题上限与节奏偏好生效、跟随滚动开关等）与文档改动（PRD/TDD、开发手册、专题文档、工作记录）分别提交。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>doc/开发手册/项目文档维护规范.html、git 提交历史。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li>仅文档与提交流程变更；此前代码 <code>npx tsc --noEmit</code> 与 <code>npm run build</code> 已通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>无。</li>
+</ul>
+</body>
+</html>

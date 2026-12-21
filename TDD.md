@@ -1,285 +1,669 @@
 # 技术架构与设计文档（TDD）：AI-Tutor V1.0
 
-## 1. 架构总览与技术选型
-
-### 1.1 设计原则
-* **单进程一体化交付**：基于 Electron 打包为独立桌面安装包，用户无需手动安装 Node.js 或 Python 环境，开箱即用。
-* **纯本地零外部依赖**：数据存储采用嵌入式 SQLite（无需安装数据库服务），密钥采用系统级硬件加密存储，不依赖任何第三方业务后端。
-* **端到端强类型契约**：通过 `shared/schemas` 中的 Zod 规则统一约束大模型结构化输出、IPC 通信载荷与前端 UI 渲染类型。
-* **低延迟音画同步**：采用“流式增量 JSON 解析 + 逐块 TTS 音频队列调度”，实现首张卡片 2 秒内出声。
-
-### 1.2 核心技术栈清单
-
-| 层级 | 技术选型 | 选型理由 |
-| :--- | :--- | :--- |
-| **桌面容器** | Electron + `electron-vite` | 成熟跨平台桌面方案，`electron-vite` 提供主进程/预加载/渲染进程一体化构建与热更新。 |
-| **前端框架** | React 18 + TypeScript + Tailwind CSS | 组件生态丰富，适合快速构建教辅卡片与微交互气泡。 |
-| **前端状态与工具** | Zustand + `react-katex` + `react-idle-timer` | Zustand 管理课程与音频播放队列；`react-katex` 渲染数学公式；`react-idle-timer` 监控 30 秒卡壳超时。 |
-| **本地后端（Main）** | Node.js (TS) + Pi Agent + `partial-json` | 主进程托管 Agent 推理循环，`partial-json` 实现流式 JSON 片段实时拆块。 |
-| **本地存储** | SQLite (`better-sqlite3`) + Drizzle ORM | 轻量零配置本地数据库，Drizzle 提供纯 TS 类型安全的表结构定义与查询。 |
-| **语音引擎** | `node-edge-tts` (TTS) + Web Audio API | 主进程生成高质量中文语音流推送至前端播放，无需用户额外申请语音服务商 Key。 |
-| **共享契约** | Zod (`shared/schemas`) | 一份代码同时负责大模型输出校验、IPC 数据校验与 TS 类型推导。 |
+> 版本：v1.2（2026-12-21）。本文档第 1~10 节与当前代码实现一致；第 11 节为评审确认的优化设计（待实现）。
+> 标记说明：`[已实现]` 与代码一致；`[待实现]` 设计已定、代码未做；`[待确认]` 待产品拍板。
+> 配套产品文档：`PRD.md`。
 
 ---
 
-## 2. 目录结构映射
+## 1. 架构总览与技术选型
+
+### 1.1 设计原则 `[已实现]`
+* **单进程桌面交付**：Electron 打包为独立桌面应用，用户无需安装 Node.js 或数据库。
+* **本地优先**：SQLite 存业务数据，本地目录存音频缓存；密钥用系统级加密存储；仅访问用户配置的大模型接口与在线 TTS 服务。
+* **共享契约**：`shared/schemas` 用 Zod 统一约束大模型输出、IPC 载荷与前端类型。
+* **音画同步**：整节课文字生成完后按产物预生成音频，首批（开场 + 第一张卡片）先合成先播，播放端按段高亮与停顿。
+
+### 1.2 技术栈清单 `[已实现]`
+
+| 层级 | 实际选型 | 说明 |
+| :--- | :--- | :--- |
+| 桌面容器 | Electron 45 + electron-vite 6 | 主进程 / 预加载 / 渲染进程一体化构建；开发态开放 CDP 端口 9222 |
+| 前端 | React 19 + TypeScript 7 + Tailwind CSS 3 | 组件化界面；shadcn/ui 风格组件（Radix 基础组件） |
+| 状态管理 | Zustand 5 | `useLessonStore`（学习状态机）、`useSettingsStore` |
+| 公式与文本 | `@shared/utils/text`（自研） | 不再用 KaTeX 渲染，卡片与聊天统一转可读纯文本与口语文本 |
+| Markdown | `marked` 18 | 对话区消息渲染 |
+| 主进程运行时 | Node.js + TypeScript | 教学编排、音频调度、数据存储、IPC |
+| 大模型调用 | 自研 `src/main/agent/client.ts` | `fetch` + SSE 流式解析（OpenAI 兼容 `/chat/completions`），未使用 Pi Agent |
+| 流式卡片解析 | 自研 `JsonBlockScanner` | 按花括号配对从流式输出切出完整卡片 JSON；未使用 `partial-json` |
+| 本地存储 | SQLite（`better-sqlite3` 13）+ Drizzle ORM 0.45 | 5 张表，建表语句 + 幂等补列 |
+| 在线 TTS | `node-edge-tts` | 4 个中文在线音色，输出 mp3；429 退避重试 |
+| 本地 TTS | Windows PowerShell + System.Speech | 音色 `huihui-local`（Microsoft Huihui Desktop），输出 wav，离线可用 |
+| 共享校验 | Zod 4 | 卡片结构、IPC 入参、DTO |
+| 依赖现状 | `partial-json`、`react-idle-timer`、`react-katex`/`katex`、`MathText.tsx` | 已不在界面使用，列为待清理（见 11.10） |
+
+### 1.3 目录结构映射 `[已实现]`
 
 ```text
 ai-tutor/
+├── PRD.md / TDD.md                     # 产品需求 / 技术设计文档
+├── textbook-tutor-and-quiz/            # 《七天学案》教学参考与 SKILL.md
+├── shared/
+│   ├── schemas/
+│   │   ├── lesson.schema.ts            # 四类卡片、讲稿分段、产物逐字稿
+│   │   ├── event.schema.ts             # 交互事件与交互结果
+│   │   ├── settings.schema.ts          # 设置、音色列表
+│   │   └── ipc.ts                      # IPC 通道名、事件载荷、DTO、Bridge 接口、输入 Schema
+│   ├── types/index.ts                  # 统一导出
+│   └── utils/text.ts                   # LaTeX 转可读文本 / 转口语
 ├── src/
-│   ├── renderer/                  # React 渲染进程（UI 与交互层）
-│   │   ├── components/
-│   │   │   ├── tracker/           # 行为监控容器（TrackBlock、SelectionPopover 划词气泡）
-│   │   │   ├── textbook/          # 教辅四段式卡片（知识点/典例/易错点/小测）与 KaTeX 渲染
-│   │   │   ├── audio/             # 音画同步控制器与顶部/底部语音状态条
-│   │   │   └── settings/          # 模型 BaseURL/Key 配置与测试连通性弹窗
-│   │   ├── pages/                 # 主学习页（StudyPage）、本地错题本页（MistakeBookPage）
-│   │   ├── hooks/                 # useAudioSync（音频队列与 DOM 滚动高亮）、useTextSelection
-│   │   └── stores/                # useLessonStore（卡片列表、当前阶段、语速与节奏状态）
-│   │
-│   ├── main/                      # Electron 主进程（业务逻辑与数据层）
-│   │   ├── ipc/                   # IPC 处理器注册（支持 invoke 请求与 webContents.send 流式推送）
-│   │   ├── agent/                 # Pi Agent 封装、流式增量解析器、Zod 校验与自动重试
-│   │   ├── teaching/              # 《七天学案》Prompt 模板、控纲约束、V1.0 交互事件路由策略
-│   │   ├── services/              # LessonService（课程）、QuizService（批改/错题）、SpeechService（TTS）
-│   │   ├── database/              # SQLite 连接初始化、Drizzle Schema 定义与本地迁移脚本
-│   │   ├── storage/               # 本地音频临时缓存目录管理
-│   │   └── providers/             # OpenAI 兼容客户端工厂 & Electron safeStorage 密钥加密存储
-│   │
-│   └── preload/                   # 安全隔离桥接层
-│       └── index.ts               # 通过 contextBridge 暴露类型安全的 window.api
-│
-├── shared/                        # 前后端共享代码（零运行时环境依赖）
-│   ├── schemas/                   # Zod Schema 定义（lesson.schema.ts, event.schema.ts）
-│   └── types/                     # 由 z.infer 导出的共享 TypeScript 类型
-│
-└── package.json
+│   ├── main/
+│   │   ├── index.ts                    # 应用入口、窗口创建（contextIsolation）、日志与数据库初始化
+│   │   ├── logger.ts                   # 日志写入 logs/app.log
+│   │   ├── agent/
+│   │   │   ├── client.ts               # SSE 流式调用、错误映射、JSON 提取
+│   │   │   └── blockScanner.ts         # 流式 JSON 数组拆块
+│   │   ├── teaching/prompt.ts          # 课程 / 变式题 / 各类答疑 Prompt
+│   │   ├── services/
+│   │   │   ├── lesson.ts               # 课程生成、逐字稿汇总、首批与后台音频推送
+│   │   │   ├── teaching.ts             # 10 类交互事件路由、错题与变式、答疑语音
+│   │   │   ├── lessonState.ts          # 会话内存运行时（卡片、变式、作答统计、节奏）
+│   │   │   ├── audioPrebuild.ts        # 产物级音频预生成、缓存读写、朗读版本号
+│   │   │   ├── speechScript.ts         # 朗读文本拼装（标题/区块标签）、段后停顿
+│   │   │   ├── speech.ts               # 在线/本地 TTS 分派、429 重试、试听
+│   │   │   ├── localSpeech.ts          # PowerShell 本地合成（Base64 传参）
+│   │   │   ├── ttsLimiter.ts           # TTS 并发调度（全局 4，课程/临时各 2）
+│   │   │   ├── settings.ts             # 设置读写、safeStorage 加解密、密钥掩码
+│   │   │   ├── llm.ts                  # 测试连通性
+│   │   │   └── library.ts              # 会话、聊天消息、产物、错题本、学习记录
+│   │   ├── database/
+│   │   │   ├── index.ts                # SQLite 初始化、WAL、建表、幂等补列
+│   │   │   └── schema.ts               # Drizzle 表定义（5 张表）
+│   │   └── ipc/index.ts                # 18 个 invoke 处理器、统一异常日志
+│   ├── preload/
+│   │   ├── index.ts                    # contextBridge 暴露 window.tutorApi；渲染错误转发
+│   │   └── global.d.ts                 # window.tutorApi 类型声明
+│   └── renderer/src/
+│       ├── App.tsx                     # 顶部导航、页面切换、流式事件订阅、音频队列联动
+│       ├── audio/audioQueue.ts         # 课程/临时双队列播放、冻结续播、倍速、检查点回调
+│       ├── stores/
+│       │   ├── useLessonStore.ts       # 学习页全部状态与动作
+│       │   └── useSettingsStore.ts     # 设置状态
+│       ├── pages/
+│       │   ├── StudyPage.tsx           # 三栏学习页
+│       │   ├── ArtifactsPage.tsx       # 产物列表与预览、重命名、删除
+│       │   └── MistakeBookPage.tsx     # 错题本与学习记录
+│       └── components/
+│           ├── settings/SettingsModal.tsx
+│           ├── textbook/               # ArtifactPreview、四类卡片、QuizPage、QuizEntryCard、
+│           │                           # Section、NarrationLine、PlainMath、MathText(未使用)
+│           ├── tracker/SelectionPopover.tsx  # 划词追问气泡
+│           ├── Markdown.tsx
+│           └── ui/                     # 基础 UI 组件
+```
+
+### 1.4 窗口与进程安全 `[已实现]`
+* `BrowserWindow`：`contextIsolation: true`、`nodeIntegration: false`、`sandbox: false`；最小尺寸 1024×720。
+* 开发模式追加 `remote-debugging-port=9222` 供自动化验证。
+* 渲染进程只通过 `window.tutorApi` 访问主进程能力。
+
+---
+
+## 2. 模块职责与边界 `[已实现]`
+
+| 模块 | 职责 | 不负责 |
+| :--- | :--- | :--- |
+| `services/lesson.ts` | 课程会话与产物创建、流式生成卡片、逐字稿汇总、音频首批/后台推送、流结束通知 | 交互事件处理、数据库查询拼装 |
+| `services/teaching.ts` | 10 类交互事件路由、答题判定与错题入库、变式题生成、答疑 LLM 调用与语音合成、聊天回复落库 | 课程初始生成、音频预生成调度 |
+| `services/library.ts` | 会话/消息/产物/错题本的读写与 DTO 组装 | 调用大模型、音频 |
+| `services/speech*.ts` / `ttsLimiter.ts` | 语音合成、并发限制、限流重试、本地引擎、朗读文本拼装 | 播放队列（在渲染进程） |
+| `services/audioPrebuild.ts` | 逐字稿分段音频的本地缓存与预生成 | 何时播放、播放顺序 |
+| `agent/*` | 模型 HTTP/SSE 与流式 JSON 拆块 | 业务规则 |
+| `renderer/audio/audioQueue.ts` | 双队列播放、抢占/冻结/续播、停顿、高亮回调、倍速 | 状态持久化、业务判定 |
+| `renderer/stores/useLessonStore.ts` | 学习页状态机（生成、讲课、检查点、费曼、答题、产物、错误） | DOM 渲染与音频元素操作 |
+| `renderer/components/textbook/*` | 卡片与区块展示、高亮、答题页交互展示 | 业务判定 |
+
+---
+
+## 3. 核心业务数据流
+
+### 3.1 课程生成链路（下行） `[已实现]`
+
+```text
+[用户发送章节] renderer: startLesson(chapter)
+    │ invoke('lesson:start', { chapter })
+    ▼
+main: startLesson
+    ├─ 创建 artifact（id=artifactId, sessionId, title, blocks_json='[]'）
+    ├─ 创建 learning_session（id=sessionId, subject/chapter 拆分, artifact_id, blocks_json='[]'）
+    ├─ 写入 chat_messages（user, 章节文本）
+    ├─ createRuntime(sessionId, subject, chapter, artifactId)
+    └─ 立即返回 { sessionId, artifactId }；后台 runLessonGeneration
+          │
+          ├─ 读取设置与明文 Key → 未配置抛 NOT_CONFIGURED
+          ├─ streamChat(buildLessonMessages(chapter))  ← SSE 流式，temperature 0.4，超时 180s
+          │     └─ onDelta → JsonBlockScanner.push → 每个完整卡片 JSON
+          │            → LessonBlockSchema.parse（失败抛 PARSE_ERROR）
+          │            → blocks.push / runtime.blocks.set / quizTotal++
+          │            → 写 artifacts.blocks_json 与 learning_sessions.blocks_json（同时双写）
+          │            → send('lesson:block-ready', block)
+          ├─ blocks.length===0 且抛 LessonError → 自动重试一次
+          ├─ 写入 chat_messages（assistant, kind='artifact', artifactId）
+          ├─ 汇总 narration（跳过小测非念白段；补 speech 与 pause_ms）
+          │     → 写 artifacts.narration_json
+          ├─ 首批 = 开场 + 第一张卡片全部段（若只有一张卡片则取前 5 段）
+          │     → await prebuildNarrationAudio(artifact, firstBatch)
+          │     → 逐段 send('lesson:audio-ready', {...audio, source:'course', index, pause_ms, checkpoint})
+          ├─ 其余段后台 prebuildNarrationAudio（worker 2）
+          │     → 完成后写 artifacts.audio_ready=1
+          │     → 按索引逐段推送剩余 lesson:audio-ready
+          └─ send('lesson:stream-end', { session_id })
+                （已知问题：其余段非空时 then 回调内发一次、函数末尾又发一次，共两次）
+```
+
+* 检查点判定在**主进程**完成：`isCheckpointIndex(index)` 在「知识梳理/典例精讲/易错剖析」卡片最后一段正文（非念白、非衔接语）上置 `checkpoint: true`。
+* 生成失败推送 `lesson:error`（含 `code`、`message`、`session_id`，语音失败额外带 `block_id`、`retry_text`）。
+
+### 3.2 音频预生成与推送 `[已实现]`
+
+| 项 | 规则 |
+| :--- | :--- |
+| 缓存目录 | `app.getPath('userData')/audio-cache/{artifactId}/{index}.mp3` + `{index}.json`（元信息，含 `speechVersion`） |
+| 朗读版本 | `SPEECH_VERSION = 2`；缓存元信息版本不符或 `failed` 视为未生成 |
+| 并发 | 预生成 worker = 2（`COURSE_WORKERS`）；底层 `ttsLimiter` 全局 4、课程桶 2、临时桶 2 |
+| 单段失败 | 写空 mp3 与 `{failed:true}` 元信息，继续其它段；播放端推送时跳过（`readPrebuiltAudio` 返回 null） |
+| 首批策略 | 首批合成完成后才推送音频；其余段全部完成后才推送剩余音频（非边生成边推送） |
+| 重听 | 读预生成音频逐段推送（`source:'temp'`）；缺失时按新讲稿 `synthesizeSpeech` 即时合成并 `cachePrebuiltAudio` 写回 |
+
+### 3.3 交互事件路由（上行） `[已实现]`
+
+`invoke('teaching:handle-event', event)` → `handleInteraction`：
+
+1. `handleInteractionCore` 按 `event_type` 分发；`runtime` 优先取内存，取不到从数据库恢复（`restoreRuntime`：从 `learning_sessions.blocks_json` 重建卡片与 `quizTotal`，变式题与作答统计不恢复）。
+2. 回复类事件通过 `sendReplyAudio`：文本先完成 → 推 `lesson:interaction-stage { stage:'text_done' }` → 用 `textToSpeech(reply.text)` 合成临时语音推 `lesson:audio-ready` → 推 `voice_done`；返回 `InteractionResult`。
+3. 交互结果返回后，`handleInteraction` 把 `kind` 属于 `{EXPLANATION, FEEDBACK_CORRECT, FEEDBACK_WRONG, HINT, PACE_ACK, REPLAY}` 且 `text` 非空的回复写入 `chat_messages`（assistant）；并更新会话 `updated_at`。
+   * 已知问题：交互时的用户发言只在前端 store 中即时显示，没有落库；重载会话后只剩老师回复。
+
+| 事件 | 处理要点 | 返回 kind | 语音 |
+| :--- | :--- | :--- | :--- |
+| `OPTION_CLICK` | 原始题：首次作答计数；答对加入 `resolvedQuiz`，全对则 `learning_sessions.status='MASTERED'`；答错写 `mistake_records` 并 `generateVariant`。变式题：`retryCount+1`、答对置 `is_resolved=1`（只升不降）且加入原题的 `resolvedQuiz`；答错再生成下一道变式（仍基于原题）。返回 `variant_quiz` 用于切换。`text` 固定为空。**变式上限**：每道原题在 `runtime.variantCounts` 计数，已生成 3 道（`MAX_VARIANT_ROUNDS`）后再答错不再调模型，返回 `variant_limit: true`、`variant_quiz: null` | `FEEDBACK_CORRECT` / `FEEDBACK_WRONG` | 无 |
+| `QUIZ_EXPLAIN` | `buildQuizExplainMessages(chapter, quizJson, selectedKey)` → 解析 `{text}` → `sendReplyAudio` | `EXPLANATION` | 临时 |
+| `HINT_CLICK` | 取题目 `hint`，`sendAudio` 异步合成（不阻塞返回） | `HINT` | 临时 |
+| `BLOCK_REPLAY` | 小测题：`buildQuizReplayMessages`（是否已作答影响口径）→ `sendLiveAudio`；普通卡片：`sendBlockAudio` 逐段推送预生成音频 | `REPLAY` | 临时 |
+| `TEXT_SELECTION_ASK` | `buildExplainMessages`，上下文为当前卡片 `content` | `EXPLANATION` | 临时 |
+| `CHIP_QUESTION_CLICK` | `buildQuestionAnswerMessages` | `EXPLANATION` | 临时 |
+| `CHECKPOINT_RETRY` | `buildCheckpointRetryMessages`，上下文为当前卡片 `content` | `EXPLANATION` | 临时 |
+| `PACE_ADJUST` | 把 `runtime.pace` 设为 `SLOWER/FASTER` 并返回固定确认话术；该偏好通过 `prompt.ts` 的 `paceRule` 注入后续临时讲解 Prompt（`buildCheckpointRetryMessages` / `buildQuizExplainMessages` / `buildQuizReplayMessages`）；课程讲稿已预生成不回溯；重载会话后恢复 `NORMAL` | `PACE_ACK` | 临时 |
+| `FEYNMAN_EXPLAIN` | `buildFeynmanMessages(chapter, context, user_message)` | `EXPLANATION` | 临时 |
+| `USER_INPUT` | `buildQuestionAnswerMessages`；返回 text 追加「需要继续当前课程吗？」，语音只读回复正文 | `EXPLANATION` | 临时 |
+
+* `generateVariant`：非流式 `completeText(buildVariantQuizMessages(...))` → `extractJson` → `InteractiveQuizBlockSchema.parse`，`block_id = 'v-' + 8位随机`；写入 `runtime.variants` 并追加进产物与会话 `blocks_json`。解析失败抛 `PARSE_ERROR`「变式题生成失败，请重试」。
+* 错题记录字段：`wrong_key` 记首次选错项；`question_json` 存原题完整 JSON；`retry_count` 变式题每次作答与错题本重练都会 +1。
+
+### 3.4 前端音频队列状态机 `[已实现]`
+
+实现：`src/renderer/src/audio/audioQueue.ts`（单例 `audioQueue`）。两个队列：`courseQueue`、`tempQueue`；状态：`current`、`currentPayload`、`paused`、`courseFrozen`、`expectUserAudio`、`playbackRate`、`gapTimer`。
+
+| 操作 | 规则 |
+| :--- | :--- |
+| `enqueue(course)` | 入课程队列；若当前无播放则 `playNext` |
+| `enqueue(temp)` | 若当前在播/暂停的是课程音频 → 暂停并丢弃当前（`courseFrozen=true`）；若当前是暂停中的临时音频 → 丢弃当前；然后入临时队列并 `playNext`（同批连续到达的临时音频不互相打断） |
+| `playNext` | 临时队列优先于课程队列（课程冻结时只取临时队列）；创建 `Audio`（base64 → Blob URL），应用 `playbackRate`；`onended` → 清当前 → 调 `onSegmentEnd(payload)`（返回 true 表示停在检查点：`courseFrozen=true`）→ 否则按 `pause_ms` 延迟后继续 |
+| `pause` / `resume` / `togglePause` | 暂停/继续当前音频，保留队列 |
+| `setPlaybackRate` | 0.75/1/1.5/2；作用于当前与后续音频 |
+| `interruptForQuestion` | 若当前是课程音频 → 暂停并丢弃、`courseFrozen=true`；若课程队列非空 → `courseFrozen=true`；清空临时队列；通知 `canResumeCourse` |
+| `resumeCourse` | 若当前是临时音频 → 丢弃；`courseFrozen=false`；若当前课程音频仍在（暂停中）直接 `resume()`，否则 `playNext()` |
+| `releaseCourse` | 仅解除冻结，不打断当前临时音频（费曼点评播完后自动继续课程） |
+| `freezeCourse` | 仅冻结课程队列（开播倒计时用） |
+| `stopAll` | 清空两个队列与当前音频、停止定时器、清高亮回调（切换会话/新会话/卸载时调用） |
+| `onSegmentEnd` | 由 `useLessonStore.onSegmentEnd` 实现：`closing` 段结束 → `enterQuiz()` 并返回 false；`checkpoint===true` → 设置检查点、按需播报检查点提示语并返回 true |
+| `onActive(blockId, section)` | 播放开始时回调；在 `App.tsx` 中更新 store 的 `activeBlockId` / `activeSection`（检查点/费曼期间不清空段落高亮） |
+| `onStateChange` / `onCourseReady` | 同步 store 的 `audioPlaying/audioPaused` 与 `canResumeCourse` |
+
+store 侧补充规则（`useLessonStore`）：
+* `onAudioReady`：未开启自动朗读且非用户主动触发（`markUserAudio`/`takeUserAudio`）则丢弃；开启自动朗读且首段课程音频到达（`awaitingAutoPlay`）→ 冻结课程队列、启动 3 秒倒计时；倒计时结束或点「立即播放」→ `resumeCourse`。
+* `resumeCourse` 时清倒计时并重置 `canResumeCourse`。
+* `continueAfterCheckpoint`：写用户消息「听懂了，继续」；35% 概率进入费曼挑战（开启自动朗读时先 `speak` 提示语，音频回来时若已跳过则丢弃）；否则清检查点并 `resumeCourse`。
+* `skipFeynman`：写用户消息并 `releaseCourse`。
+* `retryCheckpoint`：发送 `CHECKPOINT_RETRY`（走 `sendEvent`，会冻结课程队列）。
+* 所有 `sendEvent` 交互：先 `stopAutoPlayTimer`、`interruptForQuestion`、`markUserAudio`，再按事件类型生成用户发言文案并即时写入 store（同时插入「我来看看…」占位），返回后把占位替换为正式回复。
+
+### 3.5 答题状态机 `[已实现]`
+
+store 字段：`quizMode`、`quizQueue: string[]`、`quizIndex`、`quizFinished`、`quizBusy`、`answers: Record<blockId, {selected, correct}>`、`variants: Record<blockId, InteractiveQuizBlock>`。
+
+| 动作 | 规则 |
+| :--- | :--- |
+| `enterQuiz(blockId?)` | 以原始小测卡片（非 `v-` 开头）初始化队列，已存在的队列保留并补齐；设置 `quizMode=true` 并打开本课产物面板 |
+| `submitOption(blockId, key)` | `quizBusy` 或已有答案时直接忽略；**前端先本地判对错并立即显示解析**（`answers[blockId]`），再调 `OPTION_CLICK`；返回 `variant_quiz` 时插入到当前题之后并把 `quizIndex` 切到该变式题；返回 `variant_limit` 时置 `limitReached[blockId]=true`（答题页显示先放一放提示，仅剩「听老师讲讲这道题 / 下一题」）；`quizBusy=false`；`result.resolved` 置 `mastered` |
+| 失败处理 | `catch` 只清 `quizBusy` 并显示错误提示；因答案已写入 `answers`，该题无法再次提交（已知问题） |
+| `nextQuiz` | 末题时置 `quizFinished=true`，否则 `quizIndex+1` |
+| `explainQuiz(blockId)` | 发 `QUIZ_EXPLAIN`，带 `selected_key`（取 `answers`） |
+| `explainAllQuiz` | 只对队列中非 `v-` 的原始题依次 `explainQuiz`（串行等待每次返回） |
+| `exitQuiz` | `quizMode=false`，回讲义 |
+| `onSegmentEnd` closing | 自动 `enterQuiz()` |
+| `repair/持久化` | 作答与变式题仅存在内存；刷新或重载会话后变式题不恢复（原题可重答），`variants` 清空；重载会话的 `answers` 为空（已知问题） |
+
+`AudioQueue.playNext` 的 `onSegmentEnd` 在 `answers` 之前由 `App.tsx` 注册，与 store 解耦。
+
+### 3.6 课程首播与答疑加载时序 `[已实现]`
+
+```text
+startLesson(chapter) → awaitingAutoPlay=true, streaming=true
+  ├─ lesson:block-ready  × N  → blocks 追加，activeBlockId 取第一张
+  ├─ lesson:audio-ready(首批第1段) → 冻结课程队列 + autoPlayCountdown=3
+  │     └─ 倒计时到 0 / 立即播放 → resumeCourse；暂不播放 → 只停倒计时（保持冻结，可点「继续上课」）
+  ├─ lesson:stream-end → 拉取产物详情补全 narration；写产物消息；streaming=false；刷新会话列表
+交互提问：
+  sendEvent → store 写用户消息 + 「我来看看…」占位，interactionStage='text'
+  main: askLlm 完成 → interaction-stage(text_done) → interactionStage='voice'
+        → sendReplyAudio 合成完成 → 推 audio-ready(temp) → interaction-stage(voice_done)
+  invoke 返回 → 占位替换为回复文本，interactionStage=null
 ```
 
 ---
 
-## 3. 核心业务数据流设计
+## 4. 共享数据契约（`shared/schemas`） `[已实现]`
 
-### 3.1 课程生成与音画同步流（下行链路）
-
-```text
-[用户输入章节] 
-    │  (1) ipcRenderer.invoke('lesson:start', { chapter })
-    ▼
-[Main: Teaching Engine] ──组装《七天学案》System Prompt + 当前节奏偏好
-    │  (2) 发起 Streaming 请求
-    ▼
-[Main: Pi Agent + Provider] ──接收大模型增量 Token 流
-    │  (3) blockScanner 实时拆块，每个完整 Block 通过 Zod 校验
-    ▼
-[IPC: 'lesson:block-ready'] ──推送单张教辅卡片 JSON
-    ▼
-[Renderer: LessonStore] ──渲染卡片（公式由 KaTeX 排版）
-    │
-    ▼ （课程文字全部生成完毕）
-[Main: LessonService] ──汇总整份逐字稿（开场/讲解/衔接/收束，按 section 分段）
-    │  (4) 以产物 ID 为单位预生成音频：最多 5 并发排队提交 TTS，完成一个补一个
-    ▼
-[Main: 本地音频缓存] ──按产物 ID 存 mp3 + 元信息，写入 narration_json / audio_ready
-    │  (5) 逐段推送 lesson:audio-ready（携带 block_id 与 section）
-    ▼
-[Renderer: AudioSync Queue]
-    按序播放音频 -> 播到某段时高亮该 section 对应的页面区块并平滑滚动居中（开场/衔接/收束不高亮）
-    重听直接读取同一份本地音频，不再实时合成
-```
-
-### 3.2 微交互监控与打断反馈流（上行链路）
-
-```text
-[用户触发任意交互]（点击选项 / 划词点“没看懂” / 点提问胶囊 / 调节奏 / 30秒发呆 / 语音文字输入）
-    │
-    ├──► 1. [Renderer: AudioSync Queue] 立即执行打断（Barge-in）：暂停当前音频并清空未播放队列
-    │
-    ├──► 2. [Renderer: TrackBlock] 封装标准化 UserEvent 对象
-    │
-    └──► 3. ipcRenderer.invoke('teaching:handle-event', userEvent)
-                │
-                ▼
-         [Main: Teaching Router] 根据 event_type 分发处理：
-           ├── OPTION_CLICK ────► 校验答案 -> 写入 SQLite（错题入库）-> 流式返回解析与同源变式题
-           ├── HINT_CLICK ──────► 提取当前题 hint -> 流式返回启发式引导语音（不泄底）
-           ├── TEXT_SELECTION ──► 结合划选文本 + 所属卡片上下文 -> 流式返回生活化通俗拆解
-           ├── CHIP_QUESTION ───► 结合预设问题 -> 流式返回专项解答卡片与语音
-           ├── PACE_ADJUST ─────► 更新会话节奏状态（慢速细讲 / 快速拔高）-> 调整后续 Prompt 策略
-           ├── IDLE_TIMEOUT ────► 触发轻声关怀提示（标记该题已触发过，防重复打扰）
-           └── USER_INPUT ──────► 结合当前 active_block_id 进行防超纲答疑
-```
-
----
-
-## 4. 共享数据契约（`shared/schemas`）
-
-### 4.1 教辅卡片输出协议（`lesson.schema.ts`）
-大模型必须严格输出符合以下 Zod 结构的 JSON 数组，确保界面渲染与语音播报分离：
+### 4.1 教辅卡片协议（`lesson.schema.ts`）
 
 ```typescript
-import { z } from 'zod'
+// 讲稿分段（兼容旧数据：整段字符串或分段数组）
+export const VoiceSegmentSchema = z.object({ section: z.string(), text: z.string() })
+export const VoiceScriptSchema = z.union([z.string(), z.array(VoiceSegmentSchema)])
 
-// 1. 知识梳理卡片
+// 产物级逐字稿段
+export const NarrationSegmentSchema = VoiceSegmentSchema.extend({
+  block_id: z.string().nullable().default(null),
+  speech: z.string().optional(),   // 朗读文本（补标题与标签）
+  pause_ms: z.number().optional(), // 段后停顿
+})
+
+// 1. 知识梳理
 export const KnowledgePointBlockSchema = z.object({
   block_id: z.string(),
   type: z.literal('KNOWLEDGE_POINT'),
   title: z.string(),
   content: z.object({
-    definition: z.string(),              // 核心概念定义（支持 LaTeX）
-    tips: z.array(z.string()).max(3),    // 温馨提示（做题隐含规则）
-    preset_questions: z.array(z.string()).max(2), // 卡片底部“猜你想问”快捷胶囊
-  }),
-  voice_script: VoiceScriptSchema,       // 分段口语化讲稿，与页面区块一一对应
-})
-
-// 2. 典例精讲卡片
-export const ExampleProblemBlockSchema = z.object({
-  block_id: z.string(),
-  type: z.literal('EXAMPLE_PROBLEM'),
-  title: z.string(),
-  content: z.object({
-    question: z.string(),
-    analysis: z.string(),                // 破题思路
-    solution: z.string(),                // 规范解答步骤（含单位）
+    definition: z.string(),
+    tips: z.array(z.string()).max(3),
+    preset_questions: z.array(z.string()).max(2),
   }),
   voice_script: VoiceScriptSchema,
 })
 
-// 3. 易错剖析卡片
+// 2. 典例精讲
+export const ExampleProblemBlockSchema = z.object({
+  block_id: z.string(),
+  type: z.literal('EXAMPLE_PROBLEM'),
+  title: z.string(),
+  content: z.object({ question: z.string(), analysis: z.string(), solution: z.string() }),
+  voice_script: VoiceScriptSchema,
+})
+
+// 3. 易错剖析
 export const PitfallAnalysisBlockSchema = z.object({
   block_id: z.string(),
   type: z.literal('PITFALL_ANALYSIS'),
   title: z.string(),
   content: z.object({
-    pitfall_name: z.string(),            // 易错点命名（如：忽略 0 的特殊性）
-    trap_question: z.string(),           // 针对性陷阱例题
+    pitfall_name: z.string(),
+    trap_question: z.string(),
     answer: z.string(),
-    attention: z.string(),               // 一句话避坑注意
+    attention: z.string(),
   }),
   voice_script: VoiceScriptSchema,
 })
 
-// 4. 同步小测卡片（前端默认隐藏 correct_answer 与 analysis）
+// 4. 同步小测
 export const InteractiveQuizBlockSchema = z.object({
   block_id: z.string(),
   type: z.literal('INTERACTIVE_QUIZ'),
   title: z.string(),
-  difficulty: z.enum(['BASIC', 'APPLICATION', 'TRAP']), // 基础题 / 应用题 / 易错陷阱题
+  difficulty: z.enum(['BASIC', 'APPLICATION', 'TRAP']),
   content: z.object({
     question: z.string(),
-    options: z.array(
-      z.object({
-        key: z.enum(['A', 'B', 'C', 'D']),
-        text: z.string(),
-      })
-    ).length(4),
+    options: z.array(z.object({ key: z.enum(['A', 'B', 'C', 'D']), text: z.string() })).length(4),
     correct_answer: z.enum(['A', 'B', 'C', 'D']),
-    hint: z.string(),                    // 点击“我需要一点提示”时播报的启发线索
-    analysis: z.string(),                // 答错或交卷后展开的解析
-    attention: z.string(),               // 易错提醒
+    hint: z.string(),
+    analysis: z.string(),
+    attention: z.string(),
   }),
   voice_script: VoiceScriptSchema,
 })
 
-export const LessonBlockSchema = z.discriminatedUnion('type', [
-  KnowledgePointBlockSchema,
-  ExampleProblemBlockSchema,
-  PitfallAnalysisBlockSchema,
-  InteractiveQuizBlockSchema,
+export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
+```
+
+### 4.2 音频与流事件载荷（`ipc.ts`）
+
+| 载荷 | 字段 |
+| :--- | :--- |
+| `AudioReadyPayload` | `audio_id`、`block_id: string\|null`、`section?: string\|null`、`mime_type: 'audio/mpeg'\|'audio/wav'`、`data_base64`、`rate: 0.8~1.5`、`source: 'course'\|'temp'`（默认 course）、`index?`、`pause_ms?`、`checkpoint?` |
+| `StreamEndPayload` | `session_id` |
+| `LessonErrorPayload` | `code`（见第 9 节）、`message`、`session_id: string\|null`、`block_id?`、`retry_text?` |
+| `InteractionStagePayload` | `session_id`、`stage: 'text_done'\|'voice_done'` |
+
+### 4.3 交互事件协议（`event.schema.ts`）`[已实现，待强类型化]`
+
+现状：`UserEventSchema = { session_id, chapter, active_block_id: string|null, event_type: 枚举10种, payload: { selected_key?, selected_text?, chip_question?, pace_direction?, user_message? } }`，payload 字段全部可选。
+
+事件枚举：`OPTION_CLICK`、`HINT_CLICK`、`BLOCK_REPLAY`、`CHECKPOINT_RETRY`、`FEYNMAN_EXPLAIN`、`QUIZ_EXPLAIN`、`TEXT_SELECTION_ASK`、`CHIP_QUESTION_CLICK`、`PACE_ADJUST`、`USER_INPUT`。
+
+问题：每种事件需要的字段不同但全部可选，校验只能靠运行时判空；`QUIZ_EXPLAIN` 依赖 `active_block_id` 定位题目。改进方案见 11.1。
+
+`InteractionResultSchema = { kind: 'FEEDBACK_CORRECT'|'FEEDBACK_WRONG'|'HINT'|'EXPLANATION'|'PACE_ACK'|'REPLAY', text, voice_script, variant_quiz?: InteractiveQuizBlock|null, resolved?: boolean, variant_limit?: boolean }`。
+
+### 4.4 设置与 DTO（`settings.schema.ts` / `ipc.ts`）
+
+* `AppSettingsDTO`：`baseUrl`、`modelName`、`speechRate`（0.8~1.5，界面固定传 1.0）、`autoPlayAudio`、`ttsVoice`、`hasApiKey`、`apiKeyMasked`。
+* `TTS_VOICES`：`zh-CN-XiaoxiaoNeural`（默认）、`zh-CN-XiaoyiNeural`、`zh-CN-YunxiNeural`、`zh-CN-YunyangNeural`、`huihui-local`。
+* `LearningSessionDTO`（含 `accuracy: number|null`，仅内存）、`LearningSessionDetailDTO`（+`blocks`、`narration`）、`ChatMessageDTO`、`ArtifactDTO`、`ArtifactDetailDTO`（+`blocks`、`narration`、`audio_ready`）、`MistakeRecordDTO`、`AnswerMistakeResult`、`TestTtsResult`。
+
+---
+
+## 5. 本地数据库设计（SQLite + Drizzle） `[已实现]`
+
+* 数据库文件：`app.getPath('userData')/ai-tutor.db`；`journal_mode = WAL`。
+* 初始化：`CREATE TABLE IF NOT EXISTS` 建 5 张表；旧库用 `ensureColumn` 幂等补列（`learning_sessions.artifact_id`、`artifacts.narration_json`、`artifacts.audio_ready`）。无迁移版本号。
+
+### 5.1 `app_settings`（用户设置，单行 `id = 1`）
+
+| 字段 | 类型 | 默认 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `id` | INTEGER PK | — | 固定 1 |
+| `base_url` | TEXT | '' | 模型接口地址 |
+| `encrypted_api_key` | TEXT | '' | safeStorage 异步加密后的 Base64 |
+| `model_name` | TEXT | '' | 模型名 |
+| `speech_rate` | REAL | 1.0 | 合成语速（界面固定 1.0） |
+| `auto_play_audio` | INTEGER | 1 | 自动朗读开关 |
+| `tts_voice` | TEXT | `zh-CN-XiaoxiaoNeural` | 音色 |
+
+### 5.2 `learning_sessions`（会话）
+
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `id` | TEXT PK | UUID |
+| `subject` | TEXT | 年级学科（由「…册」前缀拆分，可为空） |
+| `chapter` | TEXT | 章节/知识点 |
+| `status` | TEXT | `IN_PROGRESS` / `MASTERED` |
+| `artifact_id` | TEXT | 关联产物 ID |
+| `blocks_json` | TEXT | 卡片 JSON（与产物重复存储） |
+| `created_at` / `updated_at` | INTEGER | 时间戳 |
+
+### 5.3 `artifacts`（产物）
+
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `id` | TEXT PK | UUID |
+| `session_id` | TEXT | 创建该产物的会话 |
+| `title` | TEXT | 标题（章节） |
+| `blocks_json` | TEXT | 卡片 JSON（含后续追加的变式题） |
+| `narration_json` | TEXT | 逐字稿段数组 JSON |
+| `audio_ready` | INTEGER | 全部音频预生成完成标记 |
+| `created_at` / `updated_at` | INTEGER | 时间戳 |
+
+### 5.4 `chat_messages`（会话聊天消息）
+
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `id` | TEXT PK | UUID |
+| `session_id` | TEXT | 所属会话 |
+| `role` | TEXT | `user` / `assistant` |
+| `kind` | TEXT | `text` / `artifact` |
+| `content` | TEXT | 文本或产物标题 |
+| `artifact_id` | TEXT NULL | `kind='artifact'` 时关联产物 |
+| `created_at` | INTEGER | 时间戳 |
+
+### 5.5 `mistake_records`（错题本）
+
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `id` | TEXT PK | UUID |
+| `session_id` | TEXT | 所属会话 |
+| `chapter` | TEXT | 章节（会话 subject + chapter） |
+| `question_json` | TEXT | 原题完整 JSON |
+| `wrong_key` | TEXT | 首次选错项 |
+| `retry_count` | INTEGER | 变式作答 / 错题本重练次数 |
+| `is_resolved` | INTEGER | 0 待巩固 / 1 已掌握 |
+| `created_at` | INTEGER | 收录时间 |
+
+### 5.6 数据关系与已知问题 `[已实现]`
+* 会话删除只删 `chat_messages` 与 `learning_sessions`，产物保留；此时产物 `session_id` 指向已不存在的会话。
+* 产物删除只删 `artifacts` 行；聊天里的产物消息、`learning_sessions.artifact_id`、音频缓存与关联错题不处理。
+* `learning_sessions.blocks_json` 与 `artifacts.blocks_json` 双写同一份卡片 JSON；会话读取优先取产物。
+* 能力边界：无外键约束、无索引、无分页。改进见 11.5。
+
+---
+
+## 6. IPC 接口规范（`src/preload` → `window.tutorApi`）
+
+### 6.1 invoke 通道（Renderer → Main，18 个） `[已实现]`
+
+| 通道 | 入参校验 | 返回 |
+| :--- | :--- | :--- |
+| `settings:get` | — | `AppSettingsDTO` |
+| `settings:save` | `SaveSettingsInputSchema` | `{ success: true }` |
+| `settings:test` | `TestConnectionInputSchema` | `{ ok, message }` |
+| `speech:test` | `TestTtsInputSchema` | `TestTtsResult` |
+| `speech:speak` | `SpeakInputSchema { text, blockId, section? }` | `AudioReadyPayload`（temp） |
+| `lesson:start` | `StartLessonInputSchema { chapter }` | `{ sessionId, artifactId }` |
+| `teaching:handle-event` | `UserEventSchema` | `InteractionResult` |
+| `sessions:list` | — | `LearningSessionDTO[]` |
+| `sessions:get` | id | `LearningSessionDetailDTO \| null` |
+| `sessions:delete` | id | `{ success: true }` |
+| `sessions:messages` | sessionId | `ChatMessageDTO[]` |
+| `artifacts:list` | — | `ArtifactDTO[]` |
+| `artifacts:get` | id | `ArtifactDetailDTO \| null` |
+| `artifacts:rename` | `RenameArtifactInputSchema` | `{ success: true }` |
+| `artifacts:delete` | id | `{ success: true }` |
+| `mistakes:list` | — | `MistakeRecordDTO[]` |
+| `mistakes:get-quiz` | id | `InteractiveQuizBlock \| null` |
+| `mistakes:answer` | `AnswerMistakeInputSchema` | `AnswerMistakeResult` |
+
+所有处理器统一包裹：异常写 `logger.error('IPC', ...)` 后抛回渲染进程。
+
+### 6.2 事件通道（Main → Renderer，5 个） `[已实现]`
+
+| 通道 | 载荷 | 触发时机 |
+| :--- | :--- | :--- |
+| `lesson:block-ready` | `LessonBlock` | 每解析出一张卡片 |
+| `lesson:audio-ready` | `AudioReadyPayload` | 首批/剩余课程段、交互语音 |
+| `lesson:stream-end` | `StreamEndPayload` | 课程生成与音频推送结束（当前会重复发送一次） |
+| `lesson:error` | `LessonErrorPayload` | 课程生成失败、语音失败 |
+| `lesson:interaction-stage` | `InteractionStagePayload` | 答疑文本完成 / 语音完成 |
+
+另有单向日志通道 `log:client-error`（preload 转发渲染进程 `error` / `unhandledrejection`）。
+
+### 6.3 桥接接口 `TutorBridgeApi` `[已实现]`
+
+即 6.1 与 6.2 的 Promise 化封装与 `onXxx(cb) => unsubscribe` 订阅函数，见 `shared/schemas/ipc.ts` 末尾定义。
+
+---
+
+## 7. 语音子系统
+
+### 7.1 合成链路 `[已实现]`
+* `synthesizeSpeech(text, voice, rate, blockId, section, channel)`：
+  * `voice === 'huihui-local'` → `synthesizeLocalSpeech`（PowerShell + System.Speech，文本 Base64 传参，Rate 映射 `round((rate-1)*12)` 限制在 -10~10，输出 wav 到临时目录后读取删除）；仍走 `runWithTtsLimit(channel)` 计入并发。
+  * 其它音色 → `EdgeTTS`（rate 转为 `±N%`，pitch +0Hz，timeout 20s，输出 mp3 到 `userData/audio-cache/{uuid}.mp3` 读取后删除）；429 限流最多重试 3 次（间隔 1s、2s）。
+* `testTts`：固定试听文本，失败返回中文提示。
+* `ttsLimiter`：全局 4，`course` / `temp` 各 2；先取通道令牌再取全局令牌。
+
+### 7.2 朗读文本处理 `[已实现]`
+* `services/speechScript.ts`：
+  * `isNarrationSection`：`opening` / `closing` / `transition*`。
+  * `buildSpeechText(block, section, text, isFirst)`：念白原样；否则首段加「我们来看{title}。」，再按区块加「概念定义：/解析：/解答：/注意：/温馨提示N：」，正文已带相同时不重复。
+  * `pauseAfterMs(section)`：`opening 500 / definition 500 / analysis 350 / solution 350 / pitfall 400 / trap 350 / attention 600 / options 300 / closing 400 / transition* 500 / tipN 350 / 其它 350`。
+* `shared/utils/text.ts`：
+  * `stripLatexForDisplay`：去掉 `$`、分数转 `a/b`、根号、上下标转 Unicode、常见命令与希腊字母转符号，用于卡片与聊天显示。
+  * `textToSpeech`：去 markdown 标记、`$...$` 转口语（「b 分之 a」、平方/立方/次方、正/负/等于、常见符号与希腊字母读法），用于答疑与实时讲解语音。
+
+### 7.3 音频缓存 `[已实现]`
+* 目录：`userData/audio-cache/{artifactId}/{index}.mp3|.json`；`speechVersion=2` 用于旧缓存失效。
+* 试听/临时合成在 `userData/audio-cache/{uuid}.mp3`，用完删除。
+* 缓存不随产物删除清理，无容量上限（见 11.5 / 11.9）。
+
+---
+
+## 8. 教学 Prompt 体系（`src/main/teaching/prompt.ts`） `[已实现]`
+
+| 构造函数 | 用途 | 规则要点 |
+| :--- | :--- | :--- |
+| `buildLessonMessages` | 整节课程卡片 | `TEACHING_RULES` 10 条 + `SCHEMA_DESCRIPTION`；固定体例与数量；voice_script 分段并带 `opening`/`transition-a/b/c`/`closing`；小测讲稿留空；强调重复与口语提示 |
+| `buildVariantQuizMessages` | 错题同源变式题 | 输出单张 `INTERACTIVE_QUIZ` JSON；同知识点同类型、换数字或情境 |
+| `buildQuizExplainMessages` | 主动点播讲题 | 输出 `{text, voice_script:""}`；先评所选选项再讲正确思路；150 字内 |
+| `buildQuizReplayMessages` | 小测卡片重听 | 已作答讲思路与易错；未作答只给思路不剧透；100 字内 |
+| `buildCheckpointRetryMessages` | 检查点重讲 | 换通俗说法或生活例子重讲核心要点；150 字内 |
+| `buildFeynmanMessages` | 费曼点评 | 先肯定，再补漏/纠错最多两句；120 字内 |
+| `buildExplainMessages` | 划词追问 | 聚焦选中片段，生活化拆解；120 字内 |
+| `buildQuestionAnswerMessages` | 胶囊/自由提问 | 结合当前卡片上下文直接回答；仅限学习相关与身心安全话题，拒绝闲聊并引回学习；150 字内 |
+
+答疑类统一要求 `{text, voice_script:""}`，朗读内容即为 `text`（经 `textToSpeech` 转换），`voice_script` 仅作兼容占位。Prompt 规则提到「严格控纲」，但无程序校验。
+
+---
+
+## 9. 错误码与异常处理 `[已实现]`
+
+| 错误码 | 触发场景 | 中文提示（要点） |
+| :--- | :--- | :--- |
+| `NOT_CONFIGURED` | 未配置 baseUrl / modelName / apiKey | 请先在设置中配置大模型接口地址、API Key 与模型名称 |
+| `INVALID_API_KEY` | HTTP 401/403 | API Key 无效或没有访问权限，请前往设置检查 |
+| `INSUFFICIENT_BALANCE` | HTTP 402/429 | 账户余额不足或请求被限流 |
+| `MODEL_ERROR` | 其它非 2xx、接口未返回内容、HTTP 404 等 | 模型接口返回错误（状态码 + 响应前 120 字） |
+| `TIMEOUT` | 请求或读取超时（AbortSignal.timeout 180s） | 模型接口请求超时 / 响应超时 |
+| `NETWORK_ERROR` | fetch 异常或读取流异常 | 网络请求失败 / 读取模型返回内容失败 |
+| `PARSE_ERROR` | 卡片 JSON 校验失败、无有效卡片、答疑/变式解析失败 | 格式不符合规范 / 答疑内容解析失败 / 变式题生成失败 |
+| `TTS_FAILED` | 语音合成失败（交互语音） | 语音暂时没合成出来，不影响看文字，点「重试语音」再试一次 |
+| `UNKNOWN` | 会话不存在、参数缺失、未支持操作等 | 具体中文说明 |
+
+* 前端提示条按钮规则见 PRD 5.7；`TTS_FAILED` 用黄色提示条且不中断课程生成。
+* 日志记录点：课程开始/完成/首批推送/预生成完成、模型请求异常与 HTTP 错误（含响应体前 300 字）、答疑/变式解析失败、语音合成失败、IPC 处理器异常、渲染进程未捕获错误。
+
+---
+
+## 10. 日志与安全 `[已实现，待加固]`
+
+* **日志**：`logger.ts` 写入 `app.getAppPath()/logs/app.log`（开发态即项目根目录 `logs/app.log`），同时输出终端；`INFO/WARN/ERROR` 三级。
+* **密钥**：`settings.ts` 用 `safeStorage.isAsyncEncryptionAvailable()` + `encryptStringAsync`/`decryptStringAsync`；系统密钥轮换时按 `shouldReEncrypt` 重解一次。明文 Key 只在主进程内用于请求模型，不返回渲染进程；DTO 仅返回掩码（`••••••••` + 后 4 位）。
+* **已知风险**（`[待实现]` 加固项）：
+  * 模型错误日志会写入上游响应体前 300 字，未做脱敏；
+  * 日志文件无滚动/大小上限；
+  * 本地 PowerShell 脚本直接拼 `wavPath` 与 `encodedText`（文本已 Base64，路径由 `tmpdir()` 生成，风险低）；
+  * 渲染进程通过 `dangerouslySetInnerHTML` 渲染 `marked` 结果，存在提示词注入导致 HTML/XSS 的潜在风险（需确认是否做净化，见 11.7）。
+
+---
+
+## 11. 优化设计（`[待实现]` / `[待确认]`）
+
+以下为 2026-12-21 评审后的优化设计。明确标注状态，未实现前不改变现有行为。
+
+### 11.1 交互事件契约强类型化 `[待实现]`
+将 `UserEventSchema` 改为 `z.discriminatedUnion('event_type', [...])`，每种事件只携带必需字段：
+
+```typescript
+const BaseEvent = { session_id: z.string(), chapter: z.string(), active_block_id: z.string().nullable() }
+
+export const UserEventSchema = z.discriminatedUnion('event_type', [
+  z.object({ ...BaseEvent, event_type: z.literal('OPTION_CLICK'), payload: z.object({ block_id: z.string(), selected_key: z.enum(['A','B','C','D']) }) }),
+  z.object({ ...BaseEvent, event_type: z.literal('QUIZ_EXPLAIN'), payload: z.object({ block_id: z.string(), selected_key: z.enum(['A','B','C','D']).optional() }) }),
+  z.object({ ...BaseEvent, event_type: z.literal('HINT_CLICK'), payload: z.object({ block_id: z.string() }) }),
+  z.object({ ...BaseEvent, event_type: z.literal('BLOCK_REPLAY'), payload: z.object({ block_id: z.string() }) }),
+  z.object({ ...BaseEvent, event_type: z.literal('TEXT_SELECTION_ASK'), payload: z.object({ selected_text: z.string().min(1) }) }),
+  z.object({ ...BaseEvent, event_type: z.literal('CHIP_QUESTION_CLICK'), payload: z.object({ chip_question: z.string().min(1) }) }),
+  z.object({ ...BaseEvent, event_type: z.literal('CHECKPOINT_RETRY'), payload: z.object({}) }),
+  z.object({ ...BaseEvent, event_type: z.literal('PACE_ADJUST'), payload: z.object({ pace_direction: z.enum(['SLOWER','FASTER']) }) }),
+  z.object({ ...BaseEvent, event_type: z.literal('FEYNMAN_EXPLAIN'), payload: z.object({ user_message: z.string().min(1) }) }),
+  z.object({ ...BaseEvent, event_type: z.literal('USER_INPUT'), payload: z.object({ user_message: z.string().min(1) }) }),
 ])
 ```
 
-### 4.2 前端监控事件协议（`event.schema.ts`）
+收益：`QUIZ_EXPLAIN` / `OPTION_CLICK` 不再依赖 `active_block_id` 猜题目；入参校验前置到 IPC 边界。
 
-```typescript
-import { z } from 'zod'
+### 11.2 语音播放优先级与状态机成文（不变更代码，仅固化规则）`[待实现·文档化]`
+* 优先级：临时语音（答疑/重听/提示/检查点提示） > 课程语音。
+* 冻结条件：用户主动交互（`interruptForQuestion`）、检查点、开播倒计时、课程音频被临时语音抢占。
+* 解冻条件：`resumeCourse`（按钮/倒计时结束）、`releaseCourse`（费曼点评完）、`stopAll`（切会话）。
+* 不变式：
+  1. 同一时刻只有一个音频在播；
+  2. 课程队列只在 `courseFrozen=false` 且无临时语音时消费；
+  3. 检查点期间不得自动续播课程；
+  4. 任何 UI 提示条状态都必须能从队列状态推导（`canResumeCourse = courseFrozen && courseQueue.length > 0`）。
+* 改进：把状态转移表补成显式单测用例（见 11.5 测试建议）。
 
-export const UserEventSchema = z.object({
-  session_id: z.string(),
-  chapter: z.string(),
-  active_block_id: z.string().nullable(),
-  event_type: z.enum([
-    'OPTION_CLICK',         // 点击小测选项
-    'HINT_CLICK',           // 点击求助提示
-    'BLOCK_REPLAY',         // 点击卡片重听
-    'IDLE_TIMEOUT',         // 30秒无操作卡壳超时
-    'TEXT_SELECTION_ASK',   // 划词点击“没看懂这步”
-    'CHIP_QUESTION_CLICK',  // 点击“猜你想问”胶囊
-    'PACE_ADJUST',          // 点击“太快了 / 太简单”
-    'USER_INPUT',           // 语音转文字或底部输入框提问
-  ]),
-  payload: z.object({
-    selected_key: z.enum(['A', 'B', 'C', 'D']).optional(),
-    selected_text: z.string().optional(),     // 划词追问时的选中片段
-    chip_question: z.string().optional(),     // 点击的预设问题文本
-    pace_direction: z.enum(['SLOWER', 'FASTER']).optional(),
-    user_message: z.string().optional(),      // 自由输入文本
-    idle_seconds: z.number().optional(),
-  }),
-})
-```
+### 11.3 变式题轮次上限与出口 `[已实现]`
+* 主进程 `teaching.ts` 常量 `MAX_VARIANT_ROUNDS = 3`；`runtime.variantCounts`（`Map<原题 block_id, 已生成变式数>`）记录每道原始小测题已生成的变式题数量，原题答错与变式题答错共用计数。
+* 达到上限后再答错：不调模型、不新增变式，返回 `variant_quiz: null, variant_limit: true`（原题首次答错仍先写入 `mistake_records`）。
+* 前端：store `limitReached: Record<blockId, boolean>`；`QuizPage` 在答错且达上限时显示「这道题已经换了几道同类变式题，先放一放，看看解析，回头去错题本再练」，只保留「听老师讲讲这道题 / 下一题」。
+* 限制：`variantCounts` 仅在内存 runtime 中，重载会话或重启后重新计数（与变式题不恢复一致，见 K10）。
 
----
+### 11.4 错题 `is_resolved` 判定 `[已实现]`
+* 规则（已确认）：主流程答对变式题 → 原错题 `is_resolved=1`（`isResolved: correct ? 1 : mistake.isResolved`）；错题本重练答对 → `is_resolved=1`；再次答错不改回 0（只升不降，仅 `retry_count+1`）。
+* 核对结论：`library.ts answerMistake` 与 `teaching.ts` 变式题分支现状均符合规则（`resolved = correct || row.isResolved === 1` 后写入 1/0），无需改代码；之前评审记录将其误记为不一致，已更正。
+* 会话 `status='MASTERED'` 判定：仅当全部原始小测题都在 `resolvedQuiz` 中；变式题链路答对也计入其原始题；该状态不持久化到 `resolvedQuiz`（内存），重启后无法重新计算，建议从 `mistake_records` 或新增作答表恢复（见 11.5）。
 
-## 5. 本地数据库设计（SQLite + Drizzle ORM）
+### 11.5 数据持久化修正 `[待实现]`
+1. **交互用户消息落库**：`handleInteraction` 落库 assistant 回复前，先把对应 user 文本写入 `chat_messages`（或新增 `chat:add-message` 通道），保证重载会话问答成对出现。
+2. **卡片 JSON 单一数据源**：以 `artifacts.blocks_json` 为准，`learning_sessions.blocks_json` 停止写入并列为待删列（新库不再建列，旧库保留只读）。
+3. **删除产物联动**：删除产物时清理对应音频缓存目录（`userData/audio-cache/{artifactId}`），聊天消息的 `artifact_id` 置空（或保留文本）；页面打开失效产物提示不存在。
+4. **作答状态持久化（建议）**：新增最简表或字段记录每题作答（`session_id`、`block_id`、`selected_key`、`is_correct`），用于恢复正确率与 `MASTERED` 状态、恢复变式题状态。
+5. **接口上限**：`chat_messages` 每会话最多保留 N 条（建议 200）；`artifacts` 列表分页或最多展示 N 条；`listMistakes` 分页。
+6. **索引**：`chat_messages(session_id, created_at)`、`mistake_records(session_id)`、`artifacts(updated_at)`。
 
-数据库文件存放于 Electron 的 `app.getPath('userData')/ai-tutor.db` 目录下，V1.0 包含以下 **3 张核心表**：
+### 11.6 时延指标与实现 `[已确认目标]`
+* 删除「2 秒内渲染第一张知识梳理卡片」。
+* 目标指标（以真实模型实测校准）：
+  * 首张卡片渲染 ≤ 15 秒；流式响应首 token ≤ 5 秒（界面显示进度）；
+  * 首批音频可播 ≤ 20 秒（在线音色），本地音色 ≤ 10 秒；
+  * 答疑回复（含语音）≤ 10 秒：保持现有「文字等语音合成完成后一起出现」（第十轮既定要求），不改为文本先显示、语音异步追加。
 
-### 5.1 `app_settings`（用户偏好设置表）
-*注：敏感字段 `api_key` 不明文存库，而是通过 Electron `safeStorage.encryptString()` 加密后存入 `encrypted_api_key` 字段。*
+### 11.7 日志与渲染安全加固 `[待实现]`
+* 日志脱敏：模型错误响应体只保留状态码与错误类型，不写入请求头、Key、完整 prompt；日志按大小滚动（如 2MB×3）。
+* 对话渲染：`marked` 输出建议经白名单净化（如 DOMPurify）或改为渲染 AST 文本节点，禁止原始 HTML；配合 CSP。
+* 本地 TTS：限制单段文本长度（如 2000 字），超长分段；保持参数化调用。
 
-| 字段名 | 类型 | 说明 |
-| :--- | :--- | :--- |
-| `id` | `INTEGER PK` | 固定为 `1`（单用户配置） |
-| `base_url` | `TEXT` | 模型接口地址（如 `https://deepseek.com`） |
-| `encrypted_api_key` | `TEXT` | 经过系统硬件加密后的 Base64 密钥字符串 |
-| `model_name` | `TEXT` | 模型标识（如 `deepseek-chat`、`qwen-plus`） |
-| `speech_rate` | `REAL` | 基础语速倍率（默认 `1.0`） |
-| `auto_play_audio` | `INTEGER` | 是否开启自动语音讲课（`1` 开启 / `0` 关闭） |
+### 11.8 内容校验边界 `[已实现·文档化]`
+* Zod 已保证：四选项、选项 key 为 A/B/C/D、`correct_answer` 为枚举值、数组长度与卡片类型。
+* 不保证：控纲、计算正确性、选项 key 不重复（4 个选项 key 可出现重复，属结构漏洞，`[待实现]` 在 parse 后补 `new Set(options.map(o=>o.key)).size===4` 校验）。
+* 「用 Python 校验计算」不纳入 V1.0，改为 Prompt 自检要求。
 
-### 5.2 `learning_sessions`（章节学习进度表）
+### 11.9 「太快了 / 太简单」生效 `[已实现，方案 A]`
+* `prompt.ts` 新增 `paceRule(pace)`：`SLOWER` 追加「把步骤拆得更细，多举一个生活例子，关键结论重复一遍」；`FASTER` 追加「精简基础铺垫，直接讲重点、难点与易错点」；`NORMAL` 不追加。
+* 注入范围：`buildCheckpointRetryMessages`（检查点重讲）、`buildQuizExplainMessages`（听老师讲讲）、`buildQuizReplayMessages`（小测重听）；`teaching.ts` 调用时传入 `runtime.pace`。
+* 已预生成的课程讲稿不回溯；`runtime.pace` 仅内存保存，重载会话后恢复 `NORMAL`。
 
-| 字段名 | 类型 | 说明 |
-| :--- | :--- | :--- |
-| `id` | `TEXT PK` | UUID 会话 ID |
-| `subject` | `TEXT` | 学科与年级（如 `七年级数学上册`） |
-| `chapter` | `TEXT` | 章节/知识点名称（如 `1.2.3 相反数`） |
-| `status` | `TEXT` | `IN_PROGRESS`（学习中） / `MASTERED`（已通关） |
-| `blocks_json` | `TEXT` | 本节课生成的完整教辅卡片 JSON 备份（支持离线复习） |
-| `created_at` | `INTEGER` | 创建时间戳 |
-| `updated_at` | `INTEGER` | 最近学习时间戳 |
+### 11.11 播放跟随滚动 `[已实现，默认关闭]`
+* `StudyPage` 在右侧面板标题栏增加「跟随滚动」开关（`followPlayback`），开关记入 localStorage `study.followPlayback`（`'1'` 开 / 其它关），默认关闭；答题页不显示。
+* 开启后监听 `activeBlockId` / `activeSection`：在卡片面板内查找 `[data-block-id="<当前卡片>"] [data-section="<当前区块>"]`，念白段退化为 `[data-narration-section="<section>"]`（`NarrationLine` 新增 `section` 属性输出该 data 属性），找到后 `scrollIntoView({ behavior:'smooth', block:'center' })`。
+* 仅影响视觉滚动，不改变播放队列与高亮判定。
 
-### 5.3 `mistake_records`（本地错题本表）
-
-| 字段名 | 类型 | 说明 |
-| :--- | :--- | :--- |
-| `id` | `TEXT PK` | UUID 错题记录 ID |
-| `session_id` | `TEXT FK` | 关联的学习会话 ID |
-| `chapter` | `TEXT` | 所属章节（用于错题本按章节筛选） |
-| `question_json` | `TEXT` | 完整题目 JSON（题干、选项、正确答案、解析、易错注意） |
-| `wrong_key` | `TEXT` | 学生首次选错的选项（如 `A`） |
-| `retry_count` | `INTEGER` | 重练次数 |
-| `is_resolved` | `INTEGER` | 是否已通过变式题巩固（`0` 未解决 / `1` 已掌握） |
-| `created_at` | `INTEGER` | 错题收录时间戳 |
+### 11.10 清理与修复 `[待实现]`
+* 移除未使用依赖：`partial-json`、`react-idle-timer`、`react-katex`、`katex`（及 `MathText.tsx`、`types/react-katex.d.ts`、`index.css` 中 katex 样式引用若存在）。
+* 修复 `lesson:stream-end` 重复发送：只在全部流程结束后发送一次（其余段非空时删除函数末尾的同步发送，或改为统一的完成路径）。
+* 修复答题提交失败无法重答：`submitOption` 在 `sendInteraction` 失败时回滚 `answers[blockId]` 与 `quizBusy`。
+* 修复「错题本重练答错会把已掌握改回待巩固」：`answerMistake` 保持 `isResolved` 单调递增（`resolved ? 1 : row.isResolved`）。
+* 统一判定归属：由主进程判定对错并返回，前端不用本地答案先行渲染对错（或明确本地先行、失败回滚）。
+* `accuracy` 重启丢失：随 11.5 作答持久化一并解决。
 
 ---
 
-## 6. IPC 通信接口规范（`src/preload`）
+## 12. 测试与验证方式 `[已实现]`
 
-通过 `contextBridge.exposeInMainWorld('tutorApi', ...)` 向渲染进程暴露以下强类型接口：
+* 类型检查：`npx tsc --noEmit`。
+* 构建：`npm run build`。
+* 桌面实机自动化：开发模式开启 CDP 端口 9222，通过 `chrome-devtools` MCP 连接验证界面交互与接口返回；关键流程（生成课程、检查点、答题、变式题、结果页点播、错题本、产物管理、设置）逐项验证。
+* 日志：查看 `logs/app.log` 定位主进程错误。
+* 建议补充（`[待实现]`）：音频队列状态机单测、事件 Schema 单测、错题判定单测。
 
-```typescript
-export interface TutorBridgeApi {
-  // 1. 配置管理
-  getSettings: () => Promise<AppSettingsDTO>
-  saveSettings: (input: SaveSettingsInput) => Promise<{ success: boolean }>
-  testConnection: (input: TestConnectionInput) => Promise<{ ok: boolean; message: string }>
+---
 
-  // 2. 教学指令（触发主进程流式生成）
-  startLesson: (chapter: string) => Promise<{ sessionId: string }>
-  sendInteraction: (event: UserEvent) => Promise<void>
+## 13. 已知问题清单 `[已实现态]`
 
-  // 3. 流式下行事件监听（Main -> Renderer）
-  onBlockReady: (callback: (block: LessonBlock) => void) => () => void
-```
+| 编号 | 问题 | 影响 | 处理 |
+| :--- | :--- | :--- | :--- |
+| K1 | `lesson:stream-end` 可能重复发送（首批后一次、全部完成后一次） | 前端重复拉产物详情、重复刷新会话列表；无致命影响 | 11.10 |
+| K2 | 交互提问的用户消息未落库 | 重载会话只剩老师回复 | 11.5 |
+| K3 | `learning_sessions.blocks_json` 与产物双写 | 数据冗余、可能不一致 | 11.5 |
+| K4 | 变式题无轮次上限、无出口 | 连续答错会无限循环 | 已处理（11.3，上限 3 道） |
+| K5 | （评审误记）错题本重练答错会把 `is_resolved` 改回 0 | 核对代码后确认未发生，已掌握只升不降 | 已更正（11.4） |
+| K6 | 答题提交失败后 `answers` 已写入，无法重答 | 该题卡死 | 11.10 |
+| K7 | 答题对错前端本地判定一次、主进程再判一次 | 两处规则需同步维护 | 11.10 |
+| K8 | `PACE_ADJUST` 只回固定话术，不影响后续讲解 | 按钮形同虚设 | 已处理（11.9，注入临时讲解 Prompt） |
+| K9 | 自动滚动到当前播放区块未实现（原 PRD 有） | 讲长卡片时需手动滚动 | 已处理（11.11，跟随滚动开关默认关闭） |
+| K10 | 正确率、变式题、已掌握判定、变式轮次计数、节奏偏好依赖内存 runtime | 重载会话/重启后丢失 | 11.5（节奏与轮次计数暂不持久化） |
+| K11 | 产物删除不清理音频缓存与关联错题、会话引用悬空 | 磁盘占用与悬空引用 | 11.5 |
+| K12 | 日志无脱敏与滚动 | 敏感信息与磁盘增长风险 | 11.7 |
+| K13 | `marked` 结果未经净化直接 `dangerouslySetInnerHTML` | 提示词注入可能导致 XSS | 11.7 |
+| K14 | 未使用依赖与死代码（`partial-json`、`react-idle-timer`、`react-katex`、`MathText.tsx`） | 包体积、误导 | 11.10 |
+| K15 | `speechRate` 契约仍为 0.8~1.5 且界面固定 1.0 | 文档/契约与界面不一致 | 明确为固定值或改契约 |
+| K16 | 数据无上限/无分页（聊天消息、错题、产物、音频缓存） | 长期使用体积增长 | 11.5 |

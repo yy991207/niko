@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>项目文档维护规范</title>
+<style>
+body{font-family:system-ui,"Microsoft YaHei",sans-serif;max-width:860px;margin:24px auto;padding:0 16px;line-height:1.7;color:#1f2937;background:#fff}
+h1{font-size:20px}h2{font-size:16px;margin-top:22px}h3{font-size:14px;margin-top:16px}
+li{margin:4px 0}code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:8px 0}
+th,td{border:1px solid #d1d5db;padding:6px 8px;text-align:left;vertical-align:top}
+th{background:#f9fafb}
+</style>
+</head>
+<body>
+<h1>项目文档维护规范</h1>
+
+<h2>一、文档都有什么、写在哪</h2>
+<table>
+<tr><th>文档</th><th>位置</th><th>写什么</th></tr>
+<tr><td>需求文档</td><td>根目录 <code>PRD.md</code></td><td>产品要做什么、交互规则、验收口径、优化项与待确认项。只写需求与规则，不写代码实现细节。</td></tr>
+<tr><td>技术设计</td><td>根目录 <code>TDD.md</code></td><td>真实架构、目录、数据流、数据契约、数据库、IPC、语音与 Prompt、错误码、优化设计、已知问题。</td></tr>
+<tr><td>开发手册</td><td><code>doc/开发手册/</code></td><td>跨任务可复用且当前有效的经验与入口索引；导航文件 <code>项目开发必读手册.html</code> 由主 agent 维护。</td></tr>
+<tr><td>工作记录</td><td><code>doc/工作记录/YYYY-MM/工作记录 - YYYY 年 MMDD.html</code></td><td>每轮修改的背景、修改点、异常处理、涉及模块、影响范围、测试/检查情况、未验证项；同日追加。</td></tr>
+<tr><td>专题文档</td><td><code>doc/专题文档/业务领域/</code></td><td>功能说明、方案、接口、调研、评审结论等；按业务领域建子目录，不直接写在 <code>doc/</code> 或 <code>doc/专题文档/</code> 根目录。</td></tr>
+</table>
+
+<h2>二、PRD/TDD 与代码对齐的硬规则</h2>
+<ol>
+<li><strong>先读代码再改文档</strong>：文档里的每条现状都要能在代码里找到依据，不能凭记忆或旧文档转抄。至少核对：<code>shared/schemas/*</code>、<code>src/main/services/*</code>、<code>src/main/database/schema.ts</code>、<code>src/main/ipc/index.ts</code>、<code>src/preload/index.ts</code>、<code>src/renderer/src/stores/useLessonStore.ts</code>、<code>src/renderer/src/audio/audioQueue.ts</code>。</li>
+<li><strong>用状态标记区分现状与设计</strong>：<code>[已实现]</code> 必须与代码一致；<code>[待实现]</code> 是已定但未写代码的方案；<code>[待确认]</code> 是需要产品拍板的建议。禁止把未实现的设计写成现状。</li>
+<li><strong>文档里的名字要与代码一致</strong>：IPC 通道名、事件枚举、错误码、数据库表/列、字段名、音色 ID、文件路径，以代码为准；旧名（如已删除的 <code>IDLE_TIMEOUT</code>）要清理或注明「已删除」。</li>
+<li><strong>每次功能改动同步检查文档</strong>：新增/删除交互、改数据结构、改 Prompt 规则、改并发/缓存策略时，对应更新 PRD/TDD，并在工作记录写明。</li>
+<li><strong>不确定的业务行为先问，不靠脑补写进需求</strong>；可以先写入「待确认」列表并给出建议与默认值。</li>
+<li><strong>不引入与代码不符的技术栈描述</strong>：未使用的库（如 <code>partial-json</code>、<code>react-idle-timer</code>）只能出现在「未使用/待清理」里，不能写成架构依赖。</li>
+</ol>
+
+<h2>三、写作口径</h2>
+<ul>
+<li>语言直白、可验收；需求条目写清「规则 + 验收标准」，技术条目写清「入口文件 + 规则 + 边界」。</li>
+<li>代码与注释禁止使用 emoji；文档引用界面文案时可去掉 emoji 只写文字，如「太快了」「太简单」。</li>
+<li>路径统一写项目内相对路径（如 <code>src/main/services/lesson.ts</code>），不写本机绝对路径。</li>
+<li>不写密钥、Token、Cookie、连接串；示例里的 Key 用占位符。</li>
+</ul>
+
+<h2>四、每轮交付的检查清单</h2>
+<ul>
+<li>类型检查与构建通过（<code>npx tsc --noEmit</code>、<code>npm run build</code>）；仅改文档时说明未跑代码测试。</li>
+<li>已写 <code>doc/工作记录/YYYY-MM/</code> 下的标准 HTML 工作记录（含未验证项）。</li>
+<li>新增或移动专题文档后更新 <code>doc/开发手册/项目开发必读手册.html</code> 的专题链接与文档索引。</li>
+<li>每轮修改完成后<strong>自动执行 git 提交</strong>（无需再询问），提交文案参照 <code>fix(MessageCenter): 修复移除成员后话题会话头部人数未实时更新</code>；代码与文档建议分开提交，不提交 <code>node_modules</code>、<code>out</code>、<code>logs</code> 等产物。</li>
+</ul>
+</body>
+</html>

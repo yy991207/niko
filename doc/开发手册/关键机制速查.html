@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>关键机制速查</title>
+<style>
+body{font-family:system-ui,"Microsoft YaHei",sans-serif;max-width:860px;margin:24px auto;padding:0 16px;line-height:1.7;color:#1f2937;background:#fff}
+h1{font-size:20px}h2{font-size:16px;margin-top:22px}
+li{margin:4px 0}code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:8px 0}
+th,td{border:1px solid #d1d5db;padding:6px 8px;text-align:left;vertical-align:top}
+th{background:#f9fafb}
+</style>
+</head>
+<body>
+<h1>关键机制速查</h1>
+
+<h2>一、改功能先找对入口</h2>
+<table>
+<tr><th>要做的事</th><th>主要文件</th></tr>
+<tr><td>改课程输出体例 / 各类答疑口径</td><td><code>src/main/teaching/prompt.ts</code></td></tr>
+<tr><td>改课程生成、逐字稿汇总、音频首批推送</td><td><code>src/main/services/lesson.ts</code></td></tr>
+<tr><td>改答题判定、错题入库、变式题、答疑语音</td><td><code>src/main/services/teaching.ts</code>、<code>src/main/services/lessonState.ts</code></td></tr>
+<tr><td>改会话 / 产物 / 错题本查询与 DTO</td><td><code>src/main/services/library.ts</code>、<code>shared/schemas/ipc.ts</code></td></tr>
+<tr><td>改数据表结构或补列</td><td><code>src/main/database/schema.ts</code> 与 <code>src/main/database/index.ts</code>（建表 SQL 与 ensureColumn 要同步）</td></tr>
+<tr><td>改语音合成、并发、限流重试、本地音色</td><td><code>src/main/services/speech.ts</code>、<code>localSpeech.ts</code>、<code>ttsLimiter.ts</code>、<code>audioPrebuild.ts</code></td></tr>
+<tr><td>改朗读文本拼装或停顿</td><td><code>src/main/services/speechScript.ts</code>、<code>shared/utils/text.ts</code></td></tr>
+<tr><td>改 IPC 通道或入参校验</td><td><code>shared/schemas/ipc.ts</code>、<code>src/main/ipc/index.ts</code>、<code>src/preload/index.ts</code>（三处同步）</td></tr>
+<tr><td>改学习页交互与状态机</td><td><code>src/renderer/src/stores/useLessonStore.ts</code>、<code>pages/StudyPage.tsx</code>、<code>components/textbook/*</code></td></tr>
+<tr><td>改播放队列 / 抢占 / 续播 / 倍速</td><td><code>src/renderer/src/audio/audioQueue.ts</code>（配合 <code>App.tsx</code> 的回调注册）</td></tr>
+</table>
+
+<h2>二、链路要点（易踩坑）</h2>
+<ul>
+<li><strong>课程下行</strong>：<code>startLesson</code> 先立即返回 sessionId/artifactId，卡片与音频全部靠事件推送；卡片在 <code>lesson:block-ready</code>，音频在 <code>lesson:audio-ready</code>，结束在 <code>lesson:stream-end</code>，错误在 <code>lesson:error</code>。</li>
+<li><strong>音频两段式</strong>：首批（开场 + 第一张卡片）合成完即推送；其余段在后台预生成完后一次推送。前端首段到达时冻结队列并起 3 秒倒计时。</li>
+<li><strong>检查点</strong>：由主进程 <code>isCheckpointIndex</code> 在知识梳理/典例精讲/易错剖析卡片最后一段正文上打 <code>checkpoint:true</code>；前端只认这个标记，不自己算。检查点期间课程队列冻结，必须由「听懂了，继续」或费曼流程解冻。</li>
+<li><strong>临时语音优先级</strong>：<code>enqueue</code> 时临时语音会抢占被暂停的旧临时语音与课程音频；同一批连续到达的临时语音不互相打断。用户交互统一走 <code>interruptForQuestion</code> 冻结课程。</li>
+<li><strong>答题页与讲义分离</strong>：讲义里 <code>INTERACTIVE_QUIZ</code> 卡片只读且不出现在讲义预览中（<code>ArtifactPreview</code> 在 interactive 模式过滤），作答只在 <code>QuizPage</code>；变式题 <code>block_id</code> 以 <code>v-</code> 开头，只进答题队列，不进讲义。</li>
+<li><strong>答疑所见即所听</strong>：答疑与实时讲解统一用 <code>{text, voice_script:""}</code>，语音由 <code>textToSpeech(reply.text)</code> 生成，页面文字与朗读内容一致；课程讲稿则用 <code>narration[].speech</code>（补标题与区块标签）。</li>
+<li><strong>变式题上限</strong>：主进程 <code>teaching.ts</code> 的 <code>MAX_VARIANT_ROUNDS = 3</code>，计数在 <code>runtime.variantCounts</code>（按原题 <code>block_id</code>）；达上限返回 <code>variant_limit: true</code>，前端 store <code>limitReached</code> 控制答题页提示与出口。</li>
+<li><strong>节奏偏好</strong>：<code>runtime.pace</code> 只影响后续临时讲解 Prompt（<code>prompt.ts</code> 的 <code>paceRule</code> 注入检查点重讲/讲题/小测重听），不回溯已预生成的课程讲稿。</li>
+<li><strong>跟随滚动</strong>：默认关闭，开关存 localStorage <code>study.followPlayback</code>；靠 <code>[data-block-id] [data-section]</code> 与 <code>[data-narration-section]</code> 定位元素。</li>
+<li><strong>安全存储</strong>：Electron 45 使用 <code>safeStorage</code> 的异步接口（<code>isAsyncEncryptionAvailable</code> / <code>encryptStringAsync</code> / <code>decryptStringAsync</code>）；明文 Key 只在主进程使用，不传渲染进程。</li>
+<li><strong>日志位置</strong>：<code>logger.ts</code> 写到 <code>app.getAppPath()/logs/app.log</code>，开发态即项目根目录 <code>logs/app.log</code>。</li>
+</ul>
+
+<h2>三、改完怎么验</h2>
+<ul>
+<li><code>npx tsc --noEmit</code> 与 <code>npm run build</code> 必须通过。</li>
+<li>需要看界面时用开发模式（CDP 端口 9222）配合 <code>chrome-devtools</code> MCP 连接验证；不要用其他浏览器自动化手段。</li>
+<li>主要流程回归点：输入章节生成 → 3 秒倒计时开播 → 高亮与检查点 → 收束语自动进答题页 → 答错出变式 → 结果页点播 → 重载会话 → 错题本重练 → 产物重命名/删除。</li>
+</ul>
+</body>
+</html>
