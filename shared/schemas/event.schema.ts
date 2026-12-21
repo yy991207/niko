@@ -43,6 +43,7 @@ export const InteractionResultSchema = z.object({
   voice_script: VoiceScriptSchema,
   variant_quiz: InteractiveQuizBlockSchema.nullable().optional(),
   resolved: z.boolean().optional(), // 错题是否已通过变式题巩固
+  variant_limit: z.boolean().optional(), // 是否已达变式题轮次上限，不再生成新变式题
 })
 
 export type InteractionResult = z.infer<typeof InteractionResultSchema>

@@ -87,17 +87,31 @@ voice_script 字段固定填空字符串即可。
 严格控纲。
 `
 
+// 课堂节奏偏好：课程讲稿已预生成不回溯，只影响后续临时讲解（重讲/讲题/重听）
+type PaceMode = 'NORMAL' | 'SLOWER' | 'FASTER'
+function paceRule(pace: PaceMode): string {
+  if (pace === 'SLOWER') {
+    return '\n节奏要求：学生觉得太快，请把步骤拆得更细，多举一个生活例子，关键结论重复一遍。'
+  }
+  if (pace === 'FASTER') {
+    return '\n节奏要求：学生觉得太简单，请精简基础铺垫，直接讲重点、难点与易错点。'
+  }
+  return ''
+}
+
 export function buildQuizExplainMessages(
   chapter: string,
   quizJson: string,
-  selectedKey: string | null
+  selectedKey: string | null,
+  pace: PaceMode = 'NORMAL'
 ): { role: 'system' | 'user'; content: string }[] {
   return [
     {
       role: 'system',
       content:
         QUIZ_EXPLAIN_RULES +
-        '\n只输出一个 JSON 对象：{"text":"讲题（口语化，150 字以内）","voice_script":""}。\n要求：\n1. 学生选了选项时，先指出这个选项错在哪（或对在哪），再讲正确思路。\n2. 结合解析讲清关键一步，并给一句易错提醒，不要责备。\n3. 不要逐字重复整道题干。',
+        '\n只输出一个 JSON 对象：{"text":"讲题（口语化，150 字以内）","voice_script":""}。\n要求：\n1. 学生选了选项时，先指出这个选项错在哪（或对在哪），再讲正确思路。\n2. 结合解析讲清关键一步，并给一句易错提醒，不要责备。\n3. 不要逐字重复整道题干。' +
+        paceRule(pace),
     },
     {
       role: 'user',
@@ -110,7 +124,8 @@ export function buildQuizExplainMessages(
 export function buildQuizReplayMessages(
   chapter: string,
   quizJson: string,
-  answered: boolean
+  answered: boolean,
+  pace: PaceMode = 'NORMAL'
 ): { role: 'system' | 'user'; content: string }[] {
   return [
     {
@@ -120,7 +135,8 @@ export function buildQuizReplayMessages(
         '\n只输出一个 JSON 对象：{"text":"口语化讲解（100 字以内）","voice_script":""}。\n要求：不要逐字念整道题；' +
         (answered
           ? '学生已经作答，请把解题思路和易错点点出来。'
-          : '学生还没作答，只读题目要点并给一句思路引导，绝不能说答案。'),
+          : '学生还没作答，只读题目要点并给一句思路引导，绝不能说答案。') +
+        paceRule(pace),
     },
     { role: 'user', content: `章节：${chapter}\n题目信息：\n${quizJson}` },
   ]
@@ -129,14 +145,16 @@ export function buildQuizReplayMessages(
 // 检查点“没听懂，再讲讲”：换个说法更慢更细重讲这块知识点
 export function buildCheckpointRetryMessages(
   chapter: string,
-  contextText: string
+  contextText: string,
+  pace: PaceMode = 'NORMAL'
 ): { role: 'system' | 'user'; content: string }[] {
   return [
     {
       role: 'system',
       content:
         ANSWER_RULES +
-        '\n学生说这个知识点没听懂。只输出一个 JSON 对象：{"text":"换个说法的讲解（口语化，150 字以内）","voice_script":""}。\n要求：换一种更通俗的说法或生活例子重讲核心要点，可分两小步讲，不要照抄原文。',
+        '\n学生说这个知识点没听懂。只输出一个 JSON 对象：{"text":"换个说法的讲解（口语化，150 字以内）","voice_script":""}。\n要求：换一种更通俗的说法或生活例子重讲核心要点，可分两小步讲，不要照抄原文。' +
+        paceRule(pace),
     },
     { role: 'user', content: `章节：${chapter}\n知识点内容：\n${contextText}` },
   ]

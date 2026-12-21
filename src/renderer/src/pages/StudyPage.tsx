@@ -101,6 +101,10 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
     const saved = Number(localStorage.getItem('study.artifactWidth'))
     return Number.isFinite(saved) && saved >= 320 && saved <= 960 ? saved : 520
   })
+  // 跟随滚动：播放时自动把当前讲解区块滚到视野中间，默认关闭，开关记入本地
+  const [followPlayback, setFollowPlayback] = useState<boolean>(
+    () => localStorage.getItem('study.followPlayback') === '1'
+  )
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const chatEndRef = useRef<HTMLDivElement>(null)
@@ -146,6 +150,21 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   useEffect(() => {
     cardPanelRef.current?.scrollTo({ top: 0 })
   }, [openArtifactId])
+
+  // 跟随滚动：开启后播放到哪个区块就把该区块滚到视野中间
+  useEffect(() => {
+    if (!followPlayback || quizMode || !activeSection) return
+    const container = cardPanelRef.current
+    if (!container) return
+    const narrationSelector = `[data-narration-section="${activeSection}"]`
+    const blockSelector = activeBlockId
+      ? `[data-block-id="${activeBlockId}"] [data-section="${activeSection}"]`
+      : ''
+    const target =
+      (blockSelector ? container.querySelector(blockSelector) : null) ??
+      container.querySelector(narrationSelector)
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [followPlayback, quizMode, activeBlockId, activeSection])
 
   const handleSend = async (): Promise<void> => {
     const value = input.trim()
@@ -503,10 +522,27 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
           className="flex min-w-0 shrink-0 flex-col border-l bg-muted/20"
           style={{ width: artifactWidth }}
         >
-          <div className="flex h-12 shrink-0 items-center justify-between border-b bg-card px-4">
-            <span className="truncate text-sm font-medium">
+          <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b bg-card px-4">
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">
               {quizMode ? '同步小测' : chapterInput}
             </span>
+            {!quizMode && (
+              <Button
+                variant={followPlayback ? 'secondary' : 'ghost'}
+                size="sm"
+                className="shrink-0 text-xs"
+                title="播放时自动滚动到当前讲解区块"
+                onClick={() => {
+                  setFollowPlayback((v) => {
+                    const next = !v
+                    localStorage.setItem('study.followPlayback', next ? '1' : '0')
+                    return next
+                  })
+                }}
+              >
+                跟随滚动{followPlayback ? '：开' : ''}
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon"

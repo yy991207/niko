@@ -53,7 +53,12 @@ export default function ArtifactPreview({
     afterBlock.set(line.block_id, list)
   }
   const renderNarration = (line: NarrationSegment, key: string) => (
-    <NarrationLine key={key} text={line.text} active={activeSection === line.section} />
+    <NarrationLine
+      key={key}
+      text={line.text}
+      section={line.section}
+      active={activeSection === line.section}
+    />
   )
 
   // 学习页里所有小测题统一在右侧答题页作答：讲义只显示一个统一答题入口

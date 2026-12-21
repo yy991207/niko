@@ -13,6 +13,8 @@ export interface SessionRuntime {
   resolvedQuiz: Set<string>
   variantToMistake: Map<string, string>
   variantToQuiz: Map<string, string>
+  // 每道原始小测题已生成的变式题数量，用于限制变式轮次
+  variantCounts: Map<string, number>
   pace: PaceMode
   quizTotal: number
   answeredCount: number
@@ -38,6 +40,7 @@ export function createRuntime(
     resolvedQuiz: new Set(),
     variantToMistake: new Map(),
     variantToQuiz: new Map(),
+    variantCounts: new Map(),
     pace: 'NORMAL',
     quizTotal: 0,
     answeredCount: 0,

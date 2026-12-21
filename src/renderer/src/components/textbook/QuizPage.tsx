@@ -17,6 +17,7 @@ export default function QuizPage(): ReactElement {
   const blocks = useLessonStore((s) => s.blocks)
   const variants = useLessonStore((s) => s.variants)
   const answers = useLessonStore((s) => s.answers)
+  const limitReached = useLessonStore((s) => s.limitReached)
   const quizQueue = useLessonStore((s) => s.quizQueue)
   const quizIndex = useLessonStore((s) => s.quizIndex)
   const quizFinished = useLessonStore((s) => s.quizFinished)
@@ -203,6 +204,12 @@ export default function QuizPage(): ReactElement {
               <span className="font-semibold">注意：</span>
               <PlainMath text={quiz.content.attention} />
             </div>
+
+            {!answer?.correct && limitReached[currentId] && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                这道题已经换了几道同类变式题，先放一放，看看解析，回头去错题本再练。
+              </div>
+            )}
 
             {quizBusy ? (
               <div className="text-sm text-muted-foreground">正在生成同类变式题…</div>

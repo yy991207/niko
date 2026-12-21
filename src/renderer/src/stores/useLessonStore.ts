@@ -45,6 +45,8 @@ interface LessonState {
   narration: NarrationSegment[]
   variants: Record<string, InteractiveQuizBlock>
   answers: Record<string, QuizAnswerState>
+  // 已达变式题轮次上限的题目（不再生成新变式题，引导看解析去错题本）
+  limitReached: Record<string, boolean>
   activeBlockId: string | null
   activeSection: string | null
   openArtifactId: string | null
@@ -267,6 +269,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
     narration: [],
     variants: {},
     answers: {},
+    limitReached: {},
     activeBlockId: null,
     activeSection: null,
     openArtifactId: null,
@@ -475,6 +478,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
           narration: detail.narration ?? [],
           variants: {},
           answers: {},
+          limitReached: {},
           activeBlockId: firstBlock ? firstBlock.block_id : null,
           openArtifactId: detail.artifact_id || null,
           streaming: false,
@@ -525,6 +529,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         narration: [],
         variants: {},
         answers: {},
+        limitReached: {},
         activeBlockId: null,
         openArtifactId: null,
         messages: [],
@@ -563,6 +568,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         narration: [],
         variants: {},
         answers: {},
+        limitReached: {},
         activeBlockId: null,
         openArtifactId: null,
         messages: [{ id: nextMessageId(), role: 'user', kind: 'text', text: chapterInput, createdAt: Date.now() }],
@@ -658,6 +664,13 @@ export const useLessonStore = create<LessonState>((set, get) => {
               mastered: result.resolved ? true : s.mastered,
             }
           })
+        } else if (result.variant_limit) {
+          // 达到变式题上限：标记本题，答题页不再等待新变式题，引导看解析去错题本
+          set((s) => ({
+            quizBusy: false,
+            limitReached: { ...s.limitReached, [blockId]: true },
+            mastered: result.resolved ? true : s.mastered,
+          }))
         } else {
           set({ quizBusy: false, mastered: result.resolved ? true : state.mastered })
         }

@@ -44,6 +44,9 @@ const ReplySchema = z.object({
   voice_script: VoiceScriptSchema.default(''),
 })
 
+// 每道原始小测题最多生成的变式题数量，防止连续答错时无限出题
+const MAX_VARIANT_ROUNDS = 3
+
 type Reply = z.infer<typeof ReplySchema>
 
 // 发送答疑阶段进度事件，前端据此显示两段 loading
@@ -449,7 +452,19 @@ async function handleInteractionCore(
         const original = originalQuizId ? runtime.blocks.get(originalQuizId) : undefined
         const originalQuiz =
           original && original.type === 'INTERACTIVE_QUIZ' ? (original as InteractiveQuizBlock) : quiz
+        // 变式题轮次上限：达到后不再生成新变式，由答题页引导看解析去错题本巩固
+        const usedRounds = runtime.variantCounts.get(originalQuiz.block_id) ?? 0
+        if (usedRounds >= MAX_VARIANT_ROUNDS) {
+          return {
+            kind: 'FEEDBACK_WRONG',
+            text: '',
+            voice_script: '',
+            variant_quiz: null,
+            variant_limit: true,
+          }
+        }
         const nextVariant = await generateVariant(runtime, originalQuiz)
+        runtime.variantCounts.set(originalQuiz.block_id, usedRounds + 1)
         runtime.variantToMistake.set(
           nextVariant.block_id,
           runtime.variantToMistake.get(quiz.block_id) ?? ''
@@ -487,7 +502,19 @@ async function handleInteractionCore(
           createdAt: Date.now(),
         })
         .run()
+      // 变式题轮次上限：达到后只保留错题记录，不再生成新变式题
+      const usedRounds = runtime.variantCounts.get(quiz.block_id) ?? 0
+      if (usedRounds >= MAX_VARIANT_ROUNDS) {
+        return {
+          kind: 'FEEDBACK_WRONG',
+          text: '',
+          voice_script: '',
+          variant_quiz: null,
+          variant_limit: true,
+        }
+      }
       const variant = await generateVariant(runtime, quiz)
+      runtime.variantCounts.set(quiz.block_id, usedRounds + 1)
       runtime.variantToMistake.set(variant.block_id, mistakeId)
       runtime.variantToQuiz.set(variant.block_id, quiz.block_id)
       return {
@@ -513,7 +540,9 @@ async function handleInteractionCore(
         attention: block.content.attention,
       })
       const selectedKey = event.payload.selected_key ?? null
-      const reply = await askLlm(buildQuizExplainMessages(chapterText, quizJson, selectedKey))
+      const reply = await askLlm(
+        buildQuizExplainMessages(chapterText, quizJson, selectedKey, runtime.pace)
+      )
       await sendReplyAudio(sender, runtime, reply, block.block_id)
       return { kind: 'EXPLANATION', text: reply.text, voice_script: reply.text }
     }
@@ -543,7 +572,12 @@ async function handleInteractionCore(
           attention: block.content.attention,
         })
         const reply = await askLlm(
-          buildQuizReplayMessages(chapterText, quizJson, runtime.answered.has(block.block_id))
+          buildQuizReplayMessages(
+            chapterText,
+            quizJson,
+            runtime.answered.has(block.block_id),
+            runtime.pace
+          )
         )
         await sendLiveAudio(sender, runtime, reply.text, block.block_id)
         return { kind: 'REPLAY', text: reply.text, voice_script: reply.text }
@@ -583,7 +617,9 @@ async function handleInteractionCore(
     case 'CHECKPOINT_RETRY': {
       if (!block) throw new LessonError('UNKNOWN', '未找到要重讲的知识点')
       const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
-      const reply = await askLlm(buildCheckpointRetryMessages(chapterText, blockContext(block)))
+      const reply = await askLlm(
+        buildCheckpointRetryMessages(chapterText, blockContext(block), runtime.pace)
+      )
       await sendReplyAudio(sender, runtime, reply, block.block_id)
       return { kind: 'EXPLANATION', text: reply.text, voice_script: reply.text }
     }
