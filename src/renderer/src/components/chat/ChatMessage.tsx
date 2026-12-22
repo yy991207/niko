@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import { GraduationCap, MessageCircleQuestion } from 'lucide-react'
+import { GraduationCap, Loader2, MessageCircleQuestion, Volume2 } from 'lucide-react'
 import Markdown from '../Markdown'
 import ActionButton from '../common/ActionButton'
 import { cn } from '@renderer/lib/utils'
@@ -13,6 +13,9 @@ interface ChatMessageProps {
   canSimplify?: boolean
   simplifyBusy?: boolean
   onSimplify?: (replyText: string) => void
+  // AI 回复点读语音状态：loading=正在合成，playing=正在播放，空=未播放
+  speakPhase?: 'loading' | 'playing' | null
+  onSpeak?: () => void
 }
 
 // 单条对话消息：用户靠右浅色气泡，AI 老师带头像与白色纸片气泡
@@ -23,6 +26,8 @@ export default function ChatMessage({
   canSimplify = false,
   simplifyBusy = false,
   onSimplify,
+  speakPhase = null,
+  onSpeak,
 }: ChatMessageProps): ReactElement {
   if (role === 'user') {
     return (
@@ -42,8 +47,11 @@ export default function ChatMessage({
     )
   }
 
-  const showSimplify =
-    canSimplify && Boolean(onSimplify) && text.trim() !== '' && text !== '我来看看…'
+  const isPendingReply = text.trim() === '' || text === '我来看看…'
+  const showSimplify = canSimplify && Boolean(onSimplify) && !isPendingReply
+  const canSpeak = Boolean(onSpeak) && !isPendingReply
+  const speakTitle =
+    speakPhase === 'loading' ? '正在生成语音…' : speakPhase === 'playing' ? '停止播放' : '播放语音'
 
   return (
     <div className="flex items-start gap-2.5">
@@ -54,7 +62,7 @@ export default function ChatMessage({
         <div className="rounded-2xl rounded-tl-md border border-border/80 bg-card px-3.5 py-2.5 text-foreground shadow-[0_1px_2px_hsl(var(--foreground)/0.04)]">
           <Markdown text={text} className="[&_p:first-child]:mt-0 [&_p:last-child]:mb-0" />
         </div>
-        <div className={cn('flex flex-wrap items-center gap-2', showSimplify && 'min-h-7')}>
+        <div className={cn('flex flex-wrap items-center gap-1.5', showSimplify && 'min-h-7')}>
           {showSimplify && (
             <span className="pointer-events-none opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
               <ActionButton
@@ -68,6 +76,26 @@ export default function ChatMessage({
                 没听懂，换个更通俗的方式讲讲
               </ActionButton>
             </span>
+          )}
+          {canSpeak && (
+            <button
+              type="button"
+              onClick={onSpeak}
+              title={speakTitle}
+              aria-label={speakTitle}
+              className={cn(
+                'inline-flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 personal:rounded-md',
+                speakPhase === 'playing' && 'bg-primary/10 text-primary'
+              )}
+            >
+              {speakPhase === 'loading' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : speakPhase === 'playing' ? (
+                <Volume2 className="h-3.5 w-3.5 animate-pulse" />
+              ) : (
+                <Volume2 className="h-3.5 w-3.5" />
+              )}
+            </button>
           )}
           {createdAt && (
             <span className="px-1 text-[11px] leading-4 tabular-nums text-muted-foreground">

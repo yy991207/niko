@@ -121,6 +121,8 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const sendConversation = useLessonStore((s) => s.sendConversation)
   const chatOnly = useLessonStore((s) => s.chatOnly)
   const chatThinking = useLessonStore((s) => s.chatThinking)
+  const chatSpeech = useLessonStore((s) => s.chatSpeech)
+  const speakChatMessage = useLessonStore((s) => s.speakChatMessage)
   const toggleAudioPause = useLessonStore((s) => s.toggleAudioPause)
   const playbackRate = useLessonStore((s) => s.playbackRate)
   const cyclePlaybackRate = useLessonStore((s) => s.cyclePlaybackRate)
@@ -856,6 +858,12 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                       canSimplify={canSimplifyReply}
                       simplifyBusy={simplifyBusy}
                       onSimplify={handleSimplifyReply}
+                      speakPhase={chatSpeech?.messageId === message.id ? chatSpeech.phase : null}
+                      onSpeak={
+                        message.role === 'assistant'
+                          ? () => void speakChatMessage(message.id, message.text)
+                          : undefined
+                      }
                     />
                   ))}
 

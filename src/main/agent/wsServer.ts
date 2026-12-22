@@ -191,7 +191,7 @@ async function handleCheckpoint(sessionId: string, blockId: string): Promise<voi
     broadcastSessionUpdated(sessionId)
     return
   }
-  // RETRY：复用 CHECKPOINT_RETRY 交互（换说法重讲并生成语音、写入聊天）
+  // RETRY：复用 CHECKPOINT_RETRY 交互（换说法重讲并写入聊天；语音由学生点消息下方喇叭按需播放）
   appendChatMessage(sessionId, 'user', '这部分没听懂，换个说法再讲讲')
   const controller = new AbortController()
   const untrack = trackController(sessionId, controller)

@@ -173,6 +173,7 @@ export default function App(): ReactElement {
       offHumanCancel()
       offHumanResult()
       offSessionUpdated()
+      useLessonStore.getState().stopChatSpeech()
       audioQueue.stopAll()
     }
   }, [])

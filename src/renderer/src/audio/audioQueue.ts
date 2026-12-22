@@ -13,8 +13,15 @@ class AudioQueue {
   private current: HTMLAudioElement | null = null
   private currentPayload: AudioReadyPayload | null = null
   private currentUrl: string | null = null
+  // 对话区 AI 回复点读：当前播放中的消息及其播完回调、已排队待播的消息
+  private currentChat: { messageId: string; onEnd?: () => void } | null = null
+  private pendingChat: {
+    messageId: string
+    payload: AudioReadyPayload
+    onStart?: () => void
+    onEnd?: () => void
+  } | null = null
   private paused = false
-  private expectUserAudio = false
   // 课程是否被答疑打断，冻结后需用户点“继续上课”才恢复
   private courseFrozen = false
 
@@ -31,17 +38,6 @@ class AudioQueue {
 
   private emitCourseReady(): void {
     this.onCourseReady?.(this.courseFrozen && this.courseQueue.length > 0)
-  }
-
-  // 用户主动触发（重听/提问/提示等）时，即使关闭自动朗读也要播放这次语音
-  markUserAudio(): void {
-    this.expectUserAudio = true
-  }
-
-  takeUserAudio(): boolean {
-    const value = this.expectUserAudio
-    this.expectUserAudio = false
-    return value
   }
 
   enqueue(payload: AudioReadyPayload): void {
@@ -75,19 +71,25 @@ class AudioQueue {
     if (this.current) return
     const next = this.tempQueue.shift() ?? (!this.courseFrozen ? this.courseQueue.shift() : undefined)
     if (!next) {
+      this.pendingChat = null
       this.paused = false
       this.onActive?.(null, null)
       this.emitState()
       this.emitCourseReady()
       return
     }
+    const chat =
+      this.pendingChat && this.pendingChat.payload === next ? this.pendingChat : null
+    if (chat) this.pendingChat = null
     const url = URL.createObjectURL(base64ToBlob(next.data_base64, next.mime_type))
     const audio = new Audio(url)
     audio.playbackRate = this.getPlaybackRate()
     this.current = audio
     this.currentPayload = next
     this.currentUrl = url
+    this.currentChat = chat ? { messageId: chat.messageId, onEnd: chat.onEnd } : null
     this.paused = false
+    if (chat) chat.onStart?.()
     audio.onended = () => {
       if (this.current !== audio) return
       const finished = this.currentPayload
@@ -127,12 +129,64 @@ class AudioQueue {
   }
 
   private cleanup(): void {
+    if (this.currentChat) {
+      const chat = this.currentChat
+      this.currentChat = null
+      chat.onEnd?.()
+    }
     if (this.currentUrl) {
       URL.revokeObjectURL(this.currentUrl)
     }
     this.current = null
     this.currentPayload = null
     this.currentUrl = null
+  }
+
+  // 对话区 AI 回复点读：独占播放单条语音，抢占正在播放/暂停的课程或临时语音，并清掉未播的临时队列
+  playChatReply(
+    messageId: string,
+    payload: AudioReadyPayload,
+    callbacks?: { onStart?: () => void; onEnd?: () => void }
+  ): void {
+    if (this.gapTimer) {
+      clearTimeout(this.gapTimer)
+      this.gapTimer = null
+    }
+    this.tempQueue = []
+    this.pendingChat = null
+    if (this.current) {
+      if (this.currentPayload?.source === 'course') {
+        this.courseFrozen = true
+        this.emitCourseReady()
+      }
+      this.current.pause()
+      this.cleanup()
+    }
+    this.paused = false
+    this.pendingChat = {
+      messageId,
+      payload,
+      onStart: callbacks?.onStart,
+      onEnd: callbacks?.onEnd,
+    }
+    this.tempQueue.push(payload)
+    this.playNext()
+  }
+
+  // 停止正在播放/待播的对话点读语音，不影响课程队列（被冻结的课程可点「继续上课」恢复）
+  stopChatReply(): void {
+    if (this.pendingChat) {
+      const pendingPayload = this.pendingChat.payload
+      this.tempQueue = this.tempQueue.filter((item) => item !== pendingPayload)
+      this.pendingChat = null
+    }
+    if (this.current && this.currentChat) {
+      this.current.pause()
+      this.cleanup()
+      this.paused = false
+      this.emitState()
+      this.playNext()
+    }
   }
 
   // 暂停当前语音（保留队列，可继续播放）
@@ -187,6 +241,7 @@ class AudioQueue {
     }
     // 清掉未播的临时语音，避免旧答疑残留
     this.tempQueue = []
+    this.pendingChat = null
     this.emitCourseReady()
   }
 
@@ -232,6 +287,7 @@ class AudioQueue {
     }
     this.courseQueue = []
     this.tempQueue = []
+    this.pendingChat = null
     if (this.current) {
       this.current.pause()
       this.cleanup()

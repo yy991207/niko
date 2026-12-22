@@ -4,10 +4,7 @@ import { z } from 'zod'
 import { getDb } from '../database'
 import { artifacts, chatMessages, learningSessions, mistakeRecords } from '../database/schema'
 import {
-  type AudioReadyPayload,
   type InteractionResult,
-  type InteractionStagePayload,
-  type LessonErrorPayload,
   type UserEvent,
 } from '@shared/schemas/ipc'
 import { AgentServerEvent } from '@shared/schemas/agent.schema'
@@ -41,7 +38,6 @@ import { appendChatMessage, listSessionArtifacts, upsertMistake } from './librar
 import { applyQuizStateToRuntime, loadQuizState, persistRuntimeQuiz } from './sessionProgress'
 import { startLesson } from './lesson'
 import { logger } from '../logger'
-import { textToSpeech } from '@shared/utils/text'
 
 const ReplySchema = z.object({
   text: z.string(),
@@ -53,91 +49,7 @@ const MAX_VARIANT_ROUNDS = 3
 
 type Reply = z.infer<typeof ReplySchema>
 
-// 发送答疑阶段进度事件，前端据此显示两段 loading
-function sendStage(sender: AgentSender, sessionId: string, stage: InteractionStagePayload['stage']): void {
-  if (sender.isDestroyed()) return
-  sender.send(AgentServerEvent.interactionStage, { session_id: sessionId, stage }, sessionId)
-}
-
-// 合成并推送语音（默认临时通道）；失败时推送 TTS_FAILED 错误载荷
-async function synthesizeAndSendAudio(
-  sender: AgentSender,
-  runtime: SessionRuntime,
-  text: string,
-  options: {
-    blockId: string | null
-    section?: string | null
-    retryText?: string
-    logLabel: string
-  }
-): Promise<void> {
-  const { blockId, section = null, retryText = text, logLabel } = options
-  try {
-    const settings = await getSettingsDTO()
-    const audio: AudioReadyPayload = await synthesizeSpeech(
-      text,
-      settings.ttsVoice,
-      settings.speechRate,
-      blockId,
-      section,
-      'temp'
-    )
-    if (!sender.isDestroyed()) {
-      sender.send(AgentServerEvent.lessonAudioReady, audio, runtime.sessionId)
-    }
-  } catch (err) {
-    logger.error('Speech', logLabel, err)
-    if (!sender.isDestroyed()) {
-      const payload: LessonErrorPayload = {
-        code: 'TTS_FAILED',
-        message: '语音暂时没合成出来，不影响看文字，点「重试语音」再试一次',
-        session_id: runtime.sessionId,
-        block_id: blockId,
-        retry_text: retryText,
-      }
-      sender.send(AgentServerEvent.lessonError, payload, runtime.sessionId)
-    }
-  }
-}
-
-// 答疑语音直接朗读页面显示的回答文字，仅做 markdown/LaTeX 口语化转换，保证所见即所听
-async function sendReplyAudio(
-  sender: AgentSender,
-  runtime: SessionRuntime,
-  reply: Reply,
-  blockId: string | null
-): Promise<void> {
-  const spokenText = textToSpeech(reply.text)
-  // 文本已生成完成，进入语音阶段
-  sendStage(sender, runtime.sessionId, 'text_done')
-  if (!spokenText) {
-    sendStage(sender, runtime.sessionId, 'voice_done')
-    return
-  }
-  await synthesizeAndSendAudio(sender, runtime, spokenText, {
-    blockId,
-    logLabel: '答疑语音合成失败',
-  })
-  sendStage(sender, runtime.sessionId, 'voice_done')
-}
-
-// 实时讲解语音：把展示文字转口语后用临时通道合成并推送（题目讲评、重讲等）
-async function sendLiveAudio(
-  sender: AgentSender,
-  runtime: SessionRuntime,
-  text: string,
-  blockId: string | null,
-  section: string | null = null
-): Promise<void> {
-  const spoken = textToSpeech(text)
-  if (!spoken.trim()) return
-  await synthesizeAndSendAudio(sender, runtime, spoken, {
-    blockId,
-    section,
-    logLabel: '实时讲解语音合成失败',
-  })
-}
-
+// 答疑/提示等对话区 AI 回复不再自动合成与播放语音，由学生在消息下方的喇叭按钮按需点读
 export async function loadChatConfig(): Promise<ChatConfig> {
   const settings = await getSettingsDTO()
   const apiKey = await getPlainApiKey()
@@ -145,23 +57,6 @@ export async function loadChatConfig(): Promise<ChatConfig> {
     throw new LessonError('NOT_CONFIGURED', '请先在设置中配置大模型接口地址、API Key 与模型名称')
   }
   return { baseUrl: settings.baseUrl, apiKey, model: settings.modelName }
-}
-
-function sendAudio(
-  sender: AgentSender,
-  runtime: SessionRuntime,
-  voiceScript: string,
-  blockId: string | null,
-  section: string | null = null,
-  retryText?: string
-): void {
-  if (!voiceScript.trim()) return
-  void synthesizeAndSendAudio(sender, runtime, voiceScript, {
-    blockId,
-    section,
-    retryText: retryText ?? voiceScript,
-    logLabel: '交互语音合成失败',
-  })
 }
 
 // 重听整张卡片：优先读取产物预生成的音频，播放时逐段高亮
@@ -553,7 +448,6 @@ async function handleInteractionCore(
       const reply = await ask(
         buildQuizExplainMessages(chapterText, quizJson, selectedKey, runtime.pace)
       )
-      await sendReplyAudio(sender, runtime, reply, block.block_id)
       return { kind: 'EXPLANATION', text: reply.text, voice_script: reply.text }
     }
 
@@ -562,7 +456,6 @@ async function handleInteractionCore(
         throw new LessonError('UNKNOWN', '当前卡片不是练习题')
       }
       const hint = (block as InteractiveQuizBlock).content.hint
-      sendAudio(sender, runtime, hint, null)
       return { kind: 'HINT', text: hint, voice_script: hint }
     }
 
@@ -589,7 +482,6 @@ async function handleInteractionCore(
             runtime.pace
           )
         )
-        await sendLiveAudio(sender, runtime, reply.text, block.block_id)
         return { kind: 'REPLAY', text: reply.text, voice_script: reply.text }
       }
       await sendBlockAudio(sender, runtime, block)
@@ -609,7 +501,6 @@ async function handleInteractionCore(
       const reply = await ask(
         buildExplainMessages(chapterText, blockContext(block), selectedText)
       )
-      await sendReplyAudio(sender, runtime, reply, blockId)
       return { kind: 'EXPLANATION', text: reply.text, voice_script: reply.text }
     }
 
@@ -620,7 +511,6 @@ async function handleInteractionCore(
       const reply = await ask(
         buildQuestionAnswerMessages(chapterText, blockContext(block), question)
       )
-      await sendReplyAudio(sender, runtime, reply, blockId)
       return { kind: 'EXPLANATION', text: reply.text, voice_script: reply.text }
     }
 
@@ -630,7 +520,6 @@ async function handleInteractionCore(
       const reply = await ask(
         buildCheckpointRetryMessages(chapterText, blockContext(block), runtime.pace)
       )
-      await sendReplyAudio(sender, runtime, reply, block.block_id)
       return { kind: 'EXPLANATION', text: reply.text, voice_script: reply.text }
     }
 
@@ -647,7 +536,6 @@ async function handleInteractionCore(
           artifactContext(runtime)
         )
       )
-      await sendReplyAudio(sender, runtime, reply, block?.block_id ?? blockId)
       return { kind: 'EXPLANATION', text: reply.text, voice_script: reply.text }
     }
 
@@ -658,7 +546,6 @@ async function handleInteractionCore(
         direction === 'SLOWER'
           ? '好的，我放慢一点，后面会讲得更细一些。'
           : '好的，基础概念我尽量精简，直接讲重点和易错点。'
-      sendAudio(sender, runtime, text, null)
       return { kind: 'PACE_ACK', text, voice_script: text }
     }
 
@@ -669,7 +556,6 @@ async function handleInteractionCore(
       const reply = await ask(
         buildFeynmanMessages(chapterText, blockContext(block), message)
       )
-      await sendReplyAudio(sender, runtime, reply, block?.block_id ?? blockId)
       return { kind: 'EXPLANATION', text: reply.text, voice_script: reply.text }
     }
 
@@ -733,7 +619,6 @@ async function handleInteractionCore(
         }
         const text = `${parsed.reply}\n\n练习题已加入本课练习，去答题页做做看。`
         const reply: Reply = { text: parsed.reply, voice_script: '' }
-        await sendReplyAudio(sender, runtime, reply, blockId)
         return {
           kind: 'EXPLANATION',
           text,
@@ -743,7 +628,6 @@ async function handleInteractionCore(
       }
       const reply: Reply = { text: parsed.reply, voice_script: '' }
       const text = `${reply.text}\n\n需要继续当前课程吗？`
-      await sendReplyAudio(sender, runtime, reply, blockId)
       return { kind: 'EXPLANATION', text, voice_script: reply.text }
     }
 

@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { textToSpeech } from '@shared/utils/text'
 import type {
   ArtifactDetailDTO,
   ArtifactDTO,
@@ -96,6 +97,10 @@ interface LessonState {
   chatOnly: boolean
   // 普通对话意图识别/回复中
   chatThinking: boolean
+  // 对话区 AI 回复点读状态：loading=正在合成语音，playing=正在播放
+  chatSpeech: { messageId: string; phase: 'loading' | 'playing' } | null
+  speakChatMessage: (messageId: string, text: string) => Promise<void>
+  stopChatSpeech: () => void
   toggleAudioPause: () => void
   cyclePlaybackRate: () => void
   resumeCourse: () => void
@@ -236,6 +241,14 @@ function artifactMessage(artifactId: string, title: string): ChatMessage {
 }
 
 export const useLessonStore = create<LessonState>((set, get) => {
+  // 对话区点读语音的请求序号：重复点击/切换消息时让过期的合成结果失效
+  let chatSpeechToken = 0
+  const stopChatSpeech = (): void => {
+    chatSpeechToken++
+    audioQueue.stopChatReply()
+    if (get().chatSpeech) set({ chatSpeech: null })
+  }
+
   // 统一的交互结果写入：替换占位、追加聊天、记录变式题与掌握状态
   const applyInteractionResult = (result: InteractionResult): void => {
     set((state) => {
@@ -282,6 +295,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
     // 同一对话中生成了新产物：切换右侧预览/学习上下文到新产物并进入生成态
     if (result.new_artifact) {
       const next = result.new_artifact
+      stopChatSpeech()
       stopAutoPlayTimer()
       audioQueue.stopAll()
       set({
@@ -327,8 +341,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
     stopAutoPlayTimer()
     set({ autoPlayCountdown: null, awaitingAutoPlay: false })
     if (get().interactionStage) agentSocket.interrupt(sessionId)
+    stopChatSpeech()
     audioQueue.interruptForQuestion()
-    audioQueue.markUserAudio()
 
     // 所有按钮操作都在聊天区留下对应的用户发言，再显示老师回复
     const state = get()
@@ -454,6 +468,57 @@ export const useLessonStore = create<LessonState>((set, get) => {
     variantBusy: false,
     chatOnly: false,
     chatThinking: false,
+    chatSpeech: null,
+
+    // 点击对话区 AI 回复下方的喇叭按钮：按需合成并播放这条回复的语音，再点一次停止
+    speakChatMessage: async (messageId, text) => {
+      if (get().chatSpeech?.messageId === messageId) {
+        stopChatSpeech()
+        return
+      }
+      stopChatSpeech()
+      const spoken = textToSpeech(text).trim()
+      if (!spoken) return
+      const token = chatSpeechToken
+      set({ chatSpeech: { messageId, phase: 'loading' } })
+      try {
+        const audio = await window.tutorApi.speak(spoken, null)
+        if (token !== chatSpeechToken) return
+        audioQueue.playChatReply(
+          messageId,
+          { ...audio, source: 'temp' },
+          {
+            // 开始播放：旋转 → 喇叭播放态
+            onStart: () => {
+              if (token !== chatSpeechToken) return
+              set({ chatSpeech: { messageId, phase: 'playing' } })
+            },
+            // 播完/被停止：自动还原为普通喇叭
+            onEnd: () => {
+              if (token !== chatSpeechToken) return
+              set((state) =>
+                state.chatSpeech?.messageId === messageId && state.chatSpeech.phase === 'playing'
+                  ? { chatSpeech: null }
+                  : state
+              )
+            },
+          }
+        )
+      } catch {
+        if (token !== chatSpeechToken) return
+        set({
+          chatSpeech: null,
+          error: '语音暂时没合成出来，不影响看文字，点「重试语音」再试一次',
+          errorCode: 'TTS_FAILED',
+          errorBlockId: null,
+          errorRetryText: spoken,
+        })
+      }
+    },
+
+    stopChatSpeech: () => {
+      stopChatSpeech()
+    },
 
     toggleAudioPause: () => {
       audioQueue.togglePause()
@@ -468,6 +533,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     resumeCourse: () => {
+      stopChatSpeech()
       stopAutoPlayTimer()
       set({ autoPlayCountdown: null })
       audioQueue.resumeCourse()
@@ -475,6 +541,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     startPlaybackNow: () => {
+      stopChatSpeech()
       stopAutoPlayTimer()
       set({ autoPlayCountdown: null })
       audioQueue.resumeCourse()
@@ -565,8 +632,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
       stopAutoPlayTimer()
       set({ autoPlayCountdown: null, awaitingAutoPlay: false })
       if (get().interactionStage) agentSocket.interrupt(sessionId)
+      stopChatSpeech()
       audioQueue.interruptForQuestion()
-      audioQueue.markUserAudio()
       set((state) => ({
         interactionStage: 'text',
         messages: [
@@ -721,6 +788,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
 
     loadSession: async (id) => {
       // 切会话只停止本地播放，不中断后台会话的生成任务（否则切回来生成状态就没了）
+      stopChatSpeech()
       stopAutoPlayTimer()
       audioQueue.stopAll()
       set(playbackReset(false))
@@ -847,6 +915,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
 
     newSession: () => {
       rememberSession(null)
+      stopChatSpeech()
       stopAutoPlayTimer()
       audioQueue.stopAll()
       set({
@@ -958,6 +1027,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     startLesson: async (chapterInput) => {
+      stopChatSpeech()
       stopAutoPlayTimer()
       audioQueue.stopAll()
       // 开课前就置位：首段音频到达时先冻结并起倒计时（主进程整个生成过程才返回）
@@ -1006,7 +1076,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
       const { errorCode, errorBlockId, errorRetryText, chapterInput } = get()
       set(errorReset)
       if (errorCode === 'TTS_FAILED') {
-        audioQueue.markUserAudio()
+        stopChatSpeech()
         if (errorBlockId) {
           await get().replayBlock(errorBlockId)
         } else if (errorRetryText) {
@@ -1064,8 +1134,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
       if (!state.sessionId || state.variantBusy) return
       stopAutoPlayTimer()
       set({ autoPlayCountdown: null, awaitingAutoPlay: false, variantBusy: true })
+      stopChatSpeech()
       audioQueue.interruptForQuestion()
-      audioQueue.markUserAudio()
       try {
         const result = await agentSocket.request<InteractionResult>(
           AgentClientMessage.interaction,
@@ -1233,6 +1303,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
       if (chatThinking || streaming) return
       const prevSessionId = sessionId
       if (prevSessionId && get().interactionStage) agentSocket.interrupt(prevSessionId)
+      stopChatSpeech()
       set((state) => ({
         chatThinking: true,
         error: null,
@@ -1252,6 +1323,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         )
         rememberSession(res.sessionId)
         if (res.intent === 'LESSON') {
+          stopChatSpeech()
           stopAutoPlayTimer()
           audioQueue.stopAll()
           const ackMessages = res.reply
@@ -1308,11 +1380,15 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     onAudioReady: (payload) => {
+      // 服务端推送的临时语音只剩用户主动点「重听」的卡片讲解，不自动朗读也要播放
+      if (payload.source === 'temp') {
+        audioQueue.enqueue(payload)
+        return
+      }
       const autoPlay = useSettingsStore.getState().settings?.autoPlayAudio ?? true
-      const userTriggered = audioQueue.takeUserAudio()
-      if (!autoPlay && !userTriggered) return
+      if (!autoPlay) return
       // 首段课程音频到达：先不放，给 3 秒倒计时让用户看清内容再开播
-      if (autoPlay && !userTriggered && payload.source === 'course' && get().awaitingAutoPlay) {
+      if (payload.source === 'course' && get().awaitingAutoPlay) {
         set({ awaitingAutoPlay: false, autoPlayCountdown: 3 })
         audioQueue.freezeCourse()
         stopAutoPlayTimer()
