@@ -652,5 +652,25 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>未启动应用实测：真实大模型按新技能/两阶段 Prompt 生成的目录与分模块卡片质量、卡片数量是否符合预期、生成总耗时；预览区左侧目录在三套皮肤与不同面板宽度下的显示、点击跳转、滚动高亮；学习页点击小测目录条目直达对应题目；旧产物与新产物混排时的展示。</li>
 </ul>
 
+<h2>第三十一轮：本地教学服务连接自愈补配（避免开发热更新后误报「请先登录」）</h2>
+<h3>改动背景</h3>
+<p>用户反馈：界面右上角已是登录态（root），在新会话发消息却提示「请先登录」。原因是开发模式（<code>npm run dev</code>）下修改代码触发 renderer 热更新时，<code>agentSocket.ts</code> 模块单例被重建（<code>enabled=false</code>），而页面里的 <code>auth</code> 状态未变、<code>useEffect([auth])</code> 不会重新 <code>setUrl</code>，导致后续 <code>request()</code> 在客户端直接抛「请先登录」；同时当时运行中的 Electron 主进程自启动后未重启，主进程侧的新会话提前落库改动也没有生效（重启应用后即生效）。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><strong>自愈补配</strong>：<code>src/renderer/src/agent/agentSocket.ts</code> 新增 <code>ensureConfigured()</code>（带并发去重 <code>configuring</code>）：<code>ensureConnected()</code> 发现 <code>enabled=false</code> 时，通过 <code>window.tutorApi.getAuthState()</code> 取主进程当前登录态，已登录则用 <code>agentWsUrl + ?token=</code> 调 <code>setUrl</code> 补配后再连接；主进程判定未登录才抛「请先登录」。</li>
+<li><strong>文档</strong>：开发手册《关键机制速查》（刷新恢复条目补充说明）、本工作记录。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>src/renderer/src/agent/agentSocket.ts、doc/开发手册/关键机制速查.html。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code> 通过。</li>
+<li>重启开发模式应用后经 CDP 实测：新建会话发送「hi」，约 2 秒内左侧学习记录已从 4 条变为 5 条并出现新的「hi（学习中 22:57）」且当前会话 id 指向它，此时对话区仍处于「正在思考」；回复完成后仍为 5 条、无重复会话，用户气泡与 AI 回复正常显示。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未实测开课分支（发章节名判定 LESSON 时在同一会话生成课程、不产生重复会话）。</li>
+</ul>
+
 </body>
 </html>
