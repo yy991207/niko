@@ -494,6 +494,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `artifacts:get` | id | `ArtifactDetailDTO \| null` |
 | `artifacts:rename` | `RenameArtifactInputSchema` | `{ success: true }` |
 | `artifacts:delete` | id | `{ success: true }` |
+| `artifacts:attach-to-session` | `AttachArtifactInputSchema { artifactId, sessionId: string \| null }` | `{ success: true, sessionId }`（把已有产物关联到会话并写入产物消息；`sessionId` 为 `null` 时（新会话）先按产物标题创建会话再关联，返回实际会话 id） |
 | `mistakes:list` | — | `MistakeRecordDTO[]` |
 | `mistakes:get-quiz` | id | `InteractiveQuizBlock \| null` |
 | `mistakes:answer` | `AnswerMistakeInputSchema` | `AnswerMistakeResult` |
@@ -796,6 +797,13 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * **前端展示与发送**：`ChatMessage` 在 `role === 'assistant'` 且 `canSimplify`（由 `StudyPage` 用 `Boolean(sessionId && artifactId)` 计算）时，在气泡下方渲染操作按钮；按用户要求默认隐藏，仅在鼠标悬停该条消息的 `.group` 时显示（`opacity-0 group-hover:opacity-100 group-focus-within:opacity-100`，仅悬停的那条可见，保留时间戳行高避免跳动）；点击后 `useLessonStore.simplifyReply(replyText)` 调 `sendEvent`，自动在聊天区插入用户发言与老师占位并接收重讲回复；进行中禁用按钮防连点；未绑定产物 id 的普通聊天会话不显示。
 * **产物去学习**：新增 invoke 通道 `sessions:create-from-artifact`（shared `IpcInvoke`、preload、main ipc 同步）；`library.createSessionFromArtifact(artifactId)` 创建新 `learning_sessions` 行，设置 `artifactId = artifact.id`、`chapter = artifact.title`、并复制 `artifact.blocksJson`，返回 `{ sessionId }`；`ArtifactsPage` 在产物详情 `PanelHeader` 标题右侧新增「去学习」图标按钮（`GraduationCap`，`aria-label`/`title` 为「去学习」），点击后调用该接口、`useLessonStore.loadSession(sessionId)` 并切到学习页，失败时在标题下提示错误。
 * **语音与数据一致性**：新会话 `runtime.artifactId` 指向原产物，`replayBlock` / `sendBlockAudio` 继续读取产物 `narration_json` 与预生成音频缓存（无缓存时按现有逻辑即时合成并写回），`ChatComposer` 提问与重听走现有 `audioQueue` 临时/课程队列；`restoreRuntime`（`teaching.ts`）优先读取绑定产物的 `blocks_json`，保证多个会话共用同一产物时卡片与变式/补充题一致；`getSession` 仍以产物卡片和念白为数据源。
+
+### 11.19 新会话从产物中添加文档与 Agent 查看 `[已实现]`
+* **IPC 契约**：`shared/schemas/ipc.ts` 中 `TutorBridgeApi.attachArtifactToSession(artifactId, sessionId: string | null)` 返回 `{ success, sessionId }`；`AttachArtifactInputSchema.sessionId` 允许 `null`（新会话尚无会话记录）；`ipc/index.ts` 的 `artifacts:attach-to-session` 返回 `{ success: true, sessionId }`。
+* **主进程**：`library.attachArtifactToSession(sessionId, artifactId)` 先校验产物归属当前账户；`sessionId` 为空时调用 `createChatSession(artifact.title || '新会话')` 创建会话（`artifact_id=''`、`blocks_json='[]'`、`chapter` 取产物标题前 60 字），再沿用原有关联逻辑：`linkArtifactToSession`（`session_artifacts` 幂等写入）、会话无默认产物时把 `artifact_id` 与 `blocks_json` 设为该产物，否则只更新 `updated_at`；首次关联写入一条 `kind='artifact'` 消息（内容为产物标题）；返回 `{ sessionId }`。
+* **前端 store**：`useLessonStore.attachArtifactToSession(artifactId)` 把当前 `sessionId`（可为 `null`）传给 IPC，用返回的 `sessionId` 拉取会话详情与消息；新会话或纯聊天会话首次加入产物时一次性写入 `sessionId`、`chapterInput`、`sessionArtifacts`、`messages`、`artifactId`、`blocks`、`narration`、`activeBlockId`（首张卡片）、`openArtifactId`（打开右侧预览）、`chatOnly: false`、`mastered`，并 `rememberSession(sessionId)` 以便刷新后恢复；已有产物会话的追加逻辑不变。
+* **界面入口**：`StudyPage` 标题栏「+」按钮不再要求已有 `sessionId`（新会话悬停提示「从产物中添加文档」）；空会话页新增「从产物中添加文档」按钮；弹窗标题改为「从产物中添加文档」，新会话时说明会新建一条会话。`ArtifactsPage` 产物详情标题旁「+」按钮在未打开会话（新会话状态）时同样可用（提示「在新会话中添加文档」），点击后添加并切到学习页。
+* **Agent 查看（沿用已有逻辑）**：新会话添加产物后 `chatOnly=false` 且 `artifactId` 非空，学习页输入走 `USER_INPUT` 交互；`restoreRuntime` 按会话 `artifact_id` 读取产物卡片构建运行时，`artifactContext(runtime)` 通过 `listSessionArtifacts(runtime.sessionId)` 汇总会话关联的全部产物卡片内容，注入 `buildUserInputMessages`（答疑）与 `buildSimplerReplyMessages`（换通俗讲法），未新增任何 Agent 侧分支。
 
 ---
 

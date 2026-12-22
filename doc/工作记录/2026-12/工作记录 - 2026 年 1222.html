@@ -513,5 +513,33 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>日志脱敏与 5MB 滚动仅代码检查，未构造超限日志实测。</li>
 </ul>
 
+<h2>第二十六轮：新会话支持从产物中添加文档，Agent 可查看（沿用已有逻辑）</h2>
+<h3>改动背景</h3>
+<p>用户要求：在新的学习会话（尚无会话记录的空白会话）中也要支持从已有产物中添加文档，添加后 Agent 能查看该文档内容（沿用已有产物答疑逻辑）。此前「添加已有产物」入口只在该会话已有 sessionId 时显示，新会话页没有入口，产物页的「加入当前对话」按钮也因没有当前会话而被禁用。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><strong>IPC 契约</strong>：<code>shared/schemas/ipc.ts</code> 中 <code>TutorBridgeApi.attachArtifactToSession(artifactId, sessionId: string | null)</code> 返回 <code>{ success, sessionId }</code>；<code>AttachArtifactInputSchema.sessionId</code> 允许 <code>null</code>；<code>ipc/index.ts</code> 的 <code>artifacts:attach-to-session</code> 返回 <code>{ success: true, sessionId }</code>。</li>
+<li><strong>主进程</strong>：<code>library.attachArtifactToSession(sessionId, artifactId)</code> 先校验产物归属当前账户；<code>sessionId</code> 为空（新会话）时用 <code>createChatSession(artifact.title || '新会话')</code> 创建会话（标题取产物名，<code>artifact_id=''</code>、<code>blocks_json='[]'</code>），再复用原有关联逻辑（<code>linkArtifactToSession</code>、会话无默认产物时设 <code>artifact_id</code> 与 <code>blocks_json</code>、首次关联写一条 <code>kind='artifact'</code> 消息），返回 <code>{ sessionId }</code>。</li>
+<li><strong>前端 store</strong>：<code>useLessonStore.attachArtifactToSession</code> 把当前 <code>sessionId</code>（可为 <code>null</code>）传给 IPC，用返回的 <code>sessionId</code> 拉取会话详情与消息；新会话或纯聊天会话首次加入产物时同时写入 <code>sessionId</code>、<code>chapterInput</code>、<code>sessionArtifacts</code>、<code>messages</code>、<code>artifactId</code>、<code>blocks</code>、<code>narration</code>、<code>activeBlockId</code>、<code>openArtifactId</code>、<code>chatOnly=false</code>、<code>mastered</code> 并 <code>rememberSession</code>，刷新后可恢复；已有产物会话的追加逻辑不变。</li>
+<li><strong>学习页</strong>：<code>StudyPage</code> 标题栏「+」按钮去掉 <code>sessionId &amp;&amp;</code> 限制（新会话悬停提示「从产物中添加文档」）；空会话页在示例胶囊下方新增「从产物中添加文档」按钮；添加弹窗标题改为「从产物中添加文档」，新会话时说明会新建一条会话。</li>
+<li><strong>产物页</strong>：<code>ArtifactsPage</code> 详情标题旁「+」按钮在无当前会话时不再禁用（提示「在新会话中添加文档」），点击后添加产物、切到学习页并自动打开右侧预览。</li>
+<li><strong>Agent 查看</strong>：未新增 Agent 分支。新会话加入产物后 <code>chatOnly=false</code> 且 <code>artifactId</code> 非空，输入改为走 <code>USER_INPUT</code> 交互；<code>restoreRuntime</code> 按会话 <code>artifact_id</code> 读产物卡片构建运行时，<code>artifactContext(runtime)</code> 用 <code>listSessionArtifacts</code> 汇总全部关联产物卡片注入 <code>buildUserInputMessages</code> 与 <code>buildSimplerReplyMessages</code>。</li>
+<li><strong>文档</strong>：PRD（3.2、5.6、7 验收）与 TDD（6.1 通道、新增 11.19）、开发手册《关键机制速查》同步。</li>
+</ul>
+<h3>异常处理</h3>
+<p>产物不存在或无权访问抛「产物不存在或已被删除」；传入的已有会话不存在或不属于当前账户抛「当前对话不存在，请先打开或新建一个对话」，且不会创建新会话；重复添加同一产物不重复写产物消息；IPC 返回空 <code>sessionId</code> 时 store 抛「添加产物失败，请重试」。</p>
+<h3>涉及模块</h3>
+<p>shared/schemas/ipc.ts、src/main/ipc/index.ts、src/main/services/library.ts、src/renderer/src/stores/useLessonStore.ts、src/renderer/src/pages/StudyPage.tsx、src/renderer/src/pages/ArtifactsPage.tsx、PRD.md、TDD.md、doc/开发手册/关键机制速查.html。</p>
+<h3>影响范围</h3>
+<p>新会话（未落库）首次添加产物即创建一条会话；已有会话添加产物逻辑不变；产物答疑上下文沿用已有逻辑。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code>（tsc --noEmit）通过；<code>npm run build</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未启动应用实测：新会话页「从产物中添加文档」/标题栏「+」/产物页「+」添加后新建会话、右侧预览、发送提问后老师依据文档作答、刷新后恢复会话；以及已有会话追加产物后 Agent 能否看到新加入的产物内容。</li>
+</ul>
+
 </body>
 </html>
