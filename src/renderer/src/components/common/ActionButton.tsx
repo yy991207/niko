@@ -18,6 +18,7 @@ interface Props {
   type?: 'button' | 'submit'
   disabled?: boolean
   title?: string
+  tabIndex?: number
   'aria-label'?: string
   onClick?: () => void | Promise<void>
 }
@@ -33,6 +34,7 @@ export default function ActionButton({
   type = 'button',
   disabled,
   title,
+  tabIndex,
   'aria-label': ariaLabel,
   onClick,
 }: Props): ReactElement {
@@ -58,6 +60,7 @@ export default function ActionButton({
         type={type}
         disabled={disabled}
         title={title}
+        tabIndex={tabIndex}
         aria-label={ariaLabel}
         onClick={onClick}
         className={cn(
@@ -82,6 +85,7 @@ export default function ActionButton({
       type={type}
       disabled={disabled}
       title={title}
+      tabIndex={tabIndex}
       aria-label={ariaLabel}
       onClick={onClick}
     >

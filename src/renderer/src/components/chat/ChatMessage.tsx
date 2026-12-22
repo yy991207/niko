@@ -1,7 +1,6 @@
 import type { ReactElement } from 'react'
-import { GraduationCap, Loader2, MessageCircleQuestion, Volume2 } from 'lucide-react'
+import { GraduationCap, Loader2, Volume2 } from 'lucide-react'
 import Markdown from '../Markdown'
-import ActionButton from '../common/ActionButton'
 import ChatTrace from './ChatTrace'
 import { cn } from '@renderer/lib/utils'
 import { formatClock } from '@renderer/utils/time'
@@ -40,7 +39,7 @@ export default function ChatMessage({
 }: ChatMessageProps): ReactElement {
   if (role === 'user') {
     return (
-      <div className="flex flex-col items-end gap-1">
+      <div className="group flex flex-col items-end gap-1">
         <div className="max-w-[85%] rounded-2xl rounded-tr-md border border-primary/15 bg-primary/[0.085] px-3.5 py-2.5 text-foreground">
           <Markdown
             text={text}
@@ -48,7 +47,7 @@ export default function ChatMessage({
           />
         </div>
         {createdAt && (
-          <span className="px-1 text-[11px] leading-4 tabular-nums text-muted-foreground">
+          <span className="px-1 text-[11px] leading-4 tabular-nums text-muted-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100">
             {formatClock(createdAt)}
           </span>
         )}
@@ -74,19 +73,15 @@ export default function ChatMessage({
         <div className="rounded-2xl rounded-tl-md border border-border/80 bg-card px-3.5 py-2.5 text-foreground shadow-[0_1px_2px_hsl(var(--foreground)/0.04)]">
           <Markdown text={text} className="[&_p:first-child]:mt-0 [&_p:last-child]:mb-0" />
         </div>
-        <div className={cn('flex flex-wrap items-center gap-1.5', showSimplify && 'min-h-7')}>
-          {showSimplify && (
-            <span className="pointer-events-none opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
-              <ActionButton
-                variant="ghost"
-                size="sm"
-                icon={<MessageCircleQuestion />}
-                disabled={simplifyBusy}
-                onClick={() => onSimplify?.(text)}
-                className="!h-7 max-w-full py-0 text-xs font-normal text-muted-foreground hover:text-primary"
-              >
-                没听懂，换个更通俗的方式讲讲
-              </ActionButton>
+        <div
+          className={cn(
+            'pointer-events-none flex flex-wrap items-center gap-1.5 opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100',
+            showSimplify && 'min-h-7'
+          )}
+        >
+          {createdAt && (
+            <span className="px-1 text-xs leading-4 tabular-nums text-muted-foreground">
+              {formatClock(createdAt)}
             </span>
           )}
           {canSpeak && (
@@ -95,24 +90,26 @@ export default function ChatMessage({
               onClick={onSpeak}
               title={speakTitle}
               aria-label={speakTitle}
-              className={cn(
-                'inline-flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 personal:rounded-md',
-                speakPhase === 'playing' && 'bg-primary/10 text-primary'
-              )}
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
             >
               {speakPhase === 'loading' ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : speakPhase === 'playing' ? (
-                <Volume2 className="h-3.5 w-3.5 animate-pulse" />
               ) : (
-                <Volume2 className="h-3.5 w-3.5" />
+                <Volume2 className={cn('h-3.5 w-3.5', speakPhase === 'playing' && 'animate-pulse')} />
               )}
             </button>
           )}
-          {createdAt && (
-            <span className="px-1 text-[11px] leading-4 tabular-nums text-muted-foreground">
-              {formatClock(createdAt)}
-            </span>
+          {showSimplify && (
+            <button
+              type="button"
+              disabled={simplifyBusy}
+              onClick={() => onSimplify?.(text)}
+              title="没听懂，换个更通俗的方式讲讲"
+              aria-label="没听懂，换个更通俗的方式讲讲"
+              className="inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-45"
+            >
+              ？
+            </button>
           )}
         </div>
       </div>

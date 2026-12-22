@@ -37,6 +37,7 @@ const api: TutorBridgeApi = {
   saveSessionQuizUi: (input) => ipcRenderer.invoke(IpcInvoke.sessionSaveQuizUi, input),
   listArtifacts: () => ipcRenderer.invoke(IpcInvoke.artifactsList),
   getArtifact: (id) => ipcRenderer.invoke(IpcInvoke.artifactGet, id),
+  getArtifactAudio: (id) => ipcRenderer.invoke(IpcInvoke.artifactAudio, id),
   renameArtifact: (id, title) => ipcRenderer.invoke(IpcInvoke.artifactRename, { id, title }),
   deleteArtifact: (id) => ipcRenderer.invoke(IpcInvoke.artifactDelete, id),
   deleteArtifacts: (ids) => ipcRenderer.invoke(IpcInvoke.artifactsDeleteMany, { ids }),

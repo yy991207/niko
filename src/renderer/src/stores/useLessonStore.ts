@@ -81,6 +81,10 @@ interface LessonState {
   mastered: boolean
   audioPlaying: boolean
   audioPaused: boolean
+  // 正在向主进程拉取整课预生成音频（刷新/重进课程后手动开播时展示加载态）
+  courseAudioLoading: boolean
+  // 本次课程是否已收到过课程音频推送（生成结束仍没收到时据此补拉整课音频开播）
+  courseAudioReceived: boolean
   interactionStage: 'text' | 'voice' | null
   playbackRate: number
   canResumeCourse: boolean
@@ -112,6 +116,8 @@ interface LessonState {
   toggleAudioPause: () => void
   cyclePlaybackRate: () => void
   resumeCourse: () => void
+  // 空闲时从第一段开始播放整课讲解（刷新/重新进入已生成课程后恢复语音播放与逐段高亮）
+  playCourse: () => Promise<void>
   continueAfterCheckpoint: () => Promise<void>
   skipFeynman: () => void
   retryCheckpoint: () => Promise<void>
@@ -174,6 +180,8 @@ function playbackReset(awaitingAutoPlay: boolean) {
   return {
     autoPlayCountdown: null,
     awaitingAutoPlay,
+    courseAudioLoading: false,
+    courseAudioReceived: false,
     checkpoint: null,
     feynman: null,
     quizMode: false,
@@ -477,6 +485,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
     mastered: false,
     audioPlaying: false,
     audioPaused: false,
+    courseAudioLoading: false,
+    courseAudioReceived: false,
     interactionStage: null,
     playbackRate: 1,
     canResumeCourse: false,
@@ -563,6 +573,37 @@ export const useLessonStore = create<LessonState>((set, get) => {
       set({ autoPlayCountdown: null })
       audioQueue.resumeCourse()
       set({ canResumeCourse: false })
+    },
+
+    playCourse: async () => {
+      const state = get()
+      if (state.audioPlaying || state.courseAudioLoading) return
+      const artifactId = state.artifactId
+      if (!artifactId) return
+      stopChatSpeech()
+      stopAutoPlayTimer()
+      set({
+        autoPlayCountdown: null,
+        awaitingAutoPlay: false,
+        canResumeCourse: false,
+        courseAudioLoading: true,
+      })
+      try {
+        const segments = await window.tutorApi.getArtifactAudio(artifactId)
+        // 拉取期间切走了产物/会话：丢弃这次结果，避免把旧课程音频播到新页面
+        if (get().artifactId !== artifactId) return
+        if (segments.length === 0) {
+          set({ error: '这节课的讲解语音还没准备好，请稍后再试' })
+          return
+        }
+        audioQueue.stopAll()
+        set({ courseAudioReceived: true, activeSection: null })
+        for (const segment of segments) audioQueue.enqueue(segment)
+      } catch (err) {
+        set({ error: extractErrorMessage(err), errorCode: null })
+      } finally {
+        set({ courseAudioLoading: false })
+      }
     },
 
     startPlaybackNow: () => {
@@ -1466,6 +1507,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         audioQueue.enqueue(payload)
         return
       }
+      set({ courseAudioReceived: true })
       const autoPlay = useSettingsStore.getState().settings?.autoPlayAudio ?? true
       if (!autoPlay) return
       // 首段课程音频到达：先不放，给 3 秒倒计时让用户看清内容再开播
@@ -1493,12 +1535,31 @@ export const useLessonStore = create<LessonState>((set, get) => {
 
     onStreamEnd: () => {
       const { artifactId, chapterInput, blocks, messages } = get()
+      const autoPlay = useSettingsStore.getState().settings?.autoPlayAudio ?? true
+      // 兜底：生成结束仍没收到任何课程音频推送（如生成途中页面刷新/断线漏事件）时，
+      // 主动补拉整课预生成音频自动开播，避免结束后既没有声音也没有播控与高亮
+      const resumeIfAudioMissed = (): void => {
+        const state = get()
+        if (!autoPlay || state.courseAudioReceived || state.audioPlaying) return
+        if (
+          state.narration.length > 0 &&
+          state.blocks.some((block) => block.type !== 'COURSE_OUTLINE')
+        ) {
+          void state.playCourse()
+        }
+      }
       if (artifactId) {
-        void window.tutorApi.getArtifact(artifactId).then((detail) => {
-          if (detail) set({ narration: detail.narration })
-        }).catch(() => {
-          // 念白加载失败不影响卡片展示
-        })
+        void window.tutorApi
+          .getArtifact(artifactId)
+          .then((detail) => {
+            if (detail && get().artifactId === artifactId) set({ narration: detail.narration })
+          })
+          .catch(() => {
+            // 念白加载失败不影响卡片展示
+          })
+          .finally(resumeIfAudioMissed)
+      } else {
+        resumeIfAudioMissed()
       }
       if (artifactId && blocks.length > 0 && !messages.some((m) => m.artifactId === artifactId)) {
         set({

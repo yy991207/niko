@@ -44,6 +44,7 @@ export const IpcInvoke = {
   sessionSaveQuizUi: 'sessions:save-quiz-ui',
   artifactsList: 'artifacts:list',
   artifactGet: 'artifacts:get',
+  artifactAudio: 'artifacts:audio',
   artifactRename: 'artifacts:rename',
   artifactDelete: 'artifacts:delete',
   artifactsDeleteMany: 'artifacts:delete-many',
@@ -270,6 +271,8 @@ export interface TutorBridgeApi {
   saveSessionQuizUi: (input: SaveQuizUiInput) => Promise<{ success: boolean }>
   listArtifacts: () => Promise<ArtifactDTO[]>
   getArtifact: (id: string) => Promise<ArtifactDetailDTO | null>
+  // 读取产物已预生成的整份课程讲解音频（按讲稿顺序），用于刷新/重进课程后恢复整课播放
+  getArtifactAudio: (id: string) => Promise<AudioReadyPayload[]>
   renameArtifact: (id: string, title: string) => Promise<{ success: boolean }>
   deleteArtifact: (id: string) => Promise<{ success: boolean }>
   deleteArtifacts: (ids: string[]) => Promise<{ success: boolean }>

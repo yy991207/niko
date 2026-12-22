@@ -32,6 +32,7 @@ import {
   requireAccountId,
 } from '../services/auth'
 import { disconnectAllClients } from '../agent/wsServer'
+import { getArtifactCourseAudio } from '../services/courseAudio'
 import { logger } from '../logger'
 
 function authState(): AuthState {
@@ -163,6 +164,7 @@ export function registerIpcHandlers(): void {
   })
   handle(IpcInvoke.artifactsList, () => listArtifacts())
   handle(IpcInvoke.artifactGet, (_event, id) => getArtifact(String(id)))
+  handle(IpcInvoke.artifactAudio, (_event, id) => getArtifactCourseAudio(String(id)))
   handle(IpcInvoke.artifactRename, (_event, raw) => {
     const input = IpcSchemas.artifactRename.parse(raw)
     renameArtifact(input.id, input.title)
