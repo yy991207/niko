@@ -26,11 +26,13 @@ import {
 } from 'lucide-react'
 import type { LearningSessionDTO } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
-import { useEduMode } from '../stores/useEduMode'
+import { MODE_ACCENT_HEX, useEduMode } from '../stores/useEduMode'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
-import { Switch } from '../components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip'
+import { GlassButton } from '../components/liquid-glass/glass-button'
+import { GlassCard } from '../components/liquid-glass/glass-card'
+import { Switch as GlassSwitch } from '../components/liquid-glass/controls/Switch'
 import PanelHeader from '../components/common/PanelHeader'
 import ListItem from '../components/common/ListItem'
 import EmptyState from '../components/common/EmptyState'
@@ -91,7 +93,6 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const deleteSession = useLessonStore((s) => s.deleteSession)
   const newSession = useLessonStore((s) => s.newSession)
   const openArtifact = useLessonStore((s) => s.openArtifact)
-  const startLesson = useLessonStore((s) => s.startLesson)
   const clearError = useLessonStore((s) => s.clearError)
   const retryError = useLessonStore((s) => s.retryError)
   const replayBlock = useLessonStore((s) => s.replayBlock)
@@ -248,8 +249,9 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   }
 
   const handleQuickStart = (text: string): void => {
-    if (streaming) return
-    void startLesson(text)
+    // 示例胶囊也走对话入口：意图识别后先摸底再开课
+    if (streaming || chatThinking) return
+    void sendConversation(text)
   }
 
   const handleFollowPlaybackChange = (checked: boolean): void => {
@@ -280,7 +282,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
       {/* 左侧：会话记录面板（可收起） */}
       <aside
         className={cn(
-          'flex shrink-0 flex-col overflow-hidden border-r border-border/70 bg-card transition-[width] duration-200',
+          'flex shrink-0 flex-col overflow-hidden border-r border-border/50 bg-card/60 backdrop-blur-xl transition-[width] duration-200',
           !sidebarOpen && 'border-r-0'
         )}
         style={{ width: sidebarOpen ? sidebarWidth : 0 }}
@@ -295,14 +297,16 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
           }
         />
         <div className="px-2.5 pb-2 pt-0.5">
-          <Button
-            variant="soft"
-            className="h-9 w-full justify-center rounded-xl personal:rounded-lg"
+          <GlassButton
+            size="md"
+            material="tinted"
+            className="w-full justify-center bg-primary text-primary-foreground"
+            icon={<Plus />}
+            iconPosition="start"
             onClick={() => newSession()}
           >
-            <Plus />
             新建会话
-          </Button>
+          </GlassButton>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
           {sessions.length === 0 ? (
@@ -411,33 +415,33 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
             (audioPlaying || playbackRate !== 1 || canResumeCourse || autoPlayCountdown !== null) && (
               <>
                 {canResumeCourse && autoPlayCountdown === null && !checkpoint && !feynman && (
-                  <Button
+                  <GlassButton
                     size="sm"
-                    className="h-7 rounded-full px-3 text-xs personal:rounded-md"
+                    material="tinted"
+                    className="bg-primary text-primary-foreground"
                     onClick={resumeCourse}
                   >
                     继续上课
-                  </Button>
+                  </GlassButton>
                 )}
-                <Button
-                  variant="outline"
+                <GlassButton
                   size="sm"
-                  className="h-7 rounded-full px-2.5 text-xs tabular-nums personal:rounded-md"
+                  className="tabular-nums"
                   onClick={cyclePlaybackRate}
+                  aria-label="切换播放倍速"
                   title="切换播放倍速"
                 >
                   {playbackRate}x
-                </Button>
+                </GlassButton>
                 {audioPlaying && (
-                  <Button
-                    variant="outline"
+                  <GlassButton
                     size="sm"
-                    className="h-7 rounded-full px-2.5 text-xs personal:rounded-md"
+                    icon={audioPaused ? <Play /> : <Pause />}
+                    iconPosition="start"
                     onClick={toggleAudioPause}
                   >
-                    {audioPaused ? <Play /> : <Pause />}
                     {audioPaused ? '继续播放' : '暂停讲解'}
-                  </Button>
+                  </GlassButton>
                 )}
               </>
             )
@@ -575,13 +579,23 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
               {artifactBarId &&
                 (() => {
                   const isOpen = artifactBarId === artifactId && artifactOpen
+                  const toggleArtifact = (): void => openArtifact(isOpen ? null : artifactBarId)
                   return (
-                    <button
-                      type="button"
-                      onClick={() => openArtifact(isOpen ? null : artifactBarId)}
-                      className="group flex w-full items-center gap-3 rounded-xl border border-border/80 bg-card px-3 py-2.5 text-left shadow-[0_1px_2px_hsl(var(--foreground)/0.03)] transition-colors hover:border-primary/30 hover:bg-primary/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 personal:rounded-lg"
+                    <GlassCard
+                      role="button"
+                      tabIndex={0}
+                      aria-expanded={isOpen}
+                      tint={0.72}
+                      onClick={toggleArtifact}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault()
+                          toggleArtifact()
+                        }
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-3 rounded-2xl p-3 text-left transition-[filter] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 hover:brightness-[1.015]"
                     >
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary personal:rounded-md">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary personal:rounded-lg">
                         <FileText className="h-4 w-4" />
                       </span>
                       <span className="min-w-0 flex-1">
@@ -601,7 +615,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                           )}
                         />
                       </span>
-                    </button>
+                    </GlassCard>
                   )
                 })()}
             </div>
@@ -676,18 +690,22 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
           </div>
 
           {showJumpToLatest && (
-            <button
-              type="button"
-              onClick={scrollToLatest}
-              className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border/80 bg-card px-3 py-1.5 text-xs font-medium text-primary shadow-md transition-colors hover:bg-primary/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-            >
-              <ArrowDown className="h-3.5 w-3.5" />
-              回到最新
-            </button>
+            <div className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2">
+              <GlassButton
+                size="sm"
+                material="tinted"
+                className="bg-card/85 text-primary"
+                icon={<ArrowDown />}
+                iconPosition="start"
+                onClick={scrollToLatest}
+              >
+                回到最新
+              </GlassButton>
+            </div>
           )}
         </div>
 
-        <div className="shrink-0 border-t border-border/70 bg-card px-4 py-3">
+        <div className="shrink-0 border-t border-border/50 bg-card/45 px-4 py-3 backdrop-blur-xl">
           <ChatComposer
             value={input}
             onChange={setInput}
@@ -713,7 +731,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
             className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-primary/25 active:bg-primary/35"
           />
           <section
-            className="flex min-w-0 shrink-0 flex-col border-l border-border/70 bg-muted/30 personal:bg-muted/40"
+            className="flex min-w-0 shrink-0 flex-col border-l border-border/50 bg-card/55 backdrop-blur-xl"
             style={{ width: artifactWidth, maxWidth: 'calc(100vw - 420px)' }}
           >
             <PanelHeader
@@ -725,18 +743,15 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
               actions={
                 <>
                   {!quizMode && (
-                    <div className="mr-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Switch
-                            checked={followPlayback}
-                            onCheckedChange={handleFollowPlaybackChange}
-                            aria-label="跟随滚动"
-                          />
-                        </TooltipTrigger>
-                        <TooltipContent>播放时自动滚动到当前讲解区块</TooltipContent>
-                      </Tooltip>
-                      <span>跟随滚动</span>
+                    <div className="mr-1" title="播放时自动滚动到当前讲解区块">
+                      <GlassSwitch
+                        size="sm"
+                        label="跟随滚动"
+                        labelSide="left"
+                        checked={followPlayback}
+                        onChange={handleFollowPlaybackChange}
+                        color={MODE_ACCENT_HEX[eduMode]}
+                      />
                     </div>
                   )}
                   <Tooltip>
@@ -797,7 +812,6 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
             : undefined
         }
         confirmText="删除"
-        destructive
         onConfirm={async () => {
           if (deleteTarget) await deleteSession(deleteTarget.id)
         }}

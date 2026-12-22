@@ -1,3 +1,5 @@
+import type { StudentProfile } from '@shared/schemas/agent.schema'
+
 // 《七天学案·同步考点手册》体例的教学 Prompt 模板
 // 教学体例与硬性约束以 Pi 技能 textbook-tutor-and-quiz（textbook-tutor-and-quiz/SKILL.md）为准，
 // 课程生成时通过 /skill:textbook-tutor-and-quiz 强制注入；这里只保留本软件的 JSON 输出协议与补充要求。
@@ -78,9 +80,44 @@ export function buildConversationMessages(
   ]
 }
 
-export function buildLessonMessages(chapter: string): { role: 'system' | 'user'; content: string }[] {
+// 开课前学情摸底：结合 diagnostic-assessment 技能，输出摸底问题或学情档案
+const DIAGNOSTIC_RULES = `
+你是同步教辅伴学软件的开课前学情摸底老师，已加载 diagnostic-assessment 技能，严格按该技能的摸底原则与应试适配原则执行。
+你只输出一个 JSON 对象，不要任何解释文字或代码块标记，格式二选一：
+1) 还需要了解学生：{"ready":false,"reply":"摸底问题（最多 3 个编号小问题，说明可按自己情况简单回复，并提醒着急时回复“直接开始”）"}
+2) 信息足够或学生要求直接开始：{"ready":true,"profile":{"level":"基础薄弱|有一定基础|比较熟练|未知","goal":"本次学习目标","examGoal":"考试目标或要求（未说明填“未说明”）","focus":"本次讲解与练习重点","summary":"一句话学情摘要"},"reply":"一句简短确认语，说明将按其情况安排应试导向的课程"}
+规则：学生第一条消息若已说明熟悉程度或目标就不再重复追问；若已追问过或学生要求跳过/直接开始，必须 ready=true 并给出合理的默认档案；不得无限追问。
+`
+
+export function buildDiagnosticMessages(
+  topic: string,
+  history: ConversationHistoryItem[],
+  round: number
+): { role: 'system' | 'user'; content: string }[] {
+  const historyText = history
+    .map((item) => `${item.role === 'user' ? '学生' : '老师'}：${item.content}`)
+    .join('\n')
   return [
-    { role: 'system', content: APP_RULES + '\n' + SCHEMA_DESCRIPTION },
+    { role: 'system', content: DIAGNOSTIC_RULES },
+    {
+      role: 'user',
+      content: `本次学生想学的章节/主题：${topic}\n此前对话：\n${historyText || '（无）'}\n已追问次数：${round}（达到 2 次必须直接产出 ready=true 的学情档案）\n请判断并只输出 JSON。`,
+    },
+  ]
+}
+
+// 学情档案适配：按学生熟悉程度与考试目标调整应试导向的难度与讲解粒度
+function profileBlock(profile?: StudentProfile | null): string {
+  if (!profile) return ''
+  return `\n\n学情档案（开课前摸底结果，命题与讲法必须据此适配）：\n- 当前熟悉程度：${profile.level}\n- 学习目标：${profile.goal}\n- 考试目标/要求：${profile.examGoal}\n- 本次重点：${profile.focus}\n- 学情摘要：${profile.summary}\n应试适配要求：\n1. 所有内容紧扣考点、易错点与题型，讲清得分点与踩坑点，体现应试导向。\n2. 按熟悉程度调整难度与讲解粒度：基础薄弱→概念与基础题为主、步骤拆细多举例；有一定基础→典型例题+易错剖析+同类变式；比较熟练→压缩基础铺垫，直入重难点、压轴题型与易错陷阱，强调应试技巧。\n3. 同步小测仍保持 3 道（BASIC/APPLICATION/TRAP），但题目难度与陷阱设计要与学情档案匹配。`
+}
+
+export function buildLessonMessages(
+  chapter: string,
+  profile?: StudentProfile | null
+): { role: 'system' | 'user'; content: string }[] {
+  return [
+    { role: 'system', content: APP_RULES + profileBlock(profile) + '\n' + SCHEMA_DESCRIPTION },
     {
       role: 'user',
       content: `请生成【${chapter}】这一节的完整同步教辅内容，直接输出 JSON 数组。`,

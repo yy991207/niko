@@ -109,7 +109,7 @@ async function runPiAgent(
         input: ['text'],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         contextWindow: 128000,
-        maxTokens: 8192,
+        maxTokens: 16384,
       },
     ],
   })
@@ -124,14 +124,16 @@ async function runPiAgent(
     compaction: { enabled: false },
     retry: { enabled: false },
   })
-  // 走 Pi 原生技能机制：DefaultResourceLoader 从项目目录加载 textbook-tutor-and-quiz 技能
-  const skillDir = join(app.getAppPath(), 'textbook-tutor-and-quiz')
+  // 走 Pi 原生技能机制：DefaultResourceLoader 从项目目录加载技能（教学体例 + 开课摸底）
+  const skillDirs = ['textbook-tutor-and-quiz', 'diagnostic-assessment']
+    .map((dir) => join(app.getAppPath(), dir))
+    .filter((dir) => existsSync(dir))
   let finalSystemPrompt = systemPrompt
   const resourceLoader = new pi.DefaultResourceLoader({
     cwd,
     agentDir,
     settingsManager,
-    additionalSkillPaths: existsSync(skillDir) ? [skillDir] : [],
+    additionalSkillPaths: skillDirs,
     noExtensions: true,
     noPromptTemplates: true,
     noThemes: true,
@@ -163,6 +165,7 @@ async function runPiAgent(
 
   let text = ''
   let lastAssistantError = ''
+  let lastStopReason = ''
   let abortedByUser = false
   let timedOut = false
 
@@ -193,6 +196,7 @@ async function runPiAgent(
         stopReason?: string
         errorMessage?: string
       }
+      lastStopReason = assistant.stopReason ?? ''
       if (assistant.stopReason === 'error' && assistant.errorMessage) {
         lastAssistantError = assistant.errorMessage
       }
@@ -221,6 +225,7 @@ async function runPiAgent(
       }
     }
     if (!finalText.trim()) {
+      logger.error('LLM', '模型接口未返回内容', { stopReason: lastStopReason, error: lastAssistantError.slice(0, 200) })
       throw new LessonError('MODEL_ERROR', '模型接口未返回内容')
     }
     return finalText

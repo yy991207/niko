@@ -259,5 +259,30 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>未用真实模型跑一次完整课程生成验证模型是否按技能 + JSON 协议输出；<code>references/考点手册 数学人教版 7a.md</code> 未自动注入（工具已禁用，仅作说明）。</li>
 </ul>
+
+<h2>第九轮：新增学情摸底技能，开课前先摸底并生成应试导向课程</h2>
+<h3>改动背景</h3>
+<p>用户要求新增 skill：创建课程前先对学生摸底，了解其对当前主题的熟悉程度与想学的内容，据此生成适配的应试教育课程。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>新增 Pi 技能 <code>diagnostic-assessment/SKILL.md</code>（摸底三件事、摸底原则、跳过出口、学情档案字段、应试适配原则）；<code>client.ts</code> 的 <code>additionalSkillPaths</code> 加入 <code>diagnostic-assessment</code> 目录；摸底调用传 <code>skill: 'diagnostic-assessment'</code> 强制展开技能。</li>
+<li>共享契约：<code>ConversationReply</code> 的 <code>LESSON</code> 分支新增可选 <code>reply</code>（确认语）与 <code>chapter</code>（实际章节/主题）；新增 <code>StudentProfileSchema/StudentProfile</code>。</li>
+<li>Prompt：<code>prompt.ts</code> 新增 <code>DIAGNOSTIC_RULES</code> 与 <code>buildDiagnosticMessages</code>（输出 ready/reply/profile）；<code>buildLessonMessages(chapter, profile)</code> 增加学情档案与应试适配要求。</li>
+<li>后端：<code>conversation.ts</code> 新增 <code>runDiagnosticTurn</code> 与待摸底内存状态（get/set/clear）；<code>wsServer.ts</code> 的 <code>conversation:send</code> 改为：开课意图先摸底（追问/产出档案→带 profile 开课），待摸底会话的回答继续摸底，普通对话不变；<code>lesson.ts</code> 的 <code>startLesson</code> 新增 <code>profile</code> 参数并透传，复用已有会话时不再重复插入用户消息。</li>
+<li>前端：<code>sendConversation</code> 收到 LESSON 时先追加确认语，<code>chapterInput</code> 用 <code>res.chapter</code>；示例章节胶囊改走 <code>sendConversation</code>（同样先摸底）；移除 StudyPage 未使用的 startLesson 引用。</li>
+<li>文档：PRD 4.1/5.9/7、TDD 目录/8.1/8/11.14、开发手册《关键机制速查》同步。</li>
+</ul>
+<h3>异常处理</h3>
+<p>摸底输出解析失败抛 <code>PARSE_ERROR</code> 并清「正在思考…」，不创建课程；待摸底状态仅内存，重启或切换会话后丢失，下次发送按新消息重新判定；最多追问两次后强制产出档案。</p>
+<h3>涉及模块</h3>
+<p>diagnostic-assessment/SKILL.md、shared/schemas/agent.schema.ts、src/main（agent/client、agent/wsServer、teaching/prompt、services/conversation、services/lesson）、src/renderer/src（stores/useLessonStore、pages/StudyPage）、PRD.md、TDD.md、doc/开发手册/关键机制速查.html。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>需重启应用后用真实模型实测：输入章节 → 收到摸底问题 → 回答后产出档案并开课；「直接开始」跳过；课程内容是否体现学情适配。</li>
+</ul>
 </body>
 </html>

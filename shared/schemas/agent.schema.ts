@@ -96,10 +96,28 @@ export const ConversationSendPayloadSchema = z.object({
 export type ConversationSendPayload = z.infer<typeof ConversationSendPayloadSchema>
 
 export const ConversationReplySchema = z.discriminatedUnion('intent', [
-  z.object({ intent: z.literal('LESSON'), sessionId: z.string(), artifactId: z.string() }),
+  z.object({
+    intent: z.literal('LESSON'),
+    sessionId: z.string(),
+    artifactId: z.string(),
+    // 实际开课的章节/主题（摸底多轮后仍以首条开课请求为准）
+    chapter: z.string().optional(),
+    // 摸底完成时的确认语（可选），课程开始前先展示在学生消息之后
+    reply: z.string().optional(),
+  }),
   z.object({ intent: z.literal('CHAT'), sessionId: z.string(), reply: z.string() }),
 ])
 export type ConversationReply = z.infer<typeof ConversationReplySchema>
+
+// 开课前学情摸底档案：用于适配应试导向的课程内容
+export const StudentProfileSchema = z.object({
+  level: z.string(),
+  goal: z.string(),
+  examGoal: z.string(),
+  focus: z.string(),
+  summary: z.string(),
+})
+export type StudentProfile = z.infer<typeof StudentProfileSchema>
 
 // 页面通知服务端「课程播放到了检查点」，由服务端下发 human:request
 export const CheckpointNotifyPayloadSchema = z.object({

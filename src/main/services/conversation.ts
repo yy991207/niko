@@ -1,7 +1,12 @@
 import { z } from 'zod'
+import { StudentProfileSchema, type StudentProfile } from '@shared/schemas/agent.schema'
 import { completeText, extractJson, LessonError } from '../agent/client'
 import { loadChatConfig } from './teaching'
-import { buildConversationMessages, type ConversationHistoryItem } from '../teaching/prompt'
+import {
+  buildConversationMessages,
+  buildDiagnosticMessages,
+  type ConversationHistoryItem,
+} from '../teaching/prompt'
 import { logger } from '../logger'
 
 // 普通对话入口的意图判定：由 Pi Agent 判断是开课（LESSON）还是普通对话（CHAT）并同时给出回复
@@ -30,5 +35,66 @@ export async function judgeConversation(
   } catch (err) {
     logger.error('Conversation', '意图判定结果解析失败', err)
     throw new LessonError('PARSE_ERROR', '没太明白你的意思，请换种说法再试一次')
+  }
+}
+
+// ========== 开课前学情摸底（diagnostic-assessment 技能） ==========
+
+export type DiagnosticTurn =
+  | { ready: false; reply: string }
+  | { ready: true; profile: StudentProfile; reply: string }
+
+const DiagnosticTurnSchema = z.union([
+  z.object({ ready: z.literal(false), reply: z.string().trim().min(1) }),
+  z.object({
+    ready: z.literal(true),
+    profile: StudentProfileSchema,
+    reply: z.string().trim().optional().default(''),
+  }),
+])
+
+export interface PendingDiagnostic {
+  // 学生想学的章节/主题（摸底完成后用于开课）
+  topic: string
+  // 已经追问过的次数（达到 2 次必须产出档案）
+  rounds: number
+}
+
+// 进行中的摸底会话（内存保存；服务重启或会话切换后丢失，下次发送按普通输入重新判定）
+const pendingDiagnostics = new Map<string, PendingDiagnostic>()
+
+export function getPendingDiagnostic(sessionId: string): PendingDiagnostic | undefined {
+  return pendingDiagnostics.get(sessionId)
+}
+
+export function setPendingDiagnostic(sessionId: string, value: PendingDiagnostic): void {
+  pendingDiagnostics.set(sessionId, value)
+}
+
+export function clearPendingDiagnostic(sessionId: string): void {
+  pendingDiagnostics.delete(sessionId)
+}
+
+// 单轮摸底：强制注入 diagnostic-assessment 技能，返回追问或学情档案
+export async function runDiagnosticTurn(
+  topic: string,
+  history: ConversationHistoryItem[],
+  round: number,
+  signal?: AbortSignal
+): Promise<DiagnosticTurn> {
+  const config = await loadChatConfig()
+  const raw = await completeText(config, buildDiagnosticMessages(topic, history, round), {
+    signal,
+    skill: 'diagnostic-assessment',
+  })
+  try {
+    const parsed = DiagnosticTurnSchema.parse(JSON.parse(extractJson(raw)))
+    if (!parsed.ready) {
+      return { ready: false, reply: parsed.reply }
+    }
+    return { ready: true, profile: parsed.profile, reply: parsed.reply }
+  } catch (err) {
+    logger.error('Conversation', '摸底结果解析失败', err)
+    throw new LessonError('PARSE_ERROR', '摸底内容解析失败，请再试一次')
   }
 }

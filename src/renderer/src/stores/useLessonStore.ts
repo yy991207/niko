@@ -964,12 +964,25 @@ export const useLessonStore = create<LessonState>((set, get) => {
         if (res.intent === 'LESSON') {
           stopAutoPlayTimer()
           audioQueue.stopAll()
+          const ackMessages = res.reply
+            ? [
+                ...get().messages,
+                {
+                  id: nextMessageId(),
+                  role: 'assistant' as const,
+                  kind: 'text' as const,
+                  text: res.reply,
+                  createdAt: Date.now(),
+                },
+              ]
+            : get().messages
           set({
             chatThinking: false,
             chatOnly: false,
             sessionId: res.sessionId,
             artifactId: res.artifactId,
-            chapterInput: message,
+            chapterInput: res.chapter ?? message,
+            messages: ackMessages,
             blocks: [],
             narration: [],
             variants: {},

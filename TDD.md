@@ -38,7 +38,8 @@
 ```text
 ai-tutor/
 ├── PRD.md / TDD.md                     # 产品需求 / 技术设计文档
-├── textbook-tutor-and-quiz/            # 《七天学案》教学参考与 SKILL.md
+├── textbook-tutor-and-quiz/            # 《七天学案》教学参考与 SKILL.md（教学体例技能）
+├── diagnostic-assessment/              # 开课前学情摸底技能 SKILL.md
 ├── shared/
 │   ├── schemas/
 │   │   ├── lesson.schema.ts            # 四类卡片、讲稿分段、产物逐字稿
@@ -59,8 +60,8 @@ ai-tutor/
 │   │   │   └── sender.ts               # 教学服务向页面推送事件的最小发送接口
 │   │   ├── teaching/prompt.ts          # 课程 / 变式题 / 各类答疑 Prompt
 │   │   ├── services/
-│   │   │   ├── lesson.ts               # 课程生成、逐字稿汇总、首批与后台音频推送；支持复用纯聊天会话开课
-│   │   │   ├── conversation.ts         # 普通对话入口：Pi Agent 意图判定（开课 / 普通对话）
+│   │   │   ├── lesson.ts               # 课程生成（含学情档案适配）、逐字稿汇总、首批与后台音频推送；支持复用纯聊天会话开课
+│   │   │   ├── conversation.ts         # 普通对话入口与开课学情摸底（意图判定、待摸底状态、摸底单轮调用）
 │   │   │   ├── teaching.ts             # 交互事件路由、错题与变式、答疑语音
 │   │   │   ├── lessonState.ts          # 会话内存运行时（卡片、变式、作答统计、节奏）
 │   │   │   ├── audioPrebuild.ts        # 产物级音频预生成、缓存读写、朗读版本号
@@ -558,16 +559,18 @@ human-in-loop 流程（检查点）：
 ## 8. 教学 Prompt 体系（`src/main/teaching/prompt.ts`） `[已实现]`
 
 ### 8.1 技能（Skill）加载方式 `[已实现]`
-* `src/main/agent/client.ts` 每次模型调用用 Pi 的 `DefaultResourceLoader`：`additionalSkillPaths` 指向 `app.getAppPath()/textbook-tutor-and-quiz`（存在时），`noExtensions/noPromptTemplates/noThemes/noContextFiles` 为 true，`systemPromptOverride` 返回本次调用的 system prompt。`loader.reload()` 后技能清单已加载（验证得到 `skills: ['textbook-tutor-and-quiz']`）。
+* `src/main/agent/client.ts` 每次模型调用用 Pi 的 `DefaultResourceLoader`：`additionalSkillPaths` 指向 `app.getAppPath()/textbook-tutor-and-quiz` 与 `app.getAppPath()/diagnostic-assessment`（存在时），`noExtensions/noPromptTemplates/noThemes/noContextFiles` 为 true，`systemPromptOverride` 返回本次调用的 system prompt。`loader.reload()` 后技能清单已加载（验证得到 `skills: ['textbook-tutor-and-quiz']`，新增 `diagnostic-assessment` 同样加载）。
 * 因本项目用 `noTools:'all'`（禁用 read/bash），Pi 原生的「技能列出到系统提示」条件（需声明 read/bash 工具）不满足；因此在 `reload()` 后用 `getSkills()` 把已加载技能的名称/描述/路径补进 system prompt。
 * 课程生成（`lesson.ts` 的 `streamChat`）传 `skill: 'textbook-tutor-and-quiz'`：`client.ts` 把用户提示词包成 `/skill:textbook-tutor-and-quiz <原始提示词>` 并开启 `expandPromptTemplates`，Pi 将 `SKILL.md` 正文展开为 `<skill ...>…</skill>` 块随用户消息发给模型，保证每次生成课程都按技能体例与硬性约束（不依赖模型自己决定是否读技能）；技能中的 Markdown 输出格式由 `APP_RULES` 明确改为本软件 JSON 协议。
+* 开课摸底调用（`conversation.ts` 的 `runDiagnosticTurn`）传 `skill: 'diagnostic-assessment'`，强制展开摸底技能正文。
 * 其它调用（变式题、答疑、讲题、检查点重讲、普通对话意图识别）不注入技能全文，用各自的精简规则。`prompt.ts` 原 `TEACHING_RULES` 已拆为 `APP_RULES`（JSON 协议 + 补充要求）与 `VARIANT_RULES`。
 * 注意：`references/考点手册 数学人教版 7a.md` 未被自动注入（技能正文仅作说明，且工具已禁用）。
 
 | 构造函数 | 用途 | 规则要点 |
 | :--- | :--- | :--- |
 | `buildConversationMessages` | 普通对话入口的意图判定 + 回复 | 输出 JSON：`{"intent":"LESSON"}` 或 `{"intent":"CHAT","reply":"..."}`；附带历史对话；CHAT 回复 80 字以内、口语化、不超纲、闲聊引导到章节、拒绝无关话题 |
-| `buildLessonMessages` | 整节课程卡片 | `TEACHING_RULES` 10 条 + `SCHEMA_DESCRIPTION`；固定体例与数量；voice_script 分段并带 `opening`/`transition-a/b/c`/`closing`；小测讲稿留空；强调重复与口语提示 |
+| `buildDiagnosticMessages` | 开课前学情摸底（单轮） | 传入主题、历史对话、已追问次数；输出 JSON：`{"ready":false,"reply":"问题"}` 或 `{"ready":true,"profile":{level,goal,examGoal,focus,summary},"reply":"确认语"}`；已追问达 2 次必须 ready=true |
+| `buildLessonMessages` | 整节课程卡片 | `APP_RULES` + 可选学情档案适配块（按 level/goal/examGoal/focus/summary 调整难度与讲解粒度、紧扣考点得分点）+ `SCHEMA_DESCRIPTION`；固定体例与数量；voice_script 分段并带 `opening`/`transition-a/b/c`/`closing`；小测讲稿留空；强调重复与口语提示 |
 | `buildVariantQuizMessages` | 错题同源变式题 | 输出单张 `INTERACTIVE_QUIZ` JSON；同知识点同类型、换数字或情境 |
 | `buildQuizExplainMessages` | 主动点播讲题 | 输出 `{text, voice_script:""}`；先评所选选项再讲正确思路；150 字内 |
 | `buildQuizReplayMessages` | 小测卡片重听 | 已作答讲思路与易错；未作答只给思路不剧透；100 字内 |
@@ -728,6 +731,14 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * WS `wsServer.ts` 路由：`LESSON` → `startLesson(message, sender, signal, session_id?)`（传入已有纯聊天会话 ID 时复用会话：保留历史消息、更新章节/状态/产物关联；新建时为普通开课）；`CHAT` → 无会话则 `createChatSession(message)`（纯聊天会话，`artifact_id=''`、`blocks_json='[]'`，chapter 暂存首条消息供列表展示），`appendChatMessage` 写入 user 与 assistant 消息，回复 `{ intent:'CHAT', sessionId, reply }`。
 * 前端 store：新增 `chatOnly`（纯聊天会话标记，加载会话时由 `artifactId 为空且 blocks 为空` 判定）、`chatThinking`（正在思考）与 `sendConversation`；收到 `LESSON` 时进入原课程生成状态并保留已有聊天消息，收到 `CHAT` 时追加老师回复。
 * 防误触：普通对话错误不设 `errorCode`，界面不显示课程「重试」按钮；`retryError` 只在 `errorCode` 存在时重新开课。
+
+### 11.14 开课前学情摸底与应试适配 `[已实现]`
+* 新技能：`diagnostic-assessment/SKILL.md`（name `diagnostic-assessment`）：定义摸底三件事（熟悉程度/想学什么/考试要求）、摸底原则（一次最多 3 问、最多追问一次、提供「直接开始」跳过出口）与应试适配原则；已加入 `client.ts` 的 `additionalSkillPaths`。
+* `services/conversation.ts`：新增 `runDiagnosticTurn(topic, history, round, signal)`（`completeText(..., { skill: 'diagnostic-assessment' })`，用 `DiagnosticTurnSchema` 解析 `ready/reply/profile`，失败抛 `PARSE_ERROR`），以及内存中的待摸底会话 `pendingDiagnostics: Map<sessionId, {topic, rounds}>`（get/set/clear）。
+* `wsServer.ts` 的 `conversation:send` 路由改为：优先处理待摸底会话（学生当前消息视为摸底回答）：`ready=false` 时保存追加轮次并把问题作为 `CHAT` 回复；`ready=true` 时清待摸底状态、写入确认语并以 `profile` 调用 `startLesson(pending.topic, ..., sessionId, profile)` 返回 `LESSON`。非待摸底时先 `judgeConversation`：`LESSON` 则新建/复用纯聊天会话，追加用户消息后调用 `runDiagnosticTurn(round=0)`：`ready=true` 则直接开课，否则设置待摸底并回复问题。`ConversationReply` 的 `LESSON` 分支新增可选 `reply`（确认语）与 `chapter`（实际章节主题，避免用学生对摸底问题的回答覆盖标题）。
+* `lesson.ts`：`startLesson(..., existingSessionId?, profile?)`，`profile` 透传到 `buildLessonMessages(chapter, profile)`；复用已有会话时不再重复插入用户消息（对话入口已写入）。
+* 前端：`useLessonStore.sendConversation` 收到 `LESSON` 时先把可选 `reply` 追加为老师消息，`chapterInput` 取 `res.chapter`；`StudyPage.handleQuickStart` 示例胶囊改走 `sendConversation`（同样先摸底）。
+* 限制：摸底状态仅内存（重启/切换会话后丢失，下次发送按新消息重判）；`retryError` 的重新生成直接 `startLesson` 不重复摸底。
 
 ---
 

@@ -18,7 +18,13 @@ import { LessonError } from './client'
 import type { AgentSender } from './sender'
 import { startLesson } from '../services/lesson'
 import { handleInteraction } from '../services/teaching'
-import { judgeConversation } from '../services/conversation'
+import {
+  clearPendingDiagnostic,
+  getPendingDiagnostic,
+  judgeConversation,
+  runDiagnosticTurn,
+  setPendingDiagnostic,
+} from '../services/conversation'
 import { appendChatMessage, createChatSession, listSessionMessages } from '../services/library'
 import { logger } from '../logger'
 
@@ -199,43 +205,113 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         return
       }
       case AgentClientMessage.conversationSend: {
-        // 普通对话入口：由 Pi Agent 判断意图，是开课才生成课程，否则按普通对话回复
+        // 普通对话入口：判定意图；是开课先走学情摸底（diagnostic-assessment 技能），摸底完成后再生成课程
         const input = ConversationSendPayloadSchema.parse(payload)
         const controller = new AbortController()
         const untrack = trackController(input.session_id ?? '__new__', controller)
+        const loadHistory = (sid: string): { role: 'user' | 'assistant'; content: string }[] =>
+          listSessionMessages(sid)
+            .filter((m) => m.kind === 'text')
+            .map((m) => ({ role: m.role, content: m.content }))
         try {
-          const history = input.session_id
-            ? listSessionMessages(input.session_id)
-                .filter((m) => m.kind === 'text')
-                .map((m) => ({ role: m.role, content: m.content }))
-            : []
-          const judgement = await judgeConversation(history, input.message, controller.signal)
-          if (judgement.intent === 'LESSON') {
-            // 已有纯聊天会话时复用原会话，保留历史消息
-            const result = await startLesson(
-              input.message,
-              createSender(),
-              controller.signal,
-              input.session_id ?? undefined
-            )
-            trackController(result.sessionId, controller)
-            const response: ConversationReply = {
-              intent: 'LESSON',
-              sessionId: result.sessionId,
-              artifactId: result.artifactId,
-            }
-            reply(response)
-          } else {
-            const sessionId = input.session_id ?? createChatSession(input.message)
+          const sessionId = input.session_id ?? null
+          const pending = sessionId ? getPendingDiagnostic(sessionId) : undefined
+
+          // 阶段一：摸底进行中，本轮是学生对摸底问题的回答
+          if (pending && sessionId) {
             appendChatMessage(sessionId, 'user', input.message)
-            appendChatMessage(sessionId, 'assistant', judgement.reply)
-            const response: ConversationReply = {
-              intent: 'CHAT',
-              sessionId,
-              reply: judgement.reply,
+            const turn = await runDiagnosticTurn(
+              pending.topic,
+              loadHistory(sessionId),
+              pending.rounds,
+              controller.signal
+            )
+            if (turn.ready) {
+              clearPendingDiagnostic(sessionId)
+              if (turn.reply) appendChatMessage(sessionId, 'assistant', turn.reply)
+              const result = await startLesson(
+                pending.topic,
+                createSender(),
+                controller.signal,
+                sessionId,
+                turn.profile
+              )
+              trackController(result.sessionId, controller)
+              const response: ConversationReply = {
+                intent: 'LESSON',
+                sessionId: result.sessionId,
+                artifactId: result.artifactId,
+                chapter: pending.topic,
+                ...(turn.reply ? { reply: turn.reply } : {}),
+              }
+              reply(response)
+            } else {
+              setPendingDiagnostic(sessionId, {
+                topic: pending.topic,
+                rounds: pending.rounds + 1,
+              })
+              appendChatMessage(sessionId, 'assistant', turn.reply)
+              const response: ConversationReply = { intent: 'CHAT', sessionId, reply: turn.reply }
+              reply(response)
             }
-            reply(response)
+            return
           }
+
+          // 阶段二：无待摸底，先判断意图
+          const history = sessionId ? loadHistory(sessionId) : []
+          const judgement = await judgeConversation(history, input.message, controller.signal)
+
+          if (judgement.intent === 'LESSON') {
+            // 开课前先摸底：复用或创建纯聊天会话，提摸底问题（信息已足够时直接开课）
+            const sid = sessionId ?? createChatSession(input.message)
+            appendChatMessage(sid, 'user', input.message)
+            const turn = await runDiagnosticTurn(
+              input.message,
+              loadHistory(sid),
+              0,
+              controller.signal
+            )
+            if (turn.ready) {
+              if (turn.reply) appendChatMessage(sid, 'assistant', turn.reply)
+              const result = await startLesson(
+                input.message,
+                createSender(),
+                controller.signal,
+                sid,
+                turn.profile
+              )
+              trackController(result.sessionId, controller)
+              const response: ConversationReply = {
+                intent: 'LESSON',
+                sessionId: result.sessionId,
+                artifactId: result.artifactId,
+                chapter: input.message,
+                ...(turn.reply ? { reply: turn.reply } : {}),
+              }
+              reply(response)
+            } else {
+              setPendingDiagnostic(sid, { topic: input.message, rounds: 1 })
+              appendChatMessage(sid, 'assistant', turn.reply)
+              const response: ConversationReply = {
+                intent: 'CHAT',
+                sessionId: sid,
+                reply: turn.reply,
+              }
+              reply(response)
+            }
+            return
+          }
+
+          // 普通对话
+          const sid = sessionId ?? createChatSession(input.message)
+          appendChatMessage(sid, 'user', input.message)
+          appendChatMessage(sid, 'assistant', judgement.reply)
+          const response: ConversationReply = {
+            intent: 'CHAT',
+            sessionId: sid,
+            reply: judgement.reply,
+          }
+          reply(response)
         } finally {
           untrack()
         }

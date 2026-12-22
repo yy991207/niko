@@ -8,7 +8,7 @@ import {
   type LessonErrorPayload,
   type StreamEndPayload,
 } from '@shared/schemas/ipc'
-import { AgentServerEvent } from '@shared/schemas/agent.schema'
+import { AgentServerEvent, type StudentProfile } from '@shared/schemas/agent.schema'
 import type { AgentSender } from '../agent/sender'
 import { LessonBlockSchema, splitVoiceScript, type LessonBlock, type NarrationSegment } from '@shared/schemas/lesson.schema'
 import { buildLessonMessages } from '../teaching/prompt'
@@ -33,7 +33,9 @@ export async function startLesson(
   chapterInput: string,
   sender: AgentSender,
   signal?: AbortSignal,
-  existingSessionId?: string
+  existingSessionId?: string,
+  // 开课前学情摸底档案（未摸底时为 undefined）
+  profile?: StudentProfile | null
 ): Promise<{ sessionId: string; artifactId: string }> {
   const sessionId = existingSessionId ?? randomUUID()
   const artifactId = randomUUID()
@@ -88,22 +90,25 @@ export async function startLesson(
       })
       .run()
   }
-  getDb()
-    .insert(chatMessages)
-    .values({
-      id: randomUUID(),
-      sessionId,
-      role: 'user',
-      kind: 'text',
-      content: title,
-      artifactId: null,
-      createdAt: now,
-    })
-    .run()
+  // 复用已有会话（纯聊天/摸底会话）开课时，用户消息已由对话入口写入，避免重复
+  if (!existing) {
+    getDb()
+      .insert(chatMessages)
+      .values({
+        id: randomUUID(),
+        sessionId,
+        role: 'user',
+        kind: 'text',
+        content: title,
+        artifactId: null,
+        createdAt: now,
+      })
+      .run()
+  }
 
   logger.info('Lesson', '开始生成课程', { sessionId, artifactId, chapter: title })
   createRuntime(sessionId, subject, chapter, artifactId)
-  void runLessonGeneration(sessionId, artifactId, title, chapter, sender, signal)
+  void runLessonGeneration(sessionId, artifactId, title, chapter, sender, signal, profile)
   return { sessionId, artifactId }
 }
 
@@ -113,7 +118,8 @@ async function runLessonGeneration(
   title: string,
   chapter: string,
   sender: AgentSender,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  profile?: StudentProfile | null
 ): Promise<void> {
   const send = (channel: string, payload: unknown): void => {
     if (!sender.isDestroyed()) {
@@ -151,7 +157,10 @@ async function runLessonGeneration(
       const scanner = new JsonBlockScanner()
       await streamChat(
         config,
-        buildLessonMessages(runtime.subject ? `${runtime.subject} ${chapter}` : chapter),
+        buildLessonMessages(
+          runtime.subject ? `${runtime.subject} ${chapter}` : chapter,
+          profile
+        ),
         (delta) => {
           // 原始文本增量同样经 WS 实时输出，供流式展示与后续语音模式使用
           send(AgentServerEvent.lessonTextDelta, { delta, scope: 'lesson' })
