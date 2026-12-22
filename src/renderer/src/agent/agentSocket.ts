@@ -23,6 +23,7 @@ class AgentSocket {
   private pending = new Map<string, PendingRequest>()
   private seq = 0
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  private configuring: Promise<void> | null = null
   private url = `ws://127.0.0.1:${AGENT_WS_DEFAULT_PORT}`
   // 未登录（未拿到访问令牌）时不建立连接，避免无效重连
   private enabled = false
@@ -66,12 +67,35 @@ class AgentSocket {
     }
   }
 
-  private ensureConnected(): Promise<void> {
+  // 未配置访问令牌时按主进程当前登录态补配一次：开发模式热更新可能重建本模块单例，
+  // 而页面里的登录状态没变、不会重新 setUrl，补配后可自愈，避免误报「请先登录」
+  private async ensureConfigured(): Promise<void> {
+    if (this.enabled) return
+    if (!this.configuring) {
+      this.configuring = (async () => {
+        try {
+          const state = await window.tutorApi.getAuthState()
+          if (!state.account) return
+          this.setUrl(
+            `${window.tutorApi.agentWsUrl}?token=${encodeURIComponent(state.ws_token ?? '')}`
+          )
+        } catch {
+          // 获取登录态失败按未登录处理
+        }
+      })().finally(() => {
+        this.configuring = null
+      })
+    }
+    await this.configuring
+  }
+
+  private async ensureConnected(): Promise<void> {
+    if (!this.enabled) await this.ensureConfigured()
     if (!this.enabled) {
-      return Promise.reject(new Error('请先登录'))
+      throw new Error('请先登录')
     }
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      return Promise.resolve()
+      return
     }
     if (this.connecting) return this.connecting
     this.connecting = new Promise((resolve, reject) => {
