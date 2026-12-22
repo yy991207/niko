@@ -13,6 +13,8 @@ import {
 import type { AppSettingsDTO, SaveSettingsInput, TestConnectionInput } from './settings.schema'
 import { QuizAnswerSchema, SaveQuizUiInputSchema } from './progress.schema'
 import type { QuizAnswer, SaveQuizUiInput } from './progress.schema'
+import { TraceItemSchema } from './agent.schema'
+import type { TraceItem } from './agent.schema'
 
 // ========== IPC 通道名（invoke：Renderer -> Main） ==========
 export type { UserEvent, InteractionResult } from './event.schema'
@@ -157,6 +159,10 @@ export const ChatMessageDTOSchema = z.object({
   content: z.string(),
   artifact_id: z.string().nullable(),
   created_at: z.number(),
+  // AI 回复的思考过程（步骤 / 技能调用 / 思考内容），默认在前端收起展示
+  trace: z.array(TraceItemSchema).optional(),
+  // 本轮思考过程耗时（毫秒）
+  trace_ms: z.number().optional(),
 })
 export type ChatMessageDTO = z.infer<typeof ChatMessageDTOSchema>
 

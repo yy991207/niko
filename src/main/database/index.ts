@@ -66,6 +66,8 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   kind TEXT NOT NULL DEFAULT 'text',
   content TEXT NOT NULL DEFAULT '',
   artifact_id TEXT,
+  trace_json TEXT NOT NULL DEFAULT '',
+  trace_ms INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS mistake_records (
@@ -113,6 +115,9 @@ export function initDatabase(): AppDb {
   // 旧产物补列：逐字稿清单与音频完成标记
   ensureColumn(sqlite, 'artifacts', 'narration_json', "TEXT NOT NULL DEFAULT '[]'")
   ensureColumn(sqlite, 'artifacts', 'audio_ready', 'INTEGER NOT NULL DEFAULT 0')
+  // 旧库补列：AI 回复的思考过程（步骤 / 技能调用 / 思考内容）与耗时
+  ensureColumn(sqlite, 'chat_messages', 'trace_json', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(sqlite, 'chat_messages', 'trace_ms', 'INTEGER NOT NULL DEFAULT 0')
   // 回填历史会话-产物关联（幂等）：产物创建会话 + 会话默认产物
   sqlite.exec(`
 INSERT OR IGNORE INTO session_artifacts (session_id, artifact_id, created_at)

@@ -2,8 +2,10 @@ import type { ReactElement } from 'react'
 import { GraduationCap, Loader2, MessageCircleQuestion, Volume2 } from 'lucide-react'
 import Markdown from '../Markdown'
 import ActionButton from '../common/ActionButton'
+import ChatTrace from './ChatTrace'
 import { cn } from '@renderer/lib/utils'
 import { formatClock } from '@renderer/utils/time'
+import type { TraceItem } from '@shared/schemas/agent.schema'
 
 interface ChatMessageProps {
   role: 'user' | 'assistant'
@@ -16,6 +18,10 @@ interface ChatMessageProps {
   // AI 回复点读语音状态：loading=正在合成，playing=正在播放，空=未播放
   speakPhase?: 'loading' | 'playing' | null
   onSpeak?: () => void
+  // 这条 AI 回复的思考过程（步骤 / 技能调用 / 思考内容），在气泡上方默认收起展示
+  trace?: TraceItem[]
+  traceMs?: number
+  traceRunning?: boolean
 }
 
 // 单条对话消息：用户靠右浅色气泡，AI 老师带头像与白色纸片气泡
@@ -28,6 +34,9 @@ export default function ChatMessage({
   onSimplify,
   speakPhase = null,
   onSpeak,
+  trace,
+  traceMs,
+  traceRunning = false,
 }: ChatMessageProps): ReactElement {
   if (role === 'user') {
     return (
@@ -59,6 +68,9 @@ export default function ChatMessage({
         <GraduationCap className="h-4 w-4" />
       </div>
       <div className="group flex min-w-0 max-w-[85%] flex-col items-start gap-1">
+        {trace && trace.length > 0 && (
+          <ChatTrace items={trace} durationMs={traceMs} running={traceRunning} className="mb-0.5" />
+        )}
         <div className="rounded-2xl rounded-tl-md border border-border/80 bg-card px-3.5 py-2.5 text-foreground shadow-[0_1px_2px_hsl(var(--foreground)/0.04)]">
           <Markdown text={text} className="[&_p:first-child]:mt-0 [&_p:last-child]:mb-0" />
         </div>

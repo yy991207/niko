@@ -18,10 +18,12 @@ import { useSettingsStore } from './useSettingsStore'
 import { agentSocket } from '../agent/agentSocket'
 import {
   AgentClientMessage,
+  type ChatTracePayload,
   type ConversationReply,
   type HumanRequestPayload,
   type HumanResultPayload,
   type SessionState,
+  type TraceItem,
 } from '@shared/schemas/agent.schema'
 
 // 会写入聊天区的交互回复类型
@@ -46,6 +48,10 @@ export interface ChatMessage {
   text: string
   artifactId?: string
   createdAt?: number
+  // AI 回复的思考过程（步骤 / 技能调用 / 思考内容），在消息上方以收起面板展示
+  trace?: TraceItem[]
+  // 本轮思考过程耗时（毫秒）
+  traceMs?: number
 }
 
 interface LessonState {
@@ -97,6 +103,8 @@ interface LessonState {
   chatOnly: boolean
   // 普通对话意图识别/回复中
   chatThinking: boolean
+  // 当前进行中 AI 回复的思考过程（步骤 / 技能调用 / 思考内容），进行中实时刷新，结束随消息落库
+  chatTrace: { items: TraceItem[]; durationMs: number; running: boolean } | null
   // 对话区 AI 回复点读状态：loading=正在合成语音，playing=正在播放
   chatSpeech: { messageId: string; phase: 'loading' | 'playing' } | null
   speakChatMessage: (messageId: string, text: string) => Promise<void>
@@ -120,6 +128,8 @@ interface LessonState {
   onSessionUpdated: (payload: { session_id: string }) => void
   // 服务端通知新会话首条消息已落库（不等意图判定/回复就刷新会话列表并切到该会话）
   onSessionCreated: (payload: { session_id: string }) => void
+  // 服务端推送进行中 AI 回复的思考过程快照（步骤 / 技能调用 / 思考内容）
+  onChatTrace: (payload: ChatTracePayload) => void
   deleteSession: (id: string) => Promise<void>
   deleteSessions: (ids: string[]) => Promise<void>
   newSession: () => void
@@ -256,6 +266,12 @@ export const useLessonStore = create<LessonState>((set, get) => {
     set((state) => {
       const nextVariants = { ...state.variants }
       const nextMessages = [...state.messages]
+      // 这轮回复的思考过程：随回复挂到消息上（默认收起），进行中的实时面板随后清掉
+      const liveTrace = state.chatTrace
+      const traceFields =
+        liveTrace && liveTrace.items.length > 0 && result.text && CHAT_KINDS.has(result.kind)
+          ? { trace: liveTrace.items, traceMs: liveTrace.durationMs }
+          : {}
       // 用正式回复替换“我来看看…”占位
       const placeholderIndex = nextMessages.findIndex((m) => m.text === '我来看看…')
       if (placeholderIndex >= 0) {
@@ -265,6 +281,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
           kind: 'text',
           text: result.text,
           createdAt: Date.now(),
+          ...traceFields,
         }
       } else if (result.text && CHAT_KINDS.has(result.kind)) {
         // 只有讲解类回复进聊天区；重听/提示/节奏等卡片操作只在右侧生效
@@ -274,6 +291,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
           kind: 'text',
           text: result.text,
           createdAt: Date.now(),
+          ...traceFields,
         })
       }
       if (result.variant_quiz) {
@@ -284,6 +302,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
         variants: nextVariants,
         interactionStage: null,
         mastered: result.resolved ? true : state.mastered,
+        // 同一对话里开新课（new_artifact）时思考过程继续到课程生成结束，其余情况本轮即结束
+        ...(result.new_artifact ? {} : { chatTrace: null }),
       }
     })
     if (result.resolved) {
@@ -318,6 +338,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
     const code = (err as { code?: string } | null)?.code
     set((state) => ({
       interactionStage: null,
+      chatTrace: null,
       messages: state.messages.filter((m) => m.text !== '我来看看…'),
       ...(code === 'INTERRUPTED'
         ? {}
@@ -394,6 +415,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
     if (questionText) {
       set((state) => ({
         interactionStage: 'text',
+        chatTrace: null,
         messages: [
           ...state.messages,
           { id: nextMessageId(), role: 'user', kind: 'text', text: questionText, createdAt: Date.now() },
@@ -470,6 +492,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
     variantBusy: false,
     chatOnly: false,
     chatThinking: false,
+    chatTrace: null,
     chatSpeech: null,
 
     // 点击对话区 AI 回复下方的喇叭按钮：按需合成并播放这条回复的语音，再点一次停止
@@ -774,9 +797,13 @@ export const useLessonStore = create<LessonState>((set, get) => {
                 text: m.content,
                 artifactId: m.artifact_id ?? undefined,
                 createdAt: m.created_at,
+                ...(m.trace && m.trace.length > 0
+                  ? { trace: m.trace, traceMs: m.trace_ms }
+                  : {}),
               })),
               interactionStage: null,
               chatThinking: false,
+              chatTrace: null,
             })
           } else {
             set({ interactionStage: null, chatThinking: false })
@@ -796,6 +823,18 @@ export const useLessonStore = create<LessonState>((set, get) => {
       // 新会话先按纯对话态占住会话 id，后续回复返回再按意图切到课程或保持对话
       set({ sessionId: payload.session_id, chatOnly: true })
       void get().loadSessions()
+    },
+
+    onChatTrace: (payload) => {
+      const state = get()
+      if (!state.sessionId || payload.session_id !== state.sessionId) return
+      set({
+        chatTrace: {
+          items: payload.items,
+          durationMs: payload.duration_ms,
+          running: payload.running,
+        },
+      })
     },
 
     loadSession: async (id) => {
@@ -825,6 +864,9 @@ export const useLessonStore = create<LessonState>((set, get) => {
                 text: m.content,
                 artifactId: m.artifact_id ?? undefined,
                 createdAt: m.created_at,
+                ...(m.trace && m.trace.length > 0
+                  ? { trace: m.trace, traceMs: m.trace_ms }
+                  : {}),
               }))
             : detail.artifact_id
               ? [artifactMessage(detail.artifact_id, chapterText)]
@@ -860,6 +902,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
           mastered: detail.status === 'MASTERED',
           chatOnly: !activeArtifactId && detail.blocks.length === 0,
           chatThinking: false,
+          chatTrace: null,
           messages,
         })
         rememberSession(detail.id)
@@ -945,6 +988,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         sessionArtifacts: [],
         messages: [],
         streaming: false,
+        chatTrace: null,
       })
     },
 
@@ -1002,6 +1046,9 @@ export const useLessonStore = create<LessonState>((set, get) => {
             text: m.content,
             artifactId: m.artifact_id ?? undefined,
             createdAt: m.created_at,
+            ...(m.trace && m.trace.length > 0
+              ? { trace: m.trace, traceMs: m.trace_ms }
+              : {}),
           }))
         : get().messages
       const sessionArtifacts = detail.artifacts ?? []
@@ -1318,6 +1365,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
       stopChatSpeech()
       set((state) => ({
         chatThinking: true,
+        chatTrace: null,
         error: null,
         errorCode: null,
         errorBlockId: null,
@@ -1365,19 +1413,36 @@ export const useLessonStore = create<LessonState>((set, get) => {
           void get().refreshSessionArtifacts()
           void get().loadSessions()
         } else {
+          // 把进行中的思考过程随这条 AI 回复一起挂到消息上（默认收起），并清掉实时面板
+          const live = get().chatTrace
           set((state) => ({
             chatThinking: false,
             chatOnly: true,
+            chatTrace: null,
             sessionId: res.sessionId,
             messages: [
               ...state.messages,
-              { id: nextMessageId(), role: 'assistant', kind: 'text', text: res.reply, createdAt: Date.now() },
+              {
+                id: nextMessageId(),
+                role: 'assistant',
+                kind: 'text',
+                text: res.reply,
+                createdAt: Date.now(),
+                ...(live && live.items.length > 0
+                  ? { trace: live.items, traceMs: live.durationMs }
+                  : {}),
+              },
             ],
           }))
           void get().loadSessions()
         }
       } catch (err) {
-        set({ chatThinking: false, error: extractErrorMessage(err), errorCode: null })
+        set({
+          chatThinking: false,
+          chatTrace: null,
+          error: extractErrorMessage(err),
+          errorCode: null,
+        })
       }
     },
 
@@ -1438,10 +1503,11 @@ export const useLessonStore = create<LessonState>((set, get) => {
       if (artifactId && blocks.length > 0 && !messages.some((m) => m.artifactId === artifactId)) {
         set({
           streaming: false,
+          chatTrace: null,
           messages: [...messages, artifactMessage(artifactId, chapterInput)],
         })
       } else {
-        set({ streaming: false })
+        set({ streaming: false, chatTrace: null })
       }
       void get().loadSessions()
       void get().refreshSessionArtifacts()
@@ -1464,6 +1530,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         errorBlockId: null,
         errorRetryText: null,
         streaming: false,
+        chatTrace: null,
       })
     },
 

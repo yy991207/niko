@@ -33,6 +33,8 @@ export interface ChatOptions {
   timeoutMs?: number
   // 原始文本增量回调（WS 流式输出用）
   onDelta?: (delta: string) => void
+  // 模型思考内容增量回调（上游返回 reasoning/thinking 时才有；不改变请求参数）
+  onThinking?: (delta: string) => void
   // 需要强制加载的 Pi 技能名列表（如 textbook-tutor-and-quiz、quiz-authoring），通过技能块注入完整技能内容
   skills?: string[]
 }
@@ -191,6 +193,14 @@ async function runPiAgent(
         text += delta
         options.onDelta?.(delta)
       }
+    }
+    // 模型思考内容（上游以 reasoning/reasoning_content 返回时 Pi 会转成 thinking_delta）
+    if (
+      event.type === 'message_update' &&
+      event.assistantMessageEvent.type === 'thinking_delta'
+    ) {
+      const delta = event.assistantMessageEvent.delta
+      if (delta) options.onThinking?.(delta)
     }
     if (event.type === 'message_end' && event.message.role === 'assistant') {
       const assistant = event.message as {

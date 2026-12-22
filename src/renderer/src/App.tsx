@@ -14,7 +14,7 @@ import { useEduMode } from './stores/useEduMode'
 import { audioQueue } from './audio/audioQueue'
 import { agentSocket } from './agent/agentSocket'
 import { AgentServerEvent } from '@shared/schemas/agent.schema'
-import type { HumanRequestPayload, HumanResultPayload } from '@shared/schemas/agent.schema'
+import type { ChatTracePayload, HumanRequestPayload, HumanResultPayload } from '@shared/schemas/agent.schema'
 import type {
   AudioReadyPayload,
   InteractionStagePayload,
@@ -148,6 +148,9 @@ export default function App(): ReactElement {
     const offSessionCreated = agentSocket.on(AgentServerEvent.sessionCreated, (payload) =>
       useLessonStore.getState().onSessionCreated(payload as { session_id: string })
     )
+    const offChatTrace = agentSocket.on(AgentServerEvent.chatTrace, (payload) =>
+      useLessonStore.getState().onChatTrace(payload as ChatTracePayload)
+    )
     audioQueue.onSegmentEnd = (payload) =>
       useLessonStore.getState().onSegmentEnd(payload)
     audioQueue.onActive = (blockId, section) => {
@@ -177,6 +180,7 @@ export default function App(): ReactElement {
       offHumanResult()
       offSessionUpdated()
       offSessionCreated()
+      offChatTrace()
       useLessonStore.getState().stopChatSpeech()
       audioQueue.stopAll()
     }

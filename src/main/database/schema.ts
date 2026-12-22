@@ -73,6 +73,10 @@ export const chatMessages = sqliteTable('chat_messages', {
   kind: text('kind').notNull().default('text'),
   content: text('content').notNull().default(''),
   artifactId: text('artifact_id'),
+  // AI 回复的思考过程（步骤 / 技能调用 / 思考内容，JSON 数组），空串表示没有记录
+  traceJson: text('trace_json').notNull().default(''),
+  // 思考过程耗时（毫秒）
+  traceMs: integer('trace_ms').notNull().default(0),
   createdAt: integer('created_at').notNull(),
 })
 

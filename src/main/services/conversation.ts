@@ -25,10 +25,14 @@ const JudgementSchema = z.union([
 export async function judgeConversation(
   history: ConversationHistoryItem[],
   message: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onThinking?: (delta: string) => void
 ): Promise<ConversationJudgement> {
   const config = await loadChatConfig()
-  const raw = await completeText(config, buildConversationMessages(history, message), { signal })
+  const raw = await completeText(config, buildConversationMessages(history, message), {
+    signal,
+    onThinking,
+  })
   try {
     const parsed = JudgementSchema.parse(JSON.parse(extractJson(raw)))
     if (parsed.intent === 'LESSON') {
@@ -105,12 +109,14 @@ export async function runDiagnosticTurn(
   topic: string,
   history: ConversationHistoryItem[],
   round: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onThinking?: (delta: string) => void
 ): Promise<DiagnosticTurn> {
   const config = await loadChatConfig()
   const raw = await completeText(config, buildDiagnosticMessages(topic, history, round), {
     signal,
     skills: ['diagnostic-assessment'],
+    onThinking,
   })
   try {
     const parsed = DiagnosticTurnSchema.parse(JSON.parse(extractJson(raw)))

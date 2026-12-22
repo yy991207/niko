@@ -21,6 +21,8 @@ export const AgentServerEvent = {
   sessionUpdated: 'session:updated',
   // 新会话首条消息：会话已提前落库，页面据此立即刷新会话列表并切到该会话（不等意图判定/回复）
   sessionCreated: 'session:created',
+  // AI 回复进行中的“思考过程”快照（步骤 / 技能调用 / 思考内容）
+  chatTrace: 'chat:trace',
 } as const
 
 // 客户端 -> 服务端
@@ -61,6 +63,23 @@ export const AgentTextDeltaPayloadSchema = z.object({
   scope: z.enum(['lesson', 'interaction']),
 })
 export type AgentTextDeltaPayload = z.infer<typeof AgentTextDeltaPayloadSchema>
+
+// AI 回复过程的“思考过程”条目：步骤说明 / 调用的技能 / 模型思考内容（累计文本）
+export const TraceItemSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('step'), text: z.string() }),
+  z.object({ kind: z.literal('skill'), name: z.string(), label: z.string() }),
+  z.object({ kind: z.literal('thinking'), text: z.string() }),
+])
+export type TraceItem = z.infer<typeof TraceItemSchema>
+
+// 进行中的思考过程快照：随步骤/技能/思考增量更新，running=false 表示本轮已结束
+export const ChatTracePayloadSchema = z.object({
+  session_id: z.string(),
+  items: z.array(TraceItemSchema),
+  duration_ms: z.number(),
+  running: z.boolean(),
+})
+export type ChatTracePayload = z.infer<typeof ChatTracePayloadSchema>
 
 // human-in-loop：Agent 主动向人提问并挂起等待回答
 export const HumanAnswerSchema = z.enum(['CONTINUE', 'RETRY'])

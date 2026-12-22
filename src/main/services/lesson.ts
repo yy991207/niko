@@ -32,6 +32,7 @@ import { clearGenerating, markGenerating } from './sessionActivity'
 import { linkArtifactToSession } from './library'
 import { requireAccountId } from './auth'
 import { logger } from '../logger'
+import { emitSkills, type TraceRecorder } from './trace'
 
 function splitChapter(input: string): { subject: string; chapter: string } {
   const matched = input.trim().match(/^(.*?册)\s*(.+)$/)
@@ -169,7 +170,9 @@ export async function startLesson(
   signal?: AbortSignal,
   existingSessionId?: string,
   // 开课前学情摸底档案（未摸底时为 undefined）
-  profile?: StudentProfile | null
+  profile?: StudentProfile | null,
+  // 本轮 AI 回复的思考过程记录（对话入口开课时传入，生成结束由本流程收尾）
+  trace?: TraceRecorder
 ): Promise<{ sessionId: string; artifactId: string }> {
   const sessionId = existingSessionId ?? randomUUID()
   const artifactId = randomUUID()
@@ -252,7 +255,7 @@ export async function startLesson(
   logger.info('Lesson', '开始生成课程', { sessionId, artifactId, chapter: title })
   createRuntime(sessionId, subject, chapter, artifactId)
   markGenerating(sessionId, artifactId)
-  void runLessonGeneration(sessionId, artifactId, title, chapter, sender, signal, profile)
+  void runLessonGeneration(sessionId, artifactId, title, chapter, sender, signal, profile, trace)
   return { sessionId, artifactId }
 }
 
@@ -263,7 +266,8 @@ async function runLessonGeneration(
   chapter: string,
   sender: AgentSender,
   signal?: AbortSignal,
-  profile?: StudentProfile | null
+  profile?: StudentProfile | null,
+  trace?: TraceRecorder
 ): Promise<void> {
   const send = (channel: string, payload: unknown): void => {
     if (!sender.isDestroyed()) {
@@ -327,10 +331,16 @@ async function runLessonGeneration(
         config,
         buildOutlineMessages(chapterPrompt, profile),
         () => undefined,
-        { signal, skills: ['textbook-tutor-and-quiz', 'quiz-authoring'] }
+        {
+          signal,
+          skills: ['textbook-tutor-and-quiz', 'quiz-authoring'],
+          onThinking: (delta) => trace?.thinking(delta),
+        }
       )
       return normalizeOutline(raw, chapter)
     }
+    trace?.step('规划课程目录')
+    emitSkills(trace, ['textbook-tutor-and-quiz', 'quiz-authoring'])
     let outline: CourseOutlineBlock | null = null
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -355,6 +365,8 @@ async function runLessonGeneration(
     for (const kind of MODULE_ORDER) {
       const items = courseOutline.content.items.filter((item) => item.kind === kind)
       if (items.length === 0) continue
+      trace?.step(`生成「${MODULE_LABEL[kind]}」模块（${items.length} 张卡片）`)
+      emitSkills(trace, ['textbook-tutor-and-quiz', 'quiz-authoring'])
       const runModule = async (): Promise<number> => {
         let produced = 0
         const scanner = new JsonBlockScanner()
@@ -393,7 +405,11 @@ async function runLessonGeneration(
             }
           },
           // 课程生成强制注入 Pi 技能：教辅体例 + 统一出题规范（同步小测也走题目创建规范）
-          { signal, skills: ['textbook-tutor-and-quiz', 'quiz-authoring'] }
+          {
+            signal,
+            skills: ['textbook-tutor-and-quiz', 'quiz-authoring'],
+            onThinking: (delta) => trace?.thinking(delta),
+          }
         )
         return produced
       }
@@ -441,6 +457,7 @@ async function runLessonGeneration(
       .run()
 
     logger.info('Lesson', '课程生成完成', { sessionId, artifactId, blockCount: blocks.length })
+    trace?.step('整理讲稿并预生成讲解音频')
 
     // 文字全部生成完成后，按产物汇总整份逐字稿并预生成音频（并发上限 5）
     const narration: NarrationSegment[] = []
@@ -518,12 +535,14 @@ async function runLessonGeneration(
         logger.info('Lesson', '产物音频预生成完成', { artifactId, total: narration.length, succeeded })
         for (let index = firstBatchEnd; index < narration.length; index++) pushSegment(index)
         const endPayload: StreamEndPayload = { session_id: sessionId }
+        trace?.finish()
         send(AgentServerEvent.lessonStreamEnd, endPayload)
         clearGenerating(sessionId)
       })
     } else {
       getDb().update(artifacts).set({ audioReady: 1, updatedAt: Date.now() }).where(eq(artifacts.id, artifactId)).run()
       const endPayload: StreamEndPayload = { session_id: sessionId }
+      trace?.finish()
       send(AgentServerEvent.lessonStreamEnd, endPayload)
       clearGenerating(sessionId)
     }
@@ -531,6 +550,7 @@ async function runLessonGeneration(
     const code: LessonErrorCode = err instanceof LessonError ? err.code : 'UNKNOWN'
     const message = err instanceof Error ? err.message : '课程生成失败，请稍后重试'
     logger.error('Lesson', `课程生成失败（${code}）`, err)
+    trace?.finish()
     sendError(code, message)
     clearGenerating(sessionId)
   }

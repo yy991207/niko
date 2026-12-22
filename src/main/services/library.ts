@@ -28,6 +28,8 @@ import { requireAccountId } from './auth'
 import { removeArtifactAudioCache } from './audioPrebuild'
 import { accuracyFromQuizState, buildSessionQuizDetail, saveQuizUi } from './sessionProgress'
 import { parseBlocks, parseNarration } from './lessonJson'
+import { TraceItemSchema } from '@shared/schemas/agent.schema'
+import type { TraceItem } from '@shared/schemas/agent.schema'
 import { deleteRuntime } from './lessonState'
 
 const SessionStatusSchema = z.enum(['IN_PROGRESS', 'MASTERED'])
@@ -283,16 +285,34 @@ export function createSessionFromArtifact(artifactId: string): { sessionId: stri
   return { sessionId: id }
 }
 
+// AI 回复的思考过程（落库在 chat_messages.trace_json / trace_ms）
+export interface ChatTraceSnapshot {
+  items: TraceItem[]
+  duration_ms: number
+}
+
+function parseTrace(traceJson: string): TraceItem[] {
+  if (!traceJson) return []
+  try {
+    const parsed = z.array(TraceItemSchema).safeParse(JSON.parse(traceJson))
+    return parsed.success ? parsed.data : []
+  } catch {
+    return []
+  }
+}
+
 // 写入一条聊天消息并刷新会话最近学习时间（教学服务与普通对话共用）
 export function appendChatMessage(
   sessionId: string,
   role: 'user' | 'assistant',
   content: string,
   artifactId: string | null = null,
-  kind: 'text' | 'artifact' = 'text'
+  kind: 'text' | 'artifact' = 'text',
+  trace?: ChatTraceSnapshot | null
 ): void {
   if (!content.trim()) return
   const now = Date.now()
+  const traceItems = trace?.items ?? []
   getDb()
     .insert(chatMessages)
     .values({
@@ -302,6 +322,8 @@ export function appendChatMessage(
       kind,
       content,
       artifactId,
+      traceJson: traceItems.length > 0 ? JSON.stringify(traceItems) : '',
+      traceMs: trace && traceItems.length > 0 ? Math.max(0, Math.round(trace.duration_ms)) : 0,
       createdAt: now,
     })
     .run()
@@ -348,15 +370,21 @@ export function listSessionMessages(sessionId: string): ChatMessageDTO[] {
     .where(eq(chatMessages.sessionId, sessionId))
     .orderBy(asc(chatMessages.createdAt))
     .all()
-  return rows.map((row) => ({
-    id: row.id,
-    session_id: row.sessionId,
-    role: row.role === 'assistant' ? 'assistant' : 'user',
-    kind: row.kind === 'artifact' ? 'artifact' : 'text',
-    content: row.content,
-    artifact_id: row.artifactId ?? null,
-    created_at: row.createdAt,
-  }))
+  return rows.map((row) => {
+    const trace = parseTrace(row.traceJson)
+    return {
+      id: row.id,
+      session_id: row.sessionId,
+      role: row.role === 'assistant' ? 'assistant' : 'user',
+      kind: row.kind === 'artifact' ? 'artifact' : 'text',
+      content: row.content,
+      artifact_id: row.artifactId ?? null,
+      created_at: row.createdAt,
+      ...(trace.length > 0
+        ? { trace, trace_ms: row.traceMs > 0 ? row.traceMs : undefined }
+        : {}),
+    }
+  })
 }
 
 // 保存答题页 UI 进度（题号/队列/是否完成），供刷新后恢复

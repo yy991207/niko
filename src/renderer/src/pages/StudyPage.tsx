@@ -50,6 +50,7 @@ import EmptyState from '../components/common/EmptyState'
 import ConfirmDialog from '../components/common/ConfirmDialog'
 import StatusBanner from '../components/chat/StatusBanner'
 import ChatMessage, { ChatTyping } from '../components/chat/ChatMessage'
+import ChatTrace from '../components/chat/ChatTrace'
 import ChatComposer from '../components/chat/ChatComposer'
 import {
   GlassDialog,
@@ -121,6 +122,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const sendConversation = useLessonStore((s) => s.sendConversation)
   const chatOnly = useLessonStore((s) => s.chatOnly)
   const chatThinking = useLessonStore((s) => s.chatThinking)
+  const chatTrace = useLessonStore((s) => s.chatTrace)
   const chatSpeech = useLessonStore((s) => s.chatSpeech)
   const speakChatMessage = useLessonStore((s) => s.speakChatMessage)
   const toggleAudioPause = useLessonStore((s) => s.toggleAudioPause)
@@ -852,24 +854,53 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
               <div className="mx-auto w-full max-w-2xl space-y-4 personal:space-y-3">
                 {messages
                   .filter((m) => m.kind !== 'artifact')
-                  .map((message) => (
-                    <ChatMessage
-                      key={message.id}
-                      role={message.role}
-                      text={message.text}
-                      createdAt={message.createdAt}
-                      canSimplify={canSimplifyReply}
-                      simplifyBusy={simplifyBusy}
-                      onSimplify={handleSimplifyReply}
-                      speakPhase={chatSpeech?.messageId === message.id ? chatSpeech.phase : null}
-                      onSpeak={
-                        message.role === 'assistant'
-                          ? () => void speakChatMessage(message.id, message.text)
-                          : undefined
-                      }
-                    />
-                  ))}
+                  .map((message) => {
+                    // 等待中的占位消息（“我来看看…”）实时挂上本轮思考过程
+                    const isPendingPlaceholder = message.role === 'assistant' && message.text === '我来看看…'
+                    const liveTrace =
+                      isPendingPlaceholder && chatTrace && chatTrace.items.length > 0
+                        ? {
+                            trace: chatTrace.items,
+                            traceMs: chatTrace.durationMs,
+                            traceRunning: chatTrace.running,
+                          }
+                        : {}
+                    return (
+                      <ChatMessage
+                        key={message.id}
+                        role={message.role}
+                        text={message.text}
+                        createdAt={message.createdAt}
+                        trace={message.trace}
+                        traceMs={message.traceMs}
+                        {...liveTrace}
+                        canSimplify={canSimplifyReply}
+                        simplifyBusy={simplifyBusy}
+                        onSimplify={handleSimplifyReply}
+                        speakPhase={chatSpeech?.messageId === message.id ? chatSpeech.phase : null}
+                        onSpeak={
+                          message.role === 'assistant'
+                            ? () => void speakChatMessage(message.id, message.text)
+                            : undefined
+                        }
+                      />
+                    )
+                  })}
 
+                {/* 进行中的思考过程（意图判定 / 学情摸底 / 课程生成）：默认收起，随步骤实时更新 */}
+                {chatTrace && chatTrace.items.length > 0 && (chatThinking || streaming) && (
+                  <div className="flex items-start gap-2.5">
+                    <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary ring-1 ring-inset ring-primary/15 personal:rounded-lg">
+                      <GraduationCap className="h-4 w-4" />
+                    </div>
+                    <ChatTrace
+                      items={chatTrace.items}
+                      durationMs={chatTrace.durationMs}
+                      running={chatTrace.running}
+                      className="max-w-[85%]"
+                    />
+                  </div>
+                )}
                 {streaming && (
                   <ChatTyping
                     label={

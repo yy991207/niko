@@ -37,6 +37,7 @@ import { parseBlocks, parseNarration } from './lessonJson'
 import { appendChatMessage, listSessionArtifacts, upsertMistake } from './library'
 import { applyQuizStateToRuntime, loadQuizState, persistRuntimeQuiz } from './sessionProgress'
 import { startLesson } from './lesson'
+import { emitSkills, type TraceRecorder } from './trace'
 import { logger } from '../logger'
 
 const ReplySchema = z.object({
@@ -206,15 +207,18 @@ function updateSessionStatus(sessionId: string, mastered: boolean): void {
 async function generateVariant(
   runtime: SessionRuntime,
   original: InteractiveQuizBlock,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  trace?: TraceRecorder
 ): Promise<InteractiveQuizBlock> {
   const config = await loadChatConfig()
   const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
+  trace?.step('生成同类变式题')
+  emitSkills(trace, ['quiz-authoring'])
   const raw = await completeText(
     config,
     buildVariantQuizMessages(chapterText, JSON.stringify(original)),
     // 所有题目创建统一走 quiz-authoring 技能规范
-    { signal, skills: ['quiz-authoring'] }
+    { signal, skills: ['quiz-authoring'], onThinking: (delta) => trace?.thinking(delta) }
   )
   try {
     const parsed = JSON.parse(extractJson(raw))
@@ -259,10 +263,15 @@ function appendBlocksToArtifact(runtime: SessionRuntime, newBlocks: LessonBlock[
 async function askLlm(
   messages: { role: 'system' | 'user'; content: string }[],
   signal?: AbortSignal,
-  onDelta?: (delta: string) => void
+  onDelta?: (delta: string) => void,
+  trace?: TraceRecorder
 ): Promise<Reply> {
   const config = await loadChatConfig()
-  const raw = await completeText(config, messages, { signal, onDelta })
+  const raw = await completeText(config, messages, {
+    signal,
+    onDelta,
+    onThinking: (delta) => trace?.thinking(delta),
+  })
   try {
     return ReplySchema.parse(JSON.parse(extractJson(raw)))
   } catch (err) {
@@ -274,10 +283,11 @@ async function askLlm(
 export async function handleInteraction(
   event: UserEvent,
   sender: AgentSender,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  trace?: TraceRecorder
 ): Promise<InteractionResult> {
   // 用户发言由前端即时写入会话，主进程只负责回复，避免重复
-  const result = await handleInteractionCore(event, sender, signal)
+  const result = await handleInteractionCore(event, sender, signal, trace)
   // 卡片类操作（重听/节奏/关怀/提示）只作用于右侧卡片，不写入中间聊天区
   const chatKinds = new Set([
     'EXPLANATION',
@@ -288,7 +298,16 @@ export async function handleInteraction(
     'REPLAY',
   ])
   if (result.text && chatKinds.has(result.kind)) {
-    appendChatMessage(event.session_id, 'assistant', result.text)
+    // 本轮思考过程随 AI 回复一起落库（重开页面/切换会话后仍可展开查看）
+    const snap = trace?.snapshot()
+    appendChatMessage(
+      event.session_id,
+      'assistant',
+      result.text,
+      null,
+      'text',
+      snap && snap.items.length > 0 ? snap : undefined
+    )
   }
   getDb()
     .update(learningSessions)
@@ -301,7 +320,8 @@ export async function handleInteraction(
 async function handleInteractionCore(
   event: UserEvent,
   sender: AgentSender,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  trace?: TraceRecorder
 ): Promise<InteractionResult> {
   const runtime = getRuntime(event.session_id) ?? restoreRuntime(event.session_id)
   if (!runtime) {
@@ -310,14 +330,21 @@ async function handleInteractionCore(
   const blockId = event.active_block_id
   const block = findBlock(runtime, blockId)
   // 答疑类回复的原始文本增量经 WS 实时输出，并透传打断信号
-  const ask = (messages: { role: 'system' | 'user'; content: string }[]): Promise<Reply> =>
-    askLlm(messages, signal, (delta) => {
-      sender.send(
-        AgentServerEvent.lessonTextDelta,
-        { delta, scope: 'interaction' },
-        event.session_id
-      )
-    })
+  const ask = (messages: { role: 'system' | 'user'; content: string }[]): Promise<Reply> => {
+    trace?.step('思考并组织讲解内容')
+    return askLlm(
+      messages,
+      signal,
+      (delta) => {
+        sender.send(
+          AgentServerEvent.lessonTextDelta,
+          { delta, scope: 'interaction' },
+          event.session_id
+        )
+      },
+      trace
+    )
+  }
 
   switch (event.event_type) {
     case 'OPTION_CLICK': {
@@ -416,7 +443,7 @@ async function handleInteractionCore(
           variant_limit: true,
         }
       }
-      const variant = await generateVariant(runtime, originalQuiz, signal)
+      const variant = await generateVariant(runtime, originalQuiz, signal, trace)
       runtime.variantCounts.set(originalQuiz.block_id, usedRounds + 1)
       const mistakeId = isVariant
         ? runtime.variantToMistake.get(quiz.block_id)
@@ -573,11 +600,18 @@ async function handleInteractionCore(
         )
       }
       const config = await loadChatConfig()
+      trace?.step('理解你的问题并组织回复')
+      emitSkills(trace, ['quiz-authoring'])
       // 是否出题由模型根据 quiz-authoring 技能自行判断（代码不做意图分支），统一输出 { reply, questions }
       const raw = await completeText(
         config,
         buildUserInputMessages(chapterText, blockContext(block), message, artifactContext(runtime)),
-        { signal, onDelta: emitDelta, skills: ['quiz-authoring'] }
+        {
+          signal,
+          onDelta: emitDelta,
+          skills: ['quiz-authoring'],
+          onThinking: (delta) => trace?.thinking(delta),
+        }
       )
       const UserInputSchema = z.object({
         reply: z.string().trim().min(1),
@@ -594,7 +628,7 @@ async function handleInteractionCore(
       // 同一对话中开始新的章节/产物：复用当前会话新建产物，返回 new_artifact 让前端切换
       if (parsed.new_lesson && parsed.questions.length === 0) {
         const chapter = parsed.new_lesson.chapter.trim()
-        const started = await startLesson(chapter, sender, signal, event.session_id)
+        const started = await startLesson(chapter, sender, signal, event.session_id, null, trace)
         return {
           kind: 'EXPLANATION',
           text: parsed.reply,
