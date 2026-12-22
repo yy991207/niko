@@ -695,5 +695,28 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>未完整跑完一整节课到 <code>lesson:stream-end</code>，课程生成阶段的实时「规划课程目录 / 生成各模块 / 调用技能 同步教辅内容生成」面板与结束清空未逐项确认；交互答疑（<code>USER_INPUT</code>）与检查点重讲的 trace 落库未单独实测。</li>
 </ul>
 
+<h2>第三十三轮：思考过程展示技能调用与产物生成进度（模块卡片进度、技能总进度、音频预生成进度）</h2>
+<h3>改动背景</h3>
+<p>上一轮思考过程只展示步骤、技能名与思考文本，课程生成产出产物阶段看不出进行到哪一步（生成了多少张卡片、音频合成到第几段）。用户要求把 skill 执行进度也展示出来，尤其是生成产物时显示进度。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><strong>契约</strong>：<code>shared/schemas/agent.schema.ts</code> 新增 <code>TraceProgressSchema { current, total }</code>；<code>TraceItemSchema</code> 的 <code>skill</code> 条目增加可选 <code>progress</code>，新增 <code>progress</code> 条目（<code>text/current/total</code>）；旧数据无 <code>progress</code> 字段仍可解析。</li>
+<li><strong>记录器</strong>：<code>services/trace.ts</code> 中 <code>skill()</code> 改为同一轮内同名技能只记一条；新增 <code>skillProgress(name, current, total)</code>（原地更新技能条目的 <code>progress</code>）与 <code>progress(text, current, total)</code>（同名进度项原地更新、数值不变不重复推送）；<code>snapshot()</code> 对技能进度做深拷贝。</li>
+<li><strong>课程生成（<code>lesson.ts</code>）</strong>：「规划课程目录」改为进度项 <code>0/1 → 1/1</code>；目录生成后以目录条目总数为 <code>skillProgress('textbook-tutor-and-quiz', 0, totalCards)</code> 初始化总进度，每个模块开始记录 <code>progress('生成「模块名」模块', 0, items.length)</code>，每解析出一张卡片（<code>pushBlock</code> 后）推进模块进度与技能总进度；讲稿汇总后 <code>progress('预生成讲解音频', 0, narration.length)</code>，<code>audioPrebuild.prebuildNarrationAudio</code> 增加可选 <code>onProgress(processed)</code>（每处理完一段成功/失败都回调），首批与后台剩余按其起始下标折算到总进度，全部完成后置为满进度再 <code>finish()</code>。</li>
+<li><strong>界面（<code>ChatTrace.tsx</code>）</strong>：进行中且存在带进度的条目时，在标题下方常驻最近一条进度（名称 + <code>当前/总数 · 百分比</code> + 细进度条，<code>data-testid="chat-trace-progress"</code>），折叠状态下也能看到进度；展开后技能条目显示其进度条与数量，<code>progress</code> 条目显示加载图标 + 名称 + 数量/百分比 + 进度条。</li>
+<li><strong>文档</strong>：PRD（5.6 / 7 验收）、TDD（11.24）、开发手册《关键机制速查》同步。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>shared/schemas/agent.schema.ts、src/main/services/trace.ts、src/main/services/lesson.ts、src/main/services/audioPrebuild.ts、src/renderer/src/components/chat/ChatTrace.tsx。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code> 通过；提交前 <code>npm run build</code> 未单独执行（渲染层仅 ChatTrace 组件改动，开发模式页面热更新正常渲染）。</li>
+<li>重启开发模式应用后经 CDP 实测一次完整开课（新会话 → 摸底追问 → 回答「没学过，想预习新课」→ 开课生成课程产物）：思考过程面板折叠状态下先后出现「规划课程目录 0/1」「规划课程目录 1/1」「生成「知识梳理」模块 0/4 → 4/4」「生成「典例精讲」模块 0/4 → 4/4」「生成「易错剖析」模块 0/3 → 3/3」「生成「同步小测」模块 0/5 → 5/5」「预生成讲解音频 0/42 → 6/42 → 14/42 → 22/42 → 24/42 → 31/42 → 39/42」，DOM 文本形如「生成「典例精讲」模块 0/4 · 0%」「预生成讲解音频 22/42 · 52%」；展开状态数据中技能「同步教辅内容生成」带总卡片进度（如 4/16）；生成结束后 <code>lesson:stream-end</code> 到达、实时进度面板隐藏。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未在界面截图层面逐屏确认展开态技能进度条的视觉细节（仅通过事件与 DOM 文本验证）；课程生成结束后的产物消息不携带 trace，历史消息中不会回看本轮生成进度（原有行为未改动）。</li>
+</ul>
+
 </body>
 </html>
