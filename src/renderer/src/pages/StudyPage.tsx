@@ -26,10 +26,10 @@ import {
 } from 'lucide-react'
 import type { LearningSessionDTO } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
-import { MODE_ACCENT_HEX, useEduMode } from '../stores/useEduMode'
+import { useEduMode } from '../stores/useEduMode'
+import { SKIN_ACCENT_CLASS, SKIN_ACCENT_HEX } from '../lib/skins'
 import { Badge } from '../components/ui/badge'
-import { Button } from '../components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip'
+import ActionButton from '../components/common/ActionButton'
 import { GlassButton } from '../components/liquid-glass/glass-button'
 import { GlassCard } from '../components/liquid-glass/glass-card'
 import { Switch as GlassSwitch } from '../components/liquid-glass/controls/Switch'
@@ -89,6 +89,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const interactionStage = useLessonStore((s) => s.interactionStage)
 
   const loadSessions = useLessonStore((s) => s.loadSessions)
+  const restoreActiveSession = useLessonStore((s) => s.restoreActiveSession)
   const loadSession = useLessonStore((s) => s.loadSession)
   const deleteSession = useLessonStore((s) => s.deleteSession)
   const newSession = useLessonStore((s) => s.newSession)
@@ -145,8 +146,10 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const panelScrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
+    // 页面刷新/重开后先刷新会话列表，并恢复上次打开的会话与进行中状态
+    void restoreActiveSession()
     void loadSessions()
-  }, [loadSessions])
+  }, [restoreActiveSession, loadSessions])
 
   // 切换会话后重新允许跟随滚动到底部，并聚焦输入框
   useEffect(() => {
@@ -300,7 +303,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
           <GlassButton
             size="md"
             material="tinted"
-            className="w-full justify-center bg-primary text-primary-foreground"
+            className={`w-full justify-center ${SKIN_ACCENT_CLASS[eduMode]}`}
             icon={<Plus />}
             iconPosition="start"
             onClick={() => newSession()}
@@ -346,20 +349,15 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                       </>
                     }
                     actions={
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            className="h-7 w-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                            aria-label="删除会话"
-                            onClick={() => setDeleteTarget(session)}
-                          >
-                            <Trash2 />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>删除会话</TooltipContent>
-                      </Tooltip>
+                      <ActionButton
+                        variant="ghost"
+                        size="iconSm"
+                        icon={<Trash2 />}
+                        className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        aria-label="删除会话"
+                        title="删除会话"
+                        onClick={() => setDeleteTarget(session)}
+                      />
                     }
                   />
                 )
@@ -384,20 +382,15 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
         <PanelHeader
           className="border-b border-border/70"
           leading={
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                  onClick={() => setSidebarOpen((v) => !v)}
-                  aria-label={sidebarOpen ? '收起学习记录' : '展开学习记录'}
-                >
-                  <PanelLeft />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{sidebarOpen ? '收起学习记录' : '展开学习记录'}</TooltipContent>
-            </Tooltip>
+            <ActionButton
+              variant="ghost"
+              size="iconSm"
+              icon={<PanelLeft />}
+              className="text-muted-foreground hover:text-foreground"
+              onClick={() => setSidebarOpen((v) => !v)}
+              aria-label={sidebarOpen ? '收起学习记录' : '展开学习记录'}
+              title={sidebarOpen ? '收起学习记录' : '展开学习记录'}
+            />
           }
           title={
             <>
@@ -418,7 +411,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                   <GlassButton
                     size="sm"
                     material="tinted"
-                    className="bg-primary text-primary-foreground"
+                    className={SKIN_ACCENT_CLASS[eduMode]}
                     onClick={resumeCourse}
                   >
                     继续上课
@@ -458,17 +451,12 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                   icon={<Clock />}
                   actions={
                     <>
-                      <Button size="sm" className="h-7 px-2.5 text-xs" onClick={startPlaybackNow}>
+                      <ActionButton size="sm" onClick={startPlaybackNow}>
                         立即播放
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 px-2.5 text-xs"
-                        onClick={cancelAutoPlay}
-                      >
+                      </ActionButton>
+                      <ActionButton size="sm" variant="outline" onClick={cancelAutoPlay}>
                         暂不播放
-                      </Button>
+                      </ActionButton>
                     </>
                   }
                 >
@@ -483,17 +471,16 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                   icon={<MessageCircleQuestion />}
                   actions={
                     <>
-                      <Button
+                      <ActionButton
                         size="sm"
                         variant="outline"
-                        className="h-7 px-2.5 text-xs"
                         onClick={() => void retryCheckpoint()}
                       >
                         没听懂，再讲讲
-                      </Button>
-                      <Button size="sm" className="h-7 px-2.5 text-xs" onClick={continueAfterCheckpoint}>
+                      </ActionButton>
+                      <ActionButton size="sm" onClick={continueAfterCheckpoint}>
                         听懂了，继续
-                      </Button>
+                      </ActionButton>
                     </>
                   }
                 >
@@ -507,14 +494,9 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                   role="status"
                   icon={<Sparkles />}
                   actions={
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 px-2.5 text-xs"
-                      onClick={skipFeynman}
-                    >
+                    <ActionButton size="sm" variant="outline" onClick={skipFeynman}>
                       跳过，继续听课
-                    </Button>
+                    </ActionButton>
                   }
                 >
                   费曼挑战：用你自己的话把这个知识点讲一遍，发给我，我来看看有没有漏的。
@@ -529,46 +511,34 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                   actions={
                     <>
                       {errorCode === 'TTS_FAILED' && (
-                        <Button
+                        <ActionButton
                           size="sm"
                           variant="outline"
-                          className="h-7 px-2.5 text-xs"
                           onClick={() => void retryError()}
                         >
                           重试语音
-                        </Button>
+                        </ActionButton>
                       )}
                       {Boolean(errorCode) &&
                         errorCode !== 'TTS_FAILED' &&
                         errorCode !== 'NOT_CONFIGURED' &&
                         chapterInput && (
-                          <Button
+                          <ActionButton
                             size="sm"
                             variant="outline"
-                            className="h-7 px-2.5 text-xs"
                             onClick={() => void retryError()}
                           >
                             重试
-                          </Button>
+                          </ActionButton>
                         )}
                       {errorCode === 'NOT_CONFIGURED' && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-7 px-2.5 text-xs"
-                          onClick={onOpenSettings}
-                        >
+                        <ActionButton size="sm" variant="outline" onClick={onOpenSettings}>
                           去设置
-                        </Button>
+                        </ActionButton>
                       )}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 px-2 text-xs"
-                        onClick={clearError}
-                      >
+                      <ActionButton size="sm" variant="ghost" onClick={clearError}>
                         关闭
-                      </Button>
+                      </ActionButton>
                     </>
                   }
                 >
@@ -645,15 +615,15 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                 </div>
                 <div className="flex w-full max-w-xl flex-wrap justify-center gap-2">
                   {EXAMPLES.map((example) => (
-                    <button
+                    <ActionButton
                       key={example}
-                      type="button"
+                      variant="outline"
+                      size="sm"
                       disabled={streaming}
                       onClick={() => handleQuickStart(example)}
-                      className="rounded-full border border-border/80 bg-card px-3.5 py-1.5 text-xs text-foreground/85 shadow-[0_1px_2px_hsl(var(--foreground)/0.03)] transition-colors hover:border-primary/35 hover:bg-primary/[0.04] hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50 personal:rounded-md"
                     >
                       {example}
-                    </button>
+                    </ActionButton>
                   ))}
                 </div>
               </div>
@@ -693,8 +663,8 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
             <div className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2">
               <GlassButton
                 size="sm"
-                material="tinted"
-                className="bg-card/85 text-primary"
+                material="clear"
+                className="text-primary"
                 icon={<ArrowDown />}
                 iconPosition="start"
                 onClick={scrollToLatest}
@@ -707,6 +677,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
 
         <div className="shrink-0 border-t border-border/50 bg-card/45 px-4 py-3 backdrop-blur-xl">
           <ChatComposer
+            accentClassName={SKIN_ACCENT_CLASS[eduMode]}
             value={input}
             onChange={setInput}
             onSend={() => void handleSend()}
@@ -745,32 +716,28 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                   {!quizMode && (
                     <div className="mr-1" title="播放时自动滚动到当前讲解区块">
                       <GlassSwitch
+                        key={eduMode}
                         size="sm"
                         label="跟随滚动"
                         labelSide="left"
                         checked={followPlayback}
                         onChange={handleFollowPlaybackChange}
-                        color={MODE_ACCENT_HEX[eduMode]}
+                        color={SKIN_ACCENT_HEX[eduMode]}
                       />
                     </div>
                   )}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                        onClick={() => {
-                          exitQuiz()
-                          openArtifact(null)
-                        }}
-                        aria-label="关闭产物面板"
-                      >
-                        <X />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>关闭产物面板</TooltipContent>
-                  </Tooltip>
+                  <ActionButton
+                    variant="ghost"
+                    size="iconSm"
+                    icon={<X />}
+                    className="text-muted-foreground hover:text-foreground"
+                    onClick={() => {
+                      exitQuiz()
+                      openArtifact(null)
+                    }}
+                    aria-label="关闭产物面板"
+                    title="关闭产物面板"
+                  />
                 </>
               }
             />

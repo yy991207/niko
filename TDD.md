@@ -498,6 +498,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `teaching:handle-event` | `UserEvent` | 交互事件（答题/提示/重听/划词/胶囊/重讲/节奏/费曼/提问），返回 `InteractionResult` |
 | `lesson:checkpoint` | `{ block_id }` | 页面播放到检查点，通知服务端下发 `human:request` |
 | `human:response` | `{ request_id, answer: 'CONTINUE' \| 'RETRY' }` | human-in-loop 回答；RETRY 的服务端结果通过 `human:result` 回推 |
+| `session:state` | `{ session_id }` | 查询会话进行中状态：`{ streaming, pendingInteractions, pendingConversations, pendingDiagnostic }`，供页面刷新后恢复 |
 | `interrupt` | `{}` | 取消该会话（或全部）进行中的模型生成；不取消挂起中的 human 提问 |
 | `ping` | `{}` | 连接保活，返回 `{ pong: true }` |
 
@@ -514,6 +515,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `human:request` | `{ request_id, kind:'checkpoint', block_id, prompt, options }` | Agent 主动提问并挂起等待（human-in-loop） |
 | `human:cancel` | `{ request_id, reason }` | 挂起提问被取消（断连/服务关闭） |
 | `human:result` | `{ request_id, result?, error? }` | `human:response` 为 RETRY 时，服务端重讲完成的结果或错误 |
+| `session:updated` | `{}`（顶层带 `session_id`） | 会话消息已更新（交互/对话/检查点重讲完成），刷新后等待中的页面据此从数据库同步消息 |
 
 human-in-loop 流程（检查点）：
 
@@ -740,6 +742,14 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * 前端：`useLessonStore.sendConversation` 收到 `LESSON` 时先把可选 `reply` 追加为老师消息，`chapterInput` 取 `res.chapter`；`StudyPage.handleQuickStart` 示例胶囊改走 `sendConversation`（同样先摸底）。
 * 限制：摸底状态仅内存（重启/切换会话后丢失，下次发送按新消息重判）；`retryError` 的重新生成直接 `startLesson` 不重复摸底。
 
+### 11.15 页面刷新状态恢复 `[已实现]`
+* 当前会话记忆：store 用 localStorage `study.activeSessionId` 记录当前会话（`rememberSession`），新会话时清除；`StudyPage` 挂载时调用 `restoreActiveSession()` 刷新列表并重新 `loadSession` 上次会话（会话已删除则清除记录）。
+* 服务端进行中状态：新增 `services/sessionActivity.ts`（`markGenerating/clearGenerating`、`inc/decPendingInteraction`、`inc/decPendingConversation`）；`lesson.ts` 在开始生成时标记、`lesson:stream-end` 或错误时清除；`wsServer.ts` 在交互、对话、检查点重讲（RETRY）前后计数。
+* 状态查询与同步：新增 WS `session:state` 请求返回 `{ streaming, pendingInteractions, pendingConversations, pendingDiagnostic }`，`loadSession` 拿到后恢复 `streaming`/`interactionStage`/`chatThinking`/`chatOnly`；各流程在回复后广播 `session:updated`，`onSessionUpdated` 对正在等待回复的页面从数据库重载消息并清除加载态（正常请求页面因已本地应用结果，只刷新会话列表，避免重复）。
+* 用户发言持久化：`UserEventSchema` 新增可选 `user_text`，前端 `sendEvent` 附带即时展示文案；`wsServer` 处理交互请求时写入 `chat_messages`（user）；检查点「听懂了，继续」「没听懂，再讲讲」也在 `handleCheckpoint` 写入；重载会话后问答成对。
+* 断连宽限：`wsServer` 在所有连接断开时不再立即取消，改为 `DISCONNECT_GRACE_MS = 10000` 宽限计时（有新连接即取消），避免刷新页面瞬断导致正在生成的课程/待回答请求被 abort；应用退出时仍立即清理。
+* 限制：答题页作答状态与变式题仍在内存（刷新后回到原题重答，见 K10）；从空会话发起且尚未收到回复的新对话/新开课请求（拿不到 sessionId 前）刷新后无法恢复。
+
 ---
 
 ## 12. 测试与验证方式 `[已实现]`
@@ -758,7 +768,7 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 | 编号 | 问题 | 影响 | 处理 |
 | :--- | :--- | :--- | :--- |
 | K1 | `lesson:stream-end` 可能重复发送（首批后一次、全部完成后一次） | 前端重复拉产物详情、重复刷新会话列表；无致命影响 | 11.10 |
-| K2 | 交互提问的用户消息未落库 | 重载会话只剩老师回复 | 11.5 |
+| K2 | 交互提问的用户消息未落库 | 重载会话只剩老师回复 | 已处理（11.15，随请求带 user_text 落库） |
 | K3 | `learning_sessions.blocks_json` 与产物双写 | 数据冗余、可能不一致 | 11.5 |
 | K4 | 变式题无轮次上限、无出口 | 连续答错会无限循环 | 已处理（11.3，上限 3 道） |
 | K5 | （评审误记）错题本重练答错会把 `is_resolved` 改回 0 | 核对代码后确认未发生，已掌握只升不降 | 已更正（11.4） |

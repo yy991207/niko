@@ -19,6 +19,7 @@ import { synthesizeSpeech } from './speech'
 import { prebuildNarrationAudio, readPrebuiltAudio } from './audioPrebuild'
 import { buildSpeechText, isNarrationSection, pauseAfterMs } from './speechScript'
 import { createRuntime, getRuntime } from './lessonState'
+import { clearGenerating, markGenerating } from './sessionActivity'
 import { logger } from '../logger'
 
 function splitChapter(input: string): { subject: string; chapter: string } {
@@ -108,6 +109,7 @@ export async function startLesson(
 
   logger.info('Lesson', '开始生成课程', { sessionId, artifactId, chapter: title })
   createRuntime(sessionId, subject, chapter, artifactId)
+  markGenerating(sessionId, artifactId)
   void runLessonGeneration(sessionId, artifactId, title, chapter, sender, signal, profile)
   return { sessionId, artifactId }
 }
@@ -303,16 +305,19 @@ async function runLessonGeneration(
         for (let index = firstBatchEnd; index < narration.length; index++) pushSegment(index)
         const endPayload: StreamEndPayload = { session_id: sessionId }
         send(AgentServerEvent.lessonStreamEnd, endPayload)
+        clearGenerating(sessionId)
       })
     } else {
       getDb().update(artifacts).set({ audioReady: 1, updatedAt: Date.now() }).where(eq(artifacts.id, artifactId)).run()
       const endPayload: StreamEndPayload = { session_id: sessionId }
       send(AgentServerEvent.lessonStreamEnd, endPayload)
+      clearGenerating(sessionId)
     }
   } catch (err) {
     const code: LessonErrorCode = err instanceof LessonError ? err.code : 'UNKNOWN'
     const message = err instanceof Error ? err.message : '课程生成失败，请稍后重试'
     logger.error('Lesson', `课程生成失败（${code}）`, err)
     sendError(code, message)
+    clearGenerating(sessionId)
   }
 }

@@ -284,5 +284,26 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>需重启应用后用真实模型实测：输入章节 → 收到摸底问题 → 回答后产出档案并开课；「直接开始」跳过；课程内容是否体现学情适配。</li>
 </ul>
+
+<h2>第十轮：修复刷新页面丢失生成任务与会话回复状态</h2>
+<h3>改动背景</h3>
+<p>用户反馈生成任务和会话回复在刷新页面时容易丢状态。排查原因：①页面刷新时旧 WS 连接关闭触发 <code>clients.size===0</code> 立即 abort 所有模型请求并取消挂起请求；②当前会话只存在于 renderer 内存，刷新后不回恢复；③交互问答的用户发言未落库，且回复只回给原请求连接，刷新后的页面收不到；④没有查询「会话进行中状态」的接口。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>新增 <code>services/sessionActivity.ts</code> 跟踪生成中/进行中交互/进行中对话计数；<code>lesson.ts</code> 开始生成标记、stream-end 或失败清除。</li>
+<li><code>wsServer.ts</code>：新增 WS <code>session:state</code> 请求返回会话进行中状态；交互/对话/检查点重讲完成后广播 <code>session:updated</code>；交互请求的 <code>user_text</code> 与检查点「听懂了/没听懂」写入 <code>chat_messages</code>；所有连接断开改为 10 秒宽限再取消（避免刷新瞬断中断生成）；<code>UserEventSchema</code> 新增可选 <code>user_text</code>；<code>agent.schema.ts</code> 新增 <code>session:state</code> / <code>session:updated</code> / <code>SessionState</code> 契约。</li>
+<li>前端：store 用 localStorage <code>study.activeSessionId</code> 记住当前会话，新增 <code>restoreActiveSession</code>（StudyPage 挂载时调用）与 <code>onSessionUpdated</code>（App 订阅）；<code>loadSession</code> 查 <code>session:state</code> 恢复 streaming / 等待回复 / 摸底状态；<code>sendEvent</code> 附带 <code>user_text</code>；交互/对话/开课响应后更新会话记忆。</li>
+<li>文档：PRD 5.6/7、TDD 6.4/11.15/K2、开发手册《关键机制速查》同步；新增已知限制（答题页作答状态仍内存、未拿到 sessionId 前的新请求刷新不可恢复）。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>shared/schemas（agent.schema、event.schema）、src/main（services/sessionActivity 新增、services/lesson、agent/wsServer）、src/renderer/src（agentSocket 无需改、App、pages/StudyPage、stores/useLessonStore）、PRD.md、TDD.md、doc/开发手册/关键机制速查.html。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未实机做页面刷新回归：生成中刷新继续接收卡片/音频、等待回复中刷新后自动出现回复、断连 10 秒宽限需人工确认。</li>
+</ul>
 </body>
 </html>

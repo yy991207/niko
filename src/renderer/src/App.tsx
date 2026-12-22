@@ -1,15 +1,8 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
-import {
-  BookOpen,
-  GraduationCap,
-  Home,
-  NotebookPen,
-  Package,
-  Settings,
-  User,
-} from 'lucide-react'
+import { useEffect, useState, type ReactElement } from 'react'
+import { BookOpen, GraduationCap, NotebookPen, Package, Settings } from 'lucide-react'
 import SettingsModal from './components/settings/SettingsModal'
 import ModePicker from './components/ModePicker'
+import SkinPicker from './components/SkinPicker'
 import StudyPage from './pages/StudyPage'
 import MistakeBookPage from './pages/MistakeBookPage'
 import ArtifactsPage from './pages/ArtifactsPage'
@@ -27,16 +20,17 @@ import type {
 } from '@shared/schemas/ipc'
 import type { LessonBlock } from '@shared/schemas/lesson.schema'
 import { Badge } from './components/ui/badge'
-import { Button } from './components/ui/button'
+import { GlassBadge } from './components/liquid-glass/glass-badge'
 import { TooltipProvider } from './components/ui/tooltip'
-import { cn } from '@renderer/lib/utils'
+import { GlassButton } from './components/liquid-glass/glass-button'
+import { GlassTabs } from './components/liquid-glass/glass-tabs'
 
 type View = 'study' | 'artifacts' | 'mistakes'
 
-const NAV_ITEMS: { view: View; label: string; icon: ReactNode }[] = [
-  { view: 'study', label: '同步学习', icon: <BookOpen className="h-4 w-4" /> },
-  { view: 'artifacts', label: '产物', icon: <Package className="h-4 w-4" /> },
-  { view: 'mistakes', label: '错题本', icon: <NotebookPen className="h-4 w-4" /> },
+const NAV_ITEMS: { value: View; label: string; icon: ReactElement }[] = [
+  { value: 'study', label: '同步学习', icon: <BookOpen /> },
+  { value: 'artifacts', label: '产物', icon: <Package /> },
+  { value: 'mistakes', label: '错题本', icon: <NotebookPen /> },
 ]
 
 export default function App(): ReactElement {
@@ -45,7 +39,6 @@ export default function App(): ReactElement {
   const [view, setView] = useState<View>('study')
   const eduMode = useEduMode((s) => s.mode)
   const chosen = useEduMode((s) => s.chosen)
-  const setEduMode = useEduMode((s) => s.setMode)
 
   useEffect(() => {
     void loadSettings()
@@ -83,6 +76,9 @@ export default function App(): ReactElement {
     const offHumanResult = agentSocket.on(AgentServerEvent.humanResult, (payload) =>
       useLessonStore.getState().onHumanResult(payload as HumanResultPayload)
     )
+    const offSessionUpdated = agentSocket.on(AgentServerEvent.sessionUpdated, (payload) =>
+      useLessonStore.getState().onSessionUpdated(payload as { session_id: string })
+    )
     audioQueue.onSegmentEnd = (payload) =>
       useLessonStore.getState().onSegmentEnd(payload)
     audioQueue.onActive = (blockId, section) => {
@@ -110,91 +106,55 @@ export default function App(): ReactElement {
       offHumanRequest()
       offHumanCancel()
       offHumanResult()
+      offSessionUpdated()
       audioQueue.stopAll()
     }
   }, [])
 
   return (
     <TooltipProvider delayDuration={350}>
+      <div className={chosen ? 'app-backdrop' : 'app-backdrop app-backdrop-neutral'} aria-hidden />
       {!chosen ? (
         <ModePicker />
       ) : (
-        <div className="flex h-screen flex-col">
-          <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-border/70 bg-card px-4">
+        <div className="relative z-10 flex h-screen flex-col">
+          <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-border/50 bg-card/55 px-4 backdrop-blur-xl">
             <div className="flex min-w-0 items-center gap-4">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-inset ring-primary/15 personal:rounded-lg">
                   <GraduationCap className="h-[18px] w-[18px]" />
                 </span>
                 <span className="text-[15px] font-semibold tracking-tight">AI 同步教辅伴学</span>
-                <Badge variant="secondary" className="hidden sm:inline-flex">
-                  Demo
-                </Badge>
+                {eduMode === 'apple' ? (
+                  <GlassBadge className="bg-[#0071e3]">Demo</GlassBadge>
+                ) : (
+                  <Badge variant="secondary" className="hidden sm:inline-flex">
+                    Demo
+                  </Badge>
+                )}
               </div>
-              <nav className="flex items-center gap-0.5 rounded-xl bg-muted/70 p-1 personal:rounded-lg">
-                {NAV_ITEMS.map((item) => (
-                  <button
-                    key={item.view}
-                    type="button"
-                    onClick={() => setView(item.view)}
-                    className={cn(
-                      'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 personal:rounded-md',
-                      view === item.view
-                        ? 'bg-card text-primary shadow-sm ring-1 ring-border/60'
-                        : 'text-muted-foreground hover:text-foreground'
-                    )}
-                  >
-                    {item.icon}
-                    {item.label}
-                  </button>
-                ))}
-              </nav>
+              <GlassTabs<View>
+                aria-label="主页面"
+                value={view}
+                onValueChange={setView}
+                options={NAV_ITEMS}
+                size="md"
+                highlightClassName="bg-white/85"
+              />
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
-              <div
-                role="group"
-                aria-label="教育模式"
-                className="flex items-center gap-0.5 rounded-full border border-border/80 bg-muted/50 p-0.5 personal:rounded-lg"
-              >
-                <button
-                  type="button"
-                  aria-pressed={eduMode === 'family'}
-                  onClick={() => setEduMode('family')}
-                  className={cn(
-                    'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 personal:rounded-md',
-                    eduMode === 'family'
-                      ? 'bg-card text-primary shadow-sm ring-1 ring-border/60'
-                      : 'text-muted-foreground hover:text-foreground'
-                  )}
-                >
-                  <Home className="h-3.5 w-3.5" />
-                  家庭教育
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={eduMode === 'personal'}
-                  onClick={() => setEduMode('personal')}
-                  className={cn(
-                    'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 personal:rounded-md',
-                    eduMode === 'personal'
-                      ? 'bg-card text-primary shadow-sm ring-1 ring-border/60'
-                      : 'text-muted-foreground hover:text-foreground'
-                  )}
-                >
-                  <User className="h-3.5 w-3.5" />
-                  个人教育
-                </button>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 rounded-full px-3 personal:rounded-md"
+              <SkinPicker />
+              <GlassButton
+                size="md"
+                material="clear"
+                className="text-foreground"
+                icon={<Settings />}
+                iconPosition="start"
                 onClick={() => setModalOpen(true)}
               >
-                <Settings />
                 设置
-              </Button>
+              </GlassButton>
             </div>
           </header>
 

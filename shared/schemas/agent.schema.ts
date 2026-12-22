@@ -18,6 +18,7 @@ export const AgentServerEvent = {
   humanRequest: 'human:request',
   humanCancel: 'human:cancel',
   humanResult: 'human:result',
+  sessionUpdated: 'session:updated',
 } as const
 
 // 客户端 -> 服务端
@@ -27,6 +28,7 @@ export const AgentClientMessage = {
   interaction: 'teaching:handle-event',
   humanResponse: 'human:response',
   checkpoint: 'lesson:checkpoint',
+  sessionState: 'session:state',
   interrupt: 'interrupt',
   ping: 'ping',
 } as const
@@ -123,6 +125,20 @@ export type StudentProfile = z.infer<typeof StudentProfileSchema>
 export const CheckpointNotifyPayloadSchema = z.object({
   block_id: z.string().min(1),
 })
+
+// 会话进行中状态查询（页面刷新后恢复生成/回复等待态）
+export const SessionStateQuerySchema = z.object({
+  session_id: z.string().min(1),
+})
+
+export const SessionStateSchema = z.object({
+  session_id: z.string(),
+  streaming: z.boolean(),
+  pendingInteractions: z.number(),
+  pendingConversations: z.number(),
+  pendingDiagnostic: z.boolean(),
+})
+export type SessionState = z.infer<typeof SessionStateSchema>
 
 // 预留：语音输入与电话模式（后续实现）
 // 客户端 -> 服务端：voice:start / voice:chunk（二进制帧）/ voice:end

@@ -18,6 +18,7 @@ import {
   type ConversationReply,
   type HumanRequestPayload,
   type HumanResultPayload,
+  type SessionState,
 } from '@shared/schemas/agent.schema'
 
 // 会写入聊天区的交互回复类型
@@ -101,7 +102,11 @@ interface LessonState {
   setCanResumeCourse: (ready: boolean) => void
 
   loadSessions: () => Promise<void>
+  // 刷新/重开页面后恢复上次打开的会话，并恢复进行中的生成/回复等待状态
+  restoreActiveSession: () => Promise<void>
   loadSession: (id: string) => Promise<void>
+  // 服务端通知会话消息已更新（用于刷新后等待中的回复完成时同步）
+  onSessionUpdated: (payload: { session_id: string }) => void
   deleteSession: (id: string) => Promise<void>
   newSession: () => void
   openArtifact: (id: string | null) => void
@@ -154,6 +159,17 @@ function stopAutoPlayTimer(): void {
   if (autoPlayTimer) {
     clearInterval(autoPlayTimer)
     autoPlayTimer = null
+  }
+}
+
+// 当前打开的会话 ID 记入本地，页面刷新后自动恢复
+const ACTIVE_SESSION_KEY = 'study.activeSessionId'
+function rememberSession(id: string | null): void {
+  try {
+    if (id) localStorage.setItem(ACTIVE_SESSION_KEY, id)
+    else localStorage.removeItem(ACTIVE_SESSION_KEY)
+  } catch {
+    // localStorage 不可用时忽略
   }
 }
 
@@ -281,7 +297,13 @@ export const useLessonStore = create<LessonState>((set, get) => {
     try {
       const result = await agentSocket.request<InteractionResult>(
         AgentClientMessage.interaction,
-        { ...event, session_id: sessionId, chapter: chapterInput },
+        {
+          ...event,
+          session_id: sessionId,
+          chapter: chapterInput,
+          // 附带用户发言文案，服务端写入会话记录，刷新后可恢复完整问答
+          ...(questionText ? { user_text: questionText } : {}),
+        },
         sessionId
       )
       applyInteractionResult(result)
@@ -538,6 +560,58 @@ export const useLessonStore = create<LessonState>((set, get) => {
       }
     },
 
+    restoreActiveSession: async () => {
+      if (get().sessionId) return
+      let id: string | null = null
+      try {
+        id = localStorage.getItem(ACTIVE_SESSION_KEY)
+      } catch {
+        id = null
+      }
+      await get().loadSessions()
+      if (!id) return
+      if (!get().sessions.some((s) => s.id === id)) {
+        rememberSession(null)
+        return
+      }
+      await get().loadSession(id)
+    },
+
+    onSessionUpdated: (payload) => {
+      const state = get()
+      if (!state.sessionId || payload.session_id !== state.sessionId) return
+      if (!state.interactionStage && !state.chatThinking) {
+        // 无等待中的回复：只刷新会话列表（标题/状态可能变化）
+        void get().loadSessions()
+        return
+      }
+      // 刷新页后等待中的回复已在后台完成：从数据库重新加载消息并清掉加载态
+      void (async () => {
+        try {
+          const dbMessages = await window.tutorApi.listSessionMessages(payload.session_id)
+          if (dbMessages.length > 0) {
+            set({
+              messages: dbMessages.map((m) => ({
+                id: m.id,
+                role: m.role,
+                kind: m.kind,
+                text: m.content,
+                artifactId: m.artifact_id ?? undefined,
+                createdAt: m.created_at,
+              })),
+              interactionStage: null,
+              chatThinking: false,
+            })
+          } else {
+            set({ interactionStage: null, chatThinking: false })
+          }
+        } catch {
+          set({ interactionStage: null, chatThinking: false })
+        }
+        void get().loadSessions()
+      })()
+    },
+
     loadSession: async (id) => {
       stopAutoPlayTimer()
       const prevSessionId = get().sessionId
@@ -557,7 +631,10 @@ export const useLessonStore = create<LessonState>((set, get) => {
       })
       try {
         const detail = await window.tutorApi.getSession(id)
-        if (!detail) return
+        if (!detail) {
+          rememberSession(null)
+          return
+        }
         const chapterText = detail.subject
           ? `${detail.subject} ${detail.chapter}`
           : detail.chapter
@@ -601,6 +678,30 @@ export const useLessonStore = create<LessonState>((set, get) => {
           chatThinking: false,
           messages,
         })
+        rememberSession(detail.id)
+        // 恢复进行中的生成/回复等待态（刷新页后继续接收流式事件、等待后台回复完成）
+        try {
+          const state = await agentSocket.request<SessionState>(
+            AgentClientMessage.sessionState,
+            { session_id: detail.id },
+            detail.id
+          )
+          if (get().sessionId !== detail.id) return
+          if (state.streaming) {
+            set({ streaming: true, awaitingAutoPlay: false })
+          }
+          if (state.pendingInteractions > 0 && !get().interactionStage) {
+            set({ interactionStage: 'text' })
+          }
+          if (state.pendingConversations > 0 && !get().chatThinking) {
+            set({ chatThinking: true })
+          }
+          if (state.pendingDiagnostic) {
+            set({ chatOnly: true })
+          }
+        } catch {
+          // 状态查询失败不影响阅读已有内容
+        }
       } catch (err) {
         set({ error: extractErrorMessage(err), errorCode: null })
       }
@@ -619,6 +720,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     newSession: () => {
+      rememberSession(null)
       stopAutoPlayTimer()
       const prevSessionId = get().sessionId
       if (prevSessionId) agentSocket.interrupt(prevSessionId)
@@ -706,6 +808,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
           sessionId: string
           artifactId: string
         }>(AgentClientMessage.lessonStart, { chapter: chapterInput })
+        rememberSession(sessionId)
         // 课程一开始就打开右侧产物面板，保证文字卡片与语音同步展示
         set({ sessionId, artifactId, openArtifactId: artifactId })
         void get().loadSessions()
@@ -961,6 +1064,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
           { session_id: chatOnly ? sessionId : null, message },
           chatOnly ? sessionId : null
         )
+        rememberSession(res.sessionId)
         if (res.intent === 'LESSON') {
           stopAutoPlayTimer()
           audioQueue.stopAll()

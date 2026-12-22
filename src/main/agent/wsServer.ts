@@ -9,6 +9,7 @@ import {
   CheckpointNotifyPayloadSchema,
   ConversationSendPayloadSchema,
   HumanResponsePayloadSchema,
+  SessionStateQuerySchema,
   type ConversationReply,
   type HumanAnswer,
 } from '@shared/schemas/agent.schema'
@@ -26,12 +27,24 @@ import {
   setPendingDiagnostic,
 } from '../services/conversation'
 import { appendChatMessage, createChatSession, listSessionMessages } from '../services/library'
+import {
+  decPendingConversation,
+  decPendingInteraction,
+  getPendingConversations,
+  getPendingInteractions,
+  incPendingConversation,
+  incPendingInteraction,
+  isGenerating,
+} from '../services/sessionActivity'
 import { logger } from '../logger'
 
 // Agent WebSocket 服务：页面与 Agent 服务的统一通信通道（流式输出、human-in-loop、打断）
 // 只监听本机回环地址，端口可用环境变量 AI_TUTOR_WS_PORT 覆盖
 
 let wss: WebSocketServer | null = null
+// 页面刷新会短暂断开所有连接：给一段时间宽限再取消挂起请求，避免误中断正在进行的生成
+let disconnectTimer: ReturnType<typeof setTimeout> | null = null
+const DISCONNECT_GRACE_MS = 10000
 const clients = new Set<WebSocket>()
 // 进行中的模型调用：按会话记录 AbortController，interrupt 时统一取消
 const activeControllers = new Map<string, Set<AbortController>>()
@@ -57,6 +70,11 @@ function broadcast(message: unknown): void {
   for (const ws of clients) {
     if (ws.readyState === WebSocket.OPEN) ws.send(text)
   }
+}
+
+// 通知页面刷新会话消息（刷新后等待中的回复已完成，前端据此从数据库同步消息与状态）
+function broadcastSessionUpdated(sessionId: string): void {
+  broadcast({ type: AgentServerEvent.sessionUpdated, session_id: sessionId, payload: {} })
 }
 
 // 事件与流式输出广播给所有已连接页面，页面重连后仍能收到进行中的生成
@@ -146,10 +164,17 @@ async function handleCheckpoint(sessionId: string, blockId: string): Promise<voi
     // 请求被取消（连接断开或服务关闭）
     return
   }
-  if (answer === 'CONTINUE') return
+  if (answer === 'CONTINUE') {
+    // 用户选择继续也写入会话记录，刷新后聊天历史完整
+    appendChatMessage(sessionId, 'user', '听懂了，继续')
+    broadcastSessionUpdated(sessionId)
+    return
+  }
   // RETRY：复用 CHECKPOINT_RETRY 交互（换说法重讲并生成语音、写入聊天）
+  appendChatMessage(sessionId, 'user', '这部分没听懂，换个说法再讲讲')
   const controller = new AbortController()
   const untrack = trackController(sessionId, controller)
+  incPendingInteraction(sessionId)
   try {
     const event: UserEvent = {
       session_id: sessionId,
@@ -164,13 +189,16 @@ async function handleCheckpoint(sessionId: string, blockId: string): Promise<voi
       session_id: sessionId,
       payload: { request_id: requestId, result },
     })
+    broadcastSessionUpdated(sessionId)
   } catch (err) {
     broadcast({
       type: AgentServerEvent.humanResult,
       session_id: sessionId,
       payload: { request_id: requestId, error: toErrorPayload(err) },
     })
+    broadcastSessionUpdated(sessionId)
   } finally {
+    decPendingInteraction(sessionId)
     untrack()
   }
 }
@@ -209,6 +237,8 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         const input = ConversationSendPayloadSchema.parse(payload)
         const controller = new AbortController()
         const untrack = trackController(input.session_id ?? '__new__', controller)
+        const trackedSessionId = input.session_id ?? null
+        if (trackedSessionId) incPendingConversation(trackedSessionId)
         const loadHistory = (sid: string): { role: 'user' | 'assistant'; content: string }[] =>
           listSessionMessages(sid)
             .filter((m) => m.kind === 'text')
@@ -245,6 +275,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
                 ...(turn.reply ? { reply: turn.reply } : {}),
               }
               reply(response)
+              broadcastSessionUpdated(sessionId)
             } else {
               setPendingDiagnostic(sessionId, {
                 topic: pending.topic,
@@ -253,6 +284,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
               appendChatMessage(sessionId, 'assistant', turn.reply)
               const response: ConversationReply = { intent: 'CHAT', sessionId, reply: turn.reply }
               reply(response)
+              broadcastSessionUpdated(sessionId)
             }
             return
           }
@@ -289,6 +321,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
                 ...(turn.reply ? { reply: turn.reply } : {}),
               }
               reply(response)
+              broadcastSessionUpdated(sid)
             } else {
               setPendingDiagnostic(sid, { topic: input.message, rounds: 1 })
               appendChatMessage(sid, 'assistant', turn.reply)
@@ -312,7 +345,9 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             reply: judgement.reply,
           }
           reply(response)
+          broadcastSessionUpdated(sid)
         } finally {
+          if (trackedSessionId) decPendingConversation(trackedSessionId)
           untrack()
         }
         return
@@ -321,12 +356,29 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         const event = InteractionInputSchema.parse(payload) as UserEvent
         const controller = new AbortController()
         const untrack = trackController(event.session_id, controller)
+        incPendingInteraction(event.session_id)
         try {
+          // 用户发言随请求带来，写入会话记录；刷新后问答成对恢复
+          if (event.user_text) appendChatMessage(event.session_id, 'user', event.user_text)
           const result = await handleInteraction(event, createSender(), controller.signal)
           reply(result)
+          broadcastSessionUpdated(event.session_id)
         } finally {
+          decPendingInteraction(event.session_id)
           untrack()
         }
+        return
+      }
+      case AgentClientMessage.sessionState: {
+        // 页面刷新后查询会话进行中状态，用于恢复生成中/回复等待态
+        const input = SessionStateQuerySchema.parse(payload)
+        reply({
+          session_id: input.session_id,
+          streaming: isGenerating(input.session_id),
+          pendingInteractions: getPendingInteractions(input.session_id),
+          pendingConversations: getPendingConversations(input.session_id),
+          pendingDiagnostic: Boolean(getPendingDiagnostic(input.session_id)),
+        })
         return
       }
       case AgentClientMessage.checkpoint: {
@@ -366,6 +418,11 @@ export function startAgentWsServer(): void {
   wss = new WebSocketServer({ host: '127.0.0.1', port })
   wss.on('connection', (ws) => {
     clients.add(ws)
+    // 页面重新连上则取消断开宽限计时
+    if (disconnectTimer) {
+      clearTimeout(disconnectTimer)
+      disconnectTimer = null
+    }
     sendJson(ws, {
       type: AgentServerEvent.hello,
       payload: { protocol: AGENT_WS_PROTOCOL, server: 'ai-tutor' },
@@ -390,8 +447,14 @@ export function startAgentWsServer(): void {
       clients.delete(ws)
       logger.info('WS', '页面连接已断开', { clients: clients.size })
       if (clients.size === 0) {
-        cancelAllHumans()
-        abortControllers(null)
+        // 页面刷新会短暂断开：宽限一段时间再取消挂起请求，避免误中断正在生成的课程/回复
+        if (disconnectTimer) clearTimeout(disconnectTimer)
+        disconnectTimer = setTimeout(() => {
+          disconnectTimer = null
+          if (clients.size > 0) return
+          cancelAllHumans()
+          abortControllers(null)
+        }, DISCONNECT_GRACE_MS)
       }
     })
 
@@ -408,6 +471,10 @@ export function startAgentWsServer(): void {
 }
 
 export function stopAgentWsServer(): void {
+  if (disconnectTimer) {
+    clearTimeout(disconnectTimer)
+    disconnectTimer = null
+  }
   cancelAllHumans()
   abortControllers(null)
   for (const ws of clients) {

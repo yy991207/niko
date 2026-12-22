@@ -5,6 +5,8 @@ export const UserEventSchema = z.object({
   session_id: z.string(),
   chapter: z.string(),
   active_block_id: z.string().nullable(),
+  // 前端即时展示的用户发言文案，服务端写入会话记录以支持刷新后恢复
+  user_text: z.string().optional(),
   event_type: z.enum([
     'OPTION_CLICK', // 点击小测选项
     'VARIANT_REQUEST', // 学生主动请求生成同类变式题（答错后不默认生成）
