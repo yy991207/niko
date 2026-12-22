@@ -447,5 +447,30 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>未启动应用实测：单产物一行的视觉效果与点击打开右侧预览、多产物列表的实际表现。</li>
 </ul>
 
+<h2>第二十四轮：「没听懂，换个更通俗的方式讲讲」附带原回复一同提交</h2>
+<h3>改动背景</h3>
+<p>用户反馈：点击 AI 回复气泡下方的「没听懂，换个更通俗的方式讲讲」后，聊天区只出现按钮文字本身的发言，看不出针对的是哪条回复。要求点击后把被点击的那条 AI 回复原文一起带上并一同提交；长回复在气泡里用引用块完整展示，过长时限高滚动。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>useLessonStore.ts</code> 的 <code>sendEvent</code>：<code>SIMPLIFY_REPLY</code> 分支的 <code>questionText</code> 改为「没听懂，换个更通俗的方式讲讲」+ 空行 + markdown 引用块（把 <code>event.payload.target_reply</code> 按行加 <code>&gt; </code> 前缀）；该文案同时用于聊天区用户气泡、提交给服务端保存的 <code>user_text</code> 与刷新后的历史恢复。<code>target_reply</code> 为空时仍只发按钮文字。</li>
+<li><code>ChatMessage.tsx</code>：用户气泡的 <code>Markdown</code> 容器补充 <code>blockquote</code> 样式（浅底色圆角、较小字号灰色文字、<code>max-h-40</code> 限高、<code>overflow-y-auto</code> 纵向滚动）。</li>
+<li>后端 <code>SIMPLIFY_REPLY</code> 处理与 <code>target_reply</code> 入参不变；其他按钮（检查点「没听懂，再讲讲」等）未动。</li>
+</ul>
+<h3>异常处理</h3>
+<p>无新增异常处理；原回复为空时不生成引用块，沿用原有「没有找到要重新讲解的回复」提示。</p>
+<h3>涉及模块</h3>
+<p>src/renderer/src/stores/useLessonStore.ts、src/renderer/src/components/chat/ChatMessage.tsx。</p>
+<h3>影响范围</h3>
+<p>仅影响「没听懂，换个更通俗的方式讲讲」按钮产生的学生发言展示与落库内容；老师重新讲解流程、按钮显示时机不变；用户消息气泡内引用块样式为全局针对该按钮文案的 markdown 引用渲染。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code>（<code>tsc --noEmit</code>）通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未启动应用实测：点击按钮后气泡内引用块展示、超长回复限高滚动、刷新后恢复的发言文案是否与点击时一致。</li>
+</ul>
+
+
 </body>
 </html>

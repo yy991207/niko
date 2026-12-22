@@ -28,7 +28,10 @@ export default function ChatMessage({
     return (
       <div className="flex flex-col items-end gap-1">
         <div className="max-w-[85%] rounded-2xl rounded-tr-md border border-primary/15 bg-primary/[0.085] px-3.5 py-2.5 text-foreground">
-          <Markdown text={text} className="[&_p:first-child]:mt-0 [&_p:last-child]:mb-0" />
+          <Markdown
+            text={text}
+            className="[&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_blockquote]:my-1.5 [&_blockquote]:max-h-40 [&_blockquote]:overflow-y-auto [&_blockquote]:rounded-md [&_blockquote]:bg-foreground/[0.05] [&_blockquote]:px-2.5 [&_blockquote]:py-1.5 [&_blockquote]:text-xs [&_blockquote]:text-muted-foreground"
+          />
         </div>
         {createdAt && (
           <span className="px-1 text-[11px] leading-4 tabular-nums text-muted-foreground">

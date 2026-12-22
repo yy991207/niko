@@ -343,8 +343,17 @@ export const useLessonStore = create<LessonState>((set, get) => {
             : '老师，帮我讲讲这道题'
         case 'CHECKPOINT_RETRY':
           return '这部分没听懂，换个说法再讲讲'
-        case 'SIMPLIFY_REPLY':
-          return '没听懂，换个更通俗的方式讲讲'
+        case 'SIMPLIFY_REPLY': {
+          // 附带被点击的那条 AI 回复原文（markdown 引用块），聊天区展示与落库的 user_text 保持一致
+          const target = (event.payload.target_reply ?? '').trim()
+          const quoted = target
+            .split('\n')
+            .map((line) => `> ${line}`)
+            .join('\n')
+          return quoted
+            ? `没听懂，换个更通俗的方式讲讲\n\n${quoted}`
+            : '没听懂，换个更通俗的方式讲讲'
+        }
         case 'BLOCK_REPLAY':
           return `再讲一遍「${activeBlock?.title ?? '这部分'}」`
         case 'HINT_CLICK':
