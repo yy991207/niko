@@ -19,6 +19,8 @@ export const learningSessions = sqliteTable('learning_sessions', {
   status: text('status').notNull().default('IN_PROGRESS'),
   artifactId: text('artifact_id').notNull().default(''),
   blocksJson: text('blocks_json').notNull().default('[]'),
+  // 待完成的开课学情摸底状态（JSON：{topic, rounds}），空串表示无待摸底
+  diagnosticJson: text('diagnostic_json').notNull().default(''),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 })

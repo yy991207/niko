@@ -383,7 +383,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 ## 5. 本地数据库设计（SQLite + Drizzle） `[已实现]`
 
 * 数据库文件：`app.getPath('userData')/ai-tutor.db`；`journal_mode = WAL`。
-* 初始化：`CREATE TABLE IF NOT EXISTS` 建 5 张表；旧库用 `ensureColumn` 幂等补列（`learning_sessions.artifact_id`、`artifacts.narration_json`、`artifacts.audio_ready`）。无迁移版本号。
+* 初始化：`CREATE TABLE IF NOT EXISTS` 建 5 张表；旧库用 `ensureColumn` 幂等补列（`learning_sessions.artifact_id`、`learning_sessions.diagnostic_json`、`artifacts.narration_json`、`artifacts.audio_ready`）。无迁移版本号。
 
 ### 5.1 `app_settings`（用户设置，单行 `id = 1`）
 
@@ -407,6 +407,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `status` | TEXT | `IN_PROGRESS` / `MASTERED` |
 | `artifact_id` | TEXT | 关联产物 ID |
 | `blocks_json` | TEXT | 卡片 JSON（与产物重复存储） |
+| `diagnostic_json` | TEXT | 待完成的开课学情摸底状态 JSON（`{topic, rounds}`），空串表示无待摸底；随会话删除 |
 | `created_at` / `updated_at` | INTEGER | 时间戳 |
 
 ### 5.3 `artifacts`（产物）
@@ -746,11 +747,11 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 
 ### 11.15 开课前学情摸底与应试适配 `[已实现]`
 * 新技能：`diagnostic-assessment/SKILL.md`（name `diagnostic-assessment`）：定义摸底三件事（熟悉程度/想学什么/考试要求）、摸底原则（一次最多 3 问、最多追问一次、提供「直接开始」跳过出口）与应试适配原则；已加入 `client.ts` 的 `additionalSkillPaths`。
-* `services/conversation.ts`：新增 `runDiagnosticTurn(topic, history, round, signal)`（`completeText(..., { skills: ['diagnostic-assessment'] })`，用 `DiagnosticTurnSchema` 解析 `ready/reply/profile`，失败抛 `PARSE_ERROR`），以及内存中的待摸底会话 `pendingDiagnostics: Map<sessionId, {topic, rounds}>`（get/set/clear）。
+* `services/conversation.ts`：新增 `runDiagnosticTurn(topic, history, round, signal)`（`completeText(..., { skills: ['diagnostic-assessment'] })`，用 `DiagnosticTurnSchema` 解析 `ready/reply/profile`，失败抛 `PARSE_ERROR`），以及待摸底会话状态 `get/set/clearPendingDiagnostic(sessionId)`，读写 `learning_sessions.diagnostic_json`（`{topic, rounds}`），刷新/重启/切会话后仍可继续摸底。
 * `wsServer.ts` 的 `conversation:send` 路由改为：优先处理待摸底会话（学生当前消息视为摸底回答）：`ready=false` 时保存追加轮次并把问题作为 `CHAT` 回复；`ready=true` 时清待摸底状态、写入确认语并以 `profile` 调用 `startLesson(pending.topic, ..., sessionId, profile)` 返回 `LESSON`。非待摸底时先 `judgeConversation`：`LESSON` 则新建/复用纯聊天会话，追加用户消息后调用 `runDiagnosticTurn(round=0)`：`ready=true` 则直接开课，否则设置待摸底并回复问题。`ConversationReply` 的 `LESSON` 分支新增可选 `reply`（确认语）与 `chapter`（实际章节主题，避免用学生对摸底问题的回答覆盖标题）。
 * `lesson.ts`：`startLesson(..., existingSessionId?, profile?)`，`profile` 透传到 `buildLessonMessages(chapter, profile)`；复用已有会话时不再重复插入用户消息（对话入口已写入）。
 * 前端：`useLessonStore.sendConversation` 收到 `LESSON` 时先把可选 `reply` 追加为老师消息，`chapterInput` 取 `res.chapter`；`StudyPage.handleQuickStart` 示例胶囊改走 `sendConversation`（同样先摸底）。
-* 限制：摸底状态仅内存（重启/切换会话后丢失，下次发送按新消息重判）；`retryError` 的重新生成直接 `startLesson` 不重复摸底。
+* 限制：摸底状态落库在 `learning_sessions.diagnostic_json`（随会话删除，刷新/重启/切会话后可继续）；`retryError` 的重新生成直接 `startLesson` 不重复摸底。
 
 ### 11.16 页面刷新状态恢复 `[已实现]`
 * 当前会话记忆：store 用 localStorage `study.activeSessionId` 记录当前会话（`rememberSession`），新会话时清除；`StudyPage` 挂载时调用 `restoreActiveSession()` 刷新列表并重新 `loadSession` 上次会话（会话已删除则清除记录）。

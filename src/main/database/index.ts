@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS learning_sessions (
   status TEXT NOT NULL DEFAULT 'IN_PROGRESS',
   artifact_id TEXT NOT NULL DEFAULT '',
   blocks_json TEXT NOT NULL DEFAULT '[]',
+  diagnostic_json TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -80,6 +81,8 @@ export function initDatabase(): AppDb {
   sqlite.pragma('journal_mode = WAL')
   sqlite.exec(CREATE_TABLES_SQL)
   ensureColumn(sqlite, 'learning_sessions', 'artifact_id', "TEXT NOT NULL DEFAULT ''")
+  // 旧库补列：待完成的学情摸底状态（落库后刷新/重启/切会话不丢）
+  ensureColumn(sqlite, 'learning_sessions', 'diagnostic_json', "TEXT NOT NULL DEFAULT ''")
   // 旧产物补列：逐字稿清单与音频完成标记
   ensureColumn(sqlite, 'artifacts', 'narration_json', "TEXT NOT NULL DEFAULT '[]'")
   ensureColumn(sqlite, 'artifacts', 'audio_ready', 'INTEGER NOT NULL DEFAULT 0')
