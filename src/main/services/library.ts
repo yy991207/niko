@@ -1,8 +1,14 @@
 import { randomUUID } from 'node:crypto'
-import { asc, desc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../database'
-import { artifacts, chatMessages, learningSessions, mistakeRecords } from '../database/schema'
+import {
+  artifacts,
+  chatMessages,
+  learningSessions,
+  mistakeRecords,
+  sessionArtifacts,
+} from '../database/schema'
 import type {
   AnswerMistakeResult,
   ArtifactDetailDTO,
@@ -62,25 +68,110 @@ export function listSessions(): LearningSessionDTO[] {
   })
 }
 
+function toArtifactDTO(row: typeof artifacts.$inferSelect): ArtifactDTO {
+  return {
+    id: row.id,
+    session_id: row.sessionId,
+    title: row.title,
+    block_count: parseBlocks(row.blocksJson).length,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  }
+}
+
+// 会话关联的产物列表（按加入时间升序）；兼容仅 learning_sessions.artifact_id 绑定的旧数据
+export function listSessionArtifacts(sessionId: string): ArtifactDTO[] {
+  const rows = getDb()
+    .select({ artifact: artifacts })
+    .from(sessionArtifacts)
+    .innerJoin(artifacts, eq(artifacts.id, sessionArtifacts.artifactId))
+    .where(eq(sessionArtifacts.sessionId, sessionId))
+    .orderBy(asc(sessionArtifacts.createdAt))
+    .all()
+  const list = rows.map((item) => toArtifactDTO(item.artifact))
+  const row = getDb().select().from(learningSessions).where(eq(learningSessions.id, sessionId)).get()
+  if (row?.artifactId && !list.some((item) => item.id === row.artifactId)) {
+    const extra = getDb().select().from(artifacts).where(eq(artifacts.id, row.artifactId)).get()
+    if (extra) list.push(toArtifactDTO(extra))
+  }
+  return list
+}
+
+// 将产物关联到会话（多对多，不改变原产物归属；幂等）
+export function linkArtifactToSession(
+  sessionId: string,
+  artifactId: string,
+  createdAt = Date.now()
+): void {
+  const exists = getDb()
+    .select()
+    .from(sessionArtifacts)
+    .where(and(eq(sessionArtifacts.sessionId, sessionId), eq(sessionArtifacts.artifactId, artifactId)))
+    .get()
+  if (exists) return
+  getDb().insert(sessionArtifacts).values({ sessionId, artifactId, createdAt }).run()
+}
+
+// 把已有产物添加到当前对话（会话无默认产物时同时设为当前产物，并写入一条产物消息）
+export function attachArtifactToSession(sessionId: string, artifactId: string): void {
+  const session = getDb().select().from(learningSessions).where(eq(learningSessions.id, sessionId)).get()
+  if (!session) {
+    throw new Error('当前对话不存在，请先打开或新建一个对话')
+  }
+  const artifact = getDb().select().from(artifacts).where(eq(artifacts.id, artifactId)).get()
+  if (!artifact) {
+    throw new Error('产物不存在或已被删除')
+  }
+  const already = getDb()
+    .select()
+    .from(sessionArtifacts)
+    .where(and(eq(sessionArtifacts.sessionId, sessionId), eq(sessionArtifacts.artifactId, artifactId)))
+    .get()
+  const now = Date.now()
+  linkArtifactToSession(sessionId, artifactId, now)
+  if (!session.artifactId) {
+    getDb()
+      .update(learningSessions)
+      .set({ artifactId, blocksJson: artifact.blocksJson, updatedAt: now })
+      .where(eq(learningSessions.id, sessionId))
+      .run()
+  } else {
+    getDb()
+      .update(learningSessions)
+      .set({ updatedAt: now })
+      .where(eq(learningSessions.id, sessionId))
+      .run()
+  }
+  if (!already) {
+    appendChatMessage(sessionId, 'assistant', artifact.title || '已添加产物', artifactId, 'artifact')
+  }
+}
+
 export function getSession(id: string): LearningSessionDetailDTO | null {
   const row = getDb().select().from(learningSessions).where(eq(learningSessions.id, id)).get()
   if (!row) return null
-  let blocks: LessonBlock[] = []
-  const artifact = row.artifactId
-    ? getDb().select().from(artifacts).where(eq(artifacts.id, row.artifactId)).get()
+  const sessionArtifactList = listSessionArtifacts(id)
+  // 默认产物：会话当前产物 id 有效时用它，否则取最后加入的产物
+  const defaultArtifactId =
+    row.artifactId && sessionArtifactList.some((item) => item.id === row.artifactId)
+      ? row.artifactId
+      : (sessionArtifactList[sessionArtifactList.length - 1]?.id ?? '')
+  const artifact = defaultArtifactId
+    ? getDb().select().from(artifacts).where(eq(artifacts.id, defaultArtifactId)).get()
     : undefined
-  blocks = artifact ? parseBlocks(artifact.blocksJson) : parseBlocks(row.blocksJson)
+  const blocks: LessonBlock[] = artifact ? parseBlocks(artifact.blocksJson) : parseBlocks(row.blocksJson)
   return {
     id: row.id,
     subject: row.subject,
     chapter: row.chapter,
     status: SessionStatusSchema.catch('IN_PROGRESS').parse(row.status),
-    artifact_id: row.artifactId,
+    artifact_id: defaultArtifactId,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
     accuracy: null,
     blocks,
     narration: artifact ? parseNarration(artifact.narrationJson) : [],
+    artifacts: sessionArtifactList,
   }
 }
 
@@ -125,6 +216,7 @@ export function createSessionFromArtifact(artifactId: string): { sessionId: stri
       updatedAt: now,
     })
     .run()
+  linkArtifactToSession(id, artifact.id, now)
   return { sessionId: id }
 }
 
@@ -159,8 +251,18 @@ export function appendChatMessage(
 
 // 删除会话只删除对话历史，产物内容保留在 artifacts 表中
 export function deleteSession(id: string): void {
+  getDb().delete(sessionArtifacts).where(eq(sessionArtifacts.sessionId, id)).run()
   getDb().delete(chatMessages).where(eq(chatMessages.sessionId, id)).run()
   getDb().delete(learningSessions).where(eq(learningSessions.id, id)).run()
+}
+
+// 批量删除会话（对话历史与会话记录），产物保留
+export function deleteSessions(ids: string[]): void {
+  if (ids.length === 0) return
+  const db = getDb()
+  db.delete(sessionArtifacts).where(inArray(sessionArtifacts.sessionId, ids)).run()
+  db.delete(chatMessages).where(inArray(chatMessages.sessionId, ids)).run()
+  db.delete(learningSessions).where(inArray(learningSessions.id, ids)).run()
 }
 
 export function listSessionMessages(sessionId: string): ChatMessageDTO[] {
@@ -219,7 +321,19 @@ export function renameArtifact(id: string, title: string): void {
 }
 
 export function deleteArtifact(id: string): void {
-  getDb().delete(artifacts).where(eq(artifacts.id, id)).run()
+  deleteArtifacts([id])
+}
+
+// 批量删除产物（同步清理会话关联，并把绑定了该产物的会话默认产物置空）
+export function deleteArtifacts(ids: string[]): void {
+  if (ids.length === 0) return
+  const db = getDb()
+  db.delete(sessionArtifacts).where(inArray(sessionArtifacts.artifactId, ids)).run()
+  db.update(learningSessions)
+    .set({ artifactId: '' })
+    .where(inArray(learningSessions.artifactId, ids))
+    .run()
+  db.delete(artifacts).where(inArray(artifacts.id, ids)).run()
 }
 
 export function listMistakes(): MistakeRecordDTO[] {

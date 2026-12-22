@@ -50,6 +50,9 @@ export const InteractionResultSchema = z.object({
   resolved: z.boolean().optional(), // 错题是否已通过变式题巩固
   variant_limit: z.boolean().optional(), // 是否已达变式题轮次上限，不再生成新变式题
   practice_block_ids: z.array(z.string()).optional(), // 学生要题时新增到本课产物里的练习题卡片 ID
+  new_artifact: z
+    .object({ sessionId: z.string(), artifactId: z.string(), chapter: z.string() })
+    .optional(), // 同一对话中新建了产物（前端切换到新产物并进入生成态）
 })
 
 export type InteractionResult = z.infer<typeof InteractionResultSchema>

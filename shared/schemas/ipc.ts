@@ -27,11 +27,14 @@ export const IpcInvoke = {
   sessionGet: 'sessions:get',
   sessionCreateFromArtifact: 'sessions:create-from-artifact',
   sessionDelete: 'sessions:delete',
+  sessionsDeleteMany: 'sessions:delete-many',
   sessionMessages: 'sessions:messages',
   artifactsList: 'artifacts:list',
   artifactGet: 'artifacts:get',
   artifactRename: 'artifacts:rename',
   artifactDelete: 'artifacts:delete',
+  artifactsDeleteMany: 'artifacts:delete-many',
+  artifactAttachToSession: 'artifacts:attach-to-session',
   mistakesList: 'mistakes:list',
   mistakesGetQuiz: 'mistakes:get-quiz',
   mistakesAnswer: 'mistakes:answer',
@@ -106,9 +109,22 @@ export const LearningSessionDTOSchema = z.object({
 })
 export type LearningSessionDTO = z.infer<typeof LearningSessionDTOSchema>
 
+// 产物（一节课生成的教辅内容，独立于会话存在）
+export const ArtifactDTOSchema = z.object({
+  id: z.string(),
+  session_id: z.string(),
+  title: z.string(),
+  block_count: z.number(),
+  created_at: z.number(),
+  updated_at: z.number(),
+})
+export type ArtifactDTO = z.infer<typeof ArtifactDTOSchema>
+
 export const LearningSessionDetailDTOSchema = LearningSessionDTOSchema.extend({
   blocks: z.array(LessonBlockSchema),
   narration: NarrationSchema,
+  // 该会话关联的全部产物（一个对话可关联多个产物），按加入时间升序
+  artifacts: z.array(ArtifactDTOSchema),
 })
 export type LearningSessionDetailDTO = z.infer<typeof LearningSessionDetailDTOSchema>
 
@@ -123,17 +139,6 @@ export const ChatMessageDTOSchema = z.object({
   created_at: z.number(),
 })
 export type ChatMessageDTO = z.infer<typeof ChatMessageDTOSchema>
-
-// 产物（一节课生成的教辅内容，独立于会话存在）
-export const ArtifactDTOSchema = z.object({
-  id: z.string(),
-  session_id: z.string(),
-  title: z.string(),
-  block_count: z.number(),
-  created_at: z.number(),
-  updated_at: z.number(),
-})
-export type ArtifactDTO = z.infer<typeof ArtifactDTOSchema>
 
 export const ArtifactDetailDTOSchema = ArtifactDTOSchema.extend({
   blocks: z.array(LessonBlockSchema),
@@ -190,12 +195,15 @@ export interface TutorBridgeApi {
   listSessions: () => Promise<LearningSessionDTO[]>
   getSession: (id: string) => Promise<LearningSessionDetailDTO | null>
   createSessionFromArtifact: (artifactId: string) => Promise<{ sessionId: string }>
+  attachArtifactToSession: (artifactId: string, sessionId: string) => Promise<{ success: boolean }>
   deleteSession: (id: string) => Promise<{ success: boolean }>
+  deleteSessions: (ids: string[]) => Promise<{ success: boolean }>
   listSessionMessages: (sessionId: string) => Promise<ChatMessageDTO[]>
   listArtifacts: () => Promise<ArtifactDTO[]>
   getArtifact: (id: string) => Promise<ArtifactDetailDTO | null>
   renameArtifact: (id: string, title: string) => Promise<{ success: boolean }>
   deleteArtifact: (id: string) => Promise<{ success: boolean }>
+  deleteArtifacts: (ids: string[]) => Promise<{ success: boolean }>
   listMistakes: () => Promise<MistakeRecordDTO[]>
   getMistakeQuiz: (id: string) => Promise<InteractiveQuizBlock | null>
   answerMistake: (id: string, selectedKey: 'A' | 'B' | 'C' | 'D') => Promise<AnswerMistakeResult>
@@ -217,6 +225,15 @@ export const RenameArtifactInputSchema = z.object({
   title: z.string().trim().min(1).max(100),
 })
 
+export const AttachArtifactInputSchema = z.object({
+  artifactId: z.string().min(1),
+  sessionId: z.string().min(1),
+})
+
+export const BatchDeleteInputSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1).max(500),
+})
+
 export const AnswerMistakeInputSchema = z.object({
   id: z.string(),
   selectedKey: z.enum(['A', 'B', 'C', 'D']),
@@ -231,6 +248,8 @@ export const IpcSchemas = {
   speechTest: TestTtsInputSchema,
   speechSpeak: SpeakInputSchema,
   artifactRename: RenameArtifactInputSchema,
+  artifactAttach: AttachArtifactInputSchema,
+  batchDelete: BatchDeleteInputSchema,
   mistakesAnswer: AnswerMistakeInputSchema,
   interactionResult: InteractionResultSchema,
   appSettingsDTO: AppSettingsDTOSchema,

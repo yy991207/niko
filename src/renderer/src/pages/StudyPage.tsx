@@ -11,8 +11,10 @@ import {
   ChevronDown,
   CircleAlert,
   Clock,
+  EllipsisVertical,
   FileText,
   GraduationCap,
+  ListChecks,
   Loader2,
   MessageCircleQuestion,
   PanelLeft,
@@ -24,7 +26,7 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react'
-import type { LearningSessionDTO } from '@shared/schemas/ipc'
+import type { ArtifactDTO, LearningSessionDTO } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
 import { useEduMode } from '../stores/useEduMode'
 import { SKIN_ACCENT_CLASS, SKIN_ACCENT_HEX } from '../lib/skins'
@@ -33,6 +35,14 @@ import ActionButton from '../components/common/ActionButton'
 import { GlassButton } from '../components/liquid-glass/glass-button'
 import { GlassCard } from '../components/liquid-glass/glass-card'
 import { Switch as GlassSwitch } from '../components/liquid-glass/controls/Switch'
+import { Checkbox as GlassCheckbox } from '../components/liquid-glass/controls/Checkbox'
+import {
+  GlassMenu,
+  GlassMenuContent,
+  GlassMenuItem,
+  GlassMenuSeparator,
+  GlassMenuTrigger,
+} from '../components/liquid-glass/glass-menu'
 import PanelHeader from '../components/common/PanelHeader'
 import ListItem from '../components/common/ListItem'
 import EmptyState from '../components/common/EmptyState'
@@ -40,6 +50,14 @@ import ConfirmDialog from '../components/common/ConfirmDialog'
 import StatusBanner from '../components/chat/StatusBanner'
 import ChatMessage, { ChatTyping } from '../components/chat/ChatMessage'
 import ChatComposer from '../components/chat/ChatComposer'
+import {
+  GlassDialog,
+  GlassDialogClose,
+  GlassDialogContent,
+  GlassDialogDescription,
+  GlassDialogFooter,
+  GlassDialogTitle,
+} from '../components/liquid-glass/glass-dialog'
 import ArtifactPreview from '../components/textbook/ArtifactPreview'
 import QuizPage from '../components/textbook/QuizPage'
 import SelectionPopover from '../components/tracker/SelectionPopover'
@@ -78,6 +96,8 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const activeBlockId = useLessonStore((s) => s.activeBlockId)
   const activeSection = useLessonStore((s) => s.activeSection)
   const openArtifactId = useLessonStore((s) => s.openArtifactId)
+  const sessionArtifacts = useLessonStore((s) => s.sessionArtifacts)
+  const previewArtifactDetail = useLessonStore((s) => s.previewArtifactDetail)
   const messages = useLessonStore((s) => s.messages)
   const sessions = useLessonStore((s) => s.sessions)
   const streaming = useLessonStore((s) => s.streaming)
@@ -92,8 +112,10 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const restoreActiveSession = useLessonStore((s) => s.restoreActiveSession)
   const loadSession = useLessonStore((s) => s.loadSession)
   const deleteSession = useLessonStore((s) => s.deleteSession)
+  const deleteSessions = useLessonStore((s) => s.deleteSessions)
   const newSession = useLessonStore((s) => s.newSession)
   const openArtifact = useLessonStore((s) => s.openArtifact)
+  const attachArtifactToSession = useLessonStore((s) => s.attachArtifactToSession)
   const clearError = useLessonStore((s) => s.clearError)
   const retryError = useLessonStore((s) => s.retryError)
   const replayBlock = useLessonStore((s) => s.replayBlock)
@@ -121,6 +143,12 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const startPlaybackNow = useLessonStore((s) => s.startPlaybackNow)
   const cancelAutoPlay = useLessonStore((s) => s.cancelAutoPlay)
 
+  // 多产物卡片列表默认展开，可单独收起/展开（单产物时按钮仍控制右侧面板）
+  const [artifactListOpen, setArtifactListOpen] = useState(true)
+  const [attachOpen, setAttachOpen] = useState(false)
+  const [attachArtifacts, setAttachArtifacts] = useState<ArtifactDTO[]>([])
+  const [attachLoading, setAttachLoading] = useState(false)
+  const [attachError, setAttachError] = useState('')
   const [sidebarOpen, setSidebarOpen] = useState(true)
   // 左右分栏宽度：可拖动调整，并记住上次宽度
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
@@ -138,6 +166,9 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<LearningSessionDTO | null>(null)
+  const [batchMode, setBatchMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false)
   const [showJumpToLatest, setShowJumpToLatest] = useState(false)
   const chatEndRef = useRef<HTMLDivElement>(null)
   const chatScrollRef = useRef<HTMLDivElement>(null)
@@ -235,6 +266,33 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
     if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }, [followPlayback, quizMode, activeBlockId, activeSection])
 
+  const openAttachDialog = async (): Promise<void> => {
+    setAttachOpen(true)
+    setAttachError('')
+    setAttachLoading(true)
+    try {
+      setAttachArtifacts(await window.tutorApi.listArtifacts())
+    } catch {
+      setAttachArtifacts([])
+    } finally {
+      setAttachLoading(false)
+    }
+  }
+
+  const handleAttachArtifact = async (artifactId: string): Promise<void> => {
+    setAttachError('')
+    try {
+      await attachArtifactToSession(artifactId)
+      setAttachOpen(false)
+    } catch (err) {
+      setAttachError(err instanceof Error ? err.message : '添加失败，请重试')
+    }
+  }
+
+  const attachCandidates = attachArtifacts.filter(
+    (item) => !sessionArtifacts.some((linked) => linked.id === item.id)
+  )
+
   const handleSend = async (): Promise<void> => {
     const value = input.trim()
     if (!value || sending || streaming || chatThinking) return
@@ -266,12 +324,35 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
     void simplifyReply(replyText)
   }
 
+  const enterBatchMode = (): void => {
+    setSelectedIds(new Set())
+    setBatchMode(true)
+  }
+  const exitBatchMode = (): void => {
+    setBatchMode(false)
+    setSelectedIds(new Set())
+  }
+  const toggleSelectSession = (id: string): void => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+  const allSessionsSelected = sessions.length > 0 && sessions.every((item) => selectedIds.has(item.id))
+  const toggleSelectAllSessions = (): void => {
+    setSelectedIds(allSessionsSelected ? new Set() : new Set(sessions.map((item) => item.id)))
+  }
+
   const handleFollowPlaybackChange = (checked: boolean): void => {
     setFollowPlayback(checked)
     localStorage.setItem('study.followPlayback', checked ? '1' : '0')
   }
 
-  const artifactOpen = Boolean(artifactId) && openArtifactId === artifactId
+  // openArtifactId 非空即打开右侧面板；可以是当前学习产物，也可以是同会话的其他产物（只读预览）
+  const artifactOpen = Boolean(openArtifactId)
+  const viewingOther = Boolean(openArtifactId && openArtifactId !== artifactId)
   const previewBlocks = useMemo(() => [...blocks, ...Object.values(variants)], [blocks, variants])
 
   const placeholder = feynman
@@ -303,23 +384,60 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
           title="学习记录"
           bordered={false}
           actions={
-            <span className="text-[11px] tabular-nums text-muted-foreground">
-              {sessions.length} 条
-            </span>
+            batchMode ? (
+              <ActionButton
+                variant="ghost"
+                size="sm"
+                className="!h-7 !px-2 text-xs"
+                onClick={exitBatchMode}
+              >
+                取消
+              </ActionButton>
+            ) : (
+              <span className="text-[11px] tabular-nums text-muted-foreground">
+                {sessions.length} 条
+              </span>
+            )
           }
         />
-        <div className="px-2.5 pb-2 pt-0.5">
-          <GlassButton
-            size="md"
-            material="tinted"
-            className={`w-full justify-center ${SKIN_ACCENT_CLASS[eduMode]}`}
-            icon={<Plus />}
-            iconPosition="start"
-            onClick={() => newSession()}
-          >
-            新建会话
-          </GlassButton>
-        </div>
+        {batchMode ? (
+          <div className="flex items-center gap-2 px-2.5 pb-2 pt-0.5">
+            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+              已选 {selectedIds.size} 项
+            </span>
+            <ActionButton
+              variant="ghost"
+              size="sm"
+              className="!h-7 !px-2 text-xs"
+              onClick={toggleSelectAllSessions}
+            >
+              {allSessionsSelected ? '取消全选' : '全选'}
+            </ActionButton>
+            <ActionButton
+              variant="destructive"
+              size="sm"
+              icon={<Trash2 />}
+              className="!h-7 !px-2.5 text-xs"
+              disabled={selectedIds.size === 0}
+              onClick={() => setBatchDeleteOpen(true)}
+            >
+              删除
+            </ActionButton>
+          </div>
+        ) : (
+          <div className="px-2.5 pb-2 pt-0.5">
+            <GlassButton
+              size="md"
+              material="tinted"
+              className={`w-full justify-center ${SKIN_ACCENT_CLASS[eduMode]}`}
+              icon={<Plus />}
+              iconPosition="start"
+              onClick={() => newSession()}
+            >
+              新建会话
+            </GlassButton>
+          </div>
+        )}
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
           {sessions.length === 0 ? (
             <EmptyState
@@ -332,11 +450,27 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
             <div className="space-y-0.5">
               {sessions.map((session) => {
                 const isMastered = session.status === 'MASTERED'
+                const selected = selectedIds.has(session.id)
                 return (
                   <ListItem
                     key={session.id}
-                    active={sessionId === session.id}
-                    onSelect={() => void loadSession(session.id)}
+                    active={batchMode ? selected : sessionId === session.id}
+                    selectable={batchMode}
+                    selection={
+                      batchMode ? (
+                        <GlassCheckbox
+                          label=""
+                          checked={selected}
+                          size="sm"
+                          color={SKIN_ACCENT_HEX[eduMode]}
+                        />
+                      ) : undefined
+                    }
+                    onSelect={
+                      batchMode
+                        ? () => toggleSelectSession(session.id)
+                        : () => void loadSession(session.id)
+                    }
                     title={session.subject ? `${session.subject} ${session.chapter}` : session.chapter}
                     meta={
                       <>
@@ -358,15 +492,27 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                       </>
                     }
                     actions={
-                      <ActionButton
-                        variant="ghost"
-                        size="iconSm"
-                        icon={<Trash2 />}
-                        className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                        aria-label="删除会话"
-                        title="删除会话"
-                        onClick={() => setDeleteTarget(session)}
-                      />
+                      <GlassMenu>
+                        <GlassMenuTrigger
+                          aria-label="更多操作"
+                          title="更多操作"
+                          className="!h-8 !w-8 !px-0"
+                        >
+                          <EllipsisVertical />
+                        </GlassMenuTrigger>
+                        <GlassMenuContent align="end" side="bottom">
+                          <GlassMenuItem onSelect={enterBatchMode}>
+                            <ListChecks /> 批量操作
+                          </GlassMenuItem>
+                          <GlassMenuSeparator />
+                          <GlassMenuItem
+                            onSelect={() => setDeleteTarget(session)}
+                            className="text-destructive"
+                          >
+                            <Trash2 /> 删除
+                          </GlassMenuItem>
+                        </GlassMenuContent>
+                      </GlassMenu>
                     }
                   />
                 )
@@ -414,7 +560,19 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
             </>
           }
           actions={
-            (audioPlaying || playbackRate !== 1 || canResumeCourse || autoPlayCountdown !== null) && (
+            <>
+              {sessionId && (
+                <ActionButton
+                  variant="ghost"
+                  size="iconSm"
+                  icon={<Plus />}
+                  className="text-muted-foreground hover:text-foreground"
+                  aria-label="添加已有产物"
+                  title="把已有产物添加到当前对话"
+                  onClick={() => void openAttachDialog()}
+                />
+              )}
+              {(audioPlaying || playbackRate !== 1 || canResumeCourse || autoPlayCountdown !== null) && (
               <>
                 {canResumeCourse && autoPlayCountdown === null && !checkpoint && !feynman && (
                   <GlassButton
@@ -446,7 +604,8 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                   </GlassButton>
                 )}
               </>
-            )
+              )}
+            </>
           }
         />
 
@@ -557,43 +716,61 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
 
               {artifactBarId &&
                 (() => {
-                  const isOpen = artifactBarId === artifactId && artifactOpen
-                  const toggleArtifact = (): void => openArtifact(isOpen ? null : artifactBarId)
+                  const multiple = sessionArtifacts.length > 1
+                  // 按钮只控制本卡片的列表展开/收起；右侧预览区由点击列表项触发
+                  const expanded = artifactListOpen
+                  const toggle = (): void => setArtifactListOpen((prev) => !prev)
                   return (
                     <GlassCard
-                      role="button"
-                      tabIndex={0}
-                      aria-expanded={isOpen}
                       tint={0.72}
-                      onClick={toggleArtifact}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                          event.preventDefault()
-                          toggleArtifact()
-                        }
-                      }}
-                      className="flex w-full cursor-pointer items-center gap-3 rounded-2xl p-3 text-left transition-[filter] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 hover:brightness-[1.015]"
+                      className="w-full rounded-2xl p-3 text-left"
                     >
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary personal:rounded-lg">
-                        <FileText className="h-4 w-4" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-[11px] leading-4 text-muted-foreground">
-                          本课产物
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary personal:rounded-lg">
+                          <FileText className="h-4 w-4" />
                         </span>
-                        <span className="block truncate text-[13px] font-medium leading-5">
-                          {activeArtifactMessage?.text}
+                        <span className="min-w-0 flex-1 text-[11px] leading-4 text-muted-foreground">
+                          {multiple ? `本课产物（${sessionArtifacts.length}）` : '本课产物'}
                         </span>
-                      </span>
-                      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary">
-                        {isOpen ? '收起' : '查看'}
-                        <ChevronDown
-                          className={cn(
-                            'h-3.5 w-3.5 transition-transform',
-                            isOpen && 'rotate-180'
-                          )}
-                        />
-                      </span>
+                        <ActionButton
+                          variant="ghost"
+                          size="sm"
+                          aria-expanded={expanded}
+                          onClick={toggle}
+                          className="!h-7 shrink-0 px-2 text-xs font-medium"
+                        >
+                          {expanded ? '收起' : multiple ? '展开' : '查看'}
+                          <ChevronDown
+                            className={cn(
+                              'h-3.5 w-3.5 transition-transform',
+                              expanded && 'rotate-180'
+                            )}
+                          />
+                        </ActionButton>
+                      </div>
+                      {artifactListOpen && (
+                        <div className="mt-2 h-[92px] space-y-1 overflow-y-auto pr-1">
+                          {sessionArtifacts.map((art) => (
+                            <button
+                              key={art.id}
+                              type="button"
+                              onClick={() => openArtifact(art.id)}
+                              title={art.title || '未命名产物'}
+                              className={cn(
+                                'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors',
+                                openArtifactId === art.id
+                                  ? 'bg-primary/10 font-medium text-primary'
+                                  : 'text-foreground/90 hover:bg-muted/70'
+                              )}
+                            >
+                              <FileText className="h-3.5 w-3.5 shrink-0" />
+                              <span className="min-w-0 flex-1 truncate">
+                                {art.title || '未命名产物'}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </GlassCard>
                   )
                 })()}
@@ -720,7 +897,11 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
             <PanelHeader
               title={
                 <span className="min-w-0 truncate">
-                  {quizMode ? '同步小测' : chapterInput || '本课产物'}
+                  {quizMode
+                    ? '同步小测'
+                    : viewingOther
+                      ? previewArtifactDetail?.title || '产物预览'
+                      : chapterInput || '本课产物'}
                 </span>
               }
               actions={
@@ -753,9 +934,51 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                 </>
               }
             />
+            {!quizMode && sessionId && (
+              <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden border-b border-border/60 px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {sessionArtifacts.map((art) => (
+                  <button
+                    key={art.id}
+                    type="button"
+                    onClick={() => openArtifact(art.id)}
+                    title={art.title || '未命名产物'}
+                    className={cn(
+                      'max-w-[170px] shrink-0 truncate rounded-full px-2.5 py-1 text-xs transition-colors',
+                      openArtifactId === art.id
+                        ? 'bg-primary/10 font-medium text-primary ring-1 ring-inset ring-primary/20'
+                        : 'text-muted-foreground hover:bg-muted'
+                    )}
+                  >
+                    {art.title || '未命名产物'}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => void openAttachDialog()}
+                  title="把已有产物添加到当前对话"
+                  className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-dashed border-border px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
+                >
+                  <Plus className="h-3 w-3" />
+                  添加
+                </button>
+              </div>
+            )}
             {quizMode ? (
               <div className="min-h-0 flex-1 overflow-y-auto">
                 <QuizPage />
+              </div>
+            ) : viewingOther ? (
+              <div ref={panelScrollRef} className="min-h-0 flex-1 overflow-y-auto p-4">
+                <div className="mx-auto w-full max-w-2xl">
+                  <ArtifactPreview
+                    blocks={previewArtifactDetail?.blocks ?? []}
+                    narration={previewArtifactDetail?.narration ?? []}
+                    interactive={false}
+                    emptyText={
+                      previewArtifactDetail ? '该产物暂无内容' : '正在加载产物预览…'
+                    }
+                  />
+                </div>
               </div>
             ) : (
               <div ref={panelScrollRef} className="min-h-0 flex-1 overflow-y-auto p-4">
@@ -795,6 +1018,58 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
           if (deleteTarget) await deleteSession(deleteTarget.id)
         }}
       />
+
+      <ConfirmDialog
+        open={batchDeleteOpen}
+        onOpenChange={(open) => {
+          if (!open) setBatchDeleteOpen(false)
+        }}
+        title={`删除选中的 ${selectedIds.size} 条学习记录？`}
+        description="这些会话的对话记录将被删除，已生成的产物内容会保留。"
+        confirmText="删除"
+        onConfirm={async () => {
+          const ids = [...selectedIds]
+          await deleteSessions(ids)
+          setBatchDeleteOpen(false)
+          exitBatchMode()
+        }}
+      />
+
+      <GlassDialog open={attachOpen} onOpenChange={(open) => setAttachOpen(open)}>
+        <GlassDialogContent className="overflow-hidden! [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <GlassDialogTitle>添加已有产物</GlassDialogTitle>
+          <GlassDialogDescription>
+            把已有产物添加到当前对话，在右侧预览区切换查看。
+          </GlassDialogDescription>
+          <div className="mt-3 max-h-72 space-y-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {attachLoading && (
+              <p className="py-4 text-center text-xs text-muted-foreground">正在加载产物…</p>
+            )}
+            {!attachLoading && attachCandidates.length === 0 && (
+              <p className="py-4 text-center text-xs text-muted-foreground">
+                没有可添加的产物，先去学习页生成一份吧
+              </p>
+            )}
+            {attachCandidates.map((art) => (
+              <button
+                key={art.id}
+                type="button"
+                onClick={() => void handleAttachArtifact(art.id)}
+                className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-muted"
+              >
+                <span className="min-w-0 flex-1 truncate">{art.title || '未命名产物'}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {art.block_count} 张
+                </span>
+              </button>
+            ))}
+            {attachError && <p className="text-xs text-destructive">{attachError}</p>}
+          </div>
+          <GlassDialogFooter>
+            <GlassDialogClose>关闭</GlassDialogClose>
+          </GlassDialogFooter>
+        </GlassDialogContent>
+      </GlassDialog>
 
       <SelectionPopover
         containerRef={cardPanelRef}

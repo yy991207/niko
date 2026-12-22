@@ -38,7 +38,8 @@ import { buildSpeechText, isNarrationSection } from './speechScript'
 import { synthesizeSpeech } from './speech'
 import { cachePrebuiltAudio, readPrebuiltAudio } from './audioPrebuild'
 import { createRuntime, getRuntime, type SessionRuntime } from './lessonState'
-import { appendChatMessage } from './library'
+import { appendChatMessage, listSessionArtifacts } from './library'
+import { startLesson } from './lesson'
 import { logger } from '../logger'
 import { textToSpeech } from '@shared/utils/text'
 
@@ -250,6 +251,45 @@ async function sendBlockAudio(
 function blockContext(block: LessonBlock | InteractiveQuizBlock | undefined): string {
   if (!block) return ''
   return JSON.stringify(block.content)
+}
+
+// 当前会话关联的全部产物卡片内容：供答疑/换讲法时的 Agent 按学生要求查看（不含讲稿）。
+// 当前产物用内存运行时的实时卡片，其余产物用数据库已落库卡片，保证通过「+」新加的产物也能看到。
+function artifactContext(runtime: SessionRuntime): string {
+  const linked = listSessionArtifacts(runtime.sessionId)
+  const buildPart = (title: string, blocks: LessonBlock[]): string => {
+    if (blocks.length === 0) return ''
+    const cards = blocks
+      .map(
+        (block, index) =>
+          `【卡片${index + 1}】${block.title}（${block.type}）\n${JSON.stringify(block.content)}`
+      )
+      .join('\n\n')
+    return `《${title}》\n${cards}`
+  }
+
+  const parts: string[] = []
+  const currentBlocks = [...runtime.blocks.values()]
+  // 关联列表查不到时用章节名兜住标题，保证当前产物内容不因列表数据缺失而丢失
+  const currentTitle = linked.find((item) => item.id === runtime.artifactId)?.title ?? runtime.chapter
+  if (currentTitle) {
+    const part = buildPart(currentTitle, currentBlocks)
+    if (part) parts.push(part)
+  }
+  for (const art of linked) {
+    if (art.id === runtime.artifactId) continue
+    const row = getDb().select().from(artifacts).where(eq(artifacts.id, art.id)).get()
+    if (!row) continue
+    let blocks: LessonBlock[] = []
+    try {
+      blocks = z.array(LessonBlockSchema).parse(JSON.parse(row.blocksJson))
+    } catch {
+      blocks = []
+    }
+    const part = buildPart(art.title, blocks)
+    if (part) parts.push(part)
+  }
+  return parts.join('\n\n')
 }
 
 function findBlock(
@@ -637,7 +677,13 @@ async function handleInteractionCore(
       if (!previousReply) throw new LessonError('UNKNOWN', '没有找到要重新讲解的回复')
       const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
       const reply = await ask(
-        buildSimplerReplyMessages(chapterText, blockContext(block), previousReply, runtime.pace)
+        buildSimplerReplyMessages(
+          chapterText,
+          blockContext(block),
+          previousReply,
+          runtime.pace,
+          artifactContext(runtime)
+        )
       )
       await sendReplyAudio(sender, runtime, reply, block?.block_id ?? blockId)
       return { kind: 'EXPLANATION', text: reply.text, voice_script: reply.text }
@@ -680,12 +726,13 @@ async function handleInteractionCore(
       // 是否出题由模型根据 quiz-authoring 技能自行判断（代码不做意图分支），统一输出 { reply, questions }
       const raw = await completeText(
         config,
-        buildUserInputMessages(chapterText, blockContext(block), message),
+        buildUserInputMessages(chapterText, blockContext(block), message, artifactContext(runtime)),
         { signal, onDelta: emitDelta, skills: ['quiz-authoring'] }
       )
       const UserInputSchema = z.object({
         reply: z.string().trim().min(1),
         questions: z.array(InteractiveQuizBlockSchema).optional().default([]),
+        new_lesson: z.object({ chapter: z.string().trim().min(1) }).optional(),
       })
       let parsed: z.infer<typeof UserInputSchema>
       try {
@@ -693,6 +740,21 @@ async function handleInteractionCore(
       } catch (err) {
         logger.error('Teaching', '答疑内容解析失败', err)
         throw new LessonError('PARSE_ERROR', '答疑内容解析失败，请重试')
+      }
+      // 同一对话中开始新的章节/产物：复用当前会话新建产物，返回 new_artifact 让前端切换
+      if (parsed.new_lesson && parsed.questions.length === 0) {
+        const chapter = parsed.new_lesson.chapter.trim()
+        const started = await startLesson(chapter, sender, signal, event.session_id)
+        return {
+          kind: 'EXPLANATION',
+          text: parsed.reply,
+          voice_script: '',
+          new_artifact: {
+            sessionId: started.sessionId,
+            artifactId: started.artifactId,
+            chapter,
+          },
+        }
       }
       // 模型按技能规范创建的题目卡片：写入运行时并追加到当前产物，推送页面进入答题页
       if (parsed.questions.length > 0) {

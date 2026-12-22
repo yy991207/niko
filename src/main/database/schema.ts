@@ -37,6 +37,13 @@ export const artifacts = sqliteTable('artifacts', {
   updatedAt: integer('updated_at').notNull(),
 })
 
+// 会话与产物关联（一个会话可关联多个产物，也可把已有产物添加到会话）
+export const sessionArtifacts = sqliteTable('session_artifacts', {
+  sessionId: text('session_id').notNull(),
+  artifactId: text('artifact_id').notNull(),
+  createdAt: integer('created_at').notNull(),
+})
+
 // 会话聊天消息
 export const chatMessages = sqliteTable('chat_messages', {
   id: text('id').primaryKey(),

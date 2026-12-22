@@ -41,6 +41,12 @@ CREATE TABLE IF NOT EXISTS artifacts (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS session_artifacts (
+  session_id TEXT NOT NULL,
+  artifact_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (session_id, artifact_id)
+);
 CREATE TABLE IF NOT EXISTS chat_messages (
   id TEXT PRIMARY KEY,
   session_id TEXT NOT NULL,
@@ -86,6 +92,13 @@ export function initDatabase(): AppDb {
   // 旧产物补列：逐字稿清单与音频完成标记
   ensureColumn(sqlite, 'artifacts', 'narration_json', "TEXT NOT NULL DEFAULT '[]'")
   ensureColumn(sqlite, 'artifacts', 'audio_ready', 'INTEGER NOT NULL DEFAULT 0')
+  // 回填历史会话-产物关联（幂等）：产物创建会话 + 会话默认产物
+  sqlite.exec(`
+INSERT OR IGNORE INTO session_artifacts (session_id, artifact_id, created_at)
+  SELECT session_id, id, created_at FROM artifacts WHERE session_id <> '';
+INSERT OR IGNORE INTO session_artifacts (session_id, artifact_id, created_at)
+  SELECT id, artifact_id, created_at FROM learning_sessions WHERE artifact_id <> '';
+`)
   appDb = drizzle(sqlite, { schema })
   return appDb
 }

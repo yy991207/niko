@@ -11,3 +11,5 @@ audio-cache/
 
 .openidea/
 logs/
+.claude/
+nul

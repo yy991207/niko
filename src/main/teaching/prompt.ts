@@ -238,7 +238,8 @@ export function buildSimplerReplyMessages(
   chapter: string,
   contextText: string,
   previousReply: string,
-  pace: PaceMode = 'NORMAL'
+  pace: PaceMode = 'NORMAL',
+  artifactContent = ''
 ): { role: 'system' | 'user'; content: string }[] {
   return [
     {
@@ -250,7 +251,7 @@ export function buildSimplerReplyMessages(
     },
     {
       role: 'user',
-      content: `章节：${chapter}\n当前卡片内容（如有）：\n${contextText || '（无）'}\n你刚才的回复：\n${previousReply}`,
+      content: `章节：${chapter}\n当前会话已绑定产物的全部卡片内容（如有，按《产物名》分组）：\n${artifactContent || '（无）'}\n当前卡片内容（如有）：\n${contextText || '（无）'}\n你刚才的回复：\n${previousReply}`,
     },
   ]
 }
@@ -308,20 +309,22 @@ const USER_INPUT_RULES = `
 {"reply":"展示给学生的回答（口语化短句，150 字以内，数学用 $...$；若按技能出了题，这里写一句简短确认语）","questions":[]}
 规则：
 1. 需要出题时，questions 为按 quiz-authoring 技能创建的 INTERACTIVE_QUIZ 卡片数组（字段结构见技能）；不需要出题时 questions 固定为空数组 []。
-2. 结合当前卡片上下文，直接回答学生的问题，不逐字复述卡片原文或学生问题。
-3. 只接受与当前学科学习、学习方法或学生身心安全相关的话题，无关闲聊礼貌拒绕并引回学习；严格控纲。
+2. 当前会话已绑定产物时，学生消息会提供这些产物的全部卡片内容（按《产物名》分组，含标题、类型、正文/题目/解析等）；回答学生关于章节内容、概念、例题、易错点或学习安排的问题时，先依据这些产物内容作答，产物里没有的再结合学科知识回答，不要编造产物中不存在的卡片或结论。
+3. 结合当前卡片上下文直接回答学生的问题，不逐字复述卡片原文或学生问题。
+4. 只接受与当前学科学习、学习方法或学生身心安全相关的话题，无关闲聊礼貌拒绕并引回学习；严格控纲。
 `
 
 export function buildUserInputMessages(
   chapter: string,
   contextText: string,
-  question: string
+  question: string,
+  artifactContent = ''
 ): { role: 'system' | 'user'; content: string }[] {
   return [
     { role: 'system', content: USER_INPUT_RULES },
     {
       role: 'user',
-      content: `章节：${chapter}\n当前卡片内容：\n${contextText}\n学生刚才说：${question}`,
+      content: `章节：${chapter}\n当前会话已绑定产物的全部卡片内容（如有，按《产物名》分组）：\n${artifactContent || '（无）'}\n当前卡片内容：\n${contextText}\n学生刚才说：${question}`,
     },
   ]
 }

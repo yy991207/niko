@@ -5,9 +5,12 @@ import { testConnection } from '../services/llm'
 import { synthesizeSpeech, testTts } from '../services/speech'
 import {
   answerMistake,
+  attachArtifactToSession,
   createSessionFromArtifact,
   deleteArtifact,
+  deleteArtifacts,
   deleteSession,
+  deleteSessions,
   getArtifact,
   getMistakeQuiz,
   getSession,
@@ -90,6 +93,11 @@ export function registerIpcHandlers(): void {
     deleteSession(String(id))
     return { success: true }
   })
+  handle(IpcInvoke.sessionsDeleteMany, (_event, raw) => {
+    const input = IpcSchemas.batchDelete.parse(raw)
+    deleteSessions(input.ids)
+    return { success: true }
+  })
   handle(IpcInvoke.sessionMessages, (_event, id) => listSessionMessages(String(id)))
   handle(IpcInvoke.artifactsList, () => listArtifacts())
   handle(IpcInvoke.artifactGet, (_event, id) => getArtifact(String(id)))
@@ -100,6 +108,17 @@ export function registerIpcHandlers(): void {
   })
   handle(IpcInvoke.artifactDelete, (_event, id) => {
     deleteArtifact(String(id))
+    return { success: true }
+  })
+  handle(IpcInvoke.artifactsDeleteMany, (_event, raw) => {
+    const input = IpcSchemas.batchDelete.parse(raw)
+    deleteArtifacts(input.ids)
+    return { success: true }
+  })
+  // 把已有产物添加到当前对话
+  handle(IpcInvoke.artifactAttachToSession, (_event, raw) => {
+    const input = IpcSchemas.artifactAttach.parse(raw)
+    attachArtifactToSession(input.sessionId, input.artifactId)
     return { success: true }
   })
   handle(IpcInvoke.mistakesList, () => listMistakes())

@@ -21,12 +21,16 @@ const api: TutorBridgeApi = {
   getSession: (id) => ipcRenderer.invoke(IpcInvoke.sessionGet, id),
   createSessionFromArtifact: (artifactId) =>
     ipcRenderer.invoke(IpcInvoke.sessionCreateFromArtifact, artifactId),
+  attachArtifactToSession: (artifactId, sessionId) =>
+    ipcRenderer.invoke(IpcInvoke.artifactAttachToSession, { artifactId, sessionId }),
   deleteSession: (id) => ipcRenderer.invoke(IpcInvoke.sessionDelete, id),
+  deleteSessions: (ids) => ipcRenderer.invoke(IpcInvoke.sessionsDeleteMany, { ids }),
   listSessionMessages: (sessionId) => ipcRenderer.invoke(IpcInvoke.sessionMessages, sessionId),
   listArtifacts: () => ipcRenderer.invoke(IpcInvoke.artifactsList),
   getArtifact: (id) => ipcRenderer.invoke(IpcInvoke.artifactGet, id),
   renameArtifact: (id, title) => ipcRenderer.invoke(IpcInvoke.artifactRename, { id, title }),
   deleteArtifact: (id) => ipcRenderer.invoke(IpcInvoke.artifactDelete, id),
+  deleteArtifacts: (ids) => ipcRenderer.invoke(IpcInvoke.artifactsDeleteMany, { ids }),
   listMistakes: () => ipcRenderer.invoke(IpcInvoke.mistakesList),
   getMistakeQuiz: (id) => ipcRenderer.invoke(IpcInvoke.mistakesGetQuiz, id),
   answerMistake: (id, selectedKey) =>

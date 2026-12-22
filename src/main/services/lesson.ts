@@ -20,6 +20,7 @@ import { prebuildNarrationAudio, readPrebuiltAudio } from './audioPrebuild'
 import { buildSpeechText, isNarrationSection, pauseAfterMs } from './speechScript'
 import { createRuntime, getRuntime } from './lessonState'
 import { clearGenerating, markGenerating } from './sessionActivity'
+import { linkArtifactToSession } from './library'
 import { logger } from '../logger'
 
 function splitChapter(input: string): { subject: string; chapter: string } {
@@ -63,12 +64,15 @@ export async function startLesson(
         .where(eq(learningSessions.id, existingSessionId))
         .get()
     : undefined
+  // 产物与会话建立关联（一个对话可关联多个产物）
+  linkArtifactToSession(sessionId, artifactId, now)
   if (existing) {
+    // 已有产物的会话继续生成新产物时保留对话标题；纯聊天/摸底会话首次开课才更新标题
+    const keepTitle = Boolean(existing.artifactId)
     getDb()
       .update(learningSessions)
       .set({
-        subject,
-        chapter,
+        ...(keepTitle ? {} : { subject, chapter }),
         status: 'IN_PROGRESS',
         artifactId,
         blocksJson: '[]',

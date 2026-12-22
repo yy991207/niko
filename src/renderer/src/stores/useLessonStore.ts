@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import type {
+  ArtifactDetailDTO,
+  ArtifactDTO,
   AudioReadyPayload,
   InteractionResult,
   InteractionStagePayload,
@@ -58,6 +60,10 @@ interface LessonState {
   activeBlockId: string | null
   activeSection: string | null
   openArtifactId: string | null
+  // 当前对话关联的全部产物（一个对话可关联多个产物）
+  sessionArtifacts: ArtifactDTO[]
+  // 正在右侧预览的非当前学习产物详情（只读预览）
+  previewArtifactDetail: ArtifactDetailDTO | null
   messages: ChatMessage[]
   sessions: LearningSessionDTO[]
   streaming: boolean
@@ -108,8 +114,13 @@ interface LessonState {
   // 服务端通知会话消息已更新（用于刷新后等待中的回复完成时同步）
   onSessionUpdated: (payload: { session_id: string }) => void
   deleteSession: (id: string) => Promise<void>
+  deleteSessions: (ids: string[]) => Promise<void>
   newSession: () => void
   openArtifact: (id: string | null) => void
+  // 刷新当前会话关联的产物列表
+  refreshSessionArtifacts: () => Promise<void>
+  // 把已有产物添加到当前对话，并在右侧预览切换显示
+  attachArtifactToSession: (artifactId: string) => Promise<void>
   startLesson: (chapterInput: string) => Promise<void>
   reset: () => void
   setActiveBlock: (id: string | null) => void
@@ -229,6 +240,39 @@ export const useLessonStore = create<LessonState>((set, get) => {
       get().enterQuiz(result.practice_block_ids[0])
       void get().loadSessions()
     }
+    // 同一对话中生成了新产物：切换右侧预览/学习上下文到新产物并进入生成态
+    if (result.new_artifact) {
+      const next = result.new_artifact
+      stopAutoPlayTimer()
+      audioQueue.stopAll()
+      set({
+        artifactId: next.artifactId,
+        chapterInput: next.chapter,
+        blocks: [],
+        narration: [],
+        variants: {},
+        answers: {},
+        limitReached: {},
+        activeBlockId: null,
+        openArtifactId: next.artifactId,
+        previewArtifactDetail: null,
+        streaming: true,
+        awaitingAutoPlay: true,
+        autoPlayCountdown: null,
+        checkpoint: null,
+        feynman: null,
+        quizMode: false,
+        quizQueue: [],
+        quizIndex: 0,
+        quizFinished: false,
+        quizBusy: false,
+        variantBusy: false,
+        interactionStage: null,
+        mastered: false,
+      })
+      void get().refreshSessionArtifacts()
+      void get().loadSessions()
+    }
   }
 
   // 交互失败统一处理：被打断时清占位不报错，其余情况清占位并提示
@@ -339,6 +383,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
     activeBlockId: null,
     activeSection: null,
     openArtifactId: null,
+    sessionArtifacts: [],
+    previewArtifactDetail: null,
     messages: [],
     sessions: [],
     streaming: false,
@@ -589,8 +635,9 @@ export const useLessonStore = create<LessonState>((set, get) => {
       const state = get()
       if (!state.sessionId || payload.session_id !== state.sessionId) return
       if (!state.interactionStage && !state.chatThinking) {
-        // 无等待中的回复：只刷新会话列表（标题/状态可能变化）
+        // 无等待中的回复：只刷新会话列表与产物列表（标题/状态可能变化）
         void get().loadSessions()
+        void get().refreshSessionArtifacts()
         return
       }
       // 刷新页后等待中的回复已在后台完成：从数据库重新加载消息并清掉加载态
@@ -647,6 +694,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
           : detail.chapter
         const firstBlock = detail.blocks[0] ?? null
         const dbMessages = await window.tutorApi.listSessionMessages(id)
+        // 聊天内容完全以数据库为准：不再伪造本地用户发言（产物入口用界面卡片表示）
         const messages: ChatMessage[] =
           dbMessages.length > 0
             ? dbMessages.map((m) => ({
@@ -657,15 +705,15 @@ export const useLessonStore = create<LessonState>((set, get) => {
                 artifactId: m.artifact_id ?? undefined,
                 createdAt: m.created_at,
               }))
-            : [
-                { id: nextMessageId(), role: 'user', kind: 'text', text: chapterText, createdAt: Date.now() },
-                ...(detail.artifact_id
-                  ? [artifactMessage(detail.artifact_id, chapterText)]
-                  : []),
-              ]
+            : detail.artifact_id
+              ? [artifactMessage(detail.artifact_id, chapterText)]
+              : []
+        const sessionArtifacts = detail.artifacts ?? []
+        const activeArtifactId =
+          detail.artifact_id || sessionArtifacts[sessionArtifacts.length - 1]?.id || null
         set({
           sessionId: detail.id,
-          artifactId: detail.artifact_id || null,
+          artifactId: activeArtifactId,
           chapterInput: chapterText,
           blocks: detail.blocks,
           narration: detail.narration ?? [],
@@ -673,7 +721,9 @@ export const useLessonStore = create<LessonState>((set, get) => {
           answers: {},
           limitReached: {},
           activeBlockId: firstBlock ? firstBlock.block_id : null,
-          openArtifactId: detail.artifact_id || null,
+          openArtifactId: activeArtifactId,
+          previewArtifactDetail: null,
+          sessionArtifacts,
           streaming: false,
           interactionStage: null,
           error: null,
@@ -681,7 +731,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
           errorBlockId: null,
           errorRetryText: null,
           mastered: detail.status === 'MASTERED',
-          chatOnly: !detail.artifact_id && detail.blocks.length === 0,
+          chatOnly: !activeArtifactId && detail.blocks.length === 0,
           chatThinking: false,
           messages,
         })
@@ -699,7 +749,11 @@ export const useLessonStore = create<LessonState>((set, get) => {
             // 切回仍在生成的会话时补拉一次最新卡片（避免切换瞬间漏掉事件），后续增量继续由事件追加
             const latest = await window.tutorApi.getSession(detail.id)
             if (latest && get().sessionId === detail.id) {
-              set({ blocks: latest.blocks, narration: latest.narration ?? [] })
+              set({
+                blocks: latest.blocks,
+                narration: latest.narration ?? [],
+                sessionArtifacts: latest.artifacts ?? [],
+              })
             }
           }
           if (state.pendingInteractions > 0 && !get().interactionStage) {
@@ -720,9 +774,14 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     deleteSession: async (id) => {
+      await get().deleteSessions([id])
+    },
+
+    deleteSessions: async (ids) => {
+      if (ids.length === 0) return
       try {
-        await window.tutorApi.deleteSession(id)
-        if (get().sessionId === id) {
+        await window.tutorApi.deleteSessions(ids)
+        if (get().sessionId && ids.includes(get().sessionId as string)) {
           get().newSession()
         }
         await get().loadSessions()
@@ -760,6 +819,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
         limitReached: {},
         activeBlockId: null,
         openArtifactId: null,
+        sessionArtifacts: [],
+        previewArtifactDetail: null,
         messages: [],
         streaming: false,
         interactionStage: null,
@@ -771,7 +832,85 @@ export const useLessonStore = create<LessonState>((set, get) => {
       })
     },
 
-    openArtifact: (id) => set({ openArtifactId: id }),
+    openArtifact: (id) => {
+      if (!id) {
+        set({ openArtifactId: null, previewArtifactDetail: null })
+        return
+      }
+      const state = get()
+      // 当前学习产物：使用实时交互视图
+      if (id === state.artifactId) {
+        set({ openArtifactId: id, previewArtifactDetail: null })
+        return
+      }
+      // 同会话的其他产物：拉取详情做只读预览
+      set({ openArtifactId: id, previewArtifactDetail: null })
+      void window.tutorApi
+        .getArtifact(id)
+        .then((detail) => {
+          if (get().openArtifactId === id) set({ previewArtifactDetail: detail })
+        })
+        .catch(() => {
+          // 产物已被删除等场景保持空预览
+        })
+    },
+
+    refreshSessionArtifacts: async () => {
+      const sid = get().sessionId
+      if (!sid) return
+      try {
+        const detail = await window.tutorApi.getSession(sid)
+        if (detail && get().sessionId === sid) {
+          set({ sessionArtifacts: detail.artifacts ?? [] })
+        }
+      } catch {
+        // 刷新产物列表失败不影响主流程
+      }
+    },
+
+    attachArtifactToSession: async (artifactId) => {
+      const state = get()
+      if (!state.sessionId) throw new Error('请先打开或新建一个对话')
+      const sessionId = state.sessionId
+      await window.tutorApi.attachArtifactToSession(artifactId, sessionId)
+      const detail = await window.tutorApi.getSession(sessionId)
+      if (!detail || get().sessionId !== sessionId) return
+      const dbMessages = await window.tutorApi.listSessionMessages(sessionId)
+      const messages: ChatMessage[] = dbMessages.length
+        ? dbMessages.map((m) => ({
+            id: m.id,
+            role: m.role,
+            kind: m.kind,
+            text: m.content,
+            artifactId: m.artifact_id ?? undefined,
+            createdAt: m.created_at,
+          }))
+        : get().messages
+      if (!state.artifactId) {
+        // 纯聊天会话首次加入产物：设为当前产物并进入可预览/学习状态
+        const firstBlock = detail.blocks[0] ?? null
+        const activeId = detail.artifact_id || artifactId
+        set({
+          sessionArtifacts: detail.artifacts ?? [],
+          messages,
+          artifactId: activeId,
+          blocks: detail.blocks,
+          narration: detail.narration ?? [],
+          activeBlockId: firstBlock ? firstBlock.block_id : null,
+          openArtifactId: activeId,
+          previewArtifactDetail: null,
+          chatOnly: false,
+        })
+      } else {
+        set({ sessionArtifacts: detail.artifacts ?? [], messages })
+        if (artifactId === get().artifactId) {
+          set({ openArtifactId: artifactId, previewArtifactDetail: null })
+        } else {
+          get().openArtifact(artifactId)
+        }
+      }
+      void get().loadSessions()
+    },
 
     startLesson: async (chapterInput) => {
       stopAutoPlayTimer()
@@ -802,6 +941,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
         limitReached: {},
         activeBlockId: null,
         openArtifactId: null,
+        sessionArtifacts: [],
+        previewArtifactDetail: null,
         messages: [{ id: nextMessageId(), role: 'user', kind: 'text', text: chapterInput, createdAt: Date.now() }],
         streaming: true,
         interactionStage: null,
@@ -818,7 +959,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
         }>(AgentClientMessage.lessonStart, { chapter: chapterInput })
         rememberSession(sessionId)
         // 课程一开始就打开右侧产物面板，保证文字卡片与语音同步展示
-        set({ sessionId, artifactId, openArtifactId: artifactId })
+        set({ sessionId, artifactId, openArtifactId: artifactId, previewArtifactDetail: null })
+        void get().refreshSessionArtifacts()
         void get().loadSessions()
       } catch (err) {
         set({ streaming: false, error: extractErrorMessage(err) })
@@ -1111,6 +1253,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
             limitReached: {},
             activeBlockId: null,
             openArtifactId: res.artifactId,
+            previewArtifactDetail: null,
             streaming: true,
             awaitingAutoPlay: true,
             autoPlayCountdown: null,
@@ -1125,6 +1268,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
             interactionStage: null,
             mastered: false,
           })
+          void get().refreshSessionArtifacts()
           void get().loadSessions()
         } else {
           set((state) => ({
@@ -1198,6 +1342,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         set({ streaming: false })
       }
       void get().loadSessions()
+      void get().refreshSessionArtifacts()
     },
 
     onLessonError: (payload) => {

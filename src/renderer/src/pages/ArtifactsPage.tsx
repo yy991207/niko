@@ -1,8 +1,29 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
-import { BookOpen, GraduationCap, Loader2, Package, Pencil, Trash2, X } from 'lucide-react'
+import {
+  BookOpen,
+  EllipsisVertical,
+  GraduationCap,
+  ListChecks,
+  Loader2,
+  Package,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react'
 import type { ArtifactDTO, ArtifactDetailDTO } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
+import { useEduMode } from '../stores/useEduMode'
+import { SKIN_ACCENT_HEX } from '../lib/skins'
 import ActionButton from '../components/common/ActionButton'
+import { Checkbox as GlassCheckbox } from '../components/liquid-glass/controls/Checkbox'
+import {
+  GlassMenu,
+  GlassMenuContent,
+  GlassMenuItem,
+  GlassMenuSeparator,
+  GlassMenuTrigger,
+} from '../components/liquid-glass/glass-menu'
 import {
   GlassDialog,
   GlassDialogClose,
@@ -39,7 +60,13 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
   const [error, setError] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<ArtifactDTO | null>(null)
   const [creatingSession, setCreatingSession] = useState(false)
+  const [attaching, setAttaching] = useState(false)
+  const currentSessionId = useLessonStore((s) => s.sessionId)
   const [studyError, setStudyError] = useState('')
+  const [batchMode, setBatchMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false)
+  const eduMode = useEduMode((s) => s.mode)
   const initialOpenedRef = useRef(false)
 
   const load = useCallback(async (): Promise<void> => {
@@ -65,11 +92,28 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
     try {
       const { sessionId } = await window.tutorApi.createSessionFromArtifact(artifact.id)
       await useLessonStore.getState().loadSession(sessionId)
+      // 默认发言作为真实用户请求发给 Agent 并写入会话历史（老师可读取当前绑定的产物内容后回复）
+      void useLessonStore.getState().sendUserInput(artifact.title.trim() || '开始学习')
       onGoStudy?.()
     } catch (err) {
       setStudyError(err instanceof Error ? err.message : '创建学习会话失败，请重试')
     } finally {
       setCreatingSession(false)
+    }
+  }
+
+  // 把已有产物添加到当前对话，并在学习页右侧预览显示
+  const attachToCurrentSession = async (artifact: ArtifactDetailDTO): Promise<void> => {
+    if (!currentSessionId || attaching) return
+    setAttaching(true)
+    setStudyError('')
+    try {
+      await useLessonStore.getState().attachArtifactToSession(artifact.id)
+      onGoStudy?.()
+    } catch (err) {
+      setStudyError(err instanceof Error ? err.message : '添加失败，请重试')
+    } finally {
+      setAttaching(false)
     }
   }
 
@@ -119,17 +163,75 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
     await load()
   }
 
+  const enterBatchMode = (): void => {
+    setSelectedIds(new Set())
+    setBatchMode(true)
+  }
+  const exitBatchMode = (): void => {
+    setBatchMode(false)
+    setSelectedIds(new Set())
+  }
+  const toggleSelectArtifact = (id: string): void => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+  const allArtifactsSelected =
+    artifacts.length > 0 && artifacts.every((item) => selectedIds.has(item.id))
+  const toggleSelectAllArtifacts = (): void => {
+    setSelectedIds(allArtifactsSelected ? new Set() : new Set(artifacts.map((item) => item.id)))
+  }
+
   return (
     <div className="flex min-h-0 flex-1">
       <aside className="flex w-[288px] shrink-0 flex-col border-r border-border/50 bg-card/60 backdrop-blur-xl personal:w-[272px]">
         <PanelHeader
           title="全部产物"
           actions={
-            <span className="text-[11px] tabular-nums text-muted-foreground">
-              {artifacts.length} 份
-            </span>
+            batchMode ? (
+              <ActionButton
+                variant="ghost"
+                size="sm"
+                className="!h-7 !px-2 text-xs"
+                onClick={exitBatchMode}
+              >
+                取消
+              </ActionButton>
+            ) : (
+              <span className="text-[11px] tabular-nums text-muted-foreground">
+                {artifacts.length} 份
+              </span>
+            )
           }
         />
+        {batchMode && (
+          <div className="flex items-center gap-2 px-2.5 pb-2 pt-0.5">
+            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+              已选 {selectedIds.size} 项
+            </span>
+            <ActionButton
+              variant="ghost"
+              size="sm"
+              className="!h-7 !px-2 text-xs"
+              onClick={toggleSelectAllArtifacts}
+            >
+              {allArtifactsSelected ? '取消全选' : '全选'}
+            </ActionButton>
+            <ActionButton
+              variant="destructive"
+              size="sm"
+              icon={<Trash2 />}
+              className="!h-7 !px-2.5 text-xs"
+              disabled={selectedIds.size === 0}
+              onClick={() => setBatchDeleteOpen(true)}
+            >
+              删除
+            </ActionButton>
+          </div>
+        )}
         <div className="min-h-0 flex-1 overflow-y-auto p-2">
           {loading ? (
             <div className="space-y-2 p-1">
@@ -160,11 +262,21 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
             />
           ) : (
             <div className="space-y-0.5">
-              {artifacts.map((artifact) => (
+              {artifacts.map((artifact) => {
+                const selected = selectedIds.has(artifact.id)
+                return (
                 <ListItem
                   key={artifact.id}
-                  active={activeId === artifact.id}
-                  onSelect={() => void open(artifact.id)}
+                  active={batchMode ? selected : activeId === artifact.id}
+                  selectable={batchMode}
+                  selection={
+                    batchMode ? (
+                      <GlassCheckbox label="" checked={selected} size="sm" color={SKIN_ACCENT_HEX[eduMode]} />
+                    ) : undefined
+                  }
+                  onSelect={
+                    batchMode ? () => toggleSelectArtifact(artifact.id) : () => void open(artifact.id)
+                  }
                   icon={
                     <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/[0.08] text-primary ring-1 ring-inset ring-primary/10 personal:rounded-md">
                       <Package className="h-3.5 w-3.5" />
@@ -177,29 +289,34 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
                     </span>
                   }
                   actions={
-                    <>
-                      <ActionButton
-                        variant="ghost"
-                        size="iconSm"
-                        icon={<Pencil />}
-                        className="text-muted-foreground hover:text-foreground"
-                        aria-label="重命名产物"
-                        title="重命名产物"
-                        onClick={() => openRename(artifact)}
-                      />
-                      <ActionButton
-                        variant="ghost"
-                        size="iconSm"
-                        icon={<Trash2 />}
-                        className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                        aria-label="删除产物"
-                        title="删除产物"
-                        onClick={() => setDeleteTarget(artifact)}
-                      />
-                    </>
+                    <GlassMenu>
+                      <GlassMenuTrigger
+                        aria-label="更多操作"
+                        title="更多操作"
+                        className="!h-8 !w-8 !px-0"
+                      >
+                        <EllipsisVertical />
+                      </GlassMenuTrigger>
+                      <GlassMenuContent align="end" side="bottom">
+                        <GlassMenuItem onSelect={() => openRename(artifact)}>
+                          <Pencil /> 重命名
+                        </GlassMenuItem>
+                        <GlassMenuItem onSelect={enterBatchMode}>
+                          <ListChecks /> 批量操作
+                        </GlassMenuItem>
+                        <GlassMenuSeparator />
+                        <GlassMenuItem
+                          onSelect={() => setDeleteTarget(artifact)}
+                          className="text-destructive"
+                        >
+                          <Trash2 /> 删除
+                        </GlassMenuItem>
+                      </GlassMenuContent>
+                    </GlassMenu>
                   }
                 />
-              ))}
+                )
+              })}
             </div>
           )}
         </div>
@@ -221,6 +338,16 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
                     title="去学习"
                     disabled={creatingSession}
                     onClick={() => void goStudyFromArtifact(detail)}
+                  />
+                  <ActionButton
+                    variant="ghost"
+                    size="iconSm"
+                    icon={attaching ? <Loader2 className="animate-spin" /> : <Plus />}
+                    className="shrink-0 text-muted-foreground hover:text-primary"
+                    aria-label="加入当前对话"
+                    title={currentSessionId ? '加入当前对话' : '请先打开或新建一个对话'}
+                    disabled={!currentSessionId || attaching}
+                    onClick={() => void attachToCurrentSession(detail)}
                   />
                 </>
               }
@@ -341,6 +468,26 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
         }
         confirmText="删除"
         onConfirm={handleDelete}
+      />
+
+      <ConfirmDialog
+        open={batchDeleteOpen}
+        onOpenChange={(open) => {
+          if (!open) setBatchDeleteOpen(false)
+        }}
+        title={`删除选中的 ${selectedIds.size} 份产物？`}
+        description="删除后无法恢复，对应的对话记录会保留。"
+        confirmText="删除"
+        onConfirm={async () => {
+          const ids = [...selectedIds]
+          await window.tutorApi.deleteArtifacts(ids)
+          if (activeId && ids.includes(activeId)) {
+            close()
+          }
+          await load()
+          setBatchDeleteOpen(false)
+          exitBatchMode()
+        }}
       />
     </div>
   )
