@@ -1,7 +1,8 @@
 import type { ReactElement, RefObject } from 'react'
 import { BookOpen } from 'lucide-react'
-import type { LessonBlock, NarrationSegment } from '@shared/schemas/lesson.schema'
+import type { CourseOutlineBlock, LessonBlock, NarrationSegment } from '@shared/schemas/lesson.schema'
 import NarrationLine from './NarrationLine'
+import CourseOverviewCard from './CourseOverviewCard'
 import KnowledgeCard from './KnowledgeCard'
 import ExampleCard from './ExampleCard'
 import PitfallCard from './PitfallCard'
@@ -63,13 +64,18 @@ export default function ArtifactPreview({
     />
   )
 
+  // 课程目录卡片单独渲染为顶部“课程导学”，不参与正片卡片顺序
+  const outline =
+    blocks.find((block): block is CourseOutlineBlock => block.type === 'COURSE_OUTLINE') ?? null
   // 学习页里所有小测题统一在右侧答题页作答：讲义只显示一个统一答题入口
-  const displayBlocks = interactive
-    ? blocks.filter((b) => b.type !== 'INTERACTIVE_QUIZ')
-    : blocks
+  const displayBlocks = blocks.filter(
+    (block) =>
+      block.type !== 'COURSE_OUTLINE' && !(interactive && block.type === 'INTERACTIVE_QUIZ')
+  )
 
   return (
     <div ref={containerRef} className="space-y-4 personal:space-y-3">
+      {outline && <CourseOverviewCard block={outline} />}
       {opening.map((line, i) => renderNarration(line, `opening-${i}`))}
       {displayBlocks.map((block) => {
         const active = activeBlockId === block.block_id
@@ -126,6 +132,8 @@ export default function ArtifactPreview({
                 onPace={(d) => onPace?.(d)}
               />
             )
+          case 'COURSE_OUTLINE':
+            return null
         }
         })()
         return (

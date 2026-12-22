@@ -10,10 +10,19 @@ import {
 } from '@shared/schemas/ipc'
 import { AgentServerEvent, type StudentProfile } from '@shared/schemas/agent.schema'
 import type { AgentSender } from '../agent/sender'
-import { LessonBlockSchema, splitVoiceScript, type LessonBlock, type NarrationSegment } from '@shared/schemas/lesson.schema'
-import { buildLessonMessages } from '../teaching/prompt'
+import {
+  CourseOutlineBlockSchema,
+  LessonBlockSchema,
+  splitVoiceScript,
+  type CourseOutlineBlock,
+  type LessonBlock,
+  type NarrationSegment,
+  type OutlineItem,
+  type OutlineItemKind,
+} from '@shared/schemas/lesson.schema'
+import { buildModuleMessages, buildOutlineMessages, MODULE_LABEL } from '../teaching/prompt'
 import { JsonBlockScanner } from '../agent/blockScanner'
-import { LessonError, streamChat, type ChatConfig } from '../agent/client'
+import { LessonError, extractJson, streamChat, type ChatConfig } from '../agent/client'
 import { getPlainApiKey, getSettingsDTO } from './settings'
 import { synthesizeSpeech } from './speech'
 import { prebuildNarrationAudio, readPrebuiltAudio } from './audioPrebuild'
@@ -30,6 +39,128 @@ function splitChapter(input: string): { subject: string; chapter: string } {
     return { subject: matched[1].trim(), chapter: matched[2].trim() }
   }
   return { subject: '', chapter: input.trim() }
+}
+
+// 课程目录的模块顺序与 block_id 前缀（与 prompt.ts 的两阶段生成协议一致）
+const MODULE_ORDER: OutlineItemKind[] = [
+  'KNOWLEDGE_POINT',
+  'EXAMPLE_PROBLEM',
+  'PITFALL_ANALYSIS',
+  'INTERACTIVE_QUIZ',
+]
+const MODULE_PREFIX: Record<OutlineItemKind, string> = {
+  KNOWLEDGE_POINT: 'k',
+  EXAMPLE_PROBLEM: 'e',
+  PITFALL_ANALYSIS: 'p',
+  INTERACTIVE_QUIZ: 'q',
+}
+
+function isFatalLessonError(err: unknown): boolean {
+  return (
+    err instanceof LessonError &&
+    (err.code === 'INTERRUPTED' ||
+      err.code === 'NOT_CONFIGURED' ||
+      err.code === 'INVALID_API_KEY' ||
+      err.code === 'INSUFFICIENT_BALANCE')
+  )
+}
+
+function inferKindFromBlockId(blockId: string): OutlineItemKind | null {
+  if (/^k\d+$/.test(blockId)) return 'KNOWLEDGE_POINT'
+  if (/^e\d+$/.test(blockId)) return 'EXAMPLE_PROBLEM'
+  if (/^p\d+$/.test(blockId)) return 'PITFALL_ANALYSIS'
+  if (/^q\d+$/.test(blockId)) return 'INTERACTIVE_QUIZ'
+  return null
+}
+
+// 把模型输出的课程目录归一化为可用的 COURSE_OUTLINE 卡片：
+// 补齐/去重 block_id、过滤无效条目、按四大模块稳定排序、统一 id 与 voice_script。
+function normalizeOutline(raw: string, chapter: string): CourseOutlineBlock {
+  let data: unknown
+  try {
+    data = JSON.parse(extractJson(raw))
+  } catch {
+    throw new LessonError('PARSE_ERROR', '模型返回的课程目录格式不正确')
+  }
+  const obj = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>
+  const contentObj = (
+    obj.content && typeof obj.content === 'object' ? obj.content : {}
+  ) as Record<string, unknown>
+  const rawItems = Array.isArray(contentObj.items) ? contentObj.items : []
+
+  const counters: Record<OutlineItemKind, number> = {
+    KNOWLEDGE_POINT: 0,
+    EXAMPLE_PROBLEM: 0,
+    PITFALL_ANALYSIS: 0,
+    INTERACTIVE_QUIZ: 0,
+  }
+  const used = new Set<string>(['outline'])
+  const items: OutlineItem[] = []
+  for (const rawItem of rawItems) {
+    if (!rawItem || typeof rawItem !== 'object') continue
+    const it = rawItem as Record<string, unknown>
+    const title = typeof it.title === 'string' ? it.title.trim() : ''
+    if (!title) continue
+    let kind: OutlineItemKind | null = MODULE_ORDER.includes(it.kind as OutlineItemKind)
+      ? (it.kind as OutlineItemKind)
+      : null
+    let blockId = typeof it.block_id === 'string' ? it.block_id.trim() : ''
+    if (!kind && blockId) kind = inferKindFromBlockId(blockId)
+    if (!kind) continue
+    const matched = /^([kepq])(\d+)$/.exec(blockId)
+    if (matched && matched[1] === MODULE_PREFIX[kind]) {
+      counters[kind] = Math.max(counters[kind], Number(matched[2]))
+    } else {
+      // 不符合 k1/e1/p1/q1 规范的标识统一重新编号，保证与后续生成协议一致
+      blockId = ''
+    }
+    if (!blockId || used.has(blockId)) {
+      counters[kind] += 1
+      blockId = `${MODULE_PREFIX[kind]}${counters[kind]}`
+      while (used.has(blockId)) {
+        counters[kind] += 1
+        blockId = `${MODULE_PREFIX[kind]}${counters[kind]}`
+      }
+    }
+    used.add(blockId)
+    items.push({
+      id: `o${items.length + 1}`,
+      kind,
+      block_id: blockId,
+      title,
+      summary: typeof it.summary === 'string' ? it.summary.trim() : '',
+    })
+  }
+  if (items.length === 0) {
+    throw new LessonError('PARSE_ERROR', '模型没有返回有效的课程目录')
+  }
+  items.sort((a, b) => MODULE_ORDER.indexOf(a.kind) - MODULE_ORDER.indexOf(b.kind))
+
+  const objectivesRaw = Array.isArray(contentObj.objectives) ? contentObj.objectives : []
+  const objectives = objectivesRaw
+    .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+    .map((value) => value.trim())
+    .slice(0, 6)
+
+  const outline: CourseOutlineBlock = {
+    block_id: 'outline',
+    type: 'COURSE_OUTLINE',
+    title:
+      typeof obj.title === 'string' && obj.title.trim()
+        ? obj.title.trim()
+        : `${chapter} 同步精讲`,
+    content: {
+      intro: typeof contentObj.intro === 'string' ? contentObj.intro.trim() : '',
+      objectives,
+      items,
+    },
+    voice_script: [],
+  }
+  try {
+    return CourseOutlineBlockSchema.parse(outline)
+  } catch {
+    throw new LessonError('PARSE_ERROR', '模型返回的课程目录格式不正确')
+  }
 }
 
 export async function startLesson(
@@ -165,63 +296,134 @@ async function runLessonGeneration(
     }
 
     const blocks: LessonBlock[] = []
+    const chapterPrompt = runtime.subject ? `${runtime.subject} ${chapter}` : chapter
 
-    const runAttempt = async (): Promise<void> => {
-      const scanner = new JsonBlockScanner()
-      await streamChat(
-        config,
-        buildLessonMessages(
-          runtime.subject ? `${runtime.subject} ${chapter}` : chapter,
-          profile
-        ),
-        (delta) => {
-          // 原始文本增量同样经 WS 实时输出，供流式展示与后续语音模式使用
-          send(AgentServerEvent.lessonTextDelta, { delta, scope: 'lesson' })
-          for (const raw of scanner.push(delta)) {
-            let block: LessonBlock
-            try {
-              block = LessonBlockSchema.parse(JSON.parse(raw))
-            } catch {
-              throw new LessonError('PARSE_ERROR', '模型返回的内容格式不符合教辅卡片规范')
-            }
-            blocks.push(block)
-            runtime.blocks.set(block.block_id, block)
-            if (block.type === 'INTERACTIVE_QUIZ') {
-              runtime.quizTotal++
-            }
-            const blocksJson = JSON.stringify(blocks)
-            const now = Date.now()
-            // 卡片只写产物表，会话仅保留产物 id，按 id 读取最新卡片
-            getDb()
-              .update(artifacts)
-              .set({ blocksJson, updatedAt: now })
-              .where(eq(artifacts.id, artifactId))
-              .run()
-            getDb()
-              .update(learningSessions)
-              .set({ updatedAt: now })
-              .where(eq(learningSessions.id, sessionId))
-              .run()
-            send(AgentServerEvent.lessonBlockReady, block)
-          }
-        },
-        // 课程生成强制注入 Pi 技能：教辅体例 + 统一出题规范（同步小测也走题目创建规范）
-        { signal, skills: ['textbook-tutor-and-quiz', 'quiz-authoring'] }
-      )
-      if (blocks.length === 0) {
-        throw new LessonError('PARSE_ERROR', '模型没有返回有效的教辅卡片')
+    const pushBlock = (block: LessonBlock): void => {
+      if (blocks.some((existing) => existing.block_id === block.block_id)) return
+      blocks.push(block)
+      runtime.blocks.set(block.block_id, block)
+      if (block.type === 'INTERACTIVE_QUIZ') {
+        runtime.quizTotal++
       }
+      const blocksJson = JSON.stringify(blocks)
+      const now = Date.now()
+      // 卡片只写产物表，会话仅保留产物 id，按 id 读取最新卡片
+      getDb()
+        .update(artifacts)
+        .set({ blocksJson, updatedAt: now })
+        .where(eq(artifacts.id, artifactId))
+        .run()
+      getDb()
+        .update(learningSessions)
+        .set({ updatedAt: now })
+        .where(eq(learningSessions.id, sessionId))
+        .run()
+      send(AgentServerEvent.lessonBlockReady, block)
     }
 
-    try {
-      await runAttempt()
-    } catch (err) {
-      // 仅在没有产出任何卡片时重试一次，避免界面出现重复卡片
-      if (blocks.length === 0 && err instanceof LessonError) {
-        await runAttempt()
-      } else {
-        throw err
+    // ===== 第一步：先生成系统课程目录（后续正文严格按目录逐条展开） =====
+    const generateOutline = async (): Promise<CourseOutlineBlock> => {
+      const raw = await streamChat(
+        config,
+        buildOutlineMessages(chapterPrompt, profile),
+        () => undefined,
+        { signal, skills: ['textbook-tutor-and-quiz', 'quiz-authoring'] }
+      )
+      return normalizeOutline(raw, chapter)
+    }
+    let outline: CourseOutlineBlock | null = null
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        outline = await generateOutline()
+        break
+      } catch (err) {
+        if (attempt === 1 || isFatalLessonError(err)) throw err
+        logger.warn('Lesson', '课程目录生成失败，重试一次', err)
       }
+    }
+    if (!outline) {
+      throw new LessonError('PARSE_ERROR', '模型没有返回有效的课程目录')
+    }
+    const courseOutline: CourseOutlineBlock = outline
+    pushBlock(courseOutline)
+    logger.info('Lesson', '课程目录已生成', {
+      sessionId,
+      itemCount: courseOutline.content.items.length,
+    })
+
+    // ===== 第二步：按目录的四大模块逐个生成正文卡片（每张卡片与目录条目一一对应） =====
+    for (const kind of MODULE_ORDER) {
+      const items = courseOutline.content.items.filter((item) => item.kind === kind)
+      if (items.length === 0) continue
+      const runModule = async (): Promise<number> => {
+        let produced = 0
+        const scanner = new JsonBlockScanner()
+        await streamChat(
+          config,
+          buildModuleMessages({ chapter: chapterPrompt, outline: courseOutline, kind, items, profile }),
+          (delta) => {
+            // 原始文本增量同样经 WS 实时输出，供流式展示与后续语音模式使用
+            send(AgentServerEvent.lessonTextDelta, { delta, scope: 'lesson' })
+            for (const raw of scanner.push(delta)) {
+              const expected = items[produced]
+              let parsedRaw: unknown
+              try {
+                parsedRaw = JSON.parse(raw)
+              } catch {
+                throw new LessonError('PARSE_ERROR', '模型返回的内容格式不符合教辅卡片规范')
+              }
+              // block_id / type / title 以课程目录为准，保证左侧目录能准确对应与跳转
+              const candidate =
+                parsedRaw && typeof parsedRaw === 'object'
+                  ? {
+                      ...(parsedRaw as Record<string, unknown>),
+                      type: kind,
+                      block_id: expected?.block_id ?? `${MODULE_PREFIX[kind]}${produced + 1}`,
+                      ...(expected ? { title: expected.title } : {}),
+                    }
+                  : parsedRaw
+              let block: LessonBlock
+              try {
+                block = LessonBlockSchema.parse(candidate)
+              } catch {
+                throw new LessonError('PARSE_ERROR', '模型返回的内容格式不符合教辅卡片规范')
+              }
+              produced += 1
+              pushBlock(block)
+            }
+          },
+          // 课程生成强制注入 Pi 技能：教辅体例 + 统一出题规范（同步小测也走题目创建规范）
+          { signal, skills: ['textbook-tutor-and-quiz', 'quiz-authoring'] }
+        )
+        return produced
+      }
+
+      let produced = 0
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const before = blocks.length
+        try {
+          produced = await runModule()
+          if (produced > 0) break
+          if (attempt === 1) {
+            throw new LessonError('PARSE_ERROR', `「${MODULE_LABEL[kind]}」模块没有生成有效卡片`)
+          }
+        } catch (err) {
+          // 仅在本模块尚未产出任何卡片时重试一次，避免界面出现重复卡片
+          if (attempt === 1 || blocks.length > before || isFatalLessonError(err)) throw err
+          logger.warn('Lesson', `「${MODULE_LABEL[kind]}」模块生成失败，重试一次`, err)
+        }
+      }
+      if (produced === 0) {
+        throw new LessonError('PARSE_ERROR', `「${MODULE_LABEL[kind]}」模块没有生成有效卡片`)
+      }
+      if (produced < items.length) {
+        logger.warn('Lesson', '模块实际生成卡片少于目录条目', {
+          kind,
+          produced,
+          expected: items.length,
+        })
+      }
+      logger.info('Lesson', `模块生成完成：${MODULE_LABEL[kind]}`, { kind, produced })
     }
 
     // 生成完成后在会话历史中记录产物消息

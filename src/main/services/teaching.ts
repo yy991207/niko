@@ -124,6 +124,8 @@ function artifactContext(runtime: SessionRuntime): string {
   const buildPart = (title: string, blocks: LessonBlock[]): string => {
     if (blocks.length === 0) return ''
     const cards = blocks
+      // 课程目录卡片只作导航，不当作正文卡片塞进答疑上下文
+      .filter((block) => block.type !== 'COURSE_OUTLINE')
       .map(
         (block, index) =>
           `【卡片${index + 1}】${block.title}（${block.type}）\n${JSON.stringify(block.content)}`

@@ -39,7 +39,7 @@ import PanelHeader from '../components/common/PanelHeader'
 import ListItem from '../components/common/ListItem'
 import EmptyState from '../components/common/EmptyState'
 import ConfirmDialog from '../components/common/ConfirmDialog'
-import ArtifactPreview from '../components/textbook/ArtifactPreview'
+import LessonPreview from '../components/textbook/LessonPreview'
 import { formatDateTime } from '../utils/time'
 
 interface Props {
@@ -425,16 +425,12 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
               }
             />
             {studyError && <p className="px-4 pt-2 text-xs text-destructive">{studyError}</p>}
-            <div className="min-h-0 flex-1 overflow-y-auto p-4">
-              <div className="mx-auto w-full max-w-3xl">
-                <ArtifactPreview
-                  blocks={detail.blocks}
-                  narration={detail.narration}
-                  interactive={false}
-                  emptyText="该产物暂无内容"
-                />
-              </div>
-            </div>
+            <LessonPreview
+              blocks={detail.blocks}
+              narration={detail.narration}
+              interactive={false}
+              emptyText="该产物暂无内容"
+            />
           </>
         ) : (
           <div className="canvas-bg flex flex-1 items-center justify-center p-6">

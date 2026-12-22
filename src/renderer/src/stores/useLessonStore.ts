@@ -11,7 +11,7 @@ import type {
   LessonErrorPayload,
   UserEvent,
 } from '@shared/schemas/ipc'
-import type { InteractiveQuizBlock } from '@shared/schemas/lesson.schema'
+import { firstContentBlockId, type InteractiveQuizBlock } from '@shared/schemas/lesson.schema'
 import { audioQueue } from '../audio/audioQueue'
 import type { NarrationSegment } from '@shared/schemas/lesson.schema'
 import { useSettingsStore } from './useSettingsStore'
@@ -813,7 +813,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         const chapterText = detail.subject
           ? `${detail.subject} ${detail.chapter}`
           : detail.chapter
-        const firstBlock = detail.blocks[0] ?? null
+        const firstBlockId = firstContentBlockId(detail.blocks)
         const dbMessages = await window.tutorApi.listSessionMessages(id)
         // 聊天内容完全以数据库为准：不再伪造本地用户发言（产物入口用界面卡片表示）
         const messages: ChatMessage[] =
@@ -847,7 +847,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
           blocks: detail.blocks,
           narration: detail.narration ?? [],
           ...quizDetailFields,
-          activeBlockId: firstBlock ? firstBlock.block_id : null,
+          activeBlockId: firstBlockId,
           openArtifactId: activeArtifactId,
           previewArtifactDetail: null,
           sessionArtifacts,
@@ -1007,7 +1007,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
       const sessionArtifacts = detail.artifacts ?? []
       if (!prevSessionId || !state.artifactId) {
         // 新会话或纯聊天会话首次加入产物：设为当前产物并进入可预览/学习状态
-        const firstBlock = detail.blocks[0] ?? null
+        const firstBlockId = firstContentBlockId(detail.blocks)
         const activeId = detail.artifact_id || artifactId
         const chapterText = detail.subject
           ? `${detail.subject} ${detail.chapter}`
@@ -1020,7 +1020,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
           artifactId: activeId,
           blocks: detail.blocks,
           narration: detail.narration ?? [],
-          activeBlockId: firstBlock ? firstBlock.block_id : null,
+          activeBlockId: firstBlockId,
           openArtifactId: activeId,
           previewArtifactDetail: null,
           chatOnly: false,
@@ -1384,9 +1384,13 @@ export const useLessonStore = create<LessonState>((set, get) => {
     onBlockReady: (block) => {
       set((state) => {
         if (state.blocks.some((b) => b.block_id === block.block_id)) return state
+        // 课程目录卡片先到，不抢占“当前卡片”；第一张正文卡片到达后再定位到它
         return {
           blocks: [...state.blocks, block],
-          activeBlockId: state.activeBlockId ?? block.block_id,
+          activeBlockId:
+            block.type === 'COURSE_OUTLINE'
+              ? state.activeBlockId
+              : (state.activeBlockId ?? block.block_id),
         }
       })
     },

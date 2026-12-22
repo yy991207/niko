@@ -26,6 +26,39 @@ export function splitVoiceScript(voiceScript: z.infer<typeof VoiceScriptSchema>)
   return voiceScript.filter((seg) => seg.text.trim().length > 0)
 }
 
+// 0. 课程目录 / 导学卡片（课程生成的第一个卡片，供预览区左侧目录导航使用）
+export const OUTLINE_BLOCK_ID = 'outline'
+
+export const OutlineItemKindSchema = z.enum([
+  'KNOWLEDGE_POINT',
+  'EXAMPLE_PROBLEM',
+  'PITFALL_ANALYSIS',
+  'INTERACTIVE_QUIZ',
+])
+export type OutlineItemKind = z.infer<typeof OutlineItemKindSchema>
+
+export const OutlineItemSchema = z.object({
+  id: z.string(),
+  kind: OutlineItemKindSchema,
+  block_id: z.string(), // 点击目录跳转的目标卡片 block_id
+  title: z.string(),
+  summary: z.string().default(''),
+})
+export type OutlineItem = z.infer<typeof OutlineItemSchema>
+
+export const CourseOutlineBlockSchema = z.object({
+  block_id: z.literal(OUTLINE_BLOCK_ID),
+  type: z.literal('COURSE_OUTLINE'),
+  title: z.string(),
+  content: z.object({
+    intro: z.string().default(''),
+    objectives: z.array(z.string()).default([]),
+    items: z.array(OutlineItemSchema).min(1),
+  }),
+  voice_script: VoiceScriptSchema.default([]),
+})
+export type CourseOutlineBlock = z.infer<typeof CourseOutlineBlockSchema>
+
 // 1. 知识梳理卡片
 export const KnowledgePointBlockSchema = z.object({
   block_id: z.string(),
@@ -91,6 +124,7 @@ export const InteractiveQuizBlockSchema = z.object({
 })
 
 export const LessonBlockSchema = z.discriminatedUnion('type', [
+  CourseOutlineBlockSchema,
   KnowledgePointBlockSchema,
   ExampleProblemBlockSchema,
   PitfallAnalysisBlockSchema,
@@ -105,3 +139,12 @@ export type ExampleProblemBlock = z.infer<typeof ExampleProblemBlockSchema>
 export type PitfallAnalysisBlock = z.infer<typeof PitfallAnalysisBlockSchema>
 export type InteractiveQuizBlock = z.infer<typeof InteractiveQuizBlockSchema>
 export type LessonBlock = z.infer<typeof LessonBlockSchema>
+
+// 课程第一个非目录正片卡片（播放/选中默认定位用）
+export function firstContentBlockId(blocks: LessonBlock[]): string | null {
+  return blocks.find((block) => block.type !== 'COURSE_OUTLINE')?.block_id ?? null
+}
+
+export function isOutlineBlock(block: LessonBlock): block is CourseOutlineBlock {
+  return block.type === 'COURSE_OUTLINE'
+}

@@ -59,7 +59,7 @@ import {
   GlassDialogFooter,
   GlassDialogTitle,
 } from '../components/liquid-glass/glass-dialog'
-import ArtifactPreview from '../components/textbook/ArtifactPreview'
+import LessonPreview from '../components/textbook/LessonPreview'
 import QuizPage from '../components/textbook/QuizPage'
 import SelectionPopover from '../components/tracker/SelectionPopover'
 import { cn } from '@renderer/lib/utils'
@@ -133,6 +133,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const feynman = useLessonStore((s) => s.feynman)
   const quizMode = useLessonStore((s) => s.quizMode)
   const exitQuiz = useLessonStore((s) => s.exitQuiz)
+  const enterQuiz = useLessonStore((s) => s.enterQuiz)
   const continueAfterCheckpoint = useLessonStore((s) => s.continueAfterCheckpoint)
   const skipFeynman = useLessonStore((s) => s.skipFeynman)
   const retryCheckpoint = useLessonStore((s) => s.retryCheckpoint)
@@ -153,7 +154,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   })
   const [artifactWidth, setArtifactWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem('study.artifactWidth'))
-    return Number.isFinite(saved) && saved >= 320 && saved <= 960 ? saved : 520
+    return Number.isFinite(saved) && saved >= 420 && saved <= 960 ? saved : 760
   })
   // 跟随滚动：播放时自动把当前讲解区块滚到视野中间，默认关闭，开关记入本地
   const [followPlayback, setFollowPlayback] = useState<boolean>(
@@ -199,8 +200,8 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
           return
         }
         const reserved = (sidebarOpen ? sidebarWidth : 0) + 380
-        const max = Math.max(320, Math.min(960, window.innerWidth - reserved))
-        const next = Math.min(max, Math.max(320, window.innerWidth - ev.clientX))
+        const max = Math.max(420, Math.min(960, window.innerWidth - reserved))
+        const next = Math.min(max, Math.max(420, window.innerWidth - ev.clientX))
         setArtifactWidth(next)
         localStorage.setItem('study.artifactWidth', String(next))
       }
@@ -349,6 +350,8 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   // openArtifactId 非空即打开右侧面板；可以是当前学习产物，也可以是同会话的其他产物（只读预览）
   const artifactOpen = Boolean(openArtifactId)
   const viewingOther = Boolean(openArtifactId && openArtifactId !== artifactId)
+  // 课程目录卡片不计入“N 张卡片”的正文进度
+  const teachingBlockCount = blocks.filter((block) => block.type !== 'COURSE_OUTLINE').length
   const previewBlocks = useMemo(() => [...blocks, ...Object.values(variants)], [blocks, variants])
 
   const placeholder = feynman
@@ -870,11 +873,11 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                 {streaming && (
                   <ChatTyping
                     label={
-                      blocks.length === 0
+                      teachingBlockCount === 0
                         ? '正在生成同步教辅内容，请稍候…'
                         : isFamily
-                          ? `AI 老师正在备课… 已生成 ${blocks.length} 张卡片`
-                          : `正在生成内容… 已生成 ${blocks.length} 张卡片`
+                          ? `AI 老师正在备课… 已生成 ${teachingBlockCount} 张卡片`
+                          : `正在生成内容… 已生成 ${teachingBlockCount} 张卡片`
                     }
                   />
                 )}
@@ -1006,35 +1009,28 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                 <QuizPage />
               </div>
             ) : viewingOther ? (
-              <div ref={panelScrollRef} className="min-h-0 flex-1 overflow-y-auto p-4">
-                <div className="mx-auto w-full max-w-2xl">
-                  <ArtifactPreview
-                    blocks={previewArtifactDetail?.blocks ?? []}
-                    narration={previewArtifactDetail?.narration ?? []}
-                    interactive={false}
-                    emptyText={
-                      previewArtifactDetail ? '该产物暂无内容' : '正在加载产物预览…'
-                    }
-                  />
-                </div>
-              </div>
+              <LessonPreview
+                blocks={previewArtifactDetail?.blocks ?? []}
+                narration={previewArtifactDetail?.narration ?? []}
+                interactive={false}
+                scrollRef={panelScrollRef}
+                emptyText={previewArtifactDetail ? '该产物暂无内容' : '正在加载产物预览…'}
+              />
             ) : (
-              <div ref={panelScrollRef} className="min-h-0 flex-1 overflow-y-auto p-4">
-                <div className="mx-auto w-full max-w-2xl">
-                  <ArtifactPreview
-                    blocks={previewBlocks}
-                    narration={narration}
-                    activeBlockId={activeBlockId}
-                    activeSection={activeSection}
-                    interactive
-                    containerRef={cardPanelRef}
-                    emptyText={streaming ? '正在生成同步教辅内容，请稍候…' : '该会话暂无教辅内容'}
-                    onReplay={(blockId) => void replayBlock(blockId)}
-                    onPace={(d) => void adjustPace(d)}
-                    onChipClick={(blockId, q) => void clickChip(blockId, q)}
-                  />
-                </div>
-              </div>
+              <LessonPreview
+                blocks={previewBlocks}
+                narration={narration}
+                activeBlockId={activeBlockId}
+                activeSection={activeSection}
+                interactive
+                scrollRef={panelScrollRef}
+                contentRef={cardPanelRef}
+                emptyText={streaming ? '正在生成同步教辅内容，请稍候…' : '该会话暂无教辅内容'}
+                onReplay={(blockId) => void replayBlock(blockId)}
+                onPace={(d) => void adjustPace(d)}
+                onChipClick={(blockId, q) => void clickChip(blockId, q)}
+                onEnterQuiz={(blockId) => enterQuiz(blockId)}
+              />
             )}
           </section>
         </>

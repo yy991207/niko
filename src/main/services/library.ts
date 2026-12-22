@@ -52,12 +52,17 @@ export function listSessions(): LearningSessionDTO[] {
   }))
 }
 
+// 课程目录卡片只作导航，不计入“N 张卡片”的正文卡片数量
+function countContentBlocks(blocks: LessonBlock[]): number {
+  return blocks.filter((block) => block.type !== 'COURSE_OUTLINE').length
+}
+
 function toArtifactDTO(row: typeof artifacts.$inferSelect): ArtifactDTO {
   return {
     id: row.id,
     session_id: row.sessionId,
     title: row.title,
-    block_count: parseBlocks(row.blocksJson).length,
+    block_count: countContentBlocks(parseBlocks(row.blocksJson)),
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   }
@@ -388,7 +393,7 @@ export function getArtifact(id: string): ArtifactDetailDTO | null {
     id: row.id,
     session_id: row.sessionId,
     title: row.title,
-    block_count: blocks.length,
+    block_count: countContentBlocks(blocks),
     created_at: row.createdAt,
     updated_at: row.updatedAt,
     blocks,
