@@ -235,6 +235,28 @@ export function buildCheckpointRetryMessages(
   ]
 }
 
+// AI 回复下的“没听懂，换个更通俗的方式讲讲”：针对学生点的那条回复换更通俗的说法重讲
+export function buildSimplerReplyMessages(
+  chapter: string,
+  contextText: string,
+  previousReply: string,
+  pace: PaceMode = 'NORMAL'
+): { role: 'system' | 'user'; content: string }[] {
+  return [
+    {
+      role: 'system',
+      content:
+        ANSWER_RULES +
+        '\n学生说没听懂你刚才的回复。只输出一个 JSON 对象：{"text":"更通俗的重新讲解（口语化，150 字以内）","voice_script":""}。\n要求：1. 先给一句最直白的核心结论，再分两小步解释，用生活化例子或更具体的说法。\n2. 不要照抄原回复，不要复述学生的问题，不要开场白或结尾寒暄。\n3. 数学用 $...$ 标注。' +
+        paceRule(pace),
+    },
+    {
+      role: 'user',
+      content: `章节：${chapter}\n当前卡片内容（如有）：\n${contextText || '（无）'}\n你刚才的回复：\n${previousReply}`,
+    },
+  ]
+}
+
 // 费曼挑战：学生用自己的话讲知识点，老师点评讲对与漏掉的点
 const FEYNMAN_RULES = `
 你是同步教辅答疑老师。学生正用自己的话复述一个知识点（费曼学习法）。
@@ -277,6 +299,50 @@ export function buildExplainMessages(
     {
       role: 'user',
       content: `章节：${chapter}\n所在卡片内容：\n${contextText}\n学生划选并说没看懂的片段：\n${selectedText}`,
+    },
+  ]
+}
+
+// 已有课程中自由输入：先识别是否要求出题练习，否则作为答疑回答
+const USER_INPUT_RULES = `
+你是同步教辅答疑老师。先判断学生这条消息是不是在要求出题练习（如“出两道题练一下”“再给我几道题”“考考我”“来点练习题”等）：
+1. 是：只输出一个 JSON 对象 {"intent":"PRACTICE","count":数量(1~5的整数),"topic":"出题范围或要求（可为空字符串）","reply":"一句简短确认语"}。
+2. 不是（普通提问、追问、闲聊等）：只输出一个 JSON 对象 {"intent":"ANSWER","text":"回答内容","voice_script":""}。
+ANSWER 要求：结合当前卡片上下文，直接回答问题本身，通俗简短（150 字以内），数学用 $...$；只接受与当前学科学习、学习方法或学生身心安全相关的话题，无关闲聊礼貌拒绕并引回学习；严格控纲。不要输出任何解释或代码块标记。
+`
+
+export function buildUserInputMessages(
+  chapter: string,
+  contextText: string,
+  question: string
+): { role: 'system' | 'user'; content: string }[] {
+  return [
+    { role: 'system', content: USER_INPUT_RULES },
+    {
+      role: 'user',
+      content: `章节：${chapter}\n当前卡片内容：\n${contextText}\n学生刚才说：${question}`,
+    },
+  ]
+}
+
+// 补充练习题：学生要求出题时生成若干同步小测卡片，追加到当前课程产物
+const PRACTICE_RULES = `
+你是同步教辅出题老师，面向中小学生出应试导向的练习题。严格控纲，只能使用当前章节及之前已学过的概念与方法。只输出一个 JSON 数组，不要解释文字或代码块标记，数组元素为同步小测卡片（INTERACTIVE_QUIZ），结构：
+{"block_id":"x1","type":"INTERACTIVE_QUIZ","title":"补充练习 1","difficulty":"BASIC","content":{"question":"题干","options":[{"key":"A","text":"..."},{"key":"B","text":"..."},{"key":"C","text":"..."},{"key":"D","text":"..."}],"correct_answer":"A","hint":"启发式提示","analysis":"完整解析","attention":"易错提醒"},"voice_script":[]}
+要求：题量严格等于要求的数量；每题四个选项、正确答案唯一且分布合理；难度覆盖基础题（BASIC）、计算/应用题（APPLICATION）与易错陷阱题（TRAP），按顺序循环；紧扣考点与易错点，不要照拄已有题目；voice_script 固定为空数组。
+`
+
+export function buildPracticeQuizMessages(
+  chapter: string,
+  contextText: string,
+  requestText: string,
+  count: number
+): { role: 'system' | 'user'; content: string }[] {
+  return [
+    { role: 'system', content: PRACTICE_RULES },
+    {
+      role: 'user',
+      content: `章节：${chapter}\n当前课程内容参考：\n${contextText || '（无）'}\n学生要求：${requestText}\n请出 ${count} 道练习题，只输出 JSON 数组。`,
     },
   ]
 }

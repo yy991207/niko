@@ -211,7 +211,7 @@ main: startLesson
 | `CHECKPOINT_RETRY` | `buildCheckpointRetryMessages`，上下文为当前卡片 `content` | `EXPLANATION` | 临时 |
 | `PACE_ADJUST` | 把 `runtime.pace` 设为 `SLOWER/FASTER` 并返回固定确认话术；该偏好通过 `prompt.ts` 的 `paceRule` 注入后续临时讲解 Prompt（`buildCheckpointRetryMessages` / `buildQuizExplainMessages` / `buildQuizReplayMessages`）；课程讲稿已预生成不回溯；重载会话后恢复 `NORMAL` | `PACE_ACK` | 临时 |
 | `FEYNMAN_EXPLAIN` | `buildFeynmanMessages(chapter, context, user_message)` | `EXPLANATION` | 临时 |
-| `USER_INPUT` | `buildQuestionAnswerMessages`；返回 text 追加「需要继续当前课程吗？」，语音只读回复正文 | `EXPLANATION` | 临时 |
+| `USER_INPUT` | 先 `buildUserInputMessages` 判定意图：`ANSWER` 走原答疑（text 追加「需要继续当前课程吗？」）；`PRACTICE`（学生要题）走 `generatePracticeQuizzes`：用 `buildPracticeQuizMessages` 生成 1~5 张 `INTERACTIVE_QUIZ`（`block_id` 以 `x-` 开头，`voice_script` 为空），写入 `runtime.blocks` 与当前产物 `blocks_json`（`appendBlocksToArtifact`），逐张广播 `lesson:block-ready`，返回 `practice_block_ids` 让前端自动进入答题页；语音只读确认语 | `EXPLANATION` | 临时 |
 
 * `generateVariant`：非流式 `completeText(buildVariantQuizMessages(...))` → `extractJson` → `InteractiveQuizBlockSchema.parse`，`block_id = 'v-' + 8位随机`；写入 `runtime.variants` 并追加进产物与会话 `blocks_json`。解析失败抛 `PARSE_ERROR`「变式题生成失败，请重试」。
 * 错题记录字段：`wrong_key` 记首次选错项；`question_json` 存原题完整 JSON；`retry_count` 变式题每次作答与错题本重练都会 +1。
@@ -369,7 +369,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 
 问题：每种事件需要的字段不同但全部可选，校验只能靠运行时判空；`QUIZ_EXPLAIN` 依赖 `active_block_id` 定位题目。改进方案见 11.1。
 
-`InteractionResultSchema = { kind: 'FEEDBACK_CORRECT'|'FEEDBACK_WRONG'|'HINT'|'EXPLANATION'|'PACE_ACK'|'REPLAY', text, voice_script, variant_quiz?: InteractiveQuizBlock|null, resolved?: boolean, variant_limit?: boolean }`。
+`InteractionResultSchema = { kind: 'FEEDBACK_CORRECT'|'FEEDBACK_WRONG'|'HINT'|'EXPLANATION'|'PACE_ACK'|'REPLAY', text, voice_script, variant_quiz?: InteractiveQuizBlock|null, resolved?: boolean, variant_limit?: boolean, practice_block_ids?: string[] }`。
 
 ### 4.4 设置与 DTO（`settings.schema.ts` / `ipc.ts`）
 
@@ -577,6 +577,8 @@ human-in-loop 流程（检查点）：
 
 | 构造函数 | 用途 | 规则要点 |
 | :--- | :--- | :--- |
+| `buildUserInputMessages` | 已有课程自由输入的意图判定 + 答疑 | 区分 `PRACTICE`（要题：输出 count 1~5、topic、reply）与 `ANSWER`（答疑 text）；其余规则同 `buildQuestionAnswerMessages` |
+| `buildPracticeQuizMessages` | 学生要题时生成补充练习题 | 按章节与当前卡片内容出 N 道 `INTERACTIVE_QUIZ`（四选项、答案唯一、难度覆盖 BASIC/APPLICATION/TRAP、解析与注意、voice_script 空数组），严格控纲 |
 | `buildConversationMessages` | 普通对话入口的意图判定 + 回复 | 输出 JSON：`{"intent":"LESSON"}` 或 `{"intent":"CHAT","reply":"..."}`；附带历史对话；CHAT 回复 80 字以内、口语化、不超纲、闲聊引导到章节、拒绝无关话题 |
 | `buildDiagnosticMessages` | 开课前学情摸底（单轮） | 传入主题、历史对话、已追问次数；输出 JSON：`{"ready":false,"reply":"问题"}` 或 `{"ready":true,"profile":{level,goal,examGoal,focus,summary},"reply":"确认语"}`；已追问达 2 次必须 ready=true |
 | `buildLessonMessages` | 整节课程卡片 | `APP_RULES` + 可选学情档案适配块（按 level/goal/examGoal/focus/summary 调整难度与讲解粒度、紧扣考点得分点）+ `SCHEMA_DESCRIPTION`；固定体例与数量；voice_script 分段并带 `opening`/`transition-a/b/c`/`closing`；小测讲稿留空；强调重复与口语提示 |
@@ -757,6 +759,12 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * 断连宽限：`wsServer` 在所有连接断开时不再立即取消，改为 `DISCONNECT_GRACE_MS = 10000` 宽限计时（有新连接即取消），避免刷新页面瞬断导致正在生成的课程/待回答请求被 abort；应用退出时仍立即清理。
 * 切换会话不中断后台生成：`loadSession` / `newSession` 不再发 `interrupt`（只停本地播放）；WS 事件按信封 `session_id` 过滤，只应用到当前打开的会话（`App.tsx` 的 `forCurrentSession`）；切回仍在生成的会话时由 `session:state` 恢复 `streaming` 并补拉一次最新卡片/逐字稿，后续事件继续追加。
 * 限制：答题页作答状态与变式题仍在内存（刷新后回到原题重答，见 K10）；从空会话发起且尚未收到回复的新对话/新开课请求（拿不到 sessionId 前）刷新后无法恢复。
+
+### 11.16 学生要题生成补充练习并追加到产物 `[已实现]`
+* `teaching.ts` 的 `USER_INPUT` 改为先调用 `buildUserInputMessages` 判定意图（兼容原答疑）：`PRACTICE` 时调用 `generatePracticeQuizzes`，把 1~5 张练习题卡片写入 `runtime.blocks` 并通过 `appendBlocksToArtifact` 追加到当前产物与 `learning_sessions.blocks_json`；逐张广播 `lesson:block-ready`（带 session_id）；返回 `practice_block_ids`。
+* 前端 `applyInteractionResult` 收到 `practice_block_ids` 后调用 `enterQuiz(第一个新题 ID)` 自动打开答题页定位到新题；答题队列按非 `v-` 前缀的 `INTERACTIVE_QUIZ` 合并，新题可作答/判分/错题入库；`QuizEntryCard` 计数改为「共 N 题」。
+* `appendVariantToArtifact` 泛化为 `appendBlocksToArtifact(runtime, blocks)`，变式题与补充练习题共用。
+* 限制：补充练习不进入 `narration`（无预生成音频），讲解放任点播；`restoreRuntime` 会把所有 `INTERACTIVE_QUIZ`（含补充练习）计入 `quizTotal`，重启后会话通关判定会要求这些题也答对。
 
 ---
 

@@ -24,7 +24,7 @@ export default function QuizEntryCard(): ReactElement {
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold">同步小测</p>
         <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-          共 {quizzes.length} 题（基础题 · 应用题 · 易错陷阱题）
+          共 {quizzes.length} 题
           {done > 0 ? ` · 已答 ${done} / ${quizzes.length}` : ''}
         </p>
       </div>

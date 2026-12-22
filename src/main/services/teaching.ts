@@ -26,9 +26,12 @@ import {
   buildCheckpointRetryMessages,
   buildExplainMessages,
   buildFeynmanMessages,
+  buildPracticeQuizMessages,
   buildQuestionAnswerMessages,
   buildQuizExplainMessages,
   buildQuizReplayMessages,
+  buildSimplerReplyMessages,
+  buildUserInputMessages,
   buildVariantQuizMessages,
 } from '../teaching/prompt'
 import { getPlainApiKey, getSettingsDTO } from './settings'
@@ -267,8 +270,12 @@ function restoreRuntime(sessionId: string): SessionRuntime | undefined {
     .get()
   if (!row) return undefined
   let blocks: LessonBlock[] = []
+  // 绑定产物的会话以产物卡片为最新数据源，避免多会话共用同一产物时卡片陈旧
+  const artifactRow = row.artifactId
+    ? getDb().select().from(artifacts).where(eq(artifacts.id, row.artifactId)).get()
+    : undefined
   try {
-    blocks = z.array(LessonBlockSchema).parse(JSON.parse(row.blocksJson))
+    blocks = z.array(LessonBlockSchema).parse(JSON.parse(artifactRow?.blocksJson ?? row.blocksJson))
   } catch {
     blocks = []
   }
@@ -309,7 +316,7 @@ async function generateVariant(
     const parsed = JSON.parse(extractJson(raw))
     const variant = InteractiveQuizBlockSchema.parse({ ...parsed, block_id: `v-${randomUUID().slice(0, 8)}` })
     runtime.variants.set(variant.block_id, variant)
-    appendVariantToArtifact(runtime, variant)
+    appendBlocksToArtifact(runtime, [variant])
     return variant
   } catch (err) {
     logger.error('Teaching', '变式题解析失败', err)
@@ -317,9 +324,9 @@ async function generateVariant(
   }
 }
 
-// 将变式题追加到产物中，保证产物内容完整
-function appendVariantToArtifact(runtime: SessionRuntime, variant: InteractiveQuizBlock): void {
-  if (!runtime.artifactId) return
+// 将新增卡片（变式题/补充练习题）追加到产物中，保证产物内容完整
+function appendBlocksToArtifact(runtime: SessionRuntime, newBlocks: LessonBlock[]): void {
+  if (!runtime.artifactId || newBlocks.length === 0) return
   const artifact = getDb()
     .select()
     .from(artifacts)
@@ -332,8 +339,10 @@ function appendVariantToArtifact(runtime: SessionRuntime, variant: InteractiveQu
   } catch {
     blocks = []
   }
-  if (blocks.some((b) => b.block_id === variant.block_id)) return
-  const blocksJson = JSON.stringify([...blocks, variant])
+  const existingIds = new Set(blocks.map((b) => b.block_id))
+  const toAdd = newBlocks.filter((b) => !existingIds.has(b.block_id))
+  if (toAdd.length === 0) return
+  const blocksJson = JSON.stringify([...blocks, ...toAdd])
   const now = Date.now()
   getDb()
     .update(artifacts)
@@ -345,6 +354,40 @@ function appendVariantToArtifact(runtime: SessionRuntime, variant: InteractiveQu
     .set({ blocksJson, updatedAt: now })
     .where(eq(learningSessions.id, runtime.sessionId))
     .run()
+}
+
+// 学生要求出题时：按当前章节与卡片内容生成若干练习题卡片，写入运行时与当前产物
+async function generatePracticeQuizzes(
+  runtime: SessionRuntime,
+  contextText: string,
+  requestText: string,
+  count: number,
+  signal?: AbortSignal,
+  onDelta?: (delta: string) => void
+): Promise<InteractiveQuizBlock[]> {
+  const config = await loadChatConfig()
+  const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
+  const raw = await completeText(
+    config,
+    buildPracticeQuizMessages(chapterText, contextText, requestText, count),
+    { signal, onDelta }
+  )
+  try {
+    const parsed = z.array(InteractiveQuizBlockSchema).parse(JSON.parse(extractJson(raw)))
+    const cards = parsed.slice(0, count).map((card, index) => ({
+      ...card,
+      block_id: `x-${randomUUID().slice(0, 8)}`,
+      title: card.title?.trim() ? card.title : `补充练习 ${index + 1}`,
+      voice_script: [] as { section: string; text: string }[],
+    }))
+    if (cards.length === 0) throw new Error('empty practice cards')
+    for (const card of cards) runtime.blocks.set(card.block_id, card)
+    appendBlocksToArtifact(runtime, cards)
+    return cards
+  } catch (err) {
+    logger.error('Teaching', '练习题解析失败', err)
+    throw new LessonError('PARSE_ERROR', '练习题生成失败，请重试')
+  }
 }
 
 async function askLlm(
@@ -623,6 +666,17 @@ async function handleInteractionCore(
       return { kind: 'EXPLANATION', text: reply.text, voice_script: reply.text }
     }
 
+    case 'SIMPLIFY_REPLY': {
+      const previousReply = event.payload.target_reply?.trim()
+      if (!previousReply) throw new LessonError('UNKNOWN', '没有找到要重新讲解的回复')
+      const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
+      const reply = await ask(
+        buildSimplerReplyMessages(chapterText, blockContext(block), previousReply, runtime.pace)
+      )
+      await sendReplyAudio(sender, runtime, reply, block?.block_id ?? blockId)
+      return { kind: 'EXPLANATION', text: reply.text, voice_script: reply.text }
+    }
+
     case 'PACE_ADJUST': {
       const direction = event.payload.pace_direction === 'FASTER' ? 'FASTER' : 'SLOWER'
       runtime.pace = direction
@@ -649,9 +703,61 @@ async function handleInteractionCore(
       const message = event.payload.user_message?.trim()
       if (!message) throw new LessonError('UNKNOWN', '请输入你的问题')
       const chapterText = runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter
-      const reply = await ask(
-        buildQuestionAnswerMessages(chapterText, blockContext(block), message)
+      const emitDelta = (delta: string): void => {
+        sender.send(
+          AgentServerEvent.lessonTextDelta,
+          { delta, scope: 'interaction' },
+          event.session_id
+        )
+      }
+      const config = await loadChatConfig()
+      const raw = await completeText(
+        config,
+        buildUserInputMessages(chapterText, blockContext(block), message),
+        { signal, onDelta: emitDelta }
       )
+      const UserInputSchema = z.union([
+        z.object({
+          intent: z.literal('PRACTICE'),
+          count: z.number().optional(),
+          topic: z.string().optional(),
+          reply: z.string().optional(),
+        }),
+        z.object({ intent: z.literal('ANSWER'), text: z.string().trim().min(1) }),
+      ])
+      let parsed: z.infer<typeof UserInputSchema>
+      try {
+        parsed = UserInputSchema.parse(JSON.parse(extractJson(raw)))
+      } catch (err) {
+        logger.error('Teaching', '答疑内容解析失败', err)
+        throw new LessonError('PARSE_ERROR', '答疑内容解析失败，请重试')
+      }
+      if (parsed.intent === 'PRACTICE') {
+        // 出题请求：不是纯文字回复，而是生成练习题卡片追加到当前产物，学生可直接在答题页作答
+        const count = Math.min(5, Math.max(1, Math.round(parsed.count ?? 2)))
+        const cards = await generatePracticeQuizzes(
+          runtime,
+          blockContext(block),
+          parsed.topic?.trim() ? `${parsed.topic.trim()}（${message}）` : message,
+          count,
+          signal,
+          emitDelta
+        )
+        for (const card of cards) {
+          sender.send(AgentServerEvent.lessonBlockReady, card, event.session_id)
+        }
+        const confirm = parsed.reply?.trim() || `好的，给你出了 ${cards.length} 道练习题。`
+        const text = `${confirm}\n\n练习题已加入本课练习，去答题页做做看。`
+        const reply: Reply = { text: confirm, voice_script: '' }
+        await sendReplyAudio(sender, runtime, reply, blockId)
+        return {
+          kind: 'EXPLANATION',
+          text,
+          voice_script: '',
+          practice_block_ids: cards.map((card) => card.block_id),
+        }
+      }
+      const reply: Reply = { text: parsed.text, voice_script: '' }
       const text = `${reply.text}\n\n需要继续当前课程吗？`
       await sendReplyAudio(sender, runtime, reply, blockId)
       return { kind: 'EXPLANATION', text, voice_script: reply.text }

@@ -17,6 +17,7 @@ export const UserEventSchema = z.object({
     'QUIZ_EXPLAIN', // 学生主动要求讲解某道做过的题
     'TEXT_SELECTION_ASK', // 划词点击“没看懂这步”
     'CHIP_QUESTION_CLICK', // 点击“猜你想问”胶囊
+    'SIMPLIFY_REPLY', // 点击 AI 回复下的“没听懂，换个更通俗的方式讲讲”
     'PACE_ADJUST', // 点击“太快了 / 太简单”
     'USER_INPUT', // 语音转文字或底部输入框提问
   ]),
@@ -26,6 +27,7 @@ export const UserEventSchema = z.object({
     chip_question: z.string().optional(), // 点击的预设问题文本
     pace_direction: z.enum(['SLOWER', 'FASTER']).optional(),
     user_message: z.string().optional(), // 自由输入文本
+    target_reply: z.string().optional(), // 需要换通俗方式重讲的 AI 回复原文
   }),
 })
 
@@ -47,6 +49,7 @@ export const InteractionResultSchema = z.object({
   variant_quiz: InteractiveQuizBlockSchema.nullable().optional(),
   resolved: z.boolean().optional(), // 错题是否已通过变式题巩固
   variant_limit: z.boolean().optional(), // 是否已达变式题轮次上限，不再生成新变式题
+  practice_block_ids: z.array(z.string()).optional(), // 学生要题时新增到本课产物里的练习题卡片 ID
 })
 
 export type InteractionResult = z.infer<typeof InteractionResultSchema>

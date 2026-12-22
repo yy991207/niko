@@ -127,6 +127,7 @@ interface LessonState {
   replayBlock: (blockId: string) => Promise<void>
   askSelection: (blockId: string | null, text: string) => Promise<void>
   clickChip: (blockId: string, question: string) => Promise<void>
+  simplifyReply: (replyText: string, blockId?: string | null) => Promise<void>
   adjustPace: (direction: 'SLOWER' | 'FASTER') => Promise<void>
   sendUserInput: (message: string) => Promise<void>
   sendConversation: (message: string) => Promise<void>
@@ -223,6 +224,11 @@ export const useLessonStore = create<LessonState>((set, get) => {
     if (result.resolved) {
       void get().loadSessions()
     }
+    // 学生要题时服务端已把新练习题卡片追加到产物并推送 block-ready：自动打开答题页定位到新题
+    if (result.practice_block_ids && result.practice_block_ids.length > 0) {
+      get().enterQuiz(result.practice_block_ids[0])
+      void get().loadSessions()
+    }
   }
 
   // 交互失败统一处理：被打断时清占位不报错，其余情况清占位并提示
@@ -271,6 +277,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
             : '老师，帮我讲讲这道题'
         case 'CHECKPOINT_RETRY':
           return '这部分没听懂，换个说法再讲讲'
+        case 'SIMPLIFY_REPLY':
+          return '没听懂，换个更通俗的方式讲讲'
         case 'BLOCK_REPLAY':
           return `再讲一遍「${activeBlock?.title ?? '这部分'}」`
         case 'HINT_CLICK':
@@ -1020,6 +1028,15 @@ export const useLessonStore = create<LessonState>((set, get) => {
         active_block_id: blockId,
         event_type: 'CHIP_QUESTION_CLICK',
         payload: { chip_question: question },
+      })
+    },
+
+    simplifyReply: async (replyText, blockId) => {
+      if (!replyText.trim()) return
+      await sendEvent({
+        active_block_id: blockId ?? get().activeBlockId,
+        event_type: 'SIMPLIFY_REPLY',
+        payload: { target_reply: replyText },
       })
     },
 
