@@ -1,5 +1,14 @@
 import { sqliteTable, text, integer, real } from 'drizzle-orm/sqlite-core'
 
+// 本地登录账户（默认账号 root / 123456，首次启动自动创建）
+export const accounts = sqliteTable('accounts', {
+  id: text('id').primaryKey(),
+  username: text('username').notNull(),
+  passwordSalt: text('password_salt').notNull(),
+  passwordHash: text('password_hash').notNull(),
+  createdAt: integer('created_at').notNull(),
+})
+
 // 用户偏好设置（单用户，固定 id = 1）
 export const appSettings = sqliteTable('app_settings', {
   id: integer('id').primaryKey(),
@@ -9,11 +18,15 @@ export const appSettings = sqliteTable('app_settings', {
   speechRate: real('speech_rate').notNull().default(1.0),
   autoPlayAudio: integer('auto_play_audio').notNull().default(1),
   ttsVoice: text('tts_voice').notNull().default('zh-CN-XiaoxiaoNeural'),
+  // 上次登录的账户 id（本地记住登录状态），空串表示未登录
+  currentAccountId: text('current_account_id').notNull().default(''),
 })
 
 // 章节学习进度（会话）
 export const learningSessions = sqliteTable('learning_sessions', {
   id: text('id').primaryKey(),
+  // 所属账户 id（数据按账户隔离）
+  ownerId: text('owner_id').notNull().default(''),
   subject: text('subject').notNull().default(''),
   chapter: text('chapter').notNull(),
   status: text('status').notNull().default('IN_PROGRESS'),
@@ -21,6 +34,12 @@ export const learningSessions = sqliteTable('learning_sessions', {
   blocksJson: text('blocks_json').notNull().default('[]'),
   // 待完成的开课学情摸底状态（JSON：{topic, rounds}），空串表示无待摸底
   diagnosticJson: text('diagnostic_json').notNull().default(''),
+  // 答题进度（服务端运行时状态，JSON），刷新/重启后恢复
+  quizStateJson: text('quiz_state_json').notNull().default(''),
+  // 答题页 UI 进度（题号/队列/是否完成，JSON）
+  quizUiJson: text('quiz_ui_json').notNull().default(''),
+  // 当前停住的检查点卡片 id，刷新后据此恢复检查点
+  checkpointBlockId: text('checkpoint_block_id').notNull().default(''),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 })
@@ -28,6 +47,8 @@ export const learningSessions = sqliteTable('learning_sessions', {
 // 产物（教辅内容结果表，独立于会话保存）
 export const artifacts = sqliteTable('artifacts', {
   id: text('id').primaryKey(),
+  // 所属账户 id（产物按账户隔离）
+  ownerId: text('owner_id').notNull().default(''),
   sessionId: text('session_id').notNull().default(''),
   title: text('title').notNull().default(''),
   blocksJson: text('blocks_json').notNull().default('[]'),
@@ -58,6 +79,8 @@ export const chatMessages = sqliteTable('chat_messages', {
 // 本地错题本
 export const mistakeRecords = sqliteTable('mistake_records', {
   id: text('id').primaryKey(),
+  // 所属账户 id（错题本按账户隔离）
+  ownerId: text('owner_id').notNull().default(''),
   sessionId: text('session_id').notNull(),
   chapter: text('chapter').notNull(),
   questionJson: text('question_json').notNull(),

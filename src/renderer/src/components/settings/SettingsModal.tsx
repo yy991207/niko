@@ -4,6 +4,7 @@ import {
   TTS_VOICES,
   type SaveSettingsInput,
 } from '@shared/schemas/settings.schema'
+import type { AccountDTO } from '@shared/schemas/ipc'
 import { useSettingsStore } from '../../stores/useSettingsStore'
 import { useEduMode } from '../../stores/useEduMode'
 import { SKIN_ACCENT_CLASS, SKIN_ACCENT_HEX } from '../../lib/skins'
@@ -24,6 +25,7 @@ import { Switch as GlassSwitch } from '../liquid-glass/controls/Switch'
 interface Props {
   open: boolean
   onClose: () => void
+  account?: AccountDTO | null
 }
 
 interface Feedback {
@@ -31,7 +33,7 @@ interface Feedback {
   text: string
 }
 
-export default function SettingsModal({ open, onClose }: Props): ReactElement | null {
+export default function SettingsModal({ open, onClose, account = null }: Props): ReactElement | null {
   const loadSettings = useSettingsStore((s) => s.loadSettings)
   const saveSettings = useSettingsStore((s) => s.saveSettings)
   const eduMode = useEduMode((s) => s.mode)
@@ -51,6 +53,69 @@ export default function SettingsModal({ open, onClose }: Props): ReactElement | 
   const [ttsResult, setTtsResult] = useState<Feedback | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+
+  // 账户管理
+  const [accounts, setAccounts] = useState<AccountDTO[]>([])
+  const [newUsername, setNewUsername] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [accountBusy, setAccountBusy] = useState(false)
+  const [accountMsg, setAccountMsg] = useState<{ ok: boolean; text: string } | null>(null)
+
+  const reloadAccounts = async (): Promise<void> => {
+    try {
+      setAccounts(await window.tutorApi.listAccounts())
+    } catch {
+      setAccounts([])
+    }
+  }
+
+  const handleCreateAccount = async (): Promise<void> => {
+    setAccountMsg(null)
+    const name = newUsername.trim()
+    if (!name) {
+      setAccountMsg({ ok: false, text: '请填写新账号的用户名' })
+      return
+    }
+    if (newPassword.length < 6) {
+      setAccountMsg({ ok: false, text: '密码至少 6 位' })
+      return
+    }
+    setAccountBusy(true)
+    try {
+      await window.tutorApi.createAccount({ username: name, password: newPassword })
+      setNewUsername('')
+      setNewPassword('')
+      setAccountMsg({ ok: true, text: `已新增账号 ${name}` })
+      await reloadAccounts()
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '新增账号失败'
+      const idx = message.lastIndexOf('Error: ')
+      setAccountMsg({ ok: false, text: idx >= 0 ? message.slice(idx + 7) : message })
+    } finally {
+      setAccountBusy(false)
+    }
+  }
+
+  const handleDeleteAccount = async (id: string, username: string): Promise<void> => {
+    setAccountMsg(null)
+    setAccountBusy(true)
+    try {
+      await window.tutorApi.deleteAccount(id)
+      setAccountMsg({ ok: true, text: `已删除账号 ${username} 及其本地数据` })
+      await reloadAccounts()
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '删除账号失败'
+      const idx = message.lastIndexOf('Error: ')
+      setAccountMsg({ ok: false, text: idx >= 0 ? message.slice(idx + 7) : message })
+    } finally {
+      setAccountBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!open) return
+    void reloadAccounts()
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -258,6 +323,95 @@ export default function SettingsModal({ open, onClose }: Props): ReactElement | 
                 </span>
               )}
             </div>
+          </section>
+
+          <div className="h-px bg-border/60" />
+
+          <section className="space-y-2">
+            <h3 className="text-sm font-semibold">账户管理</h3>
+            <p className="px-1 text-xs text-muted-foreground">
+              除默认账号 root 外可新增、删除账号；删除账号会一并清理该账号的产物、会话与错题本。
+            </p>
+            <ul className="space-y-1.5">
+              {accounts.map((item) => {
+                const isRoot = item.username === 'root'
+                const isCurrent = account?.id === item.id
+                const disabled = isRoot || isCurrent || accountBusy
+                return (
+                  <li
+                    key={item.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-card/60 px-3 py-2"
+                  >
+                    <span className="min-w-0 truncate text-[13px]">
+                      {item.username}
+                      {isCurrent && (
+                        <span className="ml-2 text-xs text-muted-foreground">当前登录</span>
+                      )}
+                      {isRoot && <span className="ml-2 text-xs text-muted-foreground">默认</span>}
+                    </span>
+                    <GlassButton
+                      type="button"
+                      size="sm"
+                      material="clear"
+                      className="text-destructive"
+                      onClick={() => void handleDeleteAccount(item.id, item.username)}
+                      disabled={disabled}
+                      title={
+                        isRoot
+                          ? '默认账号 root 不允许删除'
+                          : isCurrent
+                            ? '不能删除当前登录的账号'
+                            : `删除账号 ${item.username}`
+                      }
+                    >
+                      删除
+                    </GlassButton>
+                  </li>
+                )
+              })}
+            </ul>
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <span className="block px-1 text-xs text-muted-foreground">新账号用户名</span>
+                <GlassInput
+                  size="sm"
+                  value={newUsername}
+                  onValueChange={(next) => setNewUsername(next)}
+                  placeholder="例如 student01"
+                  aria-label="新账号用户名"
+                  clearable={false}
+                  className="w-full"
+                />
+              </div>
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <span className="block px-1 text-xs text-muted-foreground">密码（至少 6 位）</span>
+                <GlassInput
+                  size="sm"
+                  type="password"
+                  value={newPassword}
+                  onValueChange={(next) => setNewPassword(next)}
+                  placeholder="请输入密码"
+                  aria-label="新账号密码"
+                  clearable={false}
+                  className="w-full"
+                />
+              </div>
+              <GlassButton
+                type="button"
+                size="sm"
+                material="clear"
+                className="text-foreground"
+                onClick={() => void handleCreateAccount()}
+                disabled={accountBusy}
+              >
+                新增账号
+              </GlassButton>
+            </div>
+            {accountMsg && (
+              <p className={`px-1 text-sm ${accountMsg.ok ? 'text-success' : 'text-destructive'}`}>
+                {accountMsg.text}
+              </p>
+            )}
           </section>
 
           {error && <p className="px-1 text-sm text-destructive">{error}</p>}

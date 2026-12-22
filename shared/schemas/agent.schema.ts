@@ -28,6 +28,8 @@ export const AgentClientMessage = {
   interaction: 'teaching:handle-event',
   humanResponse: 'human:response',
   checkpoint: 'lesson:checkpoint',
+  // 学生已处理完检查点（继续听课/跳过或完成复述），清掉落库的待恢复检查点
+  checkpointDone: 'lesson:checkpoint-done',
   sessionState: 'session:state',
   interrupt: 'interrupt',
   ping: 'ping',
@@ -137,6 +139,8 @@ export const SessionStateSchema = z.object({
   pendingInteractions: z.number(),
   pendingConversations: z.number(),
   pendingDiagnostic: z.boolean(),
+  // 刷新前停住的检查点卡片，页面据此重新拉起检查点横幅
+  checkpoint_block_id: z.string(),
 })
 export type SessionState = z.infer<typeof SessionStateSchema>
 

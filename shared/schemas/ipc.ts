@@ -11,13 +11,23 @@ import {
   TestTtsInputSchema,
 } from './settings.schema'
 import type { AppSettingsDTO, SaveSettingsInput, TestConnectionInput } from './settings.schema'
+import { QuizAnswerSchema, SaveQuizUiInputSchema } from './progress.schema'
+import type { QuizAnswer, SaveQuizUiInput } from './progress.schema'
 
 // ========== IPC 通道名（invoke：Renderer -> Main） ==========
 export type { UserEvent, InteractionResult } from './event.schema'
 export type { LessonBlock, InteractiveQuizBlock } from './lesson.schema'
 export type { AppSettingsDTO, SaveSettingsInput, TestConnectionInput, TestTtsInput } from './settings.schema'
+export type { QuizAnswer, SaveQuizUiInput } from './progress.schema'
 
 export const IpcInvoke = {
+  // 登录与账户管理
+  authCurrent: 'auth:current',
+  authLogin: 'auth:login',
+  authLogout: 'auth:logout',
+  accountsList: 'accounts:list',
+  accountsCreate: 'accounts:create',
+  accountsDelete: 'accounts:delete',
   settingsGet: 'settings:get',
   settingsSave: 'settings:save',
   settingsTest: 'settings:test',
@@ -29,6 +39,7 @@ export const IpcInvoke = {
   sessionDelete: 'sessions:delete',
   sessionsDeleteMany: 'sessions:delete-many',
   sessionMessages: 'sessions:messages',
+  sessionSaveQuizUi: 'sessions:save-quiz-ui',
   artifactsList: 'artifacts:list',
   artifactGet: 'artifacts:get',
   artifactRename: 'artifacts:rename',
@@ -125,6 +136,15 @@ export const LearningSessionDetailDTOSchema = LearningSessionDTOSchema.extend({
   narration: NarrationSchema,
   // 该会话关联的全部产物（一个对话可关联多个产物），按加入时间升序
   artifacts: z.array(ArtifactDTOSchema),
+  // 答题进度（随会话落库，刷新/重启后恢复）
+  variants: z.array(InteractiveQuizBlockSchema),
+  answers: z.record(z.string(), QuizAnswerSchema),
+  limit_reached: z.record(z.string(), z.boolean()),
+  quiz_queue: z.array(z.string()),
+  quiz_index: z.number(),
+  quiz_finished: z.boolean(),
+  // 当前停住的检查点卡片（刷新后恢复检查点横幅）
+  checkpoint_block_id: z.string(),
 })
 export type LearningSessionDetailDTO = z.infer<typeof LearningSessionDetailDTOSchema>
 
@@ -175,10 +195,48 @@ export const AnswerMistakeResultSchema = z.object({
 })
 export type AnswerMistakeResult = z.infer<typeof AnswerMistakeResultSchema>
 
+// ========== 登录与账户 ==========
+export const AccountDTOSchema = z.object({
+  id: z.string(),
+  username: z.string(),
+  created_at: z.number(),
+})
+export type AccountDTO = z.infer<typeof AccountDTOSchema>
+
+export const AuthStateSchema = z.object({
+  account: AccountDTOSchema.nullable(),
+  // 当前登录会话的 Agent WebSocket 访问令牌（未登录为空串）
+  ws_token: z.string(),
+})
+export type AuthState = z.infer<typeof AuthStateSchema>
+
+export const LoginInputSchema = z.object({
+  username: z.string().trim().min(1).max(30),
+  password: z.string().min(1).max(64),
+})
+export type LoginInput = z.infer<typeof LoginInputSchema>
+
+export const AccountCreateInputSchema = z.object({
+  username: z.string().trim().min(1).max(30),
+  password: z.string().min(6).max(64),
+})
+export type AccountCreateInput = z.infer<typeof AccountCreateInputSchema>
+
+export const AccountDeleteInputSchema = z.object({ id: z.string().min(1) })
+
 // ========== preload 暴露给渲染进程的强类型桥接 API ==========
 export interface TutorBridgeApi {
   // Agent WebSocket 服务地址（教学流式通信走 WS，不走 IPC）
   readonly agentWsUrl: string
+
+  // 0. 登录与账户管理
+  getAuthState: () => Promise<AuthState>
+  login: (input: LoginInput) => Promise<AuthState>
+  logout: () => Promise<{ success: boolean }>
+  listAccounts: () => Promise<AccountDTO[]>
+  createAccount: (input: AccountCreateInput) => Promise<{ success: boolean }>
+  deleteAccount: (id: string) => Promise<{ success: boolean }>
+
 
   // 1. 配置管理
   getSettings: () => Promise<AppSettingsDTO>
@@ -199,6 +257,7 @@ export interface TutorBridgeApi {
   deleteSession: (id: string) => Promise<{ success: boolean }>
   deleteSessions: (ids: string[]) => Promise<{ success: boolean }>
   listSessionMessages: (sessionId: string) => Promise<ChatMessageDTO[]>
+  saveSessionQuizUi: (input: SaveQuizUiInput) => Promise<{ success: boolean }>
   listArtifacts: () => Promise<ArtifactDTO[]>
   getArtifact: (id: string) => Promise<ArtifactDetailDTO | null>
   renameArtifact: (id: string, title: string) => Promise<{ success: boolean }>
@@ -242,6 +301,10 @@ export const AnswerMistakeInputSchema = z.object({
 export const InteractionInputSchema = UserEventSchema
 
 export const IpcSchemas = {
+  authLogin: LoginInputSchema,
+  accountsCreate: AccountCreateInputSchema,
+  accountsDelete: AccountDeleteInputSchema,
+  sessionSaveQuizUi: SaveQuizUiInputSchema,
   settingsGet: z.undefined(),
   settingsSave: SaveSettingsInputSchema,
   settingsTest: TestConnectionInputSchema,

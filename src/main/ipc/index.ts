@@ -1,5 +1,5 @@
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
-import { IpcInvoke, IpcSchemas } from '@shared/schemas/ipc'
+import { IpcInvoke, IpcSchemas, type AuthState } from '@shared/schemas/ipc'
 import { getSettingsDTO, saveSettings } from '../services/settings'
 import { testConnection } from '../services/llm'
 import { synthesizeSpeech, testTts } from '../services/speech'
@@ -19,16 +19,36 @@ import {
   listSessionMessages,
   listSessions,
   renameArtifact,
+  saveSessionQuizUi,
 } from '../services/library'
+import {
+  createAccount,
+  deleteAccount,
+  getCurrentAccount,
+  getWsToken,
+  listAccounts,
+  login,
+  logout,
+  requireAccountId,
+} from '../services/auth'
+import { disconnectAllClients } from '../agent/wsServer'
 import { logger } from '../logger'
 
-// 统一包装 IPC 处理器：出错时记录详细日志再抛给渲染进程
+function authState(): AuthState {
+  return { account: getCurrentAccount(), ws_token: getWsToken() }
+}
+
+// 统一包装 IPC 处理器：默认要求已登录（publicRoute 为 true 的通道除外），出错时记录日志再抛给渲染进程
 function handle(
   channel: string,
-  handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
+  handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown,
+  options: { publicRoute?: boolean } = {}
 ): void {
   ipcMain.handle(channel, async (event, ...args) => {
     try {
+      if (!options.publicRoute) {
+        requireAccountId()
+      }
       return await handler(event, ...args)
     } catch (err) {
       logger.error('IPC', `${channel} 执行失败`, err)
@@ -41,6 +61,43 @@ export function registerIpcHandlers(): void {
   // 渲染进程错误日志转发
   ipcMain.on('log:client-error', (_event, payload: { message?: string; source?: string }) => {
     logger.error('Renderer', payload?.message ?? '未知错误', payload?.source)
+  })
+
+  // ========== 登录与账户管理 ==========
+  // 读取当前登录状态（应用启动/刷新后判断是否需要登录）
+  handle(IpcInvoke.authCurrent, () => authState(), { publicRoute: true })
+
+  handle(
+    IpcInvoke.authLogin,
+    (_event, raw) => {
+      const input = IpcSchemas.authLogin.parse(raw)
+      login(input.username, input.password)
+      return authState()
+    },
+    { publicRoute: true }
+  )
+
+  handle(
+    IpcInvoke.authLogout,
+    () => {
+      logout()
+      // 令牌已作废，断开旧页面连接
+      disconnectAllClients()
+      return { success: true }
+    },
+    { publicRoute: true }
+  )
+
+  handle(IpcInvoke.accountsList, () => listAccounts())
+  handle(IpcInvoke.accountsCreate, (_event, raw) => {
+    const input = IpcSchemas.accountsCreate.parse(raw)
+    createAccount(input.username, input.password)
+    return { success: true }
+  })
+  handle(IpcInvoke.accountsDelete, (_event, raw) => {
+    const input = IpcSchemas.accountsDelete.parse(raw)
+    deleteAccount(input.id)
+    return { success: true }
   })
 
   // 读取设置
@@ -82,7 +139,7 @@ export function registerIpcHandlers(): void {
 
   // 课程生成、交互问答、流式推送均走 Agent WebSocket 服务（见 main/agent/wsServer.ts），不再使用 IPC
 
-  // 本地学情与错题本
+  // 本地学情与错题本（均按当前登录账户隔离）
   handle(IpcInvoke.sessionsList, () => listSessions())
   handle(IpcInvoke.sessionGet, (_event, id) => getSession(String(id)))
   // 从产物创建一条绑定该产物 id 的新会话（去学习入口）
@@ -99,6 +156,11 @@ export function registerIpcHandlers(): void {
     return { success: true }
   })
   handle(IpcInvoke.sessionMessages, (_event, id) => listSessionMessages(String(id)))
+  handle(IpcInvoke.sessionSaveQuizUi, (_event, raw) => {
+    const input = IpcSchemas.sessionSaveQuizUi.parse(raw)
+    saveSessionQuizUi(input)
+    return { success: true }
+  })
   handle(IpcInvoke.artifactsList, () => listArtifacts())
   handle(IpcInvoke.artifactGet, (_event, id) => getArtifact(String(id)))
   handle(IpcInvoke.artifactRename, (_event, raw) => {

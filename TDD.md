@@ -384,7 +384,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 ## 5. 本地数据库设计（SQLite + Drizzle） `[已实现]`
 
 * 数据库文件：`app.getPath('userData')/ai-tutor.db`；`journal_mode = WAL`。
-* 初始化：`CREATE TABLE IF NOT EXISTS` 建 5 张表；旧库用 `ensureColumn` 幂等补列（`learning_sessions.artifact_id`、`learning_sessions.diagnostic_json`、`artifacts.narration_json`、`artifacts.audio_ready`）。无迁移版本号。
+* 初始化：`CREATE TABLE IF NOT EXISTS` 建 5 张表；旧库用 `ensureColumn` 幂等补列（`learning_sessions.artifact_id` / `diagnostic_json` / `owner_id` / `quiz_state_json` / `quiz_ui_json` / `checkpoint_block_id`、`artifacts.owner_id`、`mistake_records.owner_id`、`app_settings.current_account_id`）。启动时 `ensureDefaultAccount()` 创建默认账号 root / 123456 并把无归属的历史数据回填给 root。无迁移版本号。
 
 ### 5.1 `app_settings`（用户设置，单行 `id = 1`）
 
@@ -403,12 +403,16 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
 | `id` | TEXT PK | UUID |
+| `owner_id` | TEXT | 所属账户 id（按账户隔离） |
 | `subject` | TEXT | 年级学科（由「…册」前缀拆分，可为空） |
 | `chapter` | TEXT | 章节/知识点 |
 | `status` | TEXT | `IN_PROGRESS` / `MASTERED` |
 | `artifact_id` | TEXT | 关联产物 ID |
 | `blocks_json` | TEXT | 卡片 JSON（与产物重复存储） |
 | `diagnostic_json` | TEXT | 待完成的开课学情摸底状态 JSON（`{topic, rounds}`），空串表示无待摸底；随会话删除 |
+| `quiz_state_json` | TEXT | 服务端答题进度（已答/答对/变式题列表/变式轮次计数/错题关联/已选选项/作答统计），见 `SessionQuizStateSchema` |
+| `quiz_ui_json` | TEXT | 答题页 UI 进度（`{quiz_queue, quiz_index, quiz_finished}`） |
+| `checkpoint_block_id` | TEXT | 当前停住的检查点卡片 id，刷新后据此恢复检查点 |
 | `created_at` / `updated_at` | INTEGER | 时间戳 |
 
 ### 5.3 `artifacts`（产物）
@@ -416,9 +420,10 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
 | `id` | TEXT PK | UUID |
+| `owner_id` | TEXT | 所属账户 id（产物按账户隔离） |
 | `session_id` | TEXT | 创建该产物的会话 |
 | `title` | TEXT | 标题（章节） |
-| `blocks_json` | TEXT | 卡片 JSON（含后续追加的变式题） |
+| `blocks_json` | TEXT | 卡片 JSON（含学生要求的补充练习；变式题只属于会话，不写入产物） |
 | `narration_json` | TEXT | 逐字稿段数组 JSON |
 | `audio_ready` | INTEGER | 全部音频预生成完成标记 |
 | `created_at` / `updated_at` | INTEGER | 时间戳 |
@@ -440,17 +445,19 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
 | `id` | TEXT PK | UUID |
+| `owner_id` | TEXT | 所属账户 id（错题本按账户隔离） |
 | `session_id` | TEXT | 所属会话 |
 | `chapter` | TEXT | 章节（会话 subject + chapter） |
 | `question_json` | TEXT | 原题完整 JSON |
-| `wrong_key` | TEXT | 首次选错项 |
+| `wrong_key` | TEXT | 最近一次选错项（同题重复答错只更新该字段，不新增条目） |
 | `retry_count` | INTEGER | 变式作答 / 错题本重练次数 |
 | `is_resolved` | INTEGER | 0 待巩固 / 1 已掌握 |
 | `created_at` | INTEGER | 收录时间 |
 
 ### 5.6 数据关系与已知问题 `[已实现]`
 * 会话删除只删 `chat_messages` 与 `learning_sessions`，产物保留；此时产物 `session_id` 指向已不存在的会话。
-* 产物删除只删 `artifacts` 行；聊天里的产物消息、`learning_sessions.artifact_id`、音频缓存与关联错题不处理。
+* 产物删除时同步清理 `session_artifacts` 关联、把绑定该产物的会话 `artifact_id` 置空，并删除 `userData/audio-cache/<产物id>` 音频缓存目录；聊天里的产物消息与关联错题不处理。
+* 账户删除时连带清理该账户名下的会话、聊天记录、会话-产物关联、产物（含音频缓存）与错题本。
 * `learning_sessions.blocks_json` 与 `artifacts.blocks_json` 双写同一份卡片 JSON；会话读取优先取产物。
 * 能力边界：无外键约束、无索引、无分页。改进见 11.5。
 
@@ -460,10 +467,18 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 
 > 课程生成、交互问答、流式推送与 human-in-loop 已全部迁移到 Agent WebSocket（见 6.2 / 6.4）；IPC 只保留非 Agent 能力。
 
-### 6.1 invoke 通道（Renderer → Main，17 个） `[已实现]`
+### 6.1 invoke 通道（Renderer → Main，25 个） `[已实现]`
+
+除 `auth:current`、`auth:login`、`auth:logout` 外，所有通道都要求已登录（`handle` 包装里先 `requireAccountId()`，未登录直接抛错）；数据读写按当前账户过滤。
 
 | 通道 | 入参校验 | 返回 |
 | :--- | :--- | :--- |
+| `auth:current` | — | `{ account: AccountDTO \| null, ws_token }` |
+| `auth:login` | `LoginInputSchema { username, password }` | `{ account, ws_token }`（密码错误抛中文错误） |
+| `auth:logout` | — | `{ success: true }`（清登录态并断开 WS 连接） |
+| `accounts:list` | — | `AccountDTO[]` |
+| `accounts:create` | `AccountCreateInputSchema { username, password(≥6) }` | `{ success: true }` |
+| `accounts:delete` | `{ id }` | `{ success: true }`（root 与当前登录账号不可删；删号同时清其数据） |
 | `settings:get` | — | `AppSettingsDTO` |
 | `settings:save` | `SaveSettingsInputSchema` | `{ success: true }` |
 | `settings:test` | `TestConnectionInputSchema` | `{ ok, message }` |
@@ -474,7 +489,8 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `sessions:create-from-artifact` | artifactId | `{ sessionId: string }`（新建会话并绑定 `artifact_id`，复制产物卡片到会话供运行时恢复） |
 | `sessions:delete` | id | `{ success: true }` |
 | `sessions:messages` | sessionId | `ChatMessageDTO[]` |
-| `artifacts:list` | — | `ArtifactDTO[]` |
+| `sessions:save-quiz-ui` | `SaveQuizUiInputSchema { sessionId, quizQueue, quizIndex, quizFinished }` | `{ success: true }`（校验会话归属） |
+| `artifacts:list` | — | `ArtifactDTO[]`（只返回当前账户的产物） |
 | `artifacts:get` | id | `ArtifactDetailDTO \| null` |
 | `artifacts:rename` | `RenameArtifactInputSchema` | `{ success: true }` |
 | `artifacts:delete` | id | `{ success: true }` |
@@ -497,6 +513,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 契约定义：`shared/schemas/agent.schema.ts`；服务端：`src/main/agent/wsServer.ts`；客户端：`src/renderer/src/agent/agentSocket.ts`。
 
 * 监听：`127.0.0.1:17321`（`AI_TUTOR_WS_PORT` 可覆盖），仅本机回环；服务启动日志写入 `logs/app.log`。
+* 鉴权：连接地址必须带 `?token=<登录签发的 ws_token>`，服务端校验失败直接关闭连接（4001）；每条消息处理前再校验一次令牌，退出登录后令牌作废并断开所有连接；涉及 `session_id` 的请求都校验会话归属，越权按无权处理。
 * 帧格式：JSON 文本帧 `{ type, id?, session_id?, payload? }`；请求带 `id`，服务端回 `{ type:'response', id, ok, result?, error? }`；二进制帧与 `voice:start` / `voice:end` 预留给后续语音输入与电话模式（当前收到二进制帧回错误响应）。
 * 连接时服务端先推 `hello { protocol: 1, server: 'ai-tutor' }`；事件广播给所有已连接页面（重连后可继续收到进行中的生成）。
 
@@ -507,9 +524,10 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `lesson:start` | `{ chapter }` | 开始课程，返回 `{ sessionId, artifactId }` |
 | `conversation:send` | `{ session_id?, message }` | 普通对话入口（空会话/纯聊天会话）：Pi Agent 判定意图。`CHAT` 返回 `{ intent:'CHAT', sessionId, reply }`（已写入纯聊天会话与消息）；`LESSON` 不直接开课，先走学情摸底（见 11.15）：信息已足够时返回 `{ intent:'LESSON', sessionId, artifactId, chapter?, reply? }` 并后台生成课程，否则返回摸底问题（`intent:'CHAT'`）并记录待摸底状态，后续回答继续摸底直至产出学情档案 |
 | `teaching:handle-event` | `UserEvent` | 交互事件（答题/提示/重听/划词/胶囊/重讲/节奏/费曼/提问），返回 `InteractionResult` |
-| `lesson:checkpoint` | `{ block_id }` | 页面播放到检查点，通知服务端下发 `human:request` |
+| `lesson:checkpoint` | `{ block_id }` | 页面播放到检查点（或刷新后恢复检查点），通知服务端下发 `human:request` 并把检查点卡片落库；重复触发会先取消该会话旧的挂起提问 |
+| `lesson:checkpoint-done` | `{}` | 学生已处理完检查点（继续/跳过/复述完成），清掉落库的待恢复检查点 |
 | `human:response` | `{ request_id, answer: 'CONTINUE' \| 'RETRY' }` | human-in-loop 回答；RETRY 的服务端结果通过 `human:result` 回推 |
-| `session:state` | `{ session_id }` | 查询会话进行中状态：`{ streaming, pendingInteractions, pendingConversations, pendingDiagnostic }`，供页面刷新后恢复 |
+| `session:state` | `{ session_id }` | 查询会话进行中状态：`{ streaming, pendingInteractions, pendingConversations, pendingDiagnostic, checkpoint_block_id }`，供页面刷新后恢复（含检查点） |
 | `interrupt` | `{}` | 取消该会话（或全部）进行中的模型生成；不取消挂起中的 human 提问 |
 | `ping` | `{}` | 连接保活，返回 `{ pong: true }` |
 
@@ -670,7 +688,7 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * 答错不再自动生成变式题：`OPTION_CLICK` 只做判定、错题入库与记录 `quizToMistake`；答题页展示解析后提供「听老师讲讲这道题 / 来道同类题练练 / 下一题」。
 * 学生点「来道同类题练练」→ 发 `VARIANT_REQUEST`；服务端定位原题并受 `MAX_VARIANT_ROUNDS = 3` 限制（`runtime.variantCounts` 按原题计数，原题与变式题共用），达上限返回 `variant_limit: true`。
 * 前端：`requestVariant(blockId)` 按需请求，生成中显示「正在生成同类变式题…」（store `variantBusy`），返回变式题后插入当前题后并切过去；`limitReached[blockId]` 为真时隐藏按钮并提示先看解析去错题本。
-* 限制：`variantCounts` 仅在内存 runtime 中，重载会话或重启后重新计数（与变式题不恢复一致，见 K10）。
+* 持久化：`variantCounts`、变式题列表与关联关系随会话落库在 `learning_sessions.quiz_state_json`（每次作答/生成变式题后 `persistRuntimeQuiz`），`restoreRuntime` 时恢复，刷新/重启后仍受每题最多 3 道限制；变式题只属于会话，不再写入产物。
 
 ### 11.4 错题 `is_resolved` 判定 `[已实现]`
 * 规则（已确认）：主流程答对变式题 → 原错题 `is_resolved=1`（`isResolved: correct ? 1 : mistake.isResolved`）；错题本重练答对 → `is_resolved=1`；再次答错不改回 0（只升不降，仅 `retry_count+1`）。
@@ -761,7 +779,8 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * 用户发言持久化：`UserEventSchema` 新增可选 `user_text`，前端 `sendEvent` 附带即时展示文案；`wsServer` 处理交互请求时写入 `chat_messages`（user）；检查点「听懂了，继续」「没听懂，再讲讲」也在 `handleCheckpoint` 写入；重载会话后问答成对。
 * 断连宽限：`wsServer` 在所有连接断开时不再立即取消，改为 `DISCONNECT_GRACE_MS = 10000` 宽限计时（有新连接即取消），避免刷新页面瞬断导致正在生成的课程/待回答请求被 abort；应用退出时仍立即清理。
 * 切换会话不中断后台生成：`loadSession` / `newSession` 不再发 `interrupt`（只停本地播放）；WS 事件按信封 `session_id` 过滤，只应用到当前打开的会话（`App.tsx` 的 `forCurrentSession`）；切回仍在生成的会话时由 `session:state` 恢复 `streaming` 并补拉一次最新卡片/逐字稿，后续事件继续追加。
-* 限制：答题页作答状态与变式题仍在内存（刷新后回到原题重答，见 K10）；从空会话发起且尚未收到回复的新对话/新开课请求（拿不到 sessionId 前）刷新后无法恢复。
+* 答题进度与检查点恢复：`getSession` 返回落库的 `variants` / `answers` / `limit_reached` / `quiz_queue` / `quiz_index` / `quiz_finished` / `checkpoint_block_id`，`loadSession` 直接写入 store；答题页 UI 进度在进入答题页、下一题、生成变式题时经 `sessions:save-quiz-ui` 落库。若 `session:state` 返回 `checkpoint_block_id` 且当前没有检查点，前端重新 notify `lesson:checkpoint`，服务端重新下发 `human:request` 恢复检查点横幅。
+* 限制：从空会话发起且尚未收到回复的新对话/新开课请求（拿不到 sessionId 前）刷新后无法恢复；节奏偏好仍只在内存。
 
 ### 11.17 统一题目创建规范（quiz-authoring 技能）与学生要题 `[已实现]`
 * 新增 Pi 技能 `quiz-authoring/SKILL.md`：统一规定所有题目（同步小测、变式题、补充练习）的创建方法（卡片结构、四选项唯一答案、难度循环、严格控纲、题量上限 5、不得照抄已有题目），并写明「何时出题」（学生要题/考考我 → 按规范出题；普通提问/追问 → 正常答疑，不硬出题），由 Agent 按技能自行判断；代码不再有意图枚举、`PRACTICE/ANSWER` 分支或单独的出题 Prompt。
@@ -804,13 +823,31 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 | K7 | 答题对错前端本地判定一次、主进程再判一次 | 两处规则需同步维护 | 11.10 |
 | K8 | `PACE_ADJUST` 只回固定话术，不影响后续讲解 | 按钮形同虚设 | 已处理（11.9，注入临时讲解 Prompt） |
 | K9 | 自动滚动到当前播放区块未实现（原 PRD 有） | 讲长卡片时需手动滚动 | 已处理（11.11，跟随滚动开关默认关闭） |
-| K10 | 正确率、变式题、已掌握判定、变式轮次计数、节奏偏好依赖内存 runtime | 重载会话/重启后丢失 | 11.5（节奏与轮次计数暂不持久化） |
-| K11 | 产物删除不清理音频缓存与关联错题、会话引用悬空 | 磁盘占用与悬空引用 | 11.5 |
-| K12 | 日志无脱敏与滚动 | 敏感信息与磁盘增长风险 | 11.7 |
+| K10 | 节奏偏好仍依赖内存 runtime；已作答、变式题、变式轮次计数、正确率已落库 | 节奏偏好重载后回默认；其余已恢复 | 已处理（答题进度落库；节奏偏好暂不持久化） |
+| K11 | 删除产物已清理会话引用与音频缓存；关联错题不随产物删除 | 错题本可能保留已删产物的题 | 已部分处理（音频缓存已清；错题保留为有意行为） |
+| K12 | 已做日志脱敏与 5MB×3 滚动 | — | 已处理（11.7） |
 | K13 | `marked` 结果未经净化直接 `dangerouslySetInnerHTML` | 提示词注入可能导致 XSS | 11.7 |
 | K14 | 未使用依赖与死代码（`partial-json`、`react-idle-timer`、`react-katex`、`MathText.tsx`） | 包体积、误导 | 已处理（11.10，已清理） |
 | K15 | `speechRate` 契约仍为 0.8~1.5 且界面固定 1.0 | 文档/契约与界面不一致 | 明确为固定值或改契约 |
 | K16 | 数据无上限/无分页（聊天消息、错题、产物、音频缓存） | 长期使用体积增长 | 11.5 |
-| K17 | Agent WS 单实例绑定 17321；页面断线重连后不补发断开期间的事件，也不恢复进行中的请求回包 | 并行多开实例会 EADDRINUSE（已写日志）；重连后需重新操作 | 用 `AI_TUTOR_WS_PORT` 错端口；后续可按需做事件重放 |
+| K17 | Agent WS 单实例绑定 17321；页面断线重连后不补发断开期间的事件，也不恢复进行中的请求回包（检查点已可通过落库恢复） | 并行多开实例会 EADDRINUSE（已写日志）；重连后需重新操作 | 用 `AI_TUTOR_WS_PORT` 错端口；后续可按需做事件重放 |
 | K18 | Pi Agent 每次模型调用新建 `ModelRuntime` 与内存会话（不缓存） | 每次调用多一点初始化开销（相对模型耗时很小） | 暂不优化，需要时按配置缓存 runtime |
 | K19 | 纯聊天会话的标题暂存在 `learning_sessions.chapter`（首条消息截断 60 字） | 后续开课时该列会被章节覆盖，聊天历史仍保留在 `chat_messages` | 可接受；后续可加独立标题列 |
+
+## 13. 登录、鉴权与账户数据隔离 `[已实现]`
+
+* **数据库**：新增 `accounts` 表（`id / username UNIQUE / password_salt / password_hash / created_at`）；`app_settings` 新增 `current_account_id`（本地记住登录态）；`learning_sessions` / `artifacts` / `mistake_records` 新增 `owner_id`（按账户隔离）。
+* **认证服务** `src/main/services/auth.ts`：`ensureDefaultAccount()` 首次启动创建 `root` / `123456` 并把 `owner_id=''` 的历史数据回填给 root；密码用随机盐 + `scryptSync` 哈希存储；`login/logout/getCurrentAccount/requireAccountId`；每次登录轮换内存中的 `wsToken`，`verifyWsToken(token)` 校验 WS 连接与消息；`createAccount/deleteAccount`（root 与当前登录账号禁止删除，删号时清理其会话、聊天、会话-产物关联、产物（含音频缓存）与错题本）。
+* **IPC 鉴权**：`src/main/ipc/index.ts` 的 `handle()` 包装统一先 `requireAccountId()`，仅 `auth:current` / `auth:login` / `auth:logout` 为公开通道；新增账户管理通道与 `sessions:save-quiz-ui`。
+* **WS 鉴权**：`wsServer.ts` 连接时校验 URL 上的 `token`，失败直接关闭；每条消息再校验一次；退出登录调用 `disconnectAllClients()`；涉及 `session_id` 的请求用 `assertSessionOwned` 校验归属。
+* **数据隔离**：`library.ts` 的会话、产物、错题读写都按 `requireAccountId()` 过滤（列表过滤、单条查询带 owner 条件、删除先筛出归属当前账户的 id）；设置（模型与语音配置）全局共用。
+* **前端**：`LoginPage`（账号/密码，默认账号提示）；`App.tsx` 启动时查 `auth:current`，未登录只渲染登录页，登录后带令牌重连 WS；顶栏显示账号名与「退出登录」；`SettingsModal` 新增「账户管理」（列表、新增、删除，root 与当前登录账号删除按钮禁用）；`agentSocket.setUrl()` 在登录/退出时切换带令牌地址并在未登录时禁止连接。
+
+## 14. 本轮其它修复 `[已实现]`
+
+* **答题进度持久化**：`shared/schemas/progress.schema.ts` 新增 `SessionQuizStateSchema` / `SessionQuizUiSchema` / `QuizAnswerSchema`；`services/sessionProgress.ts` 负责读写 `quiz_state_json` / `quiz_ui_json` / `checkpoint_block_id`、组装会话详情的答题恢复数据与按落库进度计算正确率；`teaching.ts` 在作答与生成变式题后 `persistRuntimeQuiz`，`restoreRuntime` 恢复运行时答题状态。
+* **错题去重**：`library.upsertMistake()` 在同一账户下按题干（`content.question` 去空白比较）查找已有错题，命中只更新 `wrong_key`，未命中才新增；`teaching.ts` 答错改为调用它。
+* **变式题归属**：`generateVariant` 不再调用 `appendBlocksToArtifact`，变式题只存在会话进度里；`restoreRuntime` 跳过旧产物里 `v-` 开头的变式题卡片。
+* **检查点恢复**：`wsServer.handleCheckpoint` 落库检查点卡片并取消该会话旧的挂起提问；`lesson:checkpoint-done` 清除；`session:state` 返回 `checkpoint_block_id`，前端 `loadSession` 据此重新拉起检查点。
+* **删除产物清缓存**：`audioPrebuild.removeArtifactAudioCache(artifactId)`（删除 `userData/audio-cache/<产物id>` 目录），`library.deleteArtifacts` 对每个归属当前账户的产物调用。
+* **日志加固**：`logger.ts` 写日志前脱敏（`sk-*`、`Bearer *`、apiKey/password/hash/salt/token 等字段），单份日志超过 5MB 滚动并最多保留 3 份历史文件。

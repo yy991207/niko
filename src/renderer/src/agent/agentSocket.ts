@@ -24,12 +24,52 @@ class AgentSocket {
   private seq = 0
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private url = `ws://127.0.0.1:${AGENT_WS_DEFAULT_PORT}`
+  // 未登录（未拿到访问令牌）时不建立连接，避免无效重连
+  private enabled = false
 
   configure(url: string): void {
     if (url) this.url = url
   }
 
+  // 登录/退出后切换连接地址（带访问令牌）：断开旧连接并清掉待处理请求，监听方会按新地址重连
+  setUrl(url: string): void {
+    if (!url) return
+    const token = (() => {
+      try {
+        return new URL(url).searchParams.get('token') ?? ''
+      } catch {
+        return ''
+      }
+    })()
+    this.url = url
+    this.enabled = token.length > 0
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
+    const ws = this.ws
+    this.ws = null
+    this.connecting = null
+    for (const [, p] of this.pending) {
+      p.reject(new Error('登录状态已变更，请重新操作'))
+    }
+    this.pending.clear()
+    if (ws) {
+      try {
+        ws.close()
+      } catch {
+        // 关闭旧连接失败不影响后续重连
+      }
+    }
+    if (this.enabled && this.listeners.size > 0) {
+      void this.ensureConnected().catch(() => this.scheduleReconnect())
+    }
+  }
+
   private ensureConnected(): Promise<void> {
+    if (!this.enabled) {
+      return Promise.reject(new Error('请先登录'))
+    }
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       return Promise.resolve()
     }
@@ -72,6 +112,7 @@ class AgentSocket {
 
   // 断线后自动重连（有订阅或请求失败时按 1.5 秒重试，不叠加）
   private scheduleReconnect(): void {
+    if (!this.enabled) return
     if (this.reconnectTimer || this.listeners.size === 0) return
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null

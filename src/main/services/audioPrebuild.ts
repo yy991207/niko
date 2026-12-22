@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { NarrationSegment } from '@shared/schemas/lesson.schema'
 import type { AudioReadyPayload } from '@shared/schemas/ipc'
@@ -54,6 +54,16 @@ function writePrebuiltAudio(artifactId: string, index: number, audio: AudioReady
 
 export function cachePrebuiltAudio(artifactId: string, index: number, audio: AudioReadyPayload): void {
   writePrebuiltAudio(artifactId, index, audio)
+}
+
+// 删除产物时清掉该产物的本地音频缓存目录，避免遗留孤儿文件
+// 注意：多会话共用同一产物时，只有产物真正被删除才清理（由删除产物流程调用）
+export function removeArtifactAudioCache(artifactId: string): void {
+  try {
+    rmSync(audioDir(artifactId), { recursive: true, force: true })
+  } catch (err) {
+    logger.warn('Speech', `清理产物 ${artifactId} 音频缓存失败`, err)
+  }
 }
 
 // 以产物为单位预生成整份逐字稿音频：并发上限 5，全部完成后返回

@@ -1,11 +1,13 @@
 import { useEffect, useState, type ReactElement } from 'react'
-import { BookOpen, GraduationCap, NotebookPen, Package, Settings } from 'lucide-react'
+import { BookOpen, GraduationCap, LogOut, NotebookPen, Package, Settings } from 'lucide-react'
 import SettingsModal from './components/settings/SettingsModal'
 import ModePicker from './components/ModePicker'
 import SkinPicker from './components/SkinPicker'
+import LoginPage from './components/LoginPage'
 import StudyPage from './pages/StudyPage'
 import MistakeBookPage from './pages/MistakeBookPage'
 import ArtifactsPage from './pages/ArtifactsPage'
+import type { AuthState } from '@shared/schemas/ipc'
 import { useSettingsStore } from './stores/useSettingsStore'
 import { useLessonStore } from './stores/useLessonStore'
 import { useEduMode } from './stores/useEduMode'
@@ -39,10 +41,43 @@ export default function App(): ReactElement {
   const [view, setView] = useState<View>('study')
   const eduMode = useEduMode((s) => s.mode)
   const chosen = useEduMode((s) => s.chosen)
+  // undefined 表示正在检查本地登录状态
+  const [auth, setAuth] = useState<AuthState | undefined>(undefined)
+  const account = auth?.account ?? null
 
   useEffect(() => {
+    void window.tutorApi
+      .getAuthState()
+      .then((state) => setAuth(state))
+      .catch(() => setAuth({ account: null, ws_token: '' }))
+  }, [])
+
+  useEffect(() => {
+    if (!account) return
     void loadSettings()
-  }, [loadSettings])
+  }, [account, loadSettings])
+
+  // 未登录时断开教学服务连接；登录后带上本次登录签发的令牌重连
+  useEffect(() => {
+    const base = window.tutorApi.agentWsUrl
+    if (auth?.account && auth.ws_token) {
+      agentSocket.setUrl(`${base}?token=${encodeURIComponent(auth.ws_token)}`)
+    } else if (auth) {
+      agentSocket.setUrl(`${base}?token=`)
+    }
+  }, [auth])
+
+  const handleLogout = async (): Promise<void> => {
+    try {
+      await window.tutorApi.logout()
+    } catch {
+      // 退出失败也回到登录页
+    }
+    useLessonStore.getState().reset()
+    setView('study')
+    setModalOpen(false)
+    setAuth({ account: null, ws_token: '' })
+  }
 
   // 教育模式写到 html 上，驱动 CSS 变量与样式变体切换
   useEffect(() => {
@@ -51,7 +86,6 @@ export default function App(): ReactElement {
 
   // 配置 Agent WebSocket 地址，注册流式事件监听与音频队列联动
   useEffect(() => {
-    agentSocket.configure(window.tutorApi.agentWsUrl)
     // 只处理当前打开会话的流式事件：切到其他会话时，后台会话的事件不能污染当前页面
     const forCurrentSession =
       (handler: (payload: unknown) => void) =>
@@ -143,6 +177,16 @@ export default function App(): ReactElement {
     }
   }, [])
 
+  if (auth === undefined) return <TooltipProvider delayDuration={350}><div /></TooltipProvider>
+  if (!account) {
+    return (
+      <TooltipProvider delayDuration={350}>
+        <div className="app-backdrop app-backdrop-neutral" aria-hidden />
+        <LoginPage onLoggedIn={setAuth} />
+      </TooltipProvider>
+    )
+  }
+
   return (
     <TooltipProvider delayDuration={350}>
       <div className={chosen ? 'app-backdrop' : 'app-backdrop app-backdrop-neutral'} aria-hidden />
@@ -176,6 +220,9 @@ export default function App(): ReactElement {
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
+              <span className="hidden text-[13px] text-muted-foreground sm:inline">
+                {account.username}
+              </span>
               <SkinPicker />
               <GlassButton
                 size="md"
@@ -187,6 +234,16 @@ export default function App(): ReactElement {
               >
                 设置
               </GlassButton>
+              <GlassButton
+                size="md"
+                material="clear"
+                className="text-foreground"
+                icon={<LogOut />}
+                iconPosition="start"
+                onClick={() => void handleLogout()}
+              >
+                退出登录
+              </GlassButton>
             </div>
           </header>
 
@@ -194,7 +251,11 @@ export default function App(): ReactElement {
           {view === 'artifacts' && <ArtifactsPage onGoStudy={() => setView('study')} />}
           {view === 'mistakes' && <MistakeBookPage />}
 
-          <SettingsModal open={modalOpen} onClose={() => setModalOpen(false)} />
+          <SettingsModal
+            open={modalOpen}
+            onClose={() => setModalOpen(false)}
+            account={account}
+          />
         </div>
       )}
     </TooltipProvider>

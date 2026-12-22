@@ -8,6 +8,14 @@ const wsPort = Number(process.env.AI_TUTOR_WS_PORT) || AGENT_WS_DEFAULT_PORT
 const api: TutorBridgeApi = {
   agentWsUrl: `ws://127.0.0.1:${wsPort}`,
 
+  // 0. 登录与账户管理
+  getAuthState: () => ipcRenderer.invoke(IpcInvoke.authCurrent),
+  login: (input) => ipcRenderer.invoke(IpcInvoke.authLogin, input),
+  logout: () => ipcRenderer.invoke(IpcInvoke.authLogout),
+  listAccounts: () => ipcRenderer.invoke(IpcInvoke.accountsList),
+  createAccount: (input) => ipcRenderer.invoke(IpcInvoke.accountsCreate, input),
+  deleteAccount: (id) => ipcRenderer.invoke(IpcInvoke.accountsDelete, { id }),
+
   // 1. 配置管理
   getSettings: () => ipcRenderer.invoke(IpcInvoke.settingsGet),
   saveSettings: (input) => ipcRenderer.invoke(IpcInvoke.settingsSave, input),
@@ -26,6 +34,7 @@ const api: TutorBridgeApi = {
   deleteSession: (id) => ipcRenderer.invoke(IpcInvoke.sessionDelete, id),
   deleteSessions: (ids) => ipcRenderer.invoke(IpcInvoke.sessionsDeleteMany, { ids }),
   listSessionMessages: (sessionId) => ipcRenderer.invoke(IpcInvoke.sessionMessages, sessionId),
+  saveSessionQuizUi: (input) => ipcRenderer.invoke(IpcInvoke.sessionSaveQuizUi, input),
   listArtifacts: () => ipcRenderer.invoke(IpcInvoke.artifactsList),
   getArtifact: (id) => ipcRenderer.invoke(IpcInvoke.artifactGet, id),
   renameArtifact: (id, title) => ipcRenderer.invoke(IpcInvoke.artifactRename, { id, title }),

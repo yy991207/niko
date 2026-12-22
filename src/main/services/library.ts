@@ -18,37 +18,37 @@ import type {
   LearningSessionDetailDTO,
   MistakeRecordDTO,
 } from '@shared/schemas/ipc'
+import type { SaveQuizUiInput } from '@shared/schemas/progress.schema'
 import {
   InteractiveQuizBlockSchema,
   type InteractiveQuizBlock,
   type LessonBlock,
 } from '@shared/schemas/lesson.schema'
-import { getRuntime } from './lessonState'
+import { requireAccountId } from './auth'
+import { removeArtifactAudioCache } from './audioPrebuild'
+import { accuracyFromQuizState, buildSessionQuizDetail, saveQuizUi } from './sessionProgress'
 import { parseBlocks, parseNarration } from './lessonJson'
 
 const SessionStatusSchema = z.enum(['IN_PROGRESS', 'MASTERED'])
 
 export function listSessions(): LearningSessionDTO[] {
+  const ownerId = requireAccountId()
   const rows = getDb()
     .select()
     .from(learningSessions)
+    .where(eq(learningSessions.ownerId, ownerId))
     .orderBy(desc(learningSessions.updatedAt))
     .all()
-  return rows.map((row) => {
-    const runtime = getRuntime(row.id)
-    const accuracy =
-      runtime && runtime.answeredCount > 0 ? runtime.correctCount / runtime.answeredCount : null
-    return {
-      id: row.id,
-      subject: row.subject,
-      chapter: row.chapter,
-      status: SessionStatusSchema.catch('IN_PROGRESS').parse(row.status),
-      artifact_id: row.artifactId,
-      created_at: row.createdAt,
-      updated_at: row.updatedAt,
-      accuracy,
-    }
-  })
+  return rows.map((row) => ({
+    id: row.id,
+    subject: row.subject,
+    chapter: row.chapter,
+    status: SessionStatusSchema.catch('IN_PROGRESS').parse(row.status),
+    artifact_id: row.artifactId,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+    accuracy: accuracyFromQuizState(row.quizStateJson),
+  }))
 }
 
 function toArtifactDTO(row: typeof artifacts.$inferSelect): ArtifactDTO {
@@ -62,19 +62,46 @@ function toArtifactDTO(row: typeof artifacts.$inferSelect): ArtifactDTO {
   }
 }
 
+// 会话是否属于当前登录账户（所有按会话 id 的读写入口都要校验，防止跨账户访问）
+export function isSessionOwned(sessionId: string): boolean {
+  const ownerId = requireAccountId()
+  const row = getDb()
+    .select({ ownerId: learningSessions.ownerId })
+    .from(learningSessions)
+    .where(eq(learningSessions.id, sessionId))
+    .get()
+  return Boolean(row && row.ownerId === ownerId)
+}
+
+export function assertSessionOwned(sessionId: string): void {
+  if (!isSessionOwned(sessionId)) {
+    throw new Error('会话不存在或无权访问')
+  }
+}
+
 // 会话关联的产物列表（按加入时间升序）；兼容仅 learning_sessions.artifact_id 绑定的旧数据
 export function listSessionArtifacts(sessionId: string): ArtifactDTO[] {
+  const ownerId = requireAccountId()
+  const sessionRow = getDb()
+    .select({ ownerId: learningSessions.ownerId, artifactId: learningSessions.artifactId })
+    .from(learningSessions)
+    .where(eq(learningSessions.id, sessionId))
+    .get()
+  if (!sessionRow || sessionRow.ownerId !== ownerId) return []
   const rows = getDb()
     .select({ artifact: artifacts })
     .from(sessionArtifacts)
     .innerJoin(artifacts, eq(artifacts.id, sessionArtifacts.artifactId))
-    .where(eq(sessionArtifacts.sessionId, sessionId))
+    .where(and(eq(sessionArtifacts.sessionId, sessionId), eq(artifacts.ownerId, ownerId)))
     .orderBy(asc(sessionArtifacts.createdAt))
     .all()
   const list = rows.map((item) => toArtifactDTO(item.artifact))
-  const row = getDb().select().from(learningSessions).where(eq(learningSessions.id, sessionId)).get()
-  if (row?.artifactId && !list.some((item) => item.id === row.artifactId)) {
-    const extra = getDb().select().from(artifacts).where(eq(artifacts.id, row.artifactId)).get()
+  if (sessionRow.artifactId && !list.some((item) => item.id === sessionRow.artifactId)) {
+    const extra = getDb()
+      .select()
+      .from(artifacts)
+      .where(and(eq(artifacts.id, sessionRow.artifactId), eq(artifacts.ownerId, ownerId)))
+      .get()
     if (extra) list.push(toArtifactDTO(extra))
   }
   return list
@@ -86,6 +113,15 @@ export function linkArtifactToSession(
   artifactId: string,
   createdAt = Date.now()
 ): void {
+  const ownerId = requireAccountId()
+  const artifact = getDb()
+    .select({ ownerId: artifacts.ownerId })
+    .from(artifacts)
+    .where(eq(artifacts.id, artifactId))
+    .get()
+  if (!artifact || artifact.ownerId !== ownerId) {
+    throw new Error('产物不存在或无权访问')
+  }
   const exists = getDb()
     .select()
     .from(sessionArtifacts)
@@ -97,11 +133,20 @@ export function linkArtifactToSession(
 
 // 把已有产物添加到当前对话（会话无默认产物时同时设为当前产物，并写入一条产物消息）
 export function attachArtifactToSession(sessionId: string, artifactId: string): void {
-  const session = getDb().select().from(learningSessions).where(eq(learningSessions.id, sessionId)).get()
+  const ownerId = requireAccountId()
+  const session = getDb()
+    .select()
+    .from(learningSessions)
+    .where(and(eq(learningSessions.id, sessionId), eq(learningSessions.ownerId, ownerId)))
+    .get()
   if (!session) {
     throw new Error('当前对话不存在，请先打开或新建一个对话')
   }
-  const artifact = getDb().select().from(artifacts).where(eq(artifacts.id, artifactId)).get()
+  const artifact = getDb()
+    .select()
+    .from(artifacts)
+    .where(and(eq(artifacts.id, artifactId), eq(artifacts.ownerId, ownerId)))
+    .get()
   if (!artifact) {
     throw new Error('产物不存在或已被删除')
   }
@@ -131,8 +176,9 @@ export function attachArtifactToSession(sessionId: string, artifactId: string): 
 }
 
 export function getSession(id: string): LearningSessionDetailDTO | null {
+  const ownerId = requireAccountId()
   const row = getDb().select().from(learningSessions).where(eq(learningSessions.id, id)).get()
-  if (!row) return null
+  if (!row || row.ownerId !== ownerId) return null
   const sessionArtifactList = listSessionArtifacts(id)
   // 默认产物：会话当前产物 id 有效时用它，否则取最后加入的产物
   const defaultArtifactId =
@@ -140,9 +186,14 @@ export function getSession(id: string): LearningSessionDetailDTO | null {
       ? row.artifactId
       : (sessionArtifactList[sessionArtifactList.length - 1]?.id ?? '')
   const artifact = defaultArtifactId
-    ? getDb().select().from(artifacts).where(eq(artifacts.id, defaultArtifactId)).get()
+    ? getDb()
+        .select()
+        .from(artifacts)
+        .where(and(eq(artifacts.id, defaultArtifactId), eq(artifacts.ownerId, ownerId)))
+        .get()
     : undefined
   const blocks: LessonBlock[] = artifact ? parseBlocks(artifact.blocksJson) : parseBlocks(row.blocksJson)
+  const quizDetail = buildSessionQuizDetail(id)
   return {
     id: row.id,
     subject: row.subject,
@@ -151,21 +202,24 @@ export function getSession(id: string): LearningSessionDetailDTO | null {
     artifact_id: defaultArtifactId,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
-    accuracy: null,
+    accuracy: accuracyFromQuizState(row.quizStateJson),
     blocks,
     narration: artifact ? parseNarration(artifact.narrationJson) : [],
     artifacts: sessionArtifactList,
+    ...quizDetail,
   }
 }
 
 // 创建纯聊天会话（普通对话，不含产物）：章节列暂存首条消息用于列表展示
 export function createChatSession(title: string): string {
+  const ownerId = requireAccountId()
   const id = randomUUID()
   const now = Date.now()
   getDb()
     .insert(learningSessions)
     .values({
       id,
+      ownerId,
       subject: '',
       chapter: title.slice(0, 60),
       status: 'IN_PROGRESS',
@@ -180,7 +234,12 @@ export function createChatSession(title: string): string {
 
 // 从已有产物创建新会话并绑定产物 id：复制卡片供运行时恢复，讲稿与音频仍读产物缓存
 export function createSessionFromArtifact(artifactId: string): { sessionId: string } {
-  const artifact = getDb().select().from(artifacts).where(eq(artifacts.id, artifactId)).get()
+  const ownerId = requireAccountId()
+  const artifact = getDb()
+    .select()
+    .from(artifacts)
+    .where(and(eq(artifacts.id, artifactId), eq(artifacts.ownerId, ownerId)))
+    .get()
   if (!artifact) {
     throw new Error('产物不存在，无法开始学习')
   }
@@ -190,6 +249,7 @@ export function createSessionFromArtifact(artifactId: string): { sessionId: stri
     .insert(learningSessions)
     .values({
       id,
+      ownerId,
       subject: '',
       chapter: artifact.title || '继续学习',
       status: 'IN_PROGRESS',
@@ -232,23 +292,36 @@ export function appendChatMessage(
     .run()
 }
 
+// 只删除属于当前账户的会话，返回实际删除的会话 id
+function deleteOwnedSessions(ids: string[]): string[] {
+  if (ids.length === 0) return []
+  const ownerId = requireAccountId()
+  const db = getDb()
+  const owned = db
+    .select({ id: learningSessions.id })
+    .from(learningSessions)
+    .where(and(inArray(learningSessions.id, ids), eq(learningSessions.ownerId, ownerId)))
+    .all()
+    .map((row) => row.id)
+  if (owned.length === 0) return []
+  db.delete(sessionArtifacts).where(inArray(sessionArtifacts.sessionId, owned)).run()
+  db.delete(chatMessages).where(inArray(chatMessages.sessionId, owned)).run()
+  db.delete(learningSessions).where(inArray(learningSessions.id, owned)).run()
+  return owned
+}
+
 // 删除会话只删除对话历史，产物内容保留在 artifacts 表中
 export function deleteSession(id: string): void {
-  getDb().delete(sessionArtifacts).where(eq(sessionArtifacts.sessionId, id)).run()
-  getDb().delete(chatMessages).where(eq(chatMessages.sessionId, id)).run()
-  getDb().delete(learningSessions).where(eq(learningSessions.id, id)).run()
+  deleteOwnedSessions([id])
 }
 
 // 批量删除会话（对话历史与会话记录），产物保留
 export function deleteSessions(ids: string[]): void {
-  if (ids.length === 0) return
-  const db = getDb()
-  db.delete(sessionArtifacts).where(inArray(sessionArtifacts.sessionId, ids)).run()
-  db.delete(chatMessages).where(inArray(chatMessages.sessionId, ids)).run()
-  db.delete(learningSessions).where(inArray(learningSessions.id, ids)).run()
+  deleteOwnedSessions(ids)
 }
 
 export function listSessionMessages(sessionId: string): ChatMessageDTO[] {
+  if (!isSessionOwned(sessionId)) return []
   const rows = getDb()
     .select()
     .from(chatMessages)
@@ -266,20 +339,34 @@ export function listSessionMessages(sessionId: string): ChatMessageDTO[] {
   }))
 }
 
+// 保存答题页 UI 进度（题号/队列/是否完成），供刷新后恢复
+export function saveSessionQuizUi(input: SaveQuizUiInput): void {
+  assertSessionOwned(input.sessionId)
+  saveQuizUi(input.sessionId, {
+    quiz_queue: input.quizQueue,
+    quiz_index: input.quizIndex,
+    quiz_finished: input.quizFinished,
+  })
+}
+
 export function listArtifacts(): ArtifactDTO[] {
-  const rows = getDb().select().from(artifacts).orderBy(desc(artifacts.updatedAt)).all()
-  return rows.map((row) => ({
-    id: row.id,
-    session_id: row.sessionId,
-    title: row.title,
-    block_count: parseBlocks(row.blocksJson).length,
-    created_at: row.createdAt,
-    updated_at: row.updatedAt,
-  }))
+  const ownerId = requireAccountId()
+  const rows = getDb()
+    .select()
+    .from(artifacts)
+    .where(eq(artifacts.ownerId, ownerId))
+    .orderBy(desc(artifacts.updatedAt))
+    .all()
+  return rows.map((row) => toArtifactDTO(row))
 }
 
 export function getArtifact(id: string): ArtifactDetailDTO | null {
-  const row = getDb().select().from(artifacts).where(eq(artifacts.id, id)).get()
+  const ownerId = requireAccountId()
+  const row = getDb()
+    .select()
+    .from(artifacts)
+    .where(and(eq(artifacts.id, id), eq(artifacts.ownerId, ownerId)))
+    .get()
   if (!row) return null
   const blocks = parseBlocks(row.blocksJson)
   return {
@@ -296,10 +383,11 @@ export function getArtifact(id: string): ArtifactDetailDTO | null {
 }
 
 export function renameArtifact(id: string, title: string): void {
+  const ownerId = requireAccountId()
   getDb()
     .update(artifacts)
     .set({ title, updatedAt: Date.now() })
-    .where(eq(artifacts.id, id))
+    .where(and(eq(artifacts.id, id), eq(artifacts.ownerId, ownerId)))
     .run()
 }
 
@@ -307,22 +395,35 @@ export function deleteArtifact(id: string): void {
   deleteArtifacts([id])
 }
 
-// 批量删除产物（同步清理会话关联，并把绑定了该产物的会话默认产物置空）
+// 批量删除产物（同步清理会话关联与本地音频缓存，并把绑定了该产物的会话默认产物置空）
 export function deleteArtifacts(ids: string[]): void {
   if (ids.length === 0) return
+  const ownerId = requireAccountId()
   const db = getDb()
-  db.delete(sessionArtifacts).where(inArray(sessionArtifacts.artifactId, ids)).run()
+  const owned = db
+    .select({ id: artifacts.id })
+    .from(artifacts)
+    .where(and(inArray(artifacts.id, ids), eq(artifacts.ownerId, ownerId)))
+    .all()
+    .map((row) => row.id)
+  if (owned.length === 0) return
+  db.delete(sessionArtifacts).where(inArray(sessionArtifacts.artifactId, owned)).run()
   db.update(learningSessions)
     .set({ artifactId: '' })
-    .where(inArray(learningSessions.artifactId, ids))
+    .where(inArray(learningSessions.artifactId, owned))
     .run()
-  db.delete(artifacts).where(inArray(artifacts.id, ids)).run()
+  db.delete(artifacts).where(inArray(artifacts.id, owned)).run()
+  for (const artifactId of owned) {
+    removeArtifactAudioCache(artifactId)
+  }
 }
 
 export function listMistakes(): MistakeRecordDTO[] {
+  const ownerId = requireAccountId()
   const rows = getDb()
     .select()
     .from(mistakeRecords)
+    .where(eq(mistakeRecords.ownerId, ownerId))
     .orderBy(desc(mistakeRecords.createdAt))
     .all()
   const result: MistakeRecordDTO[] = []
@@ -347,7 +448,12 @@ export function listMistakes(): MistakeRecordDTO[] {
 }
 
 export function getMistakeQuiz(id: string): InteractiveQuizBlock | null {
-  const row = getDb().select().from(mistakeRecords).where(eq(mistakeRecords.id, id)).get()
+  const ownerId = requireAccountId()
+  const row = getDb()
+    .select()
+    .from(mistakeRecords)
+    .where(and(eq(mistakeRecords.id, id), eq(mistakeRecords.ownerId, ownerId)))
+    .get()
   if (!row) return null
   try {
     return InteractiveQuizBlockSchema.parse(JSON.parse(row.questionJson))
@@ -360,7 +466,12 @@ export function answerMistake(
   id: string,
   selectedKey: 'A' | 'B' | 'C' | 'D'
 ): AnswerMistakeResult {
-  const row = getDb().select().from(mistakeRecords).where(eq(mistakeRecords.id, id)).get()
+  const ownerId = requireAccountId()
+  const row = getDb()
+    .select()
+    .from(mistakeRecords)
+    .where(and(eq(mistakeRecords.id, id), eq(mistakeRecords.ownerId, ownerId)))
+    .get()
   if (!row) {
     throw new Error('错题记录不存在')
   }
@@ -373,4 +484,50 @@ export function answerMistake(
     .where(eq(mistakeRecords.id, id))
     .run()
   return { correct, is_resolved: resolved, question }
+}
+
+// 写入错题（按题目去重）：同一道题再次答错只更新错误答案，不新增重复条目
+export function upsertMistake(input: {
+  sessionId: string
+  chapter: string
+  quiz: InteractiveQuizBlock
+  wrongKey: 'A' | 'B' | 'C' | 'D'
+}): string {
+  const ownerId = requireAccountId()
+  const db = getDb()
+  const rows = db
+    .select()
+    .from(mistakeRecords)
+    .where(eq(mistakeRecords.ownerId, ownerId))
+    .all()
+  const stem = input.quiz.content.question.trim()
+  for (const row of rows) {
+    try {
+      const existing = InteractiveQuizBlockSchema.parse(JSON.parse(row.questionJson))
+      if (existing.content.question.trim() === stem) {
+        db.update(mistakeRecords)
+          .set({ wrongKey: input.wrongKey })
+          .where(eq(mistakeRecords.id, row.id))
+          .run()
+        return row.id
+      }
+    } catch {
+      // 跳过损坏记录继续比对
+    }
+  }
+  const mistakeId = randomUUID()
+  db.insert(mistakeRecords)
+    .values({
+      id: mistakeId,
+      ownerId,
+      sessionId: input.sessionId,
+      chapter: input.chapter,
+      questionJson: JSON.stringify(input.quiz),
+      wrongKey: input.wrongKey,
+      retryCount: 0,
+      isResolved: 0,
+      createdAt: Date.now(),
+    })
+    .run()
+  return mistakeId
 }

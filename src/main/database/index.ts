@@ -11,6 +11,13 @@ let appDb: AppDb | null = null
 
 // 建表语句与 drizzle schema 保持一致；使用 IF NOT EXISTS 保证重复启动幂等
 const CREATE_TABLES_SQL = `
+CREATE TABLE IF NOT EXISTS accounts (
+  id TEXT PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE,
+  password_salt TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS app_settings (
   id INTEGER PRIMARY KEY,
   base_url TEXT NOT NULL DEFAULT '',
@@ -18,21 +25,27 @@ CREATE TABLE IF NOT EXISTS app_settings (
   model_name TEXT NOT NULL DEFAULT '',
   speech_rate REAL NOT NULL DEFAULT 1.0,
   auto_play_audio INTEGER NOT NULL DEFAULT 1,
-  tts_voice TEXT NOT NULL DEFAULT 'zh-CN-XiaoxiaoNeural'
+  tts_voice TEXT NOT NULL DEFAULT 'zh-CN-XiaoxiaoNeural',
+  current_account_id TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS learning_sessions (
   id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL DEFAULT '',
   subject TEXT NOT NULL DEFAULT '',
   chapter TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'IN_PROGRESS',
   artifact_id TEXT NOT NULL DEFAULT '',
   blocks_json TEXT NOT NULL DEFAULT '[]',
   diagnostic_json TEXT NOT NULL DEFAULT '',
+  quiz_state_json TEXT NOT NULL DEFAULT '',
+  quiz_ui_json TEXT NOT NULL DEFAULT '',
+  checkpoint_block_id TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS artifacts (
   id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL DEFAULT '',
   session_id TEXT NOT NULL DEFAULT '',
   title TEXT NOT NULL DEFAULT '',
   blocks_json TEXT NOT NULL DEFAULT '[]',
@@ -58,6 +71,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 );
 CREATE TABLE IF NOT EXISTS mistake_records (
   id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL DEFAULT '',
   session_id TEXT NOT NULL,
   chapter TEXT NOT NULL,
   question_json TEXT NOT NULL,
@@ -89,6 +103,14 @@ export function initDatabase(): AppDb {
   ensureColumn(sqlite, 'learning_sessions', 'artifact_id', "TEXT NOT NULL DEFAULT ''")
   // 旧库补列：待完成的学情摸底状态（落库后刷新/重启/切会话不丢）
   ensureColumn(sqlite, 'learning_sessions', 'diagnostic_json', "TEXT NOT NULL DEFAULT ''")
+  // 旧库补列：账户归属与答题/检查点进度
+  ensureColumn(sqlite, 'learning_sessions', 'owner_id', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(sqlite, 'learning_sessions', 'quiz_state_json', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(sqlite, 'learning_sessions', 'quiz_ui_json', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(sqlite, 'learning_sessions', 'checkpoint_block_id', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(sqlite, 'artifacts', 'owner_id', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(sqlite, 'mistake_records', 'owner_id', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(sqlite, 'app_settings', 'current_account_id', "TEXT NOT NULL DEFAULT ''")
   // 旧产物补列：逐字稿清单与音频完成标记
   ensureColumn(sqlite, 'artifacts', 'narration_json', "TEXT NOT NULL DEFAULT '[]'")
   ensureColumn(sqlite, 'artifacts', 'audio_ready', 'INTEGER NOT NULL DEFAULT 0')

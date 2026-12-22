@@ -1,6 +1,7 @@
 import { app, BrowserWindow } from 'electron'
 import { join } from 'path'
 import { initDatabase, closeDatabase } from './database'
+import { ensureDefaultAccount } from './services/auth'
 import { registerIpcHandlers } from './ipc'
 import { initLogger, logger } from './logger'
 import { startAgentWsServer, stopAgentWsServer } from './agent/wsServer'
@@ -55,6 +56,8 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     initLogger()
     initDatabase()
+    // 首次启动创建默认账号 root / 123456，并把历史数据回填给 root
+    ensureDefaultAccount()
     registerIpcHandlers()
     // Agent 服务与页面通过本地 WebSocket 通信（模型调用、流式输出、human-in-loop）
     startAgentWsServer()

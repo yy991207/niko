@@ -26,7 +26,9 @@ import {
   runDiagnosticTurn,
   setPendingDiagnostic,
 } from '../services/conversation'
-import { appendChatMessage, createChatSession, listSessionMessages } from '../services/library'
+import { appendChatMessage, assertSessionOwned, createChatSession, listSessionMessages } from '../services/library'
+import { verifyWsToken } from '../services/auth'
+import { clearSessionCheckpoint, getSessionCheckpoint, setSessionCheckpoint } from '../services/sessionProgress'
 import {
   decPendingConversation,
   decPendingInteraction,
@@ -46,6 +48,8 @@ let wss: WebSocketServer | null = null
 let disconnectTimer: ReturnType<typeof setTimeout> | null = null
 const DISCONNECT_GRACE_MS = 10000
 const clients = new Set<WebSocket>()
+// 每个连接对应的访问令牌：消息处理时再校验一次，退出登录后旧连接立即失效
+const clientTokens = new Map<WebSocket, string>()
 // 进行中的模型调用：按会话记录 AbortController，interrupt 时统一取消
 const activeControllers = new Map<string, Set<AbortController>>()
 
@@ -138,8 +142,25 @@ function toErrorPayload(err: unknown): { code: string; message: string } {
   return { code: 'UNKNOWN', message: '操作失败，请重试' }
 }
 
+// 取消某个会话已挂起的检查点（重新触发检查点或退出时避免重复挂起）
+function cancelSessionHumans(sessionId: string): void {
+  for (const [requestId, waiter] of humanWaiters) {
+    if (waiter.sessionId !== sessionId) continue
+    humanWaiters.delete(requestId)
+    broadcast({
+      type: AgentServerEvent.humanCancel,
+      session_id: sessionId,
+      payload: { request_id: requestId, reason: '检查点已重新开始' },
+    })
+    waiter.reject(new Error('检查点已重新开始'))
+  }
+}
+
 // human-in-loop 检查点：下发 human:request 并挂起，收到 human:response 后继续
 async function handleCheckpoint(sessionId: string, blockId: string): Promise<void> {
+  cancelSessionHumans(sessionId)
+  // 落库当前检查点卡片，页面刷新/重启后据此重新拉起检查点横幅
+  setSessionCheckpoint(sessionId, blockId)
   const requestId = randomUUID()
   broadcast({
     type: AgentServerEvent.humanRequest,
@@ -204,6 +225,17 @@ async function handleCheckpoint(sessionId: string, blockId: string): Promise<voi
 }
 
 async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
+  const token = clientTokens.get(ws) ?? ''
+  if (!verifyWsToken(token)) {
+    sendJson(ws, {
+      type: AgentServerEvent.response,
+      id: null,
+      ok: false,
+      error: { code: 'UNAUTHORIZED', message: '登录已失效，请重新登录' },
+    })
+    ws.close(4001, 'UNAUTHORIZED')
+    return
+  }
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)
@@ -231,8 +263,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         trackController(result.sessionId, controller)
         reply(result)
         return
-      }
-      case AgentClientMessage.conversationSend: {
+      }      case AgentClientMessage.conversationSend: {
         // 普通对话入口：判定意图；是开课先走学情摸底（diagnostic-assessment 技能），摸底完成后再生成课程
         const input = ConversationSendPayloadSchema.parse(payload)
         const controller = new AbortController()
@@ -245,6 +276,8 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             .map((m) => ({ role: m.role, content: m.content }))
         try {
           const sessionId = input.session_id ?? null
+          // 只能继续自己账户下的会话
+          if (sessionId) assertSessionOwned(sessionId)
           const pending = sessionId ? getPendingDiagnostic(sessionId) : undefined
 
           // 阶段一：摸底进行中，本轮是学生对摸底问题的回答
@@ -354,6 +387,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
       }
       case AgentClientMessage.interaction: {
         const event = InteractionInputSchema.parse(payload) as UserEvent
+        assertSessionOwned(event.session_id)
         const controller = new AbortController()
         const untrack = trackController(event.session_id, controller)
         incPendingInteraction(event.session_id)
@@ -372,19 +406,30 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
       case AgentClientMessage.sessionState: {
         // 页面刷新后查询会话进行中状态，用于恢复生成中/回复等待态
         const input = SessionStateQuerySchema.parse(payload)
+        assertSessionOwned(input.session_id)
         reply({
           session_id: input.session_id,
           streaming: isGenerating(input.session_id),
           pendingInteractions: getPendingInteractions(input.session_id),
           pendingConversations: getPendingConversations(input.session_id),
           pendingDiagnostic: Boolean(getPendingDiagnostic(input.session_id)),
+          checkpoint_block_id: getSessionCheckpoint(input.session_id),
         })
         return
       }
       case AgentClientMessage.checkpoint: {
         if (!session_id) throw new LessonError('UNKNOWN', '缺少会话 ID')
+        assertSessionOwned(session_id)
         const input = CheckpointNotifyPayloadSchema.parse(payload)
         void handleCheckpoint(session_id, input.block_id)
+        reply(null)
+        return
+      }
+      case AgentClientMessage.checkpointDone: {
+        if (session_id) {
+          assertSessionOwned(session_id)
+          clearSessionCheckpoint(session_id)
+        }
         reply(null)
         return
       }
@@ -394,12 +439,14 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         if (!waiter) {
           throw new LessonError('UNKNOWN', '提问已失效或已取消')
         }
+        assertSessionOwned(waiter.sessionId)
         humanWaiters.delete(input.request_id)
         waiter.resolve(input.answer)
         reply(null)
         return
       }
       case AgentClientMessage.interrupt: {
+        if (session_id) assertSessionOwned(session_id)
         const count = abortControllers(session_id ?? null)
         reply({ interrupted: count })
         return
@@ -416,7 +463,19 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
 export function startAgentWsServer(): void {
   const port = Number(process.env.AI_TUTOR_WS_PORT) || AGENT_WS_DEFAULT_PORT
   wss = new WebSocketServer({ host: '127.0.0.1', port })
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
+    // 连接必须带登录时签发的访问令牌，未登录或令牌失效直接拒绝
+    let token = ''
+    try {
+      token = new URL(req.url ?? '', `http://127.0.0.1:${port}`).searchParams.get('token') ?? ''
+    } catch {
+      token = ''
+    }
+    if (!verifyWsToken(token)) {
+      ws.close(4001, 'UNAUTHORIZED')
+      return
+    }
+    clientTokens.set(ws, token)
     clients.add(ws)
     // 页面重新连上则取消断开宽限计时
     if (disconnectTimer) {
@@ -445,6 +504,7 @@ export function startAgentWsServer(): void {
 
     ws.on('close', () => {
       clients.delete(ws)
+      clientTokens.delete(ws)
       logger.info('WS', '页面连接已断开', { clients: clients.size })
       if (clients.size === 0) {
         // 页面刷新会短暂断开：宽限一段时间再取消挂起请求，避免误中断正在生成的课程/回复
@@ -481,6 +541,20 @@ export function stopAgentWsServer(): void {
     ws.close()
   }
   clients.clear()
+  clientTokens.clear()
   wss?.close()
   wss = null
+}
+
+// 退出登录时主动断开所有页面连接（旧令牌随即失效）
+export function disconnectAllClients(): void {
+  for (const ws of clients) {
+    try {
+      ws.close(4001, 'UNAUTHORIZED')
+    } catch {
+      // 单个连接关闭失败不影响其余连接
+    }
+  }
+  clients.clear()
+  clientTokens.clear()
 }

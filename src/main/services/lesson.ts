@@ -21,6 +21,7 @@ import { buildSpeechText, isNarrationSection, pauseAfterMs } from './speechScrip
 import { createRuntime, getRuntime } from './lessonState'
 import { clearGenerating, markGenerating } from './sessionActivity'
 import { linkArtifactToSession } from './library'
+import { requireAccountId } from './auth'
 import { logger } from '../logger'
 
 function splitChapter(input: string): { subject: string; chapter: string } {
@@ -44,11 +45,14 @@ export async function startLesson(
   const { subject, chapter } = splitChapter(chapterInput)
   const now = Date.now()
   const title = chapterInput.trim()
+  // 课程产物与会话都归属当前登录账户
+  const ownerId = requireAccountId()
 
   getDb()
     .insert(artifacts)
     .values({
       id: artifactId,
+      ownerId,
       sessionId,
       title,
       blocksJson: '[]',
@@ -76,6 +80,10 @@ export async function startLesson(
         status: 'IN_PROGRESS',
         artifactId,
         blocksJson: '[]',
+        // 同一会话生成新一节课时重置上一节的答题进度与检查点
+        quizStateJson: '',
+        quizUiJson: '',
+        checkpointBlockId: '',
         updatedAt: now,
       })
       .where(eq(learningSessions.id, sessionId))
@@ -85,6 +93,7 @@ export async function startLesson(
       .insert(learningSessions)
       .values({
         id: sessionId,
+        ownerId,
         subject,
         chapter,
         status: 'IN_PROGRESS',

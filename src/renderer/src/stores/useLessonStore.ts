@@ -309,6 +309,15 @@ export const useLessonStore = create<LessonState>((set, get) => {
     }))
   }
 
+  // 保存答题页进度（题号/队列/是否完成）到本地数据库，刷新后可接着做
+  const persistQuizUi = (): void => {
+    const { sessionId, quizQueue, quizIndex, quizFinished } = get()
+    if (!sessionId) return
+    void window.tutorApi
+      .saveSessionQuizUi({ sessionId, quizQueue, quizIndex, quizFinished })
+      .catch(() => undefined)
+  }
+
   const sendEvent = async (
     event: Omit<UserEvent, 'session_id' | 'chapter'>
   ): Promise<InteractionResult | null> => {
@@ -394,6 +403,10 @@ export const useLessonStore = create<LessonState>((set, get) => {
         // 费曼讲了，点评语音播完后自动继续上课
         set({ feynman: null })
         audioQueue.releaseCourse()
+        // 复述完成，检查点已结束，清掉落库的待恢复检查点
+        if (get().sessionId) {
+          agentSocket.notify(AgentClientMessage.checkpointDone, {}, get().sessionId)
+        }
       }
       return result
     } catch (err) {
@@ -518,6 +531,10 @@ export const useLessonStore = create<LessonState>((set, get) => {
         return
       }
       set({ checkpoint: null })
+      // 没开费曼挑战：检查点已处理完，清掉落库的待恢复检查点
+      if (sessionId) {
+        agentSocket.notify(AgentClientMessage.checkpointDone, {}, sessionId)
+      }
       audioQueue.resumeCourse()
     },
 
@@ -535,6 +552,10 @@ export const useLessonStore = create<LessonState>((set, get) => {
           },
         ],
       }))
+      // 跳过复述也视为检查点结束
+      if (get().sessionId) {
+        agentSocket.notify(AgentClientMessage.checkpointDone, {}, get().sessionId)
+      }
       audioQueue.releaseCourse()
     },
 
@@ -731,15 +752,21 @@ export const useLessonStore = create<LessonState>((set, get) => {
         const sessionArtifacts = detail.artifacts ?? []
         const activeArtifactId =
           detail.artifact_id || sessionArtifacts[sessionArtifacts.length - 1]?.id || null
+        const quizDetailFields = {
+          variants: Object.fromEntries(detail.variants.map((v) => [v.block_id, v])),
+          answers: detail.answers,
+          limitReached: detail.limit_reached,
+          quizQueue: detail.quiz_queue,
+          quizIndex: detail.quiz_index,
+          quizFinished: detail.quiz_finished,
+        }
         set({
           sessionId: detail.id,
           artifactId: activeArtifactId,
           chapterInput: chapterText,
           blocks: detail.blocks,
           narration: detail.narration ?? [],
-          variants: {},
-          answers: {},
-          limitReached: {},
+          ...quizDetailFields,
           activeBlockId: firstBlock ? firstBlock.block_id : null,
           openArtifactId: activeArtifactId,
           previewArtifactDetail: null,
@@ -784,6 +811,14 @@ export const useLessonStore = create<LessonState>((set, get) => {
           }
           if (state.pendingDiagnostic) {
             set({ chatOnly: true })
+          }
+          // 刷新前停在了检查点：让服务端重新拉起检查点提问，避免页面没有下一步入口
+          if (state.checkpoint_block_id && !get().checkpoint && !get().feynman) {
+            agentSocket.notify(
+              AgentClientMessage.checkpoint,
+              { block_id: state.checkpoint_block_id },
+              detail.id
+            )
           }
         } catch {
           // 状态查询失败不影响阅读已有内容
@@ -1050,6 +1085,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
               variantBusy: false,
             }
           })
+          persistQuizUi()
         } else if (result.variant_limit) {
           set((s) => ({
             variantBusy: false,
@@ -1087,6 +1123,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         quizFinished: false,
         openArtifactId: state.artifactId,
       })
+      persistQuizUi()
     },
 
     exitQuiz: () => set({ quizMode: false }),
@@ -1098,6 +1135,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
       } else {
         set({ quizIndex: quizIndex + 1 })
       }
+      persistQuizUi()
     },
 
     explainQuiz: async (blockId) => {
