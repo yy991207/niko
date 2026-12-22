@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
 import type { LessonErrorCode } from '@shared/schemas/ipc'
+import { JsonValueScanner } from '@shared/utils/jsonScan'
 import { logger } from '../logger'
 
 export class LessonError extends Error {
@@ -287,6 +288,9 @@ export function extractJson(raw: string): string {
   if (fenceMatch) {
     text = fenceMatch[1].trim()
   }
+  const completed = new JsonValueScanner().push(text)
+  if (completed.length > 0) return completed[0]
+  // 没扫到完整 JSON（例如被截断）：从第一个括号开始原样返回，交由调用方解析失败处理
   const arrayStart = text.indexOf('[')
   const objectStart = text.indexOf('{')
   let start = -1
@@ -295,30 +299,5 @@ export function extractJson(raw: string): string {
   } else if (objectStart >= 0) {
     start = objectStart
   }
-  if (start < 0) return text
-  const openChar = text[start]
-  const closeChar = openChar === '[' ? ']' : '}'
-  let depth = 0
-  let inString = false
-  let escape = false
-  for (let i = start; i < text.length; i++) {
-    const ch = text[i]
-    if (inString) {
-      if (escape) escape = false
-      else if (ch === '\\') escape = true
-      else if (ch === '"') inString = false
-      continue
-    }
-    if (ch === '"') {
-      inString = true
-    } else if (ch === openChar) {
-      depth++
-    } else if (ch === closeChar) {
-      depth--
-      if (depth === 0) {
-        return text.slice(start, i + 1)
-      }
-    }
-  }
-  return text.slice(start)
+  return start < 0 ? text : text.slice(start)
 }

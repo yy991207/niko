@@ -32,7 +32,7 @@ th{background:#f9fafb}
 <li><strong>文档里的名字要与代码一致</strong>：IPC 通道名、事件枚举、错误码、数据库表/列、字段名、音色 ID、文件路径，以代码为准；旧名（如已删除的 <code>IDLE_TIMEOUT</code>）要清理或注明「已删除」。</li>
 <li><strong>每次功能改动同步检查文档</strong>：新增/删除交互、改数据结构、改 Prompt 规则、改并发/缓存策略时，对应更新 PRD/TDD，并在工作记录写明。</li>
 <li><strong>不确定的业务行为先问，不靠脑补写进需求</strong>；可以先写入「待确认」列表并给出建议与默认值。</li>
-<li><strong>不引入与代码不符的技术栈描述</strong>：未使用的库（如 <code>partial-json</code>、<code>react-idle-timer</code>）只能出现在「未使用/待清理」里，不能写成架构依赖。</li>
+<li><strong>不引入与代码不符的技术栈描述</strong>：未使用的库只能出现在「未使用/待清理」里，不能写成架构依赖（已清理的旧依赖不要再写回技术栈）。</li>
 </ol>
 
 <h2>三、写作口径</h2>

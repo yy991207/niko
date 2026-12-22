@@ -373,5 +373,55 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>JSON 扫描器去重与未使用依赖清理（<code>partial-json</code>、<code>katex</code> / <code>react-katex</code>、<code>react-idle-timer</code>、<code>MathText.tsx</code>）仍待单独一轮处理。</li>
 </ul>
 
+<h2>第十九轮：单产物卡片直接显示，多产物列表按数量自适应高度</h2>
+<h3>改动背景</h3>
+<p>用户反馈：只有一个产物时不该有展开/收起逻辑，也不该留固定高度空白；多产物展开时高度应按数量显示，最多 5 条，超出滚动。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>StudyPage.tsx</code> 产物卡片：单产物时隐藏展开/收起按钮，列表按实际内容高度显示（去掉固定 92px 空白）；多产物时保留「展开/收起」按钮，列表最大高度 176px（约 5 条），超出内部滚动，少于 5 条时按内容自适应高度。</li>
+</ul>
+<h3>异常处理</h3>
+<p>无新增异常处理。</p>
+<h3>涉及模块</h3>
+<p>src/renderer/src/pages/StudyPage.tsx。</p>
+<h3>影响范围</h3>
+<p>仅调整产物卡片列表的显隐与高度；右侧预览、agent 查看产物、点击列表项打开产物的逻辑不变。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过（仅 vendored Liquid Glass 组件原有 Tailwind class 歧义警告）。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未启动应用实测：单产物无按钮且无留白、多产物 5 条内自适应与超过 5 条滚动的实际效果。</li>
+</ul>
+
+<h2>第二十三轮：合并 JSON 扫描器并清理未使用依赖与死代码</h2>
+<h3>改动背景</h3>
+<p>继续完成重复实现清理清单的最后两项：一是两处手写 JSON 扫描器（<code>client.ts</code> 的 <code>extractJson</code> 与 <code>blockScanner.ts</code> 的 <code>JsonBlockScanner</code>）都维护「括号配对 + 字符串/转义」状态机；二是 <code>MathText.tsx</code> 与 <code>partial-json</code>、<code>react-idle-timer</code>、<code>react-katex</code>、<code>katex</code> 已不使用但仍留在仓库。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><strong>JSON 扫描器合并</strong>：新增 <code>shared/utils/jsonScan.ts</code> 的 <code>JsonValueScanner</code>：默认模式取第一个完整对象/数组，<code>container</code> 模式跳过最外层数组逐个产出对象；<code>src/main/agent/blockScanner.ts</code> 的 <code>JsonBlockScanner</code> 改为薄包装；<code>client.ts</code> 的 <code>extractJson</code> 改用同一扫描器（代码块剥离与截断回退逻辑保留）。</li>
+<li><strong>清理死代码</strong>：删除 <code>src/renderer/src/components/textbook/MathText.tsx</code>、<code>src/renderer/src/types/react-katex.d.ts</code>（空目录一并移除）与 <code>index.css</code> 中的 <code>.katex</code> 样式。</li>
+<li><strong>清理未使用依赖</strong>：<code>package.json</code> 移除 <code>katex</code>、<code>react-katex</code>、<code>partial-json</code>、<code>react-idle-timer</code> 并更新 <code>package-lock.json</code>；<code>partial-json</code> 仅作为 Pi SDK 的传递依赖保留在 <code>node_modules</code>。</li>
+<li><strong>文档同步</strong>：<code>PRD.md</code> O11 改为 <code>[已实现]</code>；<code>TDD.md</code> 更新技术栈（流式卡片解析改用 <code>JsonValueScanner</code>、删除依赖现状行）、目录树（<code>shared/utils/jsonScan.ts</code>、去掉 <code>MathText</code>）、11.10 与 K14 标记清理完成；<code>doc/开发手册/项目文档维护规范.html</code> 去掉已删除依赖的示例。</li>
+</ul>
+<h3>异常处理</h3>
+<p>扫描器行为与原实现一致：字符串内的括号/花括号与转义不参与配对；<code>extractJson</code> 遇到未闭合输出时仍从第一个括号开始原样返回，由调用方按解析失败处理。</p>
+<h3>涉及模块</h3>
+<p>shared/utils/jsonScan.ts（新增）、src/main/agent/blockScanner.ts、src/main/agent/client.ts、src/renderer/src/index.css、src/renderer/src/components/textbook/MathText.tsx（删除）、src/renderer/src/types/react-katex.d.ts（删除）、package.json、package-lock.json、PRD.md、TDD.md、doc/开发手册/项目文档维护规范.html。</p>
+<h3>影响范围</h3>
+<p>课程生成流式卡片切块与模型输出 JSON 提取（逻辑等价）；前端移除未使用的 KaTeX 相关文件与样式；依赖体积减小；不影响界面与业务行为。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
+<li>用 <code>node --experimental-strip-types</code> 对 <code>JsonValueScanner</code> 做脚本验证：容器模式按 3 字符分块切出两个卡片对象；默认模式从说明文字中提取完整数组；字符串内包含括号/花括号时配对正确；截断输入不产出完整值。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未用真实模型重跑完整课程生成、变式题、答疑流程确认 JSON 提取与卡片切块行为（仅做了扫描器脚本验证）。</li>
+<li>未实机启动界面回归（本轮删除的是未使用文件，无界面改动）。</li>
+<li>TDD 11.10 中其余待实现项（<code>lesson:stream-end</code> 重复发送、答题提交失败回滚、对错判定归属统一等）本轮未动。</li>
+</ul>
+
 </body>
 </html>

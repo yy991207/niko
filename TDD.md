@@ -26,12 +26,11 @@
 | 主进程运行时 | Node.js + TypeScript | 教学编排、音频调度、数据存储、IPC |
 | 大模型调用 | Pi Agent SDK（`@earendil-works/pi-coding-agent` 1.10） | 单次调用建内存会话（`createAgentSession` + `SessionManager.inMemory()` + `noTools: 'all'`），用设置里的 baseUrl / apiKey / model 注册自定义 provider，订阅 `message_update` 的 `text_delta` 取流式正文；不再自写 HTTP/SSE 客户端。课程生成等场景用 `DefaultResourceLoader`（`additionalSkillPaths` 指向 `textbook-tutor-and-quiz`、`diagnostic-assessment`、`quiz-authoring` 三个技能目录），调用时用 `skills: string[]` 指定技能，客户端把 SKILL.md 正文拼成 `<skill>` 块放在提示词前注入 |
 | Agent 通信 | WebSocket（`ws`） | 主进程起本地 Agent WS 服务（`ws://127.0.0.1:17321`，环境变量 `AI_TUTOR_WS_PORT` 可覆盖），页面通过 `renderer/src/agent/agentSocket.ts` 请求/订阅；支持 `lesson:text-delta` 流式输出、打断、human-in-loop；二进制帧与 `voice:*` 预留语音输入（电话模式） |
-| 流式卡片解析 | 自研 `JsonBlockScanner` | 按花括号配对从流式输出切出完整卡片 JSON；未使用 `partial-json` |
+| 流式卡片解析 | 自研 `JsonValueScanner`（`shared/utils/jsonScan.ts`） | 跟踪括号配对与字符串/转义：容器模式逐块切出流式卡片 JSON（`JsonBlockScanner` 包装），默认模式从整段输出中提取第一个完整 JSON（`extractJson`）；不使用 `partial-json` |
 | 本地存储 | SQLite（`better-sqlite3` 13）+ Drizzle ORM 0.45 | 5 张表，建表语句 + 幂等补列 |
 | 在线 TTS | `node-edge-tts` | 4 个中文在线音色，输出 mp3；429 退避重试 |
 | 本地 TTS | Windows PowerShell + System.Speech | 音色 `huihui-local`（Microsoft Huihui Desktop），输出 wav，离线可用 |
 | 共享校验 | Zod 4 | 卡片结构、IPC 入参、DTO |
-| 依赖现状 | `partial-json`、`react-idle-timer`、`react-katex`/`katex`、`MathText.tsx` | 已不在界面使用，列为待清理（见 11.10） |
 
 ### 1.3 目录结构映射 `[已实现]`
 
@@ -49,7 +48,9 @@ ai-tutor/
 │   │   ├── agent.schema.ts             # Agent WebSocket 协议（信封、事件名、human-in-loop、文本增量）
 │   │   └── ipc.ts                      # IPC 通道名、事件载荷、DTO、Bridge 接口、输入 Schema
 │   ├── types/index.ts                  # 统一导出
-│   └── utils/text.ts                   # LaTeX 转可读文本 / 转口语
+│   └── utils/
+│       ├── text.ts                     # LaTeX 转可读文本 / 转口语
+│       └── jsonScan.ts                 # JSON 括号/字符串扫描器（流式卡片切块与整段提取共用）
 ├── src/
 │   ├── main/
 │   │   ├── index.ts                    # 应用入口、窗口创建（contextIsolation）、日志与数据库初始化
@@ -105,7 +106,7 @@ ai-tutor/
 │           │                           # controls/Switch 与 glass engine/popup 等
 │           ├── settings/SettingsModal.tsx  # GlassDialog + GlassInput + GlassSelect + GlassSwitch
 │           ├── textbook/               # ArtifactPreview、四类卡片、QuizPage、QuizEntryCard、
-│           │                           # Section、NarrationLine、PlainMath、MathText(未使用)
+│           │                           # Section、NarrationLine、PlainMath
 │           ├── tracker/SelectionPopover.tsx  # 划词追问气泡
 │           ├── Markdown.tsx
 │           └── ui/                     # shadcn 风格基础组件（button、badge、card、dialog、input、
@@ -707,7 +708,7 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * 已预生成的课程讲稿不回溯；`runtime.pace` 仅内存保存，重载会话后恢复 `NORMAL`。
 
 ### 11.10 清理与修复 `[待实现]`
-* 移除未使用依赖：`partial-json`、`react-idle-timer`、`react-katex`、`katex`（及 `MathText.tsx`、`types/react-katex.d.ts`、`index.css` 中 katex 样式引用若存在）。
+* 移除未使用依赖（已完成）：已从 `package.json` 移除 `partial-json`、`react-idle-timer`、`react-katex`、`katex`，删除 `MathText.tsx`、`types/react-katex.d.ts` 与 `index.css` 中的 `.katex` 样式；`partial-json` 仅作为 Pi SDK 的传递依赖保留在 `node_modules`。
 * 修复 `lesson:stream-end` 重复发送：只在全部流程结束后发送一次（其余段非空时删除函数末尾的同步发送，或改为统一的完成路径）。
 * 修复答题提交失败无法重答：`submitOption` 在 `sendInteraction` 失败时回滚 `answers[blockId]` 与 `quizBusy`。
 * 修复「错题本重练答错会把已掌握改回待巩固」：`answerMistake` 保持 `isResolved` 单调递增（`resolved ? 1 : row.isResolved`）。
@@ -807,7 +808,7 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 | K11 | 产物删除不清理音频缓存与关联错题、会话引用悬空 | 磁盘占用与悬空引用 | 11.5 |
 | K12 | 日志无脱敏与滚动 | 敏感信息与磁盘增长风险 | 11.7 |
 | K13 | `marked` 结果未经净化直接 `dangerouslySetInnerHTML` | 提示词注入可能导致 XSS | 11.7 |
-| K14 | 未使用依赖与死代码（`partial-json`、`react-idle-timer`、`react-katex`、`MathText.tsx`） | 包体积、误导 | 11.10 |
+| K14 | 未使用依赖与死代码（`partial-json`、`react-idle-timer`、`react-katex`、`MathText.tsx`） | 包体积、误导 | 已处理（11.10，已清理） |
 | K15 | `speechRate` 契约仍为 0.8~1.5 且界面固定 1.0 | 文档/契约与界面不一致 | 明确为固定值或改契约 |
 | K16 | 数据无上限/无分页（聊天消息、错题、产物、音频缓存） | 长期使用体积增长 | 11.5 |
 | K17 | Agent WS 单实例绑定 17321；页面断线重连后不补发断开期间的事件，也不恢复进行中的请求回包 | 并行多开实例会 EADDRINUSE（已写日志）；重连后需重新操作 | 用 `AI_TUTOR_WS_PORT` 错端口；后续可按需做事件重放 |
