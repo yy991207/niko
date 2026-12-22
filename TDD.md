@@ -815,6 +815,11 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * **按 id 查询与删除后查不到**：`library.getSession` 的 `blocks` 仅在默认产物存在时取 `parseBlocks(artifact.blocksJson)`，否则为空数组（不再回退 `row.blocksJson`）；`teaching.restoreRuntime` 同样只在产物存在时载入卡片，且 `runtime.artifactId` 仅在产物存在时赋值（否则为空串），`artifactContext` 中查不到产物即无卡片上下文。`library.deleteArtifacts` 删除产物时清理 `session_artifacts`、把绑定会话的 `artifact_id` 置空并刷新 `updated_at`，同时通过 `lessonState.deleteRuntime(sessionId)` 清除这些会话的内存运行时，后续交互按数据库恢复到无卡片状态。
 * **前端联动**：`ArtifactsPage` 删除单个/批量产物后若当前学习会话绑定过被删产物（`artifactId` 或 `sessionArtifacts` 命中），调用 `useLessonStore.loadSession(sessionId)` 重新载入，使会话区卡片、产物入口与右侧预览按查询结果消失（产物入口列表为空时不显示）。
 
+### 11.22 新会话首条消息立即落库并刷新会话列表 `[已实现]`
+* **问题**：新会话发送首条消息后，会话记录要等 `judgeConversation` 意图判定（以及摸底/回复）完成后才 `createChatSession`，左侧「学习记录」列表在等待回复期间看不到这条新会话。
+* **主进程提前落库**：`wsServer.ts` 的 `conversationSend` 在 `assertSessionOwned` 之后、意图判定之前，若 `session_id` 为空立即 `createChatSession(input.message)` 并 `appendChatMessage(sid, 'user', input.message)`；该会话纳入 `pendingConversations`（`trackedSessionId = sid`），刷新页面后 `session:state` 可恢复「正在思考」。随后广播新事件 `AgentServerEvent.sessionCreated`（`session:created`，`session_id = sid`）。后续 LESSON / CHAT 分支复用同一个 `sid`，不再重复建会话或写用户消息；`judgeConversation` 的 `history` 仍为新会话的空历史。
+* **渲染进程即时切换**：`App.tsx` 注册 `session:created` → `useLessonStore.onSessionCreated`：仅当 `state.sessionId` 为空（仍停留在新会话页）时 `rememberSession(sid)`、`set({ sessionId: sid, chatOnly: true })` 并 `loadSessions()`，左侧列表立即按 `updated_at` 倒序出现并高亮这条新会话（标题为首条消息）；回复返回后仍按原逻辑更新（LESSON 切到课程态并清 `chatOnly`，CHAT 保持 `chatOnly`）。
+
 ---
 
 ## 12. 测试与验证方式 `[已实现]`

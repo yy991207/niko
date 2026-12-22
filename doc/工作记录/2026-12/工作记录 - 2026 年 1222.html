@@ -596,5 +596,31 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>未启动应用实测：删除产物后重新打开绑定会话时卡片/产物入口/预览消失、提问时 Agent 看不到已删产物内容；旧库升级后历史会话卡片正常显示；课程生成与补充练习写入产物后各会话展示一致。</li>
 </ul>
 
+<h2>第二十九轮：新会话首条消息立即落库并刷新会话列表（消除会话列表更新延迟）</h2>
+<h3>改动背景</h3>
+<p>用户反馈：在新会话页发出第一条消息（如「hi」）后，对话区已有用户气泡和「正在思考…」，但左侧「学习记录」列表仍只显示旧会话，要等 AI 意图判定/回复完成才出现新会话。原因是主进程 <code>conversationSend</code> 在判定为 LESSON / CHAT 后才 <code>createChatSession</code>。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><strong>主进程提前落库</strong>：<code>wsServer.ts</code> 的 <code>conversationSend</code> 在 <code>assertSessionOwned</code> 之后、意图判定之前，若 <code>session_id</code> 为空即 <code>createChatSession(input.message)</code> 并 <code>appendChatMessage(sid, 'user', input.message)</code>，同时把该会话计入 <code>pendingConversations</code>（<code>trackedSessionId = sid</code>，刷新后可经 <code>session:state</code> 恢复等待态），并广播新事件 <code>session:created</code>。LESSON / CHAT 分支复用同一个 <code>sid</code>，去掉重复的建会话与写用户消息；<code>judgeConversation</code> 的 history 仍为空。</li>
+<li><strong>事件定义</strong>：<code>shared/schemas/agent.schema.ts</code> 的 <code>AgentServerEvent</code> 新增 <code>sessionCreated: 'session:created'</code>。</li>
+<li><strong>渲染进程即时切换</strong>：<code>App.tsx</code> 注册 <code>session:created</code> → <code>useLessonStore.onSessionCreated</code>：仅在仍停留在新会话页（<code>sessionId</code> 为空）时 <code>rememberSession(sid)</code>、<code>set({ sessionId: sid, chatOnly: true })</code> 并 <code>loadSessions()</code>，左侧列表按 <code>updated_at</code> 倒序立即出现并高亮新会话；回复返回后仍按原逻辑（LESSON 切课程态并清 <code>chatOnly</code>，CHAT 保持 <code>chatOnly</code>）。</li>
+<li><strong>文档</strong>：PRD（5.6、7 验收）、TDD（新增 11.22）、开发手册《关键机制速查》同步。</li>
+</ul>
+<h3>异常处理</h3>
+<p>已离开新会话页（<code>sessionId</code> 已有值）时收到的 <code>session:created</code> 被忽略；请求失败时 catch 照常清 <code>chatThinking</code> 并提示，已落库的会话保留在列表中且 <code>chatOnly</code> 为 true，可直接重试。</p>
+<h3>涉及模块</h3>
+<p>shared/schemas/agent.schema.ts、src/main/agent/wsServer.ts、src/renderer/src/App.tsx、src/renderer/src/stores/useLessonStore.ts、PRD.md、TDD.md、doc/开发手册/关键机制速查.html。</p>
+<h3>影响范围</h3>
+<p>新会话首条消息的会话 id 提前生成，后续所有分支沿用；已有会话的对话/摸底流程不变；会话列表刷新时机提前。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code> 通过；<code>npm run build</code> 通过。</li>
+<li>说明：工作区另有未提交的他人改动（ChatMessage.tsx 语音按钮样式、ActionButton.tsx），与本次无关，未纳入提交。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未启动应用实测：新会话发出「hi」后左侧列表是否即时出现并高亮；判定为开课时不产生重复会话；等待回复期间刷新页面能恢复「正在思考」。</li>
+</ul>
+
 </body>
 </html>
