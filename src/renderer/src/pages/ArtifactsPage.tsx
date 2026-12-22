@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import {
   BookOpen,
+  ChevronDown,
   EllipsisVertical,
   GraduationCap,
   ListChecks,
@@ -11,7 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import type { ArtifactDTO, ArtifactDetailDTO } from '@shared/schemas/ipc'
+import type { ArtifactDTO, ArtifactDetailDTO, LearningSessionDTO } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
 import { useEduMode } from '../stores/useEduMode'
 import { SKIN_ACCENT_HEX } from '../lib/skins'
@@ -20,7 +21,9 @@ import { Checkbox as GlassCheckbox } from '../components/liquid-glass/controls/C
 import {
   GlassMenu,
   GlassMenuContent,
+  GlassMenuGroup,
   GlassMenuItem,
+  GlassMenuLabel,
   GlassMenuSeparator,
   GlassMenuTrigger,
 } from '../components/liquid-glass/glass-menu'
@@ -54,7 +57,9 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
   const [deleteTarget, setDeleteTarget] = useState<ArtifactDTO | null>(null)
   const [creatingSession, setCreatingSession] = useState(false)
   const [attaching, setAttaching] = useState(false)
-  const currentSessionId = useLessonStore((s) => s.sessionId)
+  const [studyMenuOpen, setStudyMenuOpen] = useState(false)
+  const [sessions, setSessions] = useState<LearningSessionDTO[]>([])
+  const [sessionListLoading, setSessionListLoading] = useState(false)
   const [studyError, setStudyError] = useState('')
   const [batchMode, setBatchMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
@@ -77,8 +82,20 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
     setDetail(data)
   }, [])
 
-  // 产物详情“去学习”：创建一条绑定该产物 id 的新会话，载入学习页（沿用现有音频与讲解逻辑）
-  const goStudyFromArtifact = async (artifact: ArtifactDetailDTO): Promise<void> => {
+  // 「去上课」下拉展开时刷新当前账户的已有对话列表（按最近学习时间倒序）
+  const handleStudyMenuOpenChange = (next: boolean): void => {
+    setStudyMenuOpen(next)
+    if (!next) return
+    setSessionListLoading(true)
+    window.tutorApi
+      .listSessions()
+      .then((list) => setSessions(list))
+      .catch(() => setSessions([]))
+      .finally(() => setSessionListLoading(false))
+  }
+
+  // 「新的对话」：创建一条绑定该产物 id 的新会话，载入学习页（沿用现有音频与讲解逻辑）
+  const goStudyInNewSession = async (artifact: ArtifactDetailDTO): Promise<void> => {
     if (creatingSession) return
     setCreatingSession(true)
     setStudyError('')
@@ -95,16 +112,23 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
     }
   }
 
-  // 把已有产物添加到当前对话（新会话时自动创建一条会话），并在学习页右侧预览显示
-  const attachToCurrentSession = async (artifact: ArtifactDetailDTO): Promise<void> => {
+  // 选择已有对话去上课：把产物加入该对话并载入学习页，右侧预览定位到这份产物
+  const goStudyInExistingSession = async (
+    artifact: ArtifactDetailDTO,
+    sessionId: string
+  ): Promise<void> => {
     if (attaching) return
     setAttaching(true)
     setStudyError('')
     try {
-      await useLessonStore.getState().attachArtifactToSession(artifact.id)
+      await window.tutorApi.attachArtifactToSession(artifact.id, sessionId)
+      await useLessonStore.getState().loadSession(sessionId)
+      if (useLessonStore.getState().sessionId === sessionId) {
+        useLessonStore.getState().openArtifact(artifact.id)
+      }
       onGoStudy?.()
     } catch (err) {
-      setStudyError(err instanceof Error ? err.message : '添加失败，请重试')
+      setStudyError(err instanceof Error ? err.message : '进入对话失败，请重试')
     } finally {
       setAttaching(false)
     }
@@ -322,26 +346,55 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
               title={
                 <>
                   <span className="min-w-0 truncate">{detail.title}</span>
-                  <ActionButton
-                    variant="ghost"
-                    size="iconSm"
-                    icon={creatingSession ? <Loader2 className="animate-spin" /> : <GraduationCap />}
-                    className="shrink-0 text-muted-foreground hover:text-primary"
-                    aria-label="去学习"
-                    title="去学习"
-                    disabled={creatingSession}
-                    onClick={() => void goStudyFromArtifact(detail)}
-                  />
-                  <ActionButton
-                    variant="ghost"
-                    size="iconSm"
-                    icon={attaching ? <Loader2 className="animate-spin" /> : <Plus />}
-                    className="shrink-0 text-muted-foreground hover:text-primary"
-                    aria-label="从产物中添加文档"
-                    title={currentSessionId ? '加入当前对话' : '在新会话中添加文档'}
-                    disabled={attaching}
-                    onClick={() => void attachToCurrentSession(detail)}
-                  />
+                  <GlassMenu open={studyMenuOpen} onOpenChange={handleStudyMenuOpenChange}>
+                    <GlassMenuTrigger
+                      className="!h-8 shrink-0 !gap-1.5 !px-3 !text-xs"
+                      aria-label="去上课"
+                      title="去上课"
+                    >
+                      {creatingSession || attaching ? (
+                        <Loader2 className="animate-spin" />
+                      ) : (
+                        <GraduationCap />
+                      )}
+                      去上课
+                      <ChevronDown className="opacity-60" />
+                    </GlassMenuTrigger>
+                    <GlassMenuContent align="start" side="bottom" className="w-72">
+                      <GlassMenuGroup>
+                        <GlassMenuLabel>去上课</GlassMenuLabel>
+                        <GlassMenuItem onSelect={() => void goStudyInNewSession(detail)}>
+                          <Plus /> 新的对话
+                        </GlassMenuItem>
+                      </GlassMenuGroup>
+                      <GlassMenuSeparator />
+                      <GlassMenuGroup>
+                        <GlassMenuLabel>
+                          {sessions.length > 10 ? '已有对话（最近 10 条）' : '已有对话'}
+                        </GlassMenuLabel>
+                        {sessionListLoading ? (
+                          <div className="px-3.5 py-2 text-xs opacity-60">正在加载对话…</div>
+                        ) : sessions.length === 0 ? (
+                          <div className="px-3.5 py-2 text-xs opacity-60">暂无已有对话</div>
+                        ) : (
+                          sessions.slice(0, 10).map((item) => (
+                            <GlassMenuItem
+                              key={item.id}
+                              onSelect={() => void goStudyInExistingSession(detail, item.id)}
+                              className="!h-auto min-h-10 py-2"
+                            >
+                              <span className="min-w-0 flex-1 truncate">
+                                {item.subject ? `${item.subject} ${item.chapter}` : item.chapter}
+                              </span>
+                              <span className="shrink-0 text-[11px] font-normal tabular-nums opacity-55">
+                                {formatDateTime(item.updated_at)}
+                              </span>
+                            </GlassMenuItem>
+                          ))
+                        )}
+                      </GlassMenuGroup>
+                    </GlassMenuContent>
+                  </GlassMenu>
                 </>
               }
               subtitle={`${detail.block_count} 张卡片 · 更新于 ${formatDateTime(detail.updated_at)}`}
