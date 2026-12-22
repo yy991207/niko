@@ -423,5 +423,29 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>TDD 11.10 中其余待实现项（<code>lesson:stream-end</code> 重复发送、答题提交失败回滚、对错判定归属统一等）本轮未动。</li>
 </ul>
 
+<h2>第二十轮：单产物名称直接显示在「本课产物：」后</h2>
+<h3>改动背景</h3>
+<p>用户反馈：只有一个产物时，不该让产物名单独占一行，直接跟在「本课产物：」后面显示成一行即可，点击可打开右侧预览。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>StudyPage.tsx</code> 产物卡片拆分单/多产物两种渲染：单产物时卡片一行显示「本课产物：{产物名}」，「本课产物：」为灰色、产物名为蓝色，整卡可点击/键盘回车打开右侧预览，无展开收起按钮、无下方列表；多产物时维持「本课产物（N）」+ 展开/收起 + 最多 5 条滚动列表。</li>
+<li>关联列表为空时（产物数据加载中的短暂状态）不显示该卡片。</li>
+</ul>
+<h3>异常处理</h3>
+<p>无新增异常处理。</p>
+<h3>涉及模块</h3>
+<p>src/renderer/src/pages/StudyPage.tsx。</p>
+<h3>影响范围</h3>
+<p>仅调整单产物卡片的展示形态；右侧预览、agent 查看产物、点击打开产物的逻辑不变。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run build</code> 通过；<code>npx tsc --noEmit</code> 未报 StudyPage 错误。</li>
+<li>tsc 报 <code>preload/index.ts</code> 缺少 <code>getAuthState/login/logout/listAccounts</code> 等账号接口，来自工作区其他并行进行中的改动（账号登录、学习进度），与本轮无关，未处理。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未启动应用实测：单产物一行的视觉效果与点击打开右侧预览、多产物列表的实际表现。</li>
+</ul>
+
 </body>
 </html>

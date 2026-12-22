@@ -710,8 +710,37 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
 
               {artifactBarId &&
                 (() => {
-                  const multiple = sessionArtifacts.length > 1
-                  // 按钮只控制本卡片的列表展开/收起；右侧预览区由点击列表项触发
+                  const only = sessionArtifacts[0]
+                  // 关联列表为空时不显示卡片（产物数据加载中的短暂状态）
+                  if (!only) return null
+                  // 单产物：产物名直接跟在「本课产物：」后一行显示，点击打开右侧预览
+                  if (sessionArtifacts.length === 1) {
+                    return (
+                      <GlassCard
+                        role="button"
+                        tabIndex={0}
+                        tint={0.72}
+                        aria-label={`查看产物：${only.title || '未命名产物'}`}
+                        onClick={() => openArtifact(only.id)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault()
+                            openArtifact(only.id)
+                          }
+                        }}
+                        className="flex w-full cursor-pointer items-center gap-3 rounded-2xl p-3 text-left transition-[filter] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 hover:brightness-[1.015]"
+                      >
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary personal:rounded-lg">
+                          <FileText className="h-4 w-4" />
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-5 text-primary">
+                          <span className="text-muted-foreground">本课产物：</span>
+                          {only.title || '未命名产物'}
+                        </span>
+                      </GlassCard>
+                    )
+                  }
+                  // 多产物：按钮控制列表展开/收起，点击列表项打开右侧预览
                   const expanded = artifactListOpen
                   const toggle = (): void => setArtifactListOpen((prev) => !prev)
                   return (
@@ -724,7 +753,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                           <FileText className="h-4 w-4" />
                         </span>
                         <span className="min-w-0 flex-1 text-[11px] leading-4 text-muted-foreground">
-                          {multiple ? `本课产物（${sessionArtifacts.length}）` : '本课产物'}
+                          {`本课产物（${sessionArtifacts.length}）`}
                         </span>
                         <ActionButton
                           variant="ghost"
@@ -733,7 +762,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                           onClick={toggle}
                           className="!h-7 shrink-0 px-2 text-xs font-medium"
                         >
-                          {expanded ? '收起' : multiple ? '展开' : '查看'}
+                          {expanded ? '收起' : '展开'}
                           <ChevronDown
                             className={cn(
                               'h-3.5 w-3.5 transition-transform',
@@ -743,7 +772,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                         </ActionButton>
                       </div>
                       {artifactListOpen && (
-                        <div className="mt-2 h-[92px] space-y-1 overflow-y-auto pr-1">
+                        <div className="mt-2 max-h-[176px] space-y-1 overflow-y-auto pr-1">
                           {sessionArtifacts.map((art) => (
                             <button
                               key={art.id}
