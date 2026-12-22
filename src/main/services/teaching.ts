@@ -14,8 +14,6 @@ import { AgentServerEvent } from '@shared/schemas/agent.schema'
 import type { AgentSender } from '../agent/sender'
 import {
   InteractiveQuizBlockSchema,
-  LessonBlockSchema,
-  NarrationSchema,
   VoiceScriptSchema,
   splitVoiceScript,
   type InteractiveQuizBlock,
@@ -38,6 +36,7 @@ import { buildSpeechText, isNarrationSection } from './speechScript'
 import { synthesizeSpeech } from './speech'
 import { cachePrebuiltAudio, readPrebuiltAudio } from './audioPrebuild'
 import { createRuntime, getRuntime, type SessionRuntime } from './lessonState'
+import { parseBlocks, parseNarration } from './lessonJson'
 import { appendChatMessage, listSessionArtifacts } from './library'
 import { startLesson } from './lesson'
 import { logger } from '../logger'
@@ -59,6 +58,47 @@ function sendStage(sender: AgentSender, sessionId: string, stage: InteractionSta
   sender.send(AgentServerEvent.interactionStage, { session_id: sessionId, stage }, sessionId)
 }
 
+// 合成并推送语音（默认临时通道）；失败时推送 TTS_FAILED 错误载荷
+async function synthesizeAndSendAudio(
+  sender: AgentSender,
+  runtime: SessionRuntime,
+  text: string,
+  options: {
+    blockId: string | null
+    section?: string | null
+    retryText?: string
+    logLabel: string
+  }
+): Promise<void> {
+  const { blockId, section = null, retryText = text, logLabel } = options
+  try {
+    const settings = await getSettingsDTO()
+    const audio: AudioReadyPayload = await synthesizeSpeech(
+      text,
+      settings.ttsVoice,
+      settings.speechRate,
+      blockId,
+      section,
+      'temp'
+    )
+    if (!sender.isDestroyed()) {
+      sender.send(AgentServerEvent.lessonAudioReady, audio, runtime.sessionId)
+    }
+  } catch (err) {
+    logger.error('Speech', logLabel, err)
+    if (!sender.isDestroyed()) {
+      const payload: LessonErrorPayload = {
+        code: 'TTS_FAILED',
+        message: '语音暂时没合成出来，不影响看文字，点「重试语音」再试一次',
+        session_id: runtime.sessionId,
+        block_id: blockId,
+        retry_text: retryText,
+      }
+      sender.send(AgentServerEvent.lessonError, payload, runtime.sessionId)
+    }
+  }
+}
+
 // 答疑语音直接朗读页面显示的回答文字，仅做 markdown/LaTeX 口语化转换，保证所见即所听
 async function sendReplyAudio(
   sender: AgentSender,
@@ -73,32 +113,10 @@ async function sendReplyAudio(
     sendStage(sender, runtime.sessionId, 'voice_done')
     return
   }
-  try {
-    const settings = await getSettingsDTO()
-    const audio: AudioReadyPayload = await synthesizeSpeech(
-      spokenText,
-      settings.ttsVoice,
-      settings.speechRate,
-      blockId,
-      null,
-      'temp'
-    )
-    if (!sender.isDestroyed()) {
-      sender.send(AgentServerEvent.lessonAudioReady, audio, runtime.sessionId)
-    }
-  } catch (err) {
-    logger.error('Speech', '答疑语音合成失败', err)
-    if (!sender.isDestroyed()) {
-      const payload: LessonErrorPayload = {
-        code: 'TTS_FAILED',
-        message: '语音暂时没合成出来，不影响看文字，点「重试语音」再试一次',
-        session_id: runtime.sessionId,
-        block_id: blockId,
-        retry_text: spokenText,
-      }
-      sender.send(AgentServerEvent.lessonError, payload, runtime.sessionId)
-    }
-  }
+  await synthesizeAndSendAudio(sender, runtime, spokenText, {
+    blockId,
+    logLabel: '答疑语音合成失败',
+  })
   sendStage(sender, runtime.sessionId, 'voice_done')
 }
 
@@ -112,32 +130,11 @@ async function sendLiveAudio(
 ): Promise<void> {
   const spoken = textToSpeech(text)
   if (!spoken.trim()) return
-  try {
-    const settings = await getSettingsDTO()
-    const audio: AudioReadyPayload = await synthesizeSpeech(
-      spoken,
-      settings.ttsVoice,
-      settings.speechRate,
-      blockId,
-      section,
-      'temp'
-    )
-    if (!sender.isDestroyed()) {
-      sender.send(AgentServerEvent.lessonAudioReady, audio, runtime.sessionId)
-    }
-  } catch (err) {
-    logger.error('Speech', '实时讲解语音合成失败', err)
-    if (!sender.isDestroyed()) {
-      const payload: LessonErrorPayload = {
-        code: 'TTS_FAILED',
-        message: '语音暂时没合成出来，不影响看文字，点「重试语音」再试一次',
-        session_id: runtime.sessionId,
-        block_id: blockId,
-        retry_text: spoken,
-      }
-      sender.send(AgentServerEvent.lessonError, payload, runtime.sessionId)
-    }
-  }
+  await synthesizeAndSendAudio(sender, runtime, spoken, {
+    blockId,
+    section,
+    logLabel: '实时讲解语音合成失败',
+  })
 }
 
 export async function loadChatConfig(): Promise<ChatConfig> {
@@ -158,41 +155,12 @@ function sendAudio(
   retryText?: string
 ): void {
   if (!voiceScript.trim()) return
-  void (async () => {
-    try {
-      const settings = await getSettingsDTO()
-      const audio: AudioReadyPayload = await synthesizeSpeech(
-        voiceScript,
-        settings.ttsVoice,
-        settings.speechRate,
-        blockId,
-        section
-      )
-      if (!sender.isDestroyed()) {
-        sender.send(AgentServerEvent.lessonAudioReady, audio, runtime.sessionId)
-      }
-    } catch (err) {
-      logger.error('Speech', '交互语音合成失败', err)
-      if (!sender.isDestroyed()) {
-        const payload: LessonErrorPayload = {
-          code: 'TTS_FAILED',
-          message: '语音暂时没合成出来，不影响看文字，点「重试语音」再试一次',
-          session_id: runtime.sessionId,
-          block_id: blockId,
-          retry_text: retryText ?? voiceScript,
-        }
-        sender.send(AgentServerEvent.lessonError, payload, runtime.sessionId)
-      }
-    }
-  })()
-}
-
-function parseNarration(json: string) {
-  try {
-    return NarrationSchema.parse(JSON.parse(json))
-  } catch {
-    return []
-  }
+  void synthesizeAndSendAudio(sender, runtime, voiceScript, {
+    blockId,
+    section,
+    retryText: retryText ?? voiceScript,
+    logLabel: '交互语音合成失败',
+  })
 }
 
 // 重听整张卡片：优先读取产物预生成的音频，播放时逐段高亮
@@ -280,12 +248,7 @@ function artifactContext(runtime: SessionRuntime): string {
     if (art.id === runtime.artifactId) continue
     const row = getDb().select().from(artifacts).where(eq(artifacts.id, art.id)).get()
     if (!row) continue
-    let blocks: LessonBlock[] = []
-    try {
-      blocks = z.array(LessonBlockSchema).parse(JSON.parse(row.blocksJson))
-    } catch {
-      blocks = []
-    }
+    const blocks: LessonBlock[] = parseBlocks(row.blocksJson)
     const part = buildPart(art.title, blocks)
     if (part) parts.push(part)
   }
@@ -308,16 +271,11 @@ function restoreRuntime(sessionId: string): SessionRuntime | undefined {
     .where(eq(learningSessions.id, sessionId))
     .get()
   if (!row) return undefined
-  let blocks: LessonBlock[] = []
   // 绑定产物的会话以产物卡片为最新数据源，避免多会话共用同一产物时卡片陈旧
   const artifactRow = row.artifactId
     ? getDb().select().from(artifacts).where(eq(artifacts.id, row.artifactId)).get()
     : undefined
-  try {
-    blocks = z.array(LessonBlockSchema).parse(JSON.parse(artifactRow?.blocksJson ?? row.blocksJson))
-  } catch {
-    blocks = []
-  }
+  const blocks: LessonBlock[] = parseBlocks(artifactRow?.blocksJson ?? row.blocksJson)
   const runtime = createRuntime(sessionId, row.subject, row.chapter, row.artifactId)
   for (const block of blocks) {
     runtime.blocks.set(block.block_id, block)
@@ -373,12 +331,7 @@ function appendBlocksToArtifact(runtime: SessionRuntime, newBlocks: LessonBlock[
     .where(eq(artifacts.id, runtime.artifactId))
     .get()
   if (!artifact) return
-  let blocks: LessonBlock[] = []
-  try {
-    blocks = z.array(LessonBlockSchema).parse(JSON.parse(artifact.blocksJson))
-  } catch {
-    blocks = []
-  }
+  const blocks: LessonBlock[] = parseBlocks(artifact.blocksJson)
   const existingIds = new Set(blocks.map((b) => b.block_id))
   const toAdd = newBlocks.filter((b) => !existingIds.has(b.block_id))
   if (toAdd.length === 0) return

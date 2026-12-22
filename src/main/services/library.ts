@@ -20,30 +20,13 @@ import type {
 } from '@shared/schemas/ipc'
 import {
   InteractiveQuizBlockSchema,
-  LessonBlockSchema,
-  NarrationSchema,
   type InteractiveQuizBlock,
   type LessonBlock,
 } from '@shared/schemas/lesson.schema'
 import { getRuntime } from './lessonState'
+import { parseBlocks, parseNarration } from './lessonJson'
 
 const SessionStatusSchema = z.enum(['IN_PROGRESS', 'MASTERED'])
-
-function parseBlocks(json: string): LessonBlock[] {
-  try {
-    return z.array(LessonBlockSchema).parse(JSON.parse(json))
-  } catch {
-    return []
-  }
-}
-
-function parseNarration(json: string) {
-  try {
-    return NarrationSchema.parse(JSON.parse(json))
-  } catch {
-    return []
-  }
-}
 
 export function listSessions(): LearningSessionDTO[] {
   const rows = getDb()

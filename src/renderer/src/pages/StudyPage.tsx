@@ -30,6 +30,7 @@ import type { ArtifactDTO, LearningSessionDTO } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
 import { useEduMode } from '../stores/useEduMode'
 import { SKIN_ACCENT_CLASS, SKIN_ACCENT_HEX } from '../lib/skins'
+import { formatMonthDayTime } from '../utils/time'
 import { Badge } from '../components/ui/badge'
 import ActionButton from '../components/common/ActionButton'
 import { GlassButton } from '../components/liquid-glass/glass-button'
@@ -75,13 +76,6 @@ const EXAMPLES = [
 
 const CHAT_MAX_LENGTH = 500
 
-function formatTime(timestamp: number): string {
-  const date = new Date(timestamp)
-  const pad = (n: number): string => String(n).padStart(2, '0')
-  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(
-    date.getMinutes()
-  )}`
-}
 
 export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const eduMode = useEduMode((s) => s.mode)
@@ -488,7 +482,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                           />
                           {isMastered ? '已掌握' : '学习中'}
                         </span>
-                        <span className="tabular-nums">{formatTime(session.updated_at)}</span>
+                        <span className="tabular-nums">{formatMonthDayTime(session.updated_at)}</span>
                       </>
                     }
                     actions={

@@ -152,6 +152,45 @@ interface LessonState {
   onHumanResult: (payload: HumanResultPayload) => void
 }
 
+// 播放/检查点/答题页状态的公共重置片段：切会话、新建会话、开新课、生成新产物共用
+function playbackReset(awaitingAutoPlay: boolean) {
+  return {
+    autoPlayCountdown: null,
+    awaitingAutoPlay,
+    checkpoint: null,
+    feynman: null,
+    quizMode: false,
+    quizQueue: [] as string[],
+    quizIndex: 0,
+    quizFinished: false,
+    quizBusy: false,
+    variantBusy: false,
+  } satisfies Partial<LessonState>
+}
+
+// 课程内容相关状态的公共重置片段：新建会话、开新课、生成新产物、对话开课共用
+function lessonContentReset() {
+  return {
+    blocks: [] as LessonBlock[],
+    narration: [] as NarrationSegment[],
+    variants: {} as Record<string, InteractiveQuizBlock>,
+    answers: {} as Record<string, QuizAnswerState>,
+    limitReached: {} as Record<string, boolean>,
+    activeBlockId: null,
+    previewArtifactDetail: null,
+    interactionStage: null,
+    mastered: false,
+  } satisfies Partial<LessonState>
+}
+
+// 错误提示字段的公共重置片段
+const errorReset = {
+  error: null,
+  errorCode: null,
+  errorBlockId: null,
+  errorRetryText: null,
+} satisfies Partial<LessonState>
+
 function extractErrorMessage(err: unknown): string {
   if (err instanceof Error) {
     const idx = err.message.lastIndexOf('Error: ')
@@ -246,29 +285,12 @@ export const useLessonStore = create<LessonState>((set, get) => {
       stopAutoPlayTimer()
       audioQueue.stopAll()
       set({
+        ...playbackReset(true),
+        ...lessonContentReset(),
         artifactId: next.artifactId,
         chapterInput: next.chapter,
-        blocks: [],
-        narration: [],
-        variants: {},
-        answers: {},
-        limitReached: {},
-        activeBlockId: null,
         openArtifactId: next.artifactId,
-        previewArtifactDetail: null,
         streaming: true,
-        awaitingAutoPlay: true,
-        autoPlayCountdown: null,
-        checkpoint: null,
-        feynman: null,
-        quizMode: false,
-        quizQueue: [],
-        quizIndex: 0,
-        quizFinished: false,
-        quizBusy: false,
-        variantBusy: false,
-        interactionStage: null,
-        mastered: false,
       })
       void get().refreshSessionArtifacts()
       void get().loadSessions()
@@ -671,18 +693,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
       // 切会话只停止本地播放，不中断后台会话的生成任务（否则切回来生成状态就没了）
       stopAutoPlayTimer()
       audioQueue.stopAll()
-      set({
-        autoPlayCountdown: null,
-        awaitingAutoPlay: false,
-        checkpoint: null,
-        feynman: null,
-        quizMode: false,
-        quizQueue: [],
-        quizIndex: 0,
-        quizFinished: false,
-        quizBusy: false,
-        variantBusy: false,
-      })
+      set(playbackReset(false))
       try {
         const detail = await window.tutorApi.getSession(id)
         if (!detail) {
@@ -795,40 +806,20 @@ export const useLessonStore = create<LessonState>((set, get) => {
       stopAutoPlayTimer()
       audioQueue.stopAll()
       set({
-        autoPlayCountdown: null,
-        awaitingAutoPlay: false,
-        checkpoint: null,
-        feynman: null,
-        quizMode: false,
-        quizQueue: [],
-        quizIndex: 0,
-        quizFinished: false,
-        quizBusy: false,
-        variantBusy: false,
+        ...playbackReset(false),
         chatOnly: false,
         chatThinking: false,
       })
       set({
+        ...lessonContentReset(),
+        ...errorReset,
         sessionId: null,
         artifactId: null,
         chapterInput: '',
-        blocks: [],
-        narration: [],
-        variants: {},
-        answers: {},
-        limitReached: {},
-        activeBlockId: null,
         openArtifactId: null,
         sessionArtifacts: [],
-        previewArtifactDetail: null,
         messages: [],
         streaming: false,
-        interactionStage: null,
-        error: null,
-        errorCode: null,
-        errorBlockId: null,
-        errorRetryText: null,
-        mastered: false,
       })
     },
 
@@ -917,40 +908,20 @@ export const useLessonStore = create<LessonState>((set, get) => {
       audioQueue.stopAll()
       // 开课前就置位：首段音频到达时先冻结并起倒计时（主进程整个生成过程才返回）
       set({
-        autoPlayCountdown: null,
-        awaitingAutoPlay: true,
-        checkpoint: null,
-        feynman: null,
-        quizMode: false,
-        quizQueue: [],
-        quizIndex: 0,
-        quizFinished: false,
-        quizBusy: false,
-        variantBusy: false,
+        ...playbackReset(true),
         chatOnly: false,
         chatThinking: false,
       })
       set({
+        ...lessonContentReset(),
+        ...errorReset,
         sessionId: null,
         artifactId: null,
         chapterInput,
-        blocks: [],
-        narration: [],
-        variants: {},
-        answers: {},
-        limitReached: {},
-        activeBlockId: null,
         openArtifactId: null,
         sessionArtifacts: [],
-        previewArtifactDetail: null,
         messages: [{ id: nextMessageId(), role: 'user', kind: 'text', text: chapterInput, createdAt: Date.now() }],
         streaming: true,
-        interactionStage: null,
-        error: null,
-        errorCode: null,
-        errorBlockId: null,
-        errorRetryText: null,
-        mastered: false,
       })
       try {
         const { sessionId, artifactId } = await agentSocket.request<{
@@ -975,12 +946,11 @@ export const useLessonStore = create<LessonState>((set, get) => {
 
     setActiveSection: (section) => set({ activeSection: section }),
 
-    clearError: () =>
-      set({ error: null, errorCode: null, errorBlockId: null, errorRetryText: null }),
+    clearError: () => set(errorReset),
 
     retryError: async () => {
       const { errorCode, errorBlockId, errorRetryText, chapterInput } = get()
-      set({ error: null, errorCode: null, errorBlockId: null, errorRetryText: null })
+      set(errorReset)
       if (errorCode === 'TTS_FAILED') {
         audioQueue.markUserAudio()
         if (errorBlockId) {
@@ -1240,33 +1210,16 @@ export const useLessonStore = create<LessonState>((set, get) => {
               ]
             : get().messages
           set({
+            ...playbackReset(true),
+            ...lessonContentReset(),
             chatThinking: false,
             chatOnly: false,
             sessionId: res.sessionId,
             artifactId: res.artifactId,
             chapterInput: res.chapter ?? message,
             messages: ackMessages,
-            blocks: [],
-            narration: [],
-            variants: {},
-            answers: {},
-            limitReached: {},
-            activeBlockId: null,
             openArtifactId: res.artifactId,
-            previewArtifactDetail: null,
             streaming: true,
-            awaitingAutoPlay: true,
-            autoPlayCountdown: null,
-            checkpoint: null,
-            feynman: null,
-            quizMode: false,
-            quizQueue: [],
-            quizIndex: 0,
-            quizFinished: false,
-            quizBusy: false,
-            variantBusy: false,
-            interactionStage: null,
-            mastered: false,
           })
           void get().refreshSessionArtifacts()
           void get().loadSessions()

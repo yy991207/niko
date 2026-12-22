@@ -37,14 +37,7 @@ import ListItem from '../components/common/ListItem'
 import EmptyState from '../components/common/EmptyState'
 import ConfirmDialog from '../components/common/ConfirmDialog'
 import ArtifactPreview from '../components/textbook/ArtifactPreview'
-
-function formatTime(timestamp: number): string {
-  const date = new Date(timestamp)
-  const pad = (n: number): string => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
-    date.getHours()
-  )}:${pad(date.getMinutes())}`
-}
+import { formatDateTime } from '../utils/time'
 
 interface Props {
   onGoStudy?: () => void
@@ -285,7 +278,7 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
                   title={artifact.title}
                   meta={
                     <span className="tabular-nums">
-                      {artifact.block_count} 张卡片 · {formatTime(artifact.updated_at)}
+                      {artifact.block_count} 张卡片 · {formatDateTime(artifact.updated_at)}
                     </span>
                   }
                   actions={
@@ -351,7 +344,7 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
                   />
                 </>
               }
-              subtitle={`${detail.block_count} 张卡片 · 更新于 ${formatTime(detail.updated_at)}`}
+              subtitle={`${detail.block_count} 张卡片 · 更新于 ${formatDateTime(detail.updated_at)}`}
               actions={
                 <ActionButton
                   variant="ghost"

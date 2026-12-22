@@ -17,3 +17,11 @@ export function formatClock(timestamp: number): string {
   const date = new Date(timestamp)
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
+
+// 月日时分：MM-DD HH:mm
+export function formatMonthDayTime(timestamp: number): string {
+  const date = new Date(timestamp)
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(
+    date.getMinutes()
+  )}`
+}

@@ -238,7 +238,7 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>工作区未提交的新功能（会话与产物多对多、批量删除、产物添加到对话等）未写入文档，待其提交后另行同步。</li>
 </ul>
 
-<h2>第十七轮：产物卡片显示列表，并让当前 agent 查看会话全部产物</h2>
+<h2>第十八轮：产物卡片显示列表，并让当前 agent 查看会话全部产物</h2>
 <h3>改动背景</h3>
 <p>截图反馈：聊天区顶部「本课产物」卡片显示数量（本课产物（2））但只列出一条，数量与内容对不上；顶部「+」把已有产物添加到当前会话后，agent 答疑时看不到新关联产物。要求产物卡片固定高度展示产物列表；新加产物沿用已有 agent 查看产物逻辑。</p>
 <h3>主要修改点</h3>
@@ -263,7 +263,7 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 </ul>
 
 
-<h2>第十八轮：清理重复实现（时间格式化、答题选项组件、皮肤色值、LaTeX 转换与连通性错误文案）</h2>
+<h2>第十九轮：清理重复实现（时间格式化、答题选项组件、皮肤色值、LaTeX 转换与连通性错误文案）</h2>
 <h3>改动背景</h3>
 <p>用户要求排查代码里重复造轮子的行为。排查后确认优先整理：时间格式化、主进程卡片解析、交互语音发送流程、答题选项 UI、store 重置状态、皮肤强调色、LaTeX 转换与连通性测试错误文案；另记录 JSON 扫描器与未使用依赖（partial-json、katex/react-katex、react-idle-timer）留待单独清理。</p>
 <h3>主要修改点</h3>
@@ -293,7 +293,7 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 </ul>
 
 
-<h2>第十九轮：学情摸底状态落库（刷新/重启/切会话不丢）</h2>
+<h2>第二十轮：学情摸底状态落库（刷新/重启/切会话不丢）</h2>
 <h3>改动背景</h3>
 <p>PRD 评审发现：开课前学情摸底状态只保存在主进程内存，刷新页面、重启应用或切换会话后丢失，学生刚回答的摸底内容会被当成新消息重新判定意图，可能被重新问一遍摸底或直接开课、学情档案丢失。本轮将摸底状态按会话写入本地数据库。</p>
 <h3>主要修改点</h3>
@@ -323,7 +323,7 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>工作区存在并行未提交改动（会话与产物多对多、批量删除等），本轮仅提交说明中的三处代码改动，未纳入其他在途改动。</li>
 </ul>
 
-<h2>第十八轮：产物卡片按钮改为控制列表展开/收起</h2>
+<h2>第二十一轮：产物卡片按钮改为控制列表展开/收起</h2>
 <h3>改动背景</h3>
 <p>用户明确「本课产物」卡片的「查看/收起」按钮控制的是本卡片列表的展开收起，不是右侧预览区；多个产物时按钮文字用「展开/收起」。点击列表项时在右侧打开对应产物查看。</p>
 <h3>主要修改点</h3>
@@ -344,6 +344,33 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <h3>未验证项</h3>
 <ul>
 <li>未启动应用实测：多产物时按钮「展开/收起」切换、单产物时按钮文案、点击列表项在右侧打开产物的实际效果。</li>
+</ul>
+
+<h2>第二十二轮：继续清理主进程与 store 的重复实现</h2>
+<h3>改动背景</h3>
+<p>接上一轮（清理重复实现）中因文件被并行改动占用而暂缓的几项，继续把主进程卡片解析、语音发送流程、store 重置状态与剩余两处时间格式化合并。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><strong>主进程卡片/逐字稿解析</strong>：新增 <code>src/main/services/lessonJson.ts</code>（<code>parseBlocks</code>、<code>parseNarration</code>，解析失败返回空数组）；<code>library.ts</code> 删除本地同名函数改用共享模块；<code>teaching.ts</code> 删除本地 <code>parseNarration</code>，三处内联 <code>z.array(LessonBlockSchema).parse(JSON.parse(...))</code> 改用 <code>parseBlocks</code>。</li>
+<li><strong>交互语音发送流程</strong>：<code>teaching.ts</code> 新增内部 <code>synthesizeAndSendAudio</code>，统一「取设置 → 合成语音 → 推送 <code>lesson:audio-ready</code> → 失败构造 <code>TTS_FAILED</code> 并推 <code>lesson:error</code>」；<code>sendReplyAudio</code>、<code>sendLiveAudio</code>、<code>sendAudio</code> 改为只保留各自的阶段事件、口语转换与空文本判断后调用它。</li>
+<li><strong>store 重置状态</strong>：<code>useLessonStore.ts</code> 新增 <code>playbackReset</code>（播放/检查点/答题页）、<code>lessonContentReset</code>（卡片/变式题/错题答案/掌握态）与 <code>errorReset</code> 三个公共片段；<code>loadSession</code>、<code>newSession</code>、<code>startLesson</code>、<code>sendConversation</code> 开课分支、<code>new_artifact</code> 切换、<code>clearError</code>、<code>retryError</code> 改为复用。</li>
+<li><strong>剩余时间格式化</strong>：<code>utils/time.ts</code> 新增 <code>formatMonthDayTime</code>；<code>ArtifactsPage</code> 改用 <code>formatDateTime</code>，<code>StudyPage</code> 改用 <code>formatMonthDayTime</code>，删除各自本地 <code>formatTime</code>。</li>
+<li><strong>工作记录编号</strong>：顺带修正本文件中并行轮次造成的重复轮次编号（第十七/十八轮重复），本轮记为第二十二轮。</li>
+</ul>
+<h3>异常处理</h3>
+<p>本轮为等价整理，不改变运行时行为：<code>parseBlocks</code> / <code>parseNarration</code> 解析失败仍返回空数组；语音合成失败仍推送同样的 <code>TTS_FAILED</code> 提示；store 各场景重置的字段集合与原实现一致。</p>
+<h3>涉及模块</h3>
+<p>src/main/services/lessonJson.ts（新增）、src/main/services/library.ts、src/main/services/teaching.ts、src/renderer/src/stores/useLessonStore.ts、src/renderer/src/utils/time.ts、src/renderer/src/pages/ArtifactsPage.tsx、src/renderer/src/pages/StudyPage.tsx、doc/工作记录/2026-12/工作记录 - 2026 年 1222.html。</p>
+<h3>影响范围</h3>
+<p>主进程卡片/逐字稿读取、交互与实时讲解语音发送、前端会话切换/开课/新产物/清错的状态重置、产物页与学习页时间显示；不涉及数据结构、IPC 契约与 Prompt。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未实机跑一遍切会话、开新课、对话开课、新产物生成后的状态重置与语音播放/失败提示，仅做代码走查与构建检查。</li>
+<li>JSON 扫描器去重与未使用依赖清理（<code>partial-json</code>、<code>katex</code> / <code>react-katex</code>、<code>react-idle-timer</code>、<code>MathText.tsx</code>）仍待单独一轮处理。</li>
 </ul>
 
 </body>
