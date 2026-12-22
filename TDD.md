@@ -42,7 +42,7 @@ ai-tutor/
 ├── quiz-authoring/                     # 统一题目创建规范技能 SKILL.md（同步小测/变式题/补充练习）
 ├── shared/
 │   ├── schemas/
-│   │   ├── lesson.schema.ts            # 四类卡片、讲稿分段、产物逐字稿
+│   │   ├── lesson.schema.ts            # 课程目录（COURSE_OUTLINE）、四类卡片、讲稿分段、产物逐字稿
 │   │   ├── event.schema.ts             # 交互事件与交互结果
 │   │   ├── settings.schema.ts          # 设置、音色列表
 │   │   ├── agent.schema.ts             # Agent WebSocket 协议（信封、事件名、human-in-loop、文本增量）
@@ -105,7 +105,7 @@ ai-tutor/
 │           │                           # glass-select、glass-menu、glass-badge、glass-button-group、
 │           │                           # controls/Switch 与 glass engine/popup 等
 │           ├── settings/SettingsModal.tsx  # GlassDialog + GlassInput + GlassSelect + GlassSwitch
-│           ├── textbook/               # ArtifactPreview、四类卡片、QuizPage、QuizEntryCard、
+│           ├── textbook/               # LessonPreview、CourseOutlineNav、CourseOverviewCard、ArtifactPreview、四类卡片、QuizPage、QuizEntryCard、
 │           │                           # Section、NarrationLine、PlainMath
 │           ├── tracker/SelectionPopover.tsx  # 划词追问气泡
 │           ├── Markdown.tsx
@@ -157,14 +157,20 @@ main: startLesson
     └─ 立即返回 { sessionId, artifactId }；后台 runLessonGeneration
           │
           ├─ 读取设置与明文 Key → 未配置抛 NOT_CONFIGURED
-          ├─ streamChat(buildLessonMessages(chapter))  ← Pi Agent 内存会话，超时 180s，可被 interrupt 取消
-          │     ├─ onDelta → WS 广播 lesson:text-delta { delta, scope:'lesson' }
-          │     └─ onDelta → JsonBlockScanner.push → 每个完整卡片 JSON
-          │            → LessonBlockSchema.parse（失败抛 PARSE_ERROR）
-          │            → blocks.push / runtime.blocks.set / quizTotal++
-          │            → 写 artifacts.blocks_json（会话只存产物 id，不复制卡片）
-          │            → send('lesson:block-ready', block)
-          ├─ blocks.length===0 且抛 LessonError → 自动重试一次
+          ├─ 第一步：streamChat(buildOutlineMessages(chapter))  ← 生成 1 张 COURSE_OUTLINE 目录卡片（超时 180s，可被 interrupt 取消）
+          │     ├─ extractJson + normalizeOutline（补齐/去重 block_id、按四大模块排序）→ CourseOutlineBlockSchema.parse（失败抛 PARSE_ERROR）
+          │     ├─ pushBlock(outline)：blocks.push / runtime.blocks.set / 写 artifacts.blocks_json / send('lesson:block-ready', outline)
+          │     ├─ 失败且尚无任何卡片 → 自动重试一次
+          ├─ 第二步：for kind of [KNOWLEDGE_POINT, EXAMPLE_PROBLEM, PITFALL_ANALYSIS, INTERACTIVE_QUIZ]
+          │     ├─ items = outline.content.items.filter(kind===kind)，空则跳过
+          │     ├─ streamChat(buildModuleMessages({ chapter, outline, kind, items, profile }))
+          │     │     ├─ onDelta → WS 广播 lesson:text-delta { delta, scope:'lesson' }
+          │     │     └─ onDelta → JsonBlockScanner.push → 每个完整卡片 JSON
+          │     │            → 以目录条目强制对齐 type / block_id / title
+          │     │            → LessonBlockSchema.parse（失败抛 PARSE_ERROR）
+          │     │            → pushBlock(block)（去重、写 artifacts.blocks_json、send('lesson:block-ready')）
+          │     ├─ 单个模块仅在该模块尚未产出任何卡片且抛 LessonError 时重试一次（已产卡片则失败终止，避免重复）
+          │     └─ 模块产出卡片数少于目录条目 → 记录 warn（左侧目录只让已生成卡片可点）
           ├─ 写入 chat_messages（assistant, kind='artifact', artifactId）
           ├─ 汇总 narration（跳过小测非念白段；补 speech 与 pause_ms）
           │     → 写 artifacts.narration_json
@@ -602,7 +608,8 @@ human-in-loop 流程（检查点）：
 | `buildUserInputMessages` | 已有课程自由输入（答疑/出题统一入口） | 加载 `quiz-authoring` 技能；输出统一 JSON `{ reply, questions: [] }`；是否出题、出几道、怎么出题完全由 Agent 按技能自行判断，代码不做意图枚举 |
 | `buildConversationMessages` | 普通对话入口的意图判定 + 回复 | 输出 JSON：`{"intent":"LESSON"}` 或 `{"intent":"CHAT","reply":"..."}`；附带历史对话；CHAT 回复 80 字以内、口语化、不超纲、闲聊引导到章节、拒绝无关话题 |
 | `buildDiagnosticMessages` | 开课前学情摸底（单轮） | 传入主题、历史对话、已追问次数；输出 JSON：`{"ready":false,"reply":"问题"}` 或 `{"ready":true,"profile":{level,goal,examGoal,focus,summary},"reply":"确认语"}`；已追问达 2 次必须 ready=true |
-| `buildLessonMessages` | 整节课程卡片 | `APP_RULES` + 可选学情档案适配块（按 level/goal/examGoal/focus/summary 调整难度与讲解粒度、紧扣考点得分点）+ `SCHEMA_DESCRIPTION`；固定体例与数量；voice_script 分段并带 `opening`/`transition-a/b/c`/`closing`；小测讲稿留空；强调重复与口语提示 |
+| `buildOutlineMessages` | 第一步：系统课程目录（`COURSE_OUTLINE` 单对象） | `OUTLINE_RULES` + 可选学情档案适配块 + `OUTLINE_SCHEMA_DESCRIPTION`；固定四大模块与数量（知识梳理 3~4、典例精讲 3~4、易错剖析 2~3、同步小测 5），每条目录带 `kind` / `block_id` / `title` / `summary`，共 12~16 条 |
+| `buildModuleMessages` | 第二步：按目录逐模块生成正文卡片数组 | `APP_RULES` + 可选学情档案适配块 + 模块专属 Schema（知识/典例/易错/小测）；把已确定目录与本次模块条目（`block_id`、`title`、考点）注入 user；课件衔接语分工：k1 首段 `opening`、知识末张 `transition-a`、典例末张 `transition-b`、易错末张 `transition-c`、小测末张 `closing` |
 | `buildVariantQuizMessages` | 错题同源变式题 | 加载 `quiz-authoring` 技能；只要求输出单张 `INTERACTIVE_QUIZ` JSON（同知识点同类型、换数字或情境） |
 | `buildQuizExplainMessages` | 主动点播讲题 | 输出 `{text, voice_script:""}`；先评所选选项再讲正确思路；150 字内 |
 | `buildQuizReplayMessages` | 小测卡片重听 | 已作答讲思路与易错；未作答只给思路不剧透；100 字内 |
@@ -768,7 +775,7 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * 新技能：`diagnostic-assessment/SKILL.md`（name `diagnostic-assessment`）：定义摸底三件事（熟悉程度/想学什么/考试要求）、摸底原则（一次最多 3 问、最多追问一次、提供「直接开始」跳过出口）与应试适配原则；已加入 `client.ts` 的 `additionalSkillPaths`。
 * `services/conversation.ts`：新增 `runDiagnosticTurn(topic, history, round, signal)`（`completeText(..., { skills: ['diagnostic-assessment'] })`，用 `DiagnosticTurnSchema` 解析 `ready/reply/profile`，失败抛 `PARSE_ERROR`），以及待摸底会话状态 `get/set/clearPendingDiagnostic(sessionId)`，读写 `learning_sessions.diagnostic_json`（`{topic, rounds}`），刷新/重启/切会话后仍可继续摸底。
 * `wsServer.ts` 的 `conversation:send` 路由改为：优先处理待摸底会话（学生当前消息视为摸底回答）：`ready=false` 时保存追加轮次并把问题作为 `CHAT` 回复；`ready=true` 时清待摸底状态、写入确认语并以 `profile` 调用 `startLesson(pending.topic, ..., sessionId, profile)` 返回 `LESSON`。非待摸底时先 `judgeConversation`：`LESSON` 则新建/复用纯聊天会话，追加用户消息后调用 `runDiagnosticTurn(round=0)`：`ready=true` 则直接开课，否则设置待摸底并回复问题。`ConversationReply` 的 `LESSON` 分支新增可选 `reply`（确认语）与 `chapter`（实际章节主题，避免用学生对摸底问题的回答覆盖标题）。
-* `lesson.ts`：`startLesson(..., existingSessionId?, profile?)`，`profile` 透传到 `buildLessonMessages(chapter, profile)`；复用已有会话时不再重复插入用户消息（对话入口已写入）。
+* `lesson.ts`：`startLesson(..., existingSessionId?, profile?)`，`profile` 透传到 `buildOutlineMessages(chapter, profile)` 与各模块的 `buildModuleMessages`；复用已有会话时不再重复插入用户消息（对话入口已写入）。
 * 前端：`useLessonStore.sendConversation` 收到 `LESSON` 时先把可选 `reply` 追加为老师消息，`chapterInput` 取 `res.chapter`；`StudyPage.handleQuickStart` 示例胶囊改走 `sendConversation`（同样先摸底）。
 * 限制：摸底状态落库在 `learning_sessions.diagnostic_json`（随会话删除，刷新/重启/切会话后可继续）；`retryError` 的重新生成直接 `startLesson` 不重复摸底。
 
