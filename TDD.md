@@ -19,7 +19,7 @@
 | 层级 | 实际选型 | 说明 |
 | :--- | :--- | :--- |
 | 桌面容器 | Electron 45 + electron-vite 6 | 主进程 / 预加载 / 渲染进程一体化构建；开发态开放 CDP 端口 9222 |
-| 前端 | React 19 + TypeScript 7 + Tailwind CSS 3 | 组件化界面；shadcn/ui 风格组件（Radix 基础组件） |
+| 前端 | React 19 + TypeScript 7 + Tailwind CSS 3 | 组件化界面；shadcn/ui 风格基础组件（Radix 基础组件）+ `bilalgursen/liquid-glass`（vendored 于 `components/liquid-glass/`，依赖 `@ui-sdk/core` / `@ui-sdk/react` 0.1.0-beta.13 与 WebGL2 玻璃引擎），Apple 风格控件全部使用该套件 |
 | 状态管理 | Zustand 5 | `useLessonStore`（学习状态机）、`useSettingsStore`、`useEduMode`（教育模式，localStorage 持久化） |
 | 公式与文本 | `@shared/utils/text`（自研） | 不再用 KaTeX 渲染，卡片与聊天统一转可读纯文本与口语文本 |
 | Markdown | `marked` 18 | 对话区消息渲染 |
@@ -80,29 +80,35 @@ ai-tutor/
 │   │   ├── index.ts                    # contextBridge 暴露 window.tutorApi；渲染错误转发
 │   │   └── global.d.ts                 # window.tutorApi 类型声明
 │   └── renderer/src/
-│       ├── App.tsx                     # 顶部导航、教育模式切换与首次模式选择、页面切换、Agent WS 事件订阅、音频队列联动
-│       ├── index.css                   # 两套教育模式的 CSS 变量（色板/圆角/底纹）、细滚动条、等待三点动效
+│       ├── App.tsx                     # 顶部导航、皮肤切换入口与首次风格选择、页面切换、Agent WS 事件订阅、音频队列联动
+│       ├── index.css                   # 三套皮肤（family / personal / apple）CSS 变量、纯色底、细滚动条、等待三点动效、Tailwind v3 对 liquid-glass 的兼容类
 │       ├── agent/agentSocket.ts        # 页面侧 WebSocket 客户端（请求/响应配对、事件订阅、断线重连）
 │       ├── audio/audioQueue.ts         # 课程/临时双队列播放、冻结续播、倍速、检查点回调
+│       ├── lib/skins.ts                # 三套皮肤的配置（名称、说明、配色圆点、强调色）
 │       ├── stores/
 │       │   ├── useLessonStore.ts       # 学习页全部状态与动作
 │       │   ├── useSettingsStore.ts     # 设置状态
-│       │   └── useEduMode.ts           # 教育模式（family / personal），localStorage edu.mode，写 html[data-edu-mode]
+│       │   └── useEduMode.ts           # 皮肤状态（family / personal / apple），localStorage edu.mode，写 html[data-edu-mode]
 │       ├── pages/
 │       │   ├── StudyPage.tsx           # 三栏学习页
 │       │   ├── ArtifactsPage.tsx       # 产物列表与预览、重命名、删除
 │       │   └── MistakeBookPage.tsx     # 错题本与学习记录
 │       └── components/
-│           ├── ModePicker.tsx          # 首次进入的教育模式选择页
-│           ├── chat/                   # ChatComposer（输入框）、ChatMessage（含 ChatTyping）、StatusBanner
-│           ├── common/                 # PanelHeader、ListItem、EmptyState、ConfirmDialog
-│           ├── settings/SettingsModal.tsx
+│           ├── ModePicker.tsx          # 首次进入的风格选择页（三张玻璃卡片）
+│           ├── SkinPicker.tsx          # 顶栏调色盘图标，玻璃菜单切换三套皮肤
+│           ├── chat/                   # ChatComposer（GlassCard 表面 + GlassButton 发送）、ChatMessage（含 ChatTyping）、StatusBanner
+│           ├── common/                 # PanelHeader、ListItem、EmptyState、ConfirmDialog、ActionButton、SurfaceCard
+│           ├── liquid-glass/           # bilalgursen/liquid-glass 组件源码（原样 duplicated，不改源码）：
+│           │                           # glass-button、glass-tabs、glass-dialog、glass-card、glass-input、
+│           │                           # glass-select、glass-menu、glass-badge、glass-button-group、
+│           │                           # controls/Switch 与 glass engine/popup 等
+│           ├── settings/SettingsModal.tsx  # GlassDialog + GlassInput + GlassSelect + GlassSwitch
 │           ├── textbook/               # ArtifactPreview、四类卡片、QuizPage、QuizEntryCard、
 │           │                           # Section、NarrationLine、PlainMath、MathText(未使用)
 │           ├── tracker/SelectionPopover.tsx  # 划词追问气泡
 │           ├── Markdown.tsx
 │           └── ui/                     # shadcn 风格基础组件（button、badge、card、dialog、input、
-│                                       # textarea、switch、tooltip 等）
+│                                       # textarea、switch、tooltip 等）；Apple 风格下由 ActionButton/SurfaceCard 切换到 Liquid Glass
 ```
 
 ### 1.4 窗口与进程安全 `[已实现]`
@@ -126,8 +132,9 @@ ai-tutor/
 | `renderer/agent/agentSocket.ts` | WS 连接管理、请求/响应配对、事件订阅、断线重连 | 业务状态（在 store） |
 | `renderer/audio/audioQueue.ts` | 双队列播放、抢占/冻结/续播、停顿、高亮回调、倍速 | 状态持久化、业务判定 |
 | `renderer/stores/useLessonStore.ts` | 学习页状态机（生成、讲课、检查点、费曼、答题、产物、错误） | DOM 渲染与音频元素操作 |
-| `renderer/stores/useEduMode.ts` | 教育模式状态、localStorage 持久化、同步 `html[data-edu-mode]` 主题属性 | 教学口径、课程内容与 Prompt |
-| `renderer/components/common/*`、`chat/*` | 面板标题栏、列表项、空状态、确认弹窗、提示条、消息气泡、输入框等公共界面组件 | 业务状态与判定 |
+| `renderer/stores/useEduMode.ts`、`lib/skins.ts` | 皮肤状态（family / personal / apple）、localStorage 持久化、同步 `html[data-edu-mode]`，以及三套皮肤的名称/说明/配色/强调色配置 | 教学口径、课程内容与 Prompt |
+| `renderer/components/liquid-glass/*` | vendored Liquid Glass 组件源码（按钮、Tabs、菜单、Dialog、Input、Select、Switch、Card、Badge 等，原样复制不改源码；含玻璃引擎与 @ui-sdk 行为） | 业务状态与判定 |
+| `renderer/components/common/*`、`chat/*` | 面板标题栏、列表项、空状态、确认弹窗、`ActionButton` / `SurfaceCard` 风格适配器、提示条、消息气泡、输入框等公共界面组件 | 业务状态与判定 |
 | `renderer/components/textbook/*` | 卡片与区块展示、高亮、答题页交互展示 | 业务判定 |
 
 ---
@@ -719,13 +726,13 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 
 ---
 
-### 11.13 界面组件化与教育模式双主题 `[已实现]`
-* **主题机制**：`index.css` 的 `:root` 为家庭教育模式默认变量（暖纸底 `40 33% 96%`、松墨绿主色 `167 50% 27%`、暖黄高亮，圆角 `--radius: 0.75rem` / `--radius-card` / `--radius-panel` 偏大，对话区淡点阵底纹）；`[data-edu-mode='personal']` 覆盖为个人教育模式（冷灰底 `210 24% 96%`、墨蓝主色 `215 56% 27%`、钢青高亮，圆角更小，细网格底纹）。`tailwind.config.js` 新增 `success` / `warning` / `highlight` 语义色，`rounded-xl/2xl` 改读圆角令牌，并注册 `personal:` / `family:` 两个数据属性变体用于少量密度差异。未新增依赖，Tooltip 使用已安装的 `@radix-ui/react-tooltip`。
-* **模式状态**：`stores/useEduMode.ts` 维护 `mode`（`'family' | 'personal'`）与 `chosen`；localStorage 键 `edu.mode` 无值时 `chosen=false`，`App.tsx` 渲染 `ModePicker`（两张带配色预览的卡片，点击即写入并记住）；主界面顶部栏提供分段开关随时切换。模式只影响界面风格与文案（学习页空状态、占位文案、等待文案、小测/产物文案等），不改 `useLessonStore` 业务逻辑与主进程。
-* **公共组件**：`common/PanelHeader`（对话区/产物面板/产物页标题栏共用）；`common/ListItem`（会话与产物列表共用：选中浅主色底 + 内描边，操作按钮绝对定位悬停/聚焦显现并配 Tooltip）；`common/EmptyState`；`common/ConfirmDialog`（替代原生 `window.confirm`，带 busy 防连点）；`chat/StatusBanner`（倒计时/检查点/费曼/错误四类提示条统一）；`chat/ChatMessage` + `ChatTyping`（用户浅主色气泡、AI 头像白底气泡、三点等待动效）；`ui/tooltip` 并在 `App.tsx` 根部挂 `TooltipProvider`。
-* **输入框 `chat/ChatComposer`**：`Textarea` 圆角容器 + `focus-within` 外圈高亮；高度 46~132px 自动增高、超出内部滚动、`resize-none` 去掉拖拽手柄；`maxLength=500`（超过 80% 显示计数，满额变红）；Enter 发送 / Shift+Enter 换行，`isComposing` 或 `keyCode === 229` 时不发送（输入法组合态保护）；`streaming` 时输入框保持可编辑，仅禁用发送并提示「AI 回复中，可以先写下一条…」；发送后焦点回到输入框；切换会话自动聚焦。
-* **智能滚动**：`StudyPage` 记录 `atBottomRef`（距底 < 96px 视为在底部）；新消息/流式更新时只在底部跟随，用户上翻后不抢滚动并显示「回到最新」按钮；切换会话重置到底部。
-* **其余样式统一**：右侧产物面板正文 `max-w-2xl` 居中，标题栏用 Switch + Tooltip 控制跟随滚动；产物页首次加载自动打开第一份产物、加载骨架、空状态带「去学习页」入口、预览标题栏显示卡片数与更新时间；讲义卡片去掉 emoji，改用 Turtle / Rabbit 图标；`Section` 高亮改用 `highlight` 令牌并调整 class 合并顺序避免被内层背景覆盖；问答/产物/讲义的删除确认统一走 `ConfirmDialog`。
+### 11.13 界面组件化、三套皮肤与 Liquid Glass 接入 `[已实现]`
+* **主题机制**：`index.css` 的 `:root` 为家庭教育皮肤（暖纸纯色底、松墨绿主色、暖黄高亮，大圆角）；`[data-edu-mode='personal']` 为个人教育皮肤（冷灰纯色底、墨蓝主色、钢青高亮，小圆角与紧凑密度）；`[data-edu-mode='apple']` 为 Apple 风格（纯白底、只用黑/白/灰/蓝，主色白，系统蓝 `211 100% 45%`，大圆角，success/warning/destructive 全部映射到蓝/深灰/近黑）。三套皮肤均无渐变、无点阵/网格/彩色装饰背景，底层 `.app-backdrop` 仅为纯色。`tailwind.config.js` 提供 `success` / `warning` / `highlight` 语义色、圆角令牌（`xl/2xl` 读 CSS 变量）与 `personal:` / `family:` 密度变体。
+* **皮肤状态**：`stores/useEduMode.ts` 维护 `mode`（`'family' | 'personal' | 'apple'`）与 `chosen`；localStorage `edu.mode` 无值时 `chosen=false`，`App.tsx` 渲染 `ModePicker`（三张玻璃卡片：家庭教育 / 个人教育 / Apple 风格，点卡片底部玻璃按钮进入并记住）。主界面顶栏用调色盘图标 `SkinPicker`（`GlassMenu` + `GlassMenuRadioGroup`）随时切换；选中后写 localStorage、更新 `html[data-edu-mode]`。皮肤只影响界面风格与界面文案，不改 `useLessonStore` 业务逻辑与主进程。
+* **Liquid Glass 组件**：通过 `npx skills add bilalgursen/liquid-glass` 安装技能，组件源码按官方 registry JSON 原样复制到 `src/renderer/src/components/liquid-glass/`（未改源码，仅通过 props / `className` / `--glass-tint` 定制）；新增依赖 `@ui-sdk/core@0.1.0-beta.13`、`@ui-sdk/react@0.1.0-beta.13`；在 `index.css` 首行以 `@import '@ui-sdk/core/web.css' layer(components)` 引入 UI SDK 基础样式，并为组件中少量 Tailwind v4 写法在 v3 下补齐兼容类（`bg-black/(--glass-dialog-dim)`、`bg-white/(--glass-card-tint)`、`bg-current/8|10|15`、`data-[highlighted]:bg-current/10|black/8`、`origin-(--transform-origin)`、`backdrop-blur-(--glass-card-blur)`）。`Switch` 颜色等需要具体色值的场景由 `lib/skins.ts` 的 `SKIN_ACCENT_HEX` / `SKIN_ACCENT_CLASS` 提供。
+* **Apple 风格全套组件**：`ActionButton` 适配器在 Apple 模式下将 `default → 蓝色 tinted 玻璃按钮`、`destructive → 黑色 tinted 玻璃按钮`、其余变体 → 透明玻璃 `GlassButton`（其他皮肤回退项目 shadcn `Button`）；`SurfaceCard` 在 Apple 模式下渲染 `GlassCard`（其他皮肤渲染普通卡片）。顶栏导航 `GlassTabs`、皮肤菜单 `GlassMenu`、`SettingsModal` 改为 `GlassDialog + GlassInput + GlassSelect + GlassSwitch + GlassButton`，确认删除 / 重命名产物 / 错题重练弹窗使用 `GlassDialog`（外层面板不滚动，内容超高只滚动内部容器），`ChatComposer` 表面为 `GlassCard` 且发送键为 `GlassButton`，`TextbookCard` / `QuizEntryCard` / 错题卡片走 `SurfaceCard`，示例胶囊、猜你想问、答题选项、错题重练选项均通过 `ActionButton` 在 Apple 下变为玻璃按钮；Demo 徽标在 Apple 下用 `GlassBadge`。
+* **滚动与光标修复**：`html, body, #root` 设置 `height:100%; overflow:hidden`，消除玻璃 canvas 溢出导致的整页外层滚动条（`ModePicker` 自身 `h-screen overflow-y-auto` 作为兜底）；`GlassDialogContent` 统一加 `overflow-hidden`，设置弹窗内部字段区用 `max-h-[calc(88vh-190px)] overflow-y-auto overflow-x-hidden`（表单输入用 `GlassInput` `size="sm"` 且 `clearable={false}`）；输入框与文本域的 `caret-color` 显式设为 `currentColor`（Apple 风格固定 `#1d1d1f`），避免继承浅色。
+* **其他**：右侧面板跟随滚动改用 `Switch`（kit），历史确认弹窗、输入框从原生 `window.confirm` / shadcn Dialog 统一升级；`StatusBanner` 按钮间距 ≥8px 以符合玻璃按钮不粘连规则；`TextbookCard` 继续保留「太快了 / 太简单」语义并改用图标按钮。
 
 ### 11.13 普通对话与开课意图识别 `[已实现]`
 * 移除前端写死逻辑：`StudyPage.handleSend` 不再 `if (!sessionId) startLesson(value)`；改为空会话或纯聊天会话（store `chatOnly`）发 `conversation:send`（`sendConversation`）。
@@ -748,6 +755,7 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * 状态查询与同步：新增 WS `session:state` 请求返回 `{ streaming, pendingInteractions, pendingConversations, pendingDiagnostic }`，`loadSession` 拿到后恢复 `streaming`/`interactionStage`/`chatThinking`/`chatOnly`；各流程在回复后广播 `session:updated`，`onSessionUpdated` 对正在等待回复的页面从数据库重载消息并清除加载态（正常请求页面因已本地应用结果，只刷新会话列表，避免重复）。
 * 用户发言持久化：`UserEventSchema` 新增可选 `user_text`，前端 `sendEvent` 附带即时展示文案；`wsServer` 处理交互请求时写入 `chat_messages`（user）；检查点「听懂了，继续」「没听懂，再讲讲」也在 `handleCheckpoint` 写入；重载会话后问答成对。
 * 断连宽限：`wsServer` 在所有连接断开时不再立即取消，改为 `DISCONNECT_GRACE_MS = 10000` 宽限计时（有新连接即取消），避免刷新页面瞬断导致正在生成的课程/待回答请求被 abort；应用退出时仍立即清理。
+* 切换会话不中断后台生成：`loadSession` / `newSession` 不再发 `interrupt`（只停本地播放）；WS 事件按信封 `session_id` 过滤，只应用到当前打开的会话（`App.tsx` 的 `forCurrentSession`）；切回仍在生成的会话时由 `session:state` 恢复 `streaming` 并补拉一次最新卡片/逐字稿，后续事件继续追加。
 * 限制：答题页作答状态与变式题仍在内存（刷新后回到原题重答，见 K10）；从空会话发起且尚未收到回复的新对话/新开课请求（拿不到 sessionId 前）刷新后无法恢复。
 
 ---

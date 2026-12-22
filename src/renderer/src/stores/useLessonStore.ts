@@ -613,9 +613,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     loadSession: async (id) => {
+      // 切会话只停止本地播放，不中断后台会话的生成任务（否则切回来生成状态就没了）
       stopAutoPlayTimer()
-      const prevSessionId = get().sessionId
-      if (prevSessionId && prevSessionId !== id) agentSocket.interrupt(prevSessionId)
       audioQueue.stopAll()
       set({
         autoPlayCountdown: null,
@@ -689,6 +688,11 @@ export const useLessonStore = create<LessonState>((set, get) => {
           if (get().sessionId !== detail.id) return
           if (state.streaming) {
             set({ streaming: true, awaitingAutoPlay: false })
+            // 切回仍在生成的会话时补拉一次最新卡片（避免切换瞬间漏掉事件），后续增量继续由事件追加
+            const latest = await window.tutorApi.getSession(detail.id)
+            if (latest && get().sessionId === detail.id) {
+              set({ blocks: latest.blocks, narration: latest.narration ?? [] })
+            }
           }
           if (state.pendingInteractions > 0 && !get().interactionStage) {
             set({ interactionStage: 'text' })
@@ -722,8 +726,6 @@ export const useLessonStore = create<LessonState>((set, get) => {
     newSession: () => {
       rememberSession(null)
       stopAutoPlayTimer()
-      const prevSessionId = get().sessionId
-      if (prevSessionId) agentSocket.interrupt(prevSessionId)
       audioQueue.stopAll()
       set({
         autoPlayCountdown: null,
@@ -765,8 +767,6 @@ export const useLessonStore = create<LessonState>((set, get) => {
 
     startLesson: async (chapterInput) => {
       stopAutoPlayTimer()
-      const prevSessionId = get().sessionId
-      if (prevSessionId) agentSocket.interrupt(prevSessionId)
       audioQueue.stopAll()
       // 开课前就置位：首段音频到达时先冻结并起倒计时（主进程整个生成过程才返回）
       set({

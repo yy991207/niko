@@ -305,5 +305,69 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>未实机做页面刷新回归：生成中刷新继续接收卡片/音频、等待回复中刷新后自动出现回复、断连 10 秒宽限需人工确认。</li>
 </ul>
+
+<h2>第十一轮：接入 Liquid Glass 组件与 Apple 风格皮肤</h2>
+
+<h3>改动背景</h3>
+<p>按要求安装 <code>bilalgursen/liquid-glass</code> 技能，并在界面中引入该组件库做样式重构：新增顶栏皮肤选择图标（点开为玻璃菜单），把原有家庭教育、个人教育两套皮肤与新增的 Apple 风格统一纳入；随后按反馈连续收敛设计：不使用任何渐变颜色与花哨彩色背景；Apple 风格只用黑、白、灰、蓝四色、主色为白、按钮为透明玻璃/蓝色/黑色且所有组件使用 Liquid Glass；修复弹窗与整页外层滚动条；输入光标改为系统默认深色。</p>
+
+<h3>主要修改点</h3>
+<ul>
+<li><strong>技能与组件安装</strong>：执行 <code>npx skills add bilalgursen/liquid-glass</code> 安装技能（<code>.agents/skills/liquid-glass</code>、<code>skills-lock.json</code>）；从官方 registry JSON 原样复制组件源码到 <code>src/renderer/src/components/liquid-glass/</code>（button、tabs、menu、popover 依赖、dialog、card、input、select、switch、button-group、badge 及玻璃引擎，未改组件源码，仅用 props/className 定制）；新增依赖 <code>@ui-sdk/core@0.1.0-beta.13</code>、<code>@ui-sdk/react@0.1.0-beta.13</code>；<code>index.css</code> 首行 <code>@import '@ui-sdk/core/web.css' layer(components)</code>，并为组件中少量 Tailwind v4 写法在 v3 下补兼容类。</li>
+<li><strong>三套皮肤与切换入口</strong>：<code>uses/useEduMode</code> 扩展为 <code>family / personal / apple</code>；新增 <code>lib/skins.ts</code> 统一名称、说明、配色圆点与强调色；顶栏移除原两段式模式开关，改为调色盘图标 <code>SkinPicker</code>（<code>GlassMenu</code> 菜单列出三套皮肤与配色预览）；首次进入的 <code>ModePicker</code> 改成三张玻璃卡片；<code>App.tsx</code> 顶栏导航改 <code>GlassTabs</code>，设置按钮改玻璃按钮；增加三块纯色背景（无渐变、无点阵/网格）。</li>
+<li><strong>Apple 风格</strong>：<code>[data-edu-mode='apple']</code> 设为纯白底、黑/白/灰/蓝四色（主色白、系统蓝 <code>211 100% 45%</code>，success/warning/destructive 全部映射为蓝/深灰/近黑，无其他色相）；大圆角；无任何渐变与装饰性背景。新增 <code>common/ActionButton</code> 适配器：Apple 下 default→蓝色玻璃按钮、destructive→黑色玻璃按钮、其余→透明玻璃玻璃按钮，其他皮肤保持原 shadcn 按钮；<code>common/SurfaceCard</code> 在 Apple 下渲染 <code>GlassCard</code>；<code>SettingsModal</code> 全部改为 <code>GlassDialog + GlassInput + GlassSelect + GlassSwitch + GlassButton</code>；确认删除、重命名产物、错题重练弹窗改 <code>GlassDialog</code>；<code>ChatComposer</code> 表面改 <code>GlassCard</code> 且发送键为 <code>GlassButton</code>；讲义卡片、小测入口、错题卡片走 <code>SurfaceCard</code>；示例胶囊、猜你想问、答题选项、错题选项经 <code>ActionButton</code> 在 Apple 下变为玻璃按钮；Demo 徽标在 Apple 下用 <code>GlassBadge</code>；右上设置按钮改透明玻璃。</li>
+<li><strong>滚动条修复</strong>：页面根节点 <code>html, body, #root</code> 加 <code>overflow: hidden</code>（玻璃按钮 canvas 向下溢出约 10px 导致整页外层滚动条）；<code>ModePicker</code> 自身 <code>h-screen overflow-y-auto</code> 作为兜底；所有 <code>GlassDialogContent</code> 加 <code>overflow-hidden</code> 阻止弹窗最外层滚动，设置弹窗字段区改为 <code>max-h-[calc(88vh-190px)] overflow-y-auto overflow-x-hidden</code>，<code>GlassInput</code> 改 <code>size="sm"</code> 且 <code>clearable={false}</code> 以消除字段区横向溢出与不必要的滚动条。</li>
+<li><strong>输入光标</strong>：<code>index.css</code> 全局给 <code>input, textarea</code> 设 <code>caret-color: currentColor</code>，Apple 风格固定 <code>#1d1d1f</code>，避免浅色光标看不清。</li>
+<li><strong>文档同步</strong>：更新 PRD 3.1 / 3.7 / 验收口径 / O13，TDD 技术栈、目录树、模块表与 11.13，开发手册关键机制速查。</li>
+</ul>
+
+<h3>异常处理</h3>
+<ul>
+<li>皮肤菜单的 <code>GlassMenuLabel</code> 必须包在 <code>GlassMenuGroup</code> 内，否则 UI SDK 抛错白屏（已修正）。</li>
+<li>菜单项点击用真实指针事件验证可切换皮肤；程序化 <code>el.click()</code> 在 UI SDK 菜单项上不触发选中，属测试方式问题。</li>
+<li>Apple 风格下切换皮肤时，玻璃按钮取色通过显式颜色类名变化触发引擎重绘；<code>Switch</code> 用 <code>key={eduMode}</code> 与显式色值确保换肤后重绘。</li>
+<li>页面文档溢出被根节点隐藏；弹窗外壳固定 overflow hidden，内容超高只在内部滚动区滚动；输入光标强制深色。</li>
+</ul>
+
+<h3>涉及模块</h3>
+<p><code>package.json</code>、<code>src/renderer/src/components/liquid-glass/*</code>（vendored）、<code>components/SkinPicker.tsx</code>、<code>components/ModePicker.tsx</code>、<code>components/common/{ActionButton,SurfaceCard,ConfirmDialog,ListItem,PanelHeader}.tsx</code>、<code>components/chat/{ChatComposer,StatusBanner}.tsx</code>、<code>components/settings/SettingsModal.tsx</code>、<code>components/textbook/{TextbookCard,QuizEntryCard,QuizPage,KnowledgeCard}.tsx</code>、<code>pages/{StudyPage,ArtifactsPage,MistakeBookPage}.tsx</code>、<code>stores/useEduMode.ts</code>、<code>lib/skins.ts</code>、<code>index.css</code>、<code>tailwind.config.js</code>、<code>App.tsx</code>（部分已在并行提交中写入）、<code>.agents/skills/liquid-glass</code>、<code>skills-lock.json</code>、PRD.md、TDD.md、关键机制速查。</p>
+
+<h3>影响范围</h3>
+<p>全部界面皮肤与控件样式：顶栏、学习页、产物页、错题本页、设置弹窗、首次风格选择页；业务逻辑、数据、主进程未改。新增 <code>@ui-sdk</code> 两个 beta 依赖与约 1MB vendored 玻璃组件源码，构建产物约 2MB。</p>
+
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
+<li>开发态 CDP 实机截图检查：模式选择页（三卡、纯色背景、无渐变）、Apple 风格主页与已加载会话（白底、仅黑白灰蓝、全套玻璃卡片/按钮/输入/开关/菜单）、皮肤切换玻璃菜单、设置 GlassDialog（GlassInput / GlassSelect 弹层 / GlassSwitch）、错题本页 Apple 风格、家庭教育风格回归。</li>
+<li>脚本检查：页面根节点无外层滚动条；弹窗 content 的 <code>overflow-y</code> 为 hidden、内部字段区才滚动；<code>GlassInput</code> 与聊天 textarea 的 <code>caret-color</code> 为深色（<code>rgb(23,23,23)</code> / <code>#1d1d1f</code>）。</li>
+</ul>
+
+<h3>未验证项</h3>
+<ul>
+<li>未在真实中文输入法下逐字验证输入与设置表单保存全流程（仅验证输入渲染、光标颜色与 Select 弹层打开）。</li>
+<li>Apple 风格下讲义页卡片/按钮玻璃层较多（打开整节会话时 canvas 数约 56），未做低配机性能/帧率实测。</li>
+<li>未在最小窗口 1024×720 下重新检查设置弹窗内部滚动与模式选择页滚动。</li>
+<li>未对 Apple 风格下每个交互（答题提交、重练弹窗提交、删除确认执行、皮肤菜单真实指针切换）逐一跑完整回归。</li>
+</ul>
+
+<h2>第十一轮：修复切换会话丢失生成状态与事件串会话</h2>
+<h3>改动背景</h3>
+<p>用户反馈切换会话后生成状态就没有了。排查发现：<code>loadSession</code>/<code>newSession</code> 切会话时会向旧会话发 <code>interrupt</code> 直接中断后台生成；同时 WS 流式事件没有按 <code>session_id</code> 过滤，后台会话的卡片/音频会串到当前打开的会话里。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>useLessonStore</code>：<code>loadSession</code>、<code>newSession</code>、<code>startLesson</code> 去掉切断上一个会话的 <code>agentSocket.interrupt</code>（切会话只停本地播放；仅交互/对话里 barge-in 保留 interrupt）；<code>loadSession</code> 在 <code>session:state.streaming</code> 为 true 时补拉一次最新卡片与逐字稿，避免切换瞬间漏事件。</li>
+<li><code>App.tsx</code>：所有会话级流式事件（block-ready / audio-ready / stream-end / lesson-error / interaction-stage / human-request / human-cancel / human-result）统一用 <code>forCurrentSession</code> 按信封 <code>session_id</code> 过滤，只应用到当前会话。</li>
+<li>文档：PRD 5.6/7、TDD 11.15、开发手册《关键机制速查》同步切换会话行为。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>src/renderer/src（App.tsx、stores/useLessonStore.ts）、PRD.md、TDD.md、doc/开发手册/关键机制速查.html。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未实机点选切换会话验证生成中切走切回的状态恢复与不串会话。</li>
+</ul>
 </body>
 </html>

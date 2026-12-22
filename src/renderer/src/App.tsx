@@ -52,29 +52,61 @@ export default function App(): ReactElement {
   // 配置 Agent WebSocket 地址，注册流式事件监听与音频队列联动
   useEffect(() => {
     agentSocket.configure(window.tutorApi.agentWsUrl)
-    const offBlock = agentSocket.on(AgentServerEvent.lessonBlockReady, (payload) =>
-      useLessonStore.getState().onBlockReady(payload as LessonBlock)
+    // 只处理当前打开会话的流式事件：切到其他会话时，后台会话的事件不能污染当前页面
+    const forCurrentSession =
+      (handler: (payload: unknown) => void) =>
+      (payload: unknown, msg: { session_id?: string | null }) => {
+        const payloadSid =
+          payload && typeof payload === 'object' && 'session_id' in payload
+            ? ((payload as { session_id?: string | null }).session_id ?? null)
+            : null
+        const sid = msg.session_id ?? payloadSid
+        if (sid && sid !== useLessonStore.getState().sessionId) return
+        handler(payload)
+      }
+    const offBlock = agentSocket.on(
+      AgentServerEvent.lessonBlockReady,
+      forCurrentSession((payload) => useLessonStore.getState().onBlockReady(payload as LessonBlock))
     )
-    const offAudio = agentSocket.on(AgentServerEvent.lessonAudioReady, (payload) =>
-      useLessonStore.getState().onAudioReady(payload as AudioReadyPayload)
+    const offAudio = agentSocket.on(
+      AgentServerEvent.lessonAudioReady,
+      forCurrentSession((payload) =>
+        useLessonStore.getState().onAudioReady(payload as AudioReadyPayload)
+      )
     )
-    const offEnd = agentSocket.on(AgentServerEvent.lessonStreamEnd, () =>
-      useLessonStore.getState().onStreamEnd()
+    const offEnd = agentSocket.on(
+      AgentServerEvent.lessonStreamEnd,
+      forCurrentSession(() => useLessonStore.getState().onStreamEnd())
     )
-    const offError = agentSocket.on(AgentServerEvent.lessonError, (payload) =>
-      useLessonStore.getState().onLessonError(payload as LessonErrorPayload)
+    const offError = agentSocket.on(
+      AgentServerEvent.lessonError,
+      forCurrentSession((payload) =>
+        useLessonStore.getState().onLessonError(payload as LessonErrorPayload)
+      )
     )
-    const offStage = agentSocket.on(AgentServerEvent.interactionStage, (payload) =>
-      useLessonStore.getState().onInteractionStage(payload as InteractionStagePayload)
+    const offStage = agentSocket.on(
+      AgentServerEvent.interactionStage,
+      forCurrentSession((payload) =>
+        useLessonStore.getState().onInteractionStage(payload as InteractionStagePayload)
+      )
     )
-    const offHumanRequest = agentSocket.on(AgentServerEvent.humanRequest, (payload) =>
-      useLessonStore.getState().onHumanRequest(payload as HumanRequestPayload)
+    const offHumanRequest = agentSocket.on(
+      AgentServerEvent.humanRequest,
+      forCurrentSession((payload) =>
+        useLessonStore.getState().onHumanRequest(payload as HumanRequestPayload)
+      )
     )
-    const offHumanCancel = agentSocket.on(AgentServerEvent.humanCancel, (payload) =>
-      useLessonStore.getState().onHumanCancel(payload as { request_id: string; reason?: string })
+    const offHumanCancel = agentSocket.on(
+      AgentServerEvent.humanCancel,
+      forCurrentSession((payload) =>
+        useLessonStore.getState().onHumanCancel(payload as { request_id: string; reason?: string })
+      )
     )
-    const offHumanResult = agentSocket.on(AgentServerEvent.humanResult, (payload) =>
-      useLessonStore.getState().onHumanResult(payload as HumanResultPayload)
+    const offHumanResult = agentSocket.on(
+      AgentServerEvent.humanResult,
+      forCurrentSession((payload) =>
+        useLessonStore.getState().onHumanResult(payload as HumanResultPayload)
+      )
     )
     const offSessionUpdated = agentSocket.on(AgentServerEvent.sessionUpdated, (payload) =>
       useLessonStore.getState().onSessionUpdated(payload as { session_id: string })
