@@ -50,18 +50,17 @@ export const SKINS: SkinMeta[] = [
 ]
 
 // 供 Liquid Glass 组件（如 Switch 的 color 属性）与显式色值类使用的主题主色
-// 对应 index.css 中三套皮肤（apple 为 Apple 系统蓝）
-export const SKIN_ACCENT_HEX: Record<EduMode, string> = {
-  family: '#226758',
-  personal: '#1e3e6b',
-  apple: '#0071e3',
+// 从 SKINS 派生，避免颜色值重复维护；对应 index.css 中三套皮肤（apple 为 Apple 系统蓝）
+function pickByMode<T>(pick: (skin: SkinMeta) => T): Record<EduMode, T> {
+  return SKINS.reduce(
+    (acc, skin) => ({ ...acc, [skin.value]: pick(skin) }),
+    {} as Record<EduMode, T>
+  )
 }
 
-export const SKIN_ACCENT_CLASS: Record<EduMode, string> = {
-  family: 'bg-[#226758] text-white',
-  personal: 'bg-[#1e3e6b] text-white',
-  apple: 'bg-[#0071e3] text-white',
-}
+export const SKIN_ACCENT_HEX = pickByMode((skin) => skin.accentHex)
+
+export const SKIN_ACCENT_CLASS = pickByMode((skin) => skin.accentClass)
 
 export function getSkin(mode: EduMode): SkinMeta {
   return SKINS.find((skin) => skin.value === mode) ?? SKINS[0]

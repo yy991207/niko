@@ -53,26 +53,44 @@ function mapChars(
   return `${fallbackPrefix}${value}${fallbackSuffix}`
 }
 
-// 右侧卡片与聊天区显示用：把 $...$ 和常见 LaTeX 命令转成可读纯文本，不做 LaTeX 渲染
-export function stripLatexForDisplay(text: string): string {
-  if (!text) return text
-  let s = text.replace(/\$\$?/g, '')
-  // 分数，多跑几轮支持简单嵌套
+// 反复替换支持简单嵌套的分数（\frac / \dfrac / \tfrac）
+function replaceFractions(text: string, format: (num: string, den: string) => string): string {
+  let s = text
   for (let i = 0; i < 4; i++) {
     const next = s.replace(
       /\\[dt]?frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g,
-      (_m, a: string, b: string) => {
-        const num = a.trim()
-        const den = b.trim()
-        const simple = /^[\w.\d]+$/i.test(num) && /^[\w.\d]+$/i.test(den)
-        return simple ? `${num}/${den}` : `(${num})/(${den})`
-      }
+      (_m, a: string, b: string) => format(a.trim(), b.trim())
     )
     if (next === s) break
     s = next
   }
-  s = s.replace(/\\sqrt\s*\[([^\]]+)\]\s*\{([^{}]+)\}/g, (_m, n: string, x: string) => `${n}次根号(${x})`)
-  s = s.replace(/\\sqrt\s*\{([^{}]+)\}/g, (_m, x: string) => `√(${x})`)
+  return s
+}
+
+// 根号：\sqrt[n]{x} 与 \sqrt{x}
+function replaceSqrt(
+  text: string,
+  indexed: (n: string, x: string) => string,
+  plain: (x: string) => string
+): string {
+  return text
+    .replace(/\\sqrt\s*\[([^\]]+)\]\s*\{([^{}]+)\}/g, (_m, n: string, x: string) => indexed(n, x))
+    .replace(/\\sqrt\s*\{([^{}]+)\}/g, (_m, x: string) => plain(x))
+}
+
+// 右侧卡片与聊天区显示用：把 $...$ 和常见 LaTeX 命令转成可读纯文本，不做 LaTeX 渲染
+export function stripLatexForDisplay(text: string): string {
+  if (!text) return text
+  let s = text.replace(/\$\$?/g, '')
+  s = replaceFractions(s, (num, den) => {
+    const simple = /^[\w.\d]+$/i.test(num) && /^[\w.\d]+$/i.test(den)
+    return simple ? `${num}/${den}` : `(${num})/(${den})`
+  })
+  s = replaceSqrt(
+    s,
+    (n, x) => `${n}次根号(${x})`,
+    (x) => `√(${x})`
+  )
   // 上标下标
   s = s.replace(/\^\s*\{([^{}]+)\}/g, (_m, p: string) => mapChars(p.trim(), SUPERSCRIPT, '^(', ')'))
   s = s.replace(/\^\s*([0-9A-Za-z+-])/g, (_m, p: string) => mapChars(p, SUPERSCRIPT, '^'))
@@ -110,17 +128,12 @@ export function textToSpeech(text: string): string {
 
 // 常见数学表达式转口语
 function latexToSpeech(expr: string): string {
-  let s = expr
-  for (let i = 0; i < 4; i++) {
-    const next = s.replace(
-      /\\[dt]?frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g,
-      (_m, a: string, b: string) => `${b.trim()} 分之 ${a.trim()} `
-    )
-    if (next === s) break
-    s = next
-  }
-  s = s.replace(/\\sqrt\s*\[([^\]]+)\]\s*\{([^{}]+)\}/g, (_m, n: string, x: string) => ` ${n} 次根号 ${x} `)
-  s = s.replace(/\\sqrt\s*\{([^{}]+)\}/g, (_m, x: string) => ` 根号 ${x} `)
+  let s = replaceFractions(expr, (num, den) => `${den} 分之 ${num} `)
+  s = replaceSqrt(
+    s,
+    (n, x) => ` ${n} 次根号 ${x} `,
+    (x) => ` 根号 ${x} `
+  )
   // 幂
   s = s.replace(/\^\s*\{?\s*([0-9A-Za-z+-]+)\s*\}?/g, (_m, p: string) => {
     if (p === '2') return ' 的平方'

@@ -5,6 +5,7 @@ import { useLessonStore } from '../../stores/useLessonStore'
 import ActionButton from '../common/ActionButton'
 import { cn } from '@renderer/lib/utils'
 import PlainMath from './PlainMath'
+import QuizOptionButton from './QuizOptionButton'
 
 const DIFFICULTY_LABEL: Record<InteractiveQuizBlock['difficulty'], string> = {
   BASIC: '基础题',
@@ -149,31 +150,18 @@ export default function QuizPage(): ReactElement {
         </div>
 
         <div className="space-y-2">
-          {quiz.content.options.map((option) => {
-            const isSelected = answer?.selected === option.key
-            const isCorrect = option.key === correctKey
-            const showCorrect = answered && isCorrect
-            const showWrong = answered && isSelected && !isCorrect
-            return (
-              <ActionButton
-                key={option.key}
-                variant="outline"
-                size="sm"
-                disabled={answered || quizBusy}
-                onClick={() => void submitOption(currentId, option.key)}
-                className={cn(
-                  '!h-auto w-full !justify-start gap-2 !whitespace-normal px-3.5 py-2.5 text-left text-sm',
-                  !answered && '!border-primary/40 hover:!bg-primary/[0.04]',
-                  showCorrect && '!border-success/50 !bg-success/[0.08]',
-                  showWrong && '!border-destructive/50 !bg-destructive/[0.06]',
-                  answered && !showCorrect && !showWrong && 'opacity-60'
-                )}
-              >
-                <span className="font-semibold">{option.key}.</span>
-                <PlainMath text={option.text} className="flex-1" />
-              </ActionButton>
-            )
-          })}
+          {quiz.content.options.map((option) => (
+            <QuizOptionButton
+              key={option.key}
+              optionKey={option.key}
+              text={option.text}
+              selected={answer?.selected === option.key}
+              correct={option.key === correctKey}
+              answered={answered}
+              disabled={answered || quizBusy}
+              onSelect={(key) => void submitOption(currentId, key)}
+            />
+          ))}
         </div>
 
         {!answered && (

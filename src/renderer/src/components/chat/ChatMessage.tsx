@@ -3,13 +3,7 @@ import { GraduationCap, MessageCircleQuestion } from 'lucide-react'
 import Markdown from '../Markdown'
 import ActionButton from '../common/ActionButton'
 import { cn } from '@renderer/lib/utils'
-
-function formatClock(timestamp?: number): string {
-  if (!timestamp) return ''
-  const date = new Date(timestamp)
-  const pad = (n: number): string => String(n).padStart(2, '0')
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
+import { formatClock } from '@renderer/utils/time'
 
 interface ChatMessageProps {
   role: 'user' | 'assistant'

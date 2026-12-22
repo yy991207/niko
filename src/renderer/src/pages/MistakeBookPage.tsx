@@ -16,15 +16,9 @@ import {
   GlassDialogTitle,
 } from '../components/liquid-glass/glass-dialog'
 import PlainMath from '../components/textbook/PlainMath'
+import QuizOptionButton from '../components/textbook/QuizOptionButton'
+import { formatDateTime } from '../utils/time'
 import { cn } from '@renderer/lib/utils'
-
-function formatTime(timestamp: number): string {
-  const date = new Date(timestamp)
-  const pad = (n: number): string => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
-    date.getHours()
-  )}:${pad(date.getMinutes())}`
-}
 
 export default function MistakeBookPage(): ReactElement {
   const [mistakes, setMistakes] = useState<MistakeRecordDTO[]>([])
@@ -85,7 +79,7 @@ export default function MistakeBookPage(): ReactElement {
                       {mistake.is_resolved ? '已掌握' : '待巩固'}
                     </Badge>
                     <span className="text-xs text-muted-foreground">
-                      {formatTime(mistake.created_at)}
+                      {formatDateTime(mistake.created_at)}
                     </span>
                   </div>
                 </div>
@@ -127,7 +121,7 @@ export default function MistakeBookPage(): ReactElement {
                   {session.subject} {session.chapter}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  最近学习：{formatTime(session.updated_at)}
+                  最近学习：{formatDateTime(session.updated_at)}
                   {session.accuracy !== null &&
                     `　正确率：${Math.round(session.accuracy * 100)}%`}
                 </p>
@@ -154,30 +148,18 @@ export default function MistakeBookPage(): ReactElement {
               <div className="min-h-0 max-h-[56vh] space-y-3 overflow-y-auto px-1 pb-1 text-sm">
                 <PlainMath text={retrying.question.content.question} />
                 <div className="space-y-2">
-                  {retrying.question.content.options.map((option) => {
-                    const isSelected = selectedKey === option.key
-                    const isCorrect = option.key === retrying.question.content.correct_answer
-                    const answered = Boolean(result)
-                    return (
-                      <ActionButton
-                        key={option.key}
-                        variant="outline"
-                        size="sm"
-                        disabled={answered}
-                        onClick={() => void submitRetry(option.key)}
-                        className={cn(
-                          '!h-auto w-full !justify-start gap-2 !whitespace-normal px-3.5 py-2.5 text-left text-sm',
-                          !answered && '!border-primary/40 hover:!bg-primary/[0.04]',
-                          answered && isCorrect && '!border-success/50 !bg-success/[0.08]',
-                          answered && isSelected && !isCorrect && '!border-destructive/50 !bg-destructive/[0.06]',
-                          answered && !isCorrect && !isSelected && 'opacity-60'
-                        )}
-                      >
-                        <span className="font-semibold">{option.key}.</span>
-                        <PlainMath text={option.text} className="flex-1" />
-                      </ActionButton>
-                    )
-                  })}
+                  {retrying.question.content.options.map((option) => (
+                    <QuizOptionButton
+                      key={option.key}
+                      optionKey={option.key}
+                      text={option.text}
+                      selected={selectedKey === option.key}
+                      correct={option.key === retrying.question.content.correct_answer}
+                      answered={Boolean(result)}
+                      disabled={Boolean(result)}
+                      onSelect={(key) => void submitRetry(key)}
+                    />
+                  ))}
                 </div>
                 {result && (
                   <div className="space-y-2">

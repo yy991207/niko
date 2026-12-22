@@ -238,5 +238,89 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>工作区未提交的新功能（会话与产物多对多、批量删除、产物添加到对话等）未写入文档，待其提交后另行同步。</li>
 </ul>
 
+<h2>第十七轮：产物卡片显示列表，并让当前 agent 查看会话全部产物</h2>
+<h3>改动背景</h3>
+<p>截图反馈：聊天区顶部「本课产物」卡片显示数量（本课产物（2））但只列出一条，数量与内容对不上；顶部「+」把已有产物添加到当前会话后，agent 答疑时看不到新关联产物。要求产物卡片固定高度展示产物列表；新加产物沿用已有 agent 查看产物逻辑。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><strong>产物列表卡片</strong>：<code>StudyPage.tsx</code> 的「本课产物」卡片改为标题行 + 固定高度（92px）可滚动列表，逐条显示 <code>sessionArtifacts</code>；保留整体查看/收起按钮（收起仍按当前产物切换），列表项点击走现有 <code>openArtifact(id)</code> 打开/切换右侧预览，当前产物用高亮态标识。</li>
+<li><strong>agent 查看全部产物</strong>：<code>teaching.ts</code> 的 <code>artifactContext</code> 由只取当前产物改为读会话全部关联产物（<code>listSessionArtifacts</code>）：当前产物用内存运行时的实时卡片，其余产物按关联顺序从数据库读 <code>blocksJson</code>，按《产物名》分组拼卡片正文（不含讲稿）；<code>USER_INPUT</code> 与 <code>SIMPLIFY_REPLY</code> 复用该上下文，无需改调用方。</li>
+<li><strong>Prompt 文案</strong>：<code>prompt.ts</code> 的 <code>buildUserInputMessages</code> / <code>buildSimplerReplyMessages</code> 与 <code>USER_INPUT_RULES</code> 由「当前绑定产物」改为「当前会话已绑定产物（按《产物名》分组）」，明确可能有多份。</li>
+</ul>
+<h3>异常处理</h3>
+<p>关联产物读取失败或 <code>blocksJson</code> 解析失败时该产物跳过，不影响其余产物与答疑主流程；产物列表为空时卡片不显示（沿用原 <code>artifactBarId</code> 条件）。</p>
+<h3>涉及模块</h3>
+<p>src/renderer/src/pages/StudyPage.tsx、src/main/services/teaching.ts、src/main/teaching/prompt.ts。</p>
+<h3>影响范围</h3>
+<p>只改学习页产物卡片展示与 agent 答疑/换讲法时提供的产物上下文；不改产物生成、关联写入时机、右侧预览面板与 IPC 契约。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过（仅 vendored Liquid Glass 组件原有 Tailwind class 歧义警告，与本次改动无关）。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未启动应用实测：卡片列表在 Apple 等三套皮肤下的固定高度与滚动效果；通过「+」添加产物后，向 agent 提问确认其回答确实引用了新产物卡片内容。</li>
+</ul>
+
+
+<h2>第十八轮：学情摸底状态落库（刷新/重启/切会话不丢）</h2>
+<h3>改动背景</h3>
+<p>PRD 评审发现：开课前学情摸底状态只保存在主进程内存，刷新页面、重启应用或切换会话后丢失，学生刚回答的摸底内容会被当成新消息重新判定意图，可能被重新问一遍摸底或直接开课、学情档案丢失。本轮将摸底状态按会话写入本地数据库。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><strong>数据库</strong>：<code>learning_sessions</code> 新增列 <code>diagnostic_json</code>（TEXT，默认空串，保存 <code>{topic, rounds}</code>）；<code>src/main/database/schema.ts</code> 同步字段；<code>src/main/database/index.ts</code> 建表语句补列，并用既有 <code>ensureColumn</code> 为旧库幂等补列。</li>
+<li><strong>摸底状态读写</strong>：<code>src/main/services/conversation.ts</code> 移除内存 <code>pendingDiagnostics: Map</code>，<code>get/set/clearPendingDiagnostic</code> 改为读写 <code>learning_sessions.diagnostic_json</code>（读取时用 Zod 校验解析，损坏数据视为无待摸底）。</li>
+<li><strong>生命周期</strong>：删除会话时随 <code>learning_sessions</code> 行一并删除；摸底完成开课前 <code>clearPendingDiagnostic</code> 置空；<code>session:state</code> 的 <code>pendingDiagnostic</code> 自动改为读库，页面刷新后可恢复聊天态。</li>
+<li><strong>文档</strong>：PRD 5.9 边界与第 7 节验收口径改为「摸底进度按会话落库，刷新/重启/切会话后可继续」；TDD 5.2 表结构、5 章初始化补列说明与 11.15 摸底说明同步；开发手册《关键机制速查》更新摸底状态存放位置。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li><code>diagnostic_json</code> 为空串或解析失败时按「无待摸底」处理，走原有意图判定流程，不抛错阻塞对话。</li>
+<li><code>setPendingDiagnostic</code> 仅在会话行存在时更新（现有调用点都在创建/复用会话之后）；旧库启动时自动补列，不需要手动迁移。</li>
+</ul>
+<h3>涉及模块</h3>
+<p><code>src/main/database/{schema.ts,index.ts}</code>、<code>src/main/services/conversation.ts</code>、PRD.md、TDD.md、doc/开发手册/关键机制速查.html。</p>
+<h3>影响范围</h3>
+<p>仅开课前学情摸底状态的存储位置；不改摸底技能、提示词、接口协议与前端交互。数据库新增 1 列（旧库自动补列）。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code>（<code>tsc --noEmit</code>）通过。</li>
+<li>用 <code>better-sqlite3</code> 内存库验证：新表建表语句可写入/读取 <code>diagnostic_json</code>；旧表结构补列后字段存在、默认值为空串。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未在真实桌面应用中跑完整流程（输入章节 → 摸底中途刷新/重启/切会话 → 继续回答 → 开课）验证端到端表现，需真实模型配合。</li>
+<li>工作区存在并行未提交改动（会话与产物多对多、批量删除等），本轮仅提交说明中的三处代码改动，未纳入其他在途改动。</li>
+</ul>
+
+<h2>第十八轮：清理重复实现（时间格式化、答题选项组件、皮肤色值、LaTeX 转换与连通性错误文案）</h2>
+<h3>改动背景</h3>
+<p>用户要求排查代码里重复造轮子的行为。排查后确认优先整理：时间格式化、主进程卡片解析、交互语音发送流程、答题选项 UI、store 重置状态、皮肤强调色、LaTeX 转换与连通性测试错误文案；另记录 JSON 扫描器与未使用依赖（partial-json、katex/react-katex、react-idle-timer）留待单独清理。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><strong>时间格式化</strong>：新增 <code>src/renderer/src/utils/time.ts</code>（<code>formatDateTime</code> 完整日期时间、<code>formatClock</code> 时分）；<code>MistakeBookPage</code> 与 <code>ChatMessage</code> 改为复用并删除本地实现。</li>
+<li><strong>答题选项 UI</strong>：新增 <code>src/renderer/src/components/textbook/QuizOptionButton.tsx</code>，统一选项按钮、对错高亮与禁用态；<code>QuizPage</code> 与 <code>MistakeBookPage</code> 重练弹窗改用该组件。</li>
+<li><strong>皮肤强调色</strong>：<code>lib/skins.ts</code> 的 <code>SKIN_ACCENT_HEX</code> / <code>SKIN_ACCENT_CLASS</code> 改为从 <code>SKINS</code> 派生，去掉三处重复颜色值。</li>
+<li><strong>LaTeX 转换</strong>：<code>shared/utils/text.ts</code> 抽出 <code>replaceFractions</code> 与 <code>replaceSqrt</code>，<code>stripLatexForDisplay</code> 与 <code>latexToSpeech</code> 共用（转换结果保持不变）。</li>
+<li><strong>连通性测试错误文案</strong>：<code>services/llm.ts</code> 的 <code>testConnection</code> 不再按错误码重复写中文提示，直接透传 <code>LessonError.message</code>。</li>
+<li><strong>本轮暂缓（文件正被并行改动占用）</strong>：<code>library.ts</code> / <code>teaching.ts</code> 的 <code>parseNarration</code>、<code>parseBlocks</code> 重复与三个语音发送函数合并，<code>useLessonStore.ts</code> 重复重置状态，以及 <code>ArtifactsPage.tsx</code> / <code>StudyPage.tsx</code> 的时间格式化替换，等并行改动提交后再处理。</li>
+</ul>
+<h3>异常处理</h3>
+<p>本轮为等价整理，未改变运行时行为与异常处理；<code>testConnection</code> 在模型返回其他错误时改为展示 <code>LessonError</code> 自带的错误信息（含上游响应摘要），与页面其他位置口径一致。</p>
+<h3>涉及模块</h3>
+<p>src/renderer/src/utils/time.ts（新增）、components/textbook/QuizOptionButton.tsx（新增）、components/chat/ChatMessage.tsx、pages/MistakeBookPage.tsx、components/textbook/QuizPage.tsx、lib/skins.ts、shared/utils/text.ts、src/main/services/llm.ts。</p>
+<h3>影响范围</h3>
+<p>仅渲染进程界面组件与两处纯函数工具、设置弹窗测试连通性提示文案；不涉及数据结构、IPC、Prompt 与教学逻辑。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未实机点击答题页与错题重练弹窗验证选项按钮样式、对错高亮与判分交互。</li>
+<li>未逐条比对 LaTeX 文本转换在界面显示与语音朗读中的结果（按原逻辑等价抽取）。</li>
+<li>暂缓的重复项（主进程卡片解析、语音发送流程、store 重置状态、两个页面的时间格式化）尚未处理。</li>
+</ul>
+
 </body>
 </html>
