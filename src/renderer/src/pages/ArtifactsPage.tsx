@@ -1,18 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { BookOpen, Package, Pencil, Trash2, X } from 'lucide-react'
 import type { ArtifactDTO, ArtifactDetailDTO } from '@shared/schemas/ipc'
-import { Button } from '../components/ui/button'
-import { Input } from '../components/ui/input'
-import { Label } from '../components/ui/label'
-import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip'
+import ActionButton from '../components/common/ActionButton'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '../components/ui/dialog'
+  GlassDialog,
+  GlassDialogClose,
+  GlassDialogContent,
+  GlassDialogDescription,
+  GlassDialogFooter,
+  GlassDialogTitle,
+} from '../components/liquid-glass/glass-dialog'
 import PanelHeader from '../components/common/PanelHeader'
 import ListItem from '../components/common/ListItem'
 import EmptyState from '../components/common/EmptyState'
@@ -104,7 +101,7 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
 
   return (
     <div className="flex min-h-0 flex-1">
-      <aside className="flex w-[288px] shrink-0 flex-col border-r border-border/70 bg-card personal:w-[272px]">
+      <aside className="flex w-[288px] shrink-0 flex-col border-r border-border/50 bg-card/60 backdrop-blur-xl personal:w-[272px]">
         <PanelHeader
           title="全部产物"
           actions={
@@ -135,9 +132,9 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
               description="去学习页输入章节，生成第一份同步教辅。"
               action={
                 onGoStudy && (
-                  <Button variant="soft" size="sm" onClick={onGoStudy}>
+                  <ActionButton variant="soft" size="sm" onClick={onGoStudy}>
                     去学习页
-                  </Button>
+                  </ActionButton>
                 )
               }
             />
@@ -161,34 +158,24 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
                   }
                   actions={
                     <>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                            aria-label="重命名产物"
-                            onClick={() => openRename(artifact)}
-                          >
-                            <Pencil />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>重命名产物</TooltipContent>
-                      </Tooltip>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            className="h-7 w-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                            aria-label="删除产物"
-                            onClick={() => setDeleteTarget(artifact)}
-                          >
-                            <Trash2 />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>删除产物</TooltipContent>
-                      </Tooltip>
+                      <ActionButton
+                        variant="ghost"
+                        size="iconSm"
+                        icon={<Pencil />}
+                        className="text-muted-foreground hover:text-foreground"
+                        aria-label="重命名产物"
+                        title="重命名产物"
+                        onClick={() => openRename(artifact)}
+                      />
+                      <ActionButton
+                        variant="ghost"
+                        size="iconSm"
+                        icon={<Trash2 />}
+                        className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        aria-label="删除产物"
+                        title="删除产物"
+                        onClick={() => setDeleteTarget(artifact)}
+                      />
                     </>
                   }
                 />
@@ -205,20 +192,15 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
               title={<span className="min-w-0 truncate">{detail.title}</span>}
               subtitle={`${detail.block_count} 张卡片 · 更新于 ${formatTime(detail.updated_at)}`}
               actions={
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                      aria-label="关闭产物预览"
-                      onClick={close}
-                    >
-                      <X />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>关闭产物预览</TooltipContent>
-                </Tooltip>
+                <ActionButton
+                  variant="ghost"
+                  size="iconSm"
+                  icon={<X />}
+                  className="text-muted-foreground hover:text-foreground"
+                  aria-label="关闭产物预览"
+                  title="关闭产物预览"
+                  onClick={close}
+                />
               }
             />
             <div className="min-h-0 flex-1 overflow-y-auto p-4">
@@ -244,9 +226,9 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
               }
               action={
                 artifacts.length === 0 && onGoStudy ? (
-                  <Button variant="soft" size="sm" onClick={onGoStudy}>
+                  <ActionButton variant="soft" size="sm" onClick={onGoStudy}>
                     去学习页
-                  </Button>
+                  </ActionButton>
                 ) : undefined
               }
             />
@@ -254,45 +236,62 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
         )}
       </section>
 
-      <Dialog
+      <GlassDialog
         open={Boolean(renameTarget)}
         onOpenChange={(open) => {
-          if (!open) setRenameTarget(null)
+          if (!open) {
+            setRenameTarget(null)
+            setError('')
+          }
         }}
       >
-        <DialogContent className="max-w-[420px]">
-          <DialogHeader>
-            <DialogTitle>重命名产物</DialogTitle>
-            <DialogDescription>给这份教辅产物起一个容易记住的名字。</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label htmlFor="artifactTitle" className="text-xs text-muted-foreground">
-              产物名称
-            </Label>
-            <Input
-              id="artifactTitle"
+        <GlassDialogContent className="overflow-hidden">
+          <GlassDialogTitle>重命名产物</GlassDialogTitle>
+          <GlassDialogDescription>给这份教辅产物起一个容易记住的名字。</GlassDialogDescription>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void submitRename()
+            }}
+          >
+            <input
+              name="artifactTitle"
+              aria-label="产物名称"
               value={renameTitle}
               maxLength={100}
+              required
               autoFocus
+              autoComplete="off"
               onChange={(e) => {
                 setRenameTitle(e.target.value)
                 if (error) setError('')
               }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void submitRename()
-              }}
+              onFocus={(e) => e.currentTarget.select()}
               placeholder="例如：相反数 同步教辅"
+              className="-mx-2 h-12 rounded-full bg-current/8 px-5 text-[15px] text-foreground outline-none placeholder:text-muted-foreground/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--primary))]"
             />
-            {error && <p className="text-xs text-destructive">{error}</p>}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRenameTarget(null)}>
-              取消
-            </Button>
-            <Button onClick={() => void submitRename()}>保存</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            {error && <p className="text-[13px] text-destructive">{error}</p>}
+            <GlassDialogFooter>
+              <GlassDialogClose
+                onClick={() => {
+                  setRenameTarget(null)
+                  setError('')
+                }}
+              >
+                取消
+              </GlassDialogClose>
+              <GlassDialogClose
+                type="submit"
+                variant="solid"
+                className="!bg-primary text-primary-foreground hover:!brightness-95"
+              >
+                保存
+              </GlassDialogClose>
+            </GlassDialogFooter>
+          </form>
+        </GlassDialogContent>
+      </GlassDialog>
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
@@ -306,7 +305,6 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
             : undefined
         }
         confirmText="删除"
-        destructive
         onConfirm={handleDelete}
       />
     </div>

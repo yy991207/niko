@@ -5,21 +5,21 @@ import {
   type SaveSettingsInput,
 } from '@shared/schemas/settings.schema'
 import { useSettingsStore } from '../../stores/useSettingsStore'
+import { useEduMode } from '../../stores/useEduMode'
+import { SKIN_ACCENT_CLASS, SKIN_ACCENT_HEX } from '../../lib/skins'
 import { playBase64Audio } from '../../utils/audio'
-import { Button } from '../ui/button'
+import { GlassButton } from '../liquid-glass/glass-button'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '../ui/dialog'
-import { Input } from '../ui/input'
-import { Label } from '../ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
-import { Switch } from '../ui/switch'
-import { Separator } from '../ui/separator'
+  GlassDialog,
+  GlassDialogClose,
+  GlassDialogContent,
+  GlassDialogDescription,
+  GlassDialogFooter,
+  GlassDialogTitle,
+} from '../liquid-glass/glass-dialog'
+import { GlassInput } from '../liquid-glass/glass-input'
+import { GlassSelect } from '../liquid-glass/glass-select'
+import { Switch as GlassSwitch } from '../liquid-glass/controls/Switch'
 
 interface Props {
   open: boolean
@@ -34,6 +34,7 @@ interface Feedback {
 export default function SettingsModal({ open, onClose }: Props): ReactElement | null {
   const loadSettings = useSettingsStore((s) => s.loadSettings)
   const saveSettings = useSettingsStore((s) => s.saveSettings)
+  const eduMode = useEduMode((s) => s.mode)
 
   const [baseUrl, setBaseUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
@@ -142,70 +143,72 @@ export default function SettingsModal({ open, onClose }: Props): ReactElement | 
   }
 
   return (
-    <Dialog
+    <GlassDialog
       open={open}
       onOpenChange={(value) => {
         if (!value) onClose()
       }}
     >
-      <DialogContent className="max-h-[88vh] max-w-[560px] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>设置</DialogTitle>
-          <DialogDescription>配置大模型与语音参数，配置保存在本机。</DialogDescription>
-        </DialogHeader>
+      <GlassDialogContent className="max-h-[88vh] overflow-hidden">
+        <GlassDialogTitle>设置</GlassDialogTitle>
+        <GlassDialogDescription>配置大模型与语音参数，配置保存在本机。</GlassDialogDescription>
 
-        <div className="space-y-5">
-          <section className="space-y-3">
+        <div className="min-h-0 max-h-[calc(88vh-190px)] space-y-3 overflow-y-auto overflow-x-hidden px-1 pb-1 pt-1">
+          <section className="space-y-2">
             <h3 className="text-sm font-semibold">大模型（LLM）</h3>
-            <div className="space-y-1.5">
-              <Label htmlFor="baseUrl" className="text-xs text-muted-foreground">
-                API Base URL
-              </Label>
-              <Input
-                id="baseUrl"
+            <div className="space-y-0.5">
+              <span className="block px-1 text-xs text-muted-foreground">API Base URL</span>
+              <GlassInput
+                size="sm"
                 value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
+                onValueChange={(next) => setBaseUrl(next)}
                 placeholder="https://api.deepseek.com/v1"
+                aria-label="API Base URL"
+                clearable={false}
+                className="w-full"
               />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="apiKey" className="text-xs text-muted-foreground">
-                API Key
-              </Label>
-              <Input
-                id="apiKey"
+            <div className="space-y-0.5">
+              <span className="block px-1 text-xs text-muted-foreground">API Key</span>
+              <GlassInput
+                size="sm"
                 type="password"
                 value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
+                onValueChange={(next) => setApiKey(next)}
                 placeholder={
                   hasApiKey ? `已保存（${apiKeyMasked}），留空表示不修改` : '请输入 API Key'
                 }
+                aria-label="API Key"
+                clearable={false}
+                className="w-full"
               />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="modelName" className="text-xs text-muted-foreground">
-                模型名称
-              </Label>
-              <Input
-                id="modelName"
-                value={modelName}
-                onChange={(e) => setModelName(e.target.value)}
-                placeholder="deepseek-chat"
-              />
-            </div>
-            <div className="flex items-center gap-3">
-              <Button
-                type="button"
-                variant="outline"
+            <div className="space-y-0.5">
+              <span className="block px-1 text-xs text-muted-foreground">模型名称</span>
+              <GlassInput
                 size="sm"
+                value={modelName}
+                onValueChange={(next) => setModelName(next)}
+                placeholder="deepseek-chat"
+                aria-label="模型名称"
+                clearable={false}
+                className="w-full"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <GlassButton
+                type="button"
+                size="sm"
+                material="clear"
+                className="text-foreground"
                 onClick={() => void handleTestConnection()}
                 disabled={testing}
               >
                 {testing ? '测试中…' : '测试连通性'}
-              </Button>
+              </GlassButton>
               {testResult && (
                 <span
-                  className={`text-sm ${testResult.ok ? 'text-emerald-600' : 'text-destructive'}`}
+                  className={`text-sm ${testResult.ok ? 'text-success' : 'text-destructive'}`}
                 >
                   {testResult.text}
                 </span>
@@ -213,50 +216,43 @@ export default function SettingsModal({ open, onClose }: Props): ReactElement | 
             </div>
           </section>
 
-          <Separator />
+          <div className="h-px bg-border/60" />
 
-          <section className="space-y-3">
+          <section className="space-y-2">
             <h3 className="text-sm font-semibold">语音（TTS）</h3>
-            <div className="space-y-1.5">
-              <Label htmlFor="ttsVoice" className="text-xs text-muted-foreground">
-                音色
-              </Label>
-              <Select value={ttsVoice} onValueChange={setTtsVoice}>
-                <SelectTrigger id="ttsVoice">
-                  <SelectValue placeholder="选择音色" />
-                </SelectTrigger>
-                <SelectContent>
-                  {TTS_VOICES.map((v) => (
-                    <SelectItem key={v.id} value={v.id}>
-                      {v.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <GlassSelect
+              label="音色"
+              value={ttsVoice}
+              onValueChange={(next) => {
+                if (next) setTtsVoice(next)
+              }}
+              options={TTS_VOICES.map((v) => ({ value: v.id, label: v.label }))}
+              className="w-full"
+            />
             <div className="flex items-center justify-between">
-              <Label htmlFor="autoPlayAudio" className="text-sm font-normal">
-                自动语音朗读
-              </Label>
-              <Switch
-                id="autoPlayAudio"
+              <GlassSwitch
+                key={eduMode}
+                size="sm"
+                label="自动语音朗读"
                 checked={autoPlayAudio}
-                onCheckedChange={setAutoPlayAudio}
+                onChange={setAutoPlayAudio}
+                color={SKIN_ACCENT_HEX[eduMode]}
               />
             </div>
-            <div className="flex items-center gap-3">
-              <Button
+            <div className="flex flex-wrap items-center gap-2">
+              <GlassButton
                 type="button"
-                variant="outline"
                 size="sm"
+                material="clear"
+                className="text-foreground"
                 onClick={() => void handleTestTts()}
                 disabled={testingTts}
               >
                 {testingTts ? '合成中…' : '测试朗读'}
-              </Button>
+              </GlassButton>
               {ttsResult && (
                 <span
-                  className={`text-sm ${ttsResult.ok ? 'text-emerald-600' : 'text-destructive'}`}
+                  className={`text-sm ${ttsResult.ok ? 'text-success' : 'text-destructive'}`}
                 >
                   {ttsResult.text}
                 </span>
@@ -264,18 +260,23 @@ export default function SettingsModal({ open, onClose }: Props): ReactElement | 
             </div>
           </section>
 
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && <p className="px-1 text-sm text-destructive">{error}</p>}
         </div>
 
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>
-            取消
-          </Button>
-          <Button type="button" onClick={() => void handleSave()} disabled={saving}>
+        <GlassDialogFooter>
+          <GlassDialogClose onClick={onClose}>取消</GlassDialogClose>
+          <GlassButton
+            type="button"
+            size="lg"
+            material="tinted"
+            className={`justify-center ${SKIN_ACCENT_CLASS[eduMode]}`}
+            onClick={() => void handleSave()}
+            disabled={saving}
+          >
             {saving ? '保存中…' : '保存'}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          </GlassButton>
+        </GlassDialogFooter>
+      </GlassDialogContent>
+    </GlassDialog>
   )
 }

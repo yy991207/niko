@@ -1,3 +1,5 @@
+@import '@ui-sdk/core/web.css' layer(components);
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -33,9 +35,6 @@
     --radius: 0.75rem;
     --radius-card: 0.95rem;
     --radius-panel: 1.125rem;
-    /* 对话区画布底纹：淡点阵练习本 */
-    --canvas-pattern: radial-gradient(hsl(32 28% 52% / 0.14) 1px, transparent 1px);
-    --canvas-pattern-size: 22px 22px;
   }
 
   /* 个人教育模式：冷静书桌感 */
@@ -66,11 +65,48 @@
     --radius: 0.5rem;
     --radius-card: 0.625rem;
     --radius-panel: 0.75rem;
-    /* 对话区画布底纹：细网格 */
-    --canvas-pattern:
-      linear-gradient(hsl(215 22% 52% / 0.07) 1px, transparent 1px),
-      linear-gradient(90deg, hsl(215 22% 52% / 0.07) 1px, transparent 1px);
-    --canvas-pattern-size: 28px 28px, 28px 28px;
+  }
+
+  :root {
+    color-scheme: light;
+  }
+
+
+  /* Apple 风格：只用黑、白、灰、蓝，主色为白 */
+  [data-edu-mode='apple'] {
+    --background: 0 0% 100%;
+    --foreground: 220 10% 10%;
+    --card: 0 0% 100%;
+    --card-foreground: 220 10% 10%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 220 10% 10%;
+    --primary: 211 100% 45%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 8% 94%;
+    --secondary-foreground: 220 10% 14%;
+    --muted: 220 8% 95%;
+    --muted-foreground: 220 5% 44%;
+    --accent: 211 60% 95%;
+    --accent-foreground: 211 95% 40%;
+    --destructive: 220 10% 16%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 211 100% 42%;
+    --success-foreground: 0 0% 100%;
+    --warning: 220 6% 38%;
+    --warning-foreground: 0 0% 100%;
+    --highlight: 211 100% 45%;
+    --highlight-foreground: 0 0% 100%;
+    --border: 220 8% 88%;
+    --input: 220 8% 80%;
+    --ring: 211 100% 48%;
+    --radius: 0.875rem;
+    --radius-card: 1.15rem;
+    --radius-panel: 1.35rem;
+  }
+
+  [data-edu-mode='apple'] body {
+    font-family: -apple-system, 'SF Pro Text', 'PingFang SC', 'Segoe UI', 'Microsoft YaHei', sans-serif;
+    letter-spacing: -0.005em;
   }
 
   * {
@@ -81,6 +117,7 @@
   body,
   #root {
     height: 100%;
+    overflow: hidden;
   }
 
   body {
@@ -100,11 +137,22 @@
 }
 
 @layer utilities {
-  /* 对话/产物区画布底纹 */
+  /* 应用底层：纯色，不使用渐变与装饰图案 */
+  .app-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background-color: hsl(var(--background));
+  }
+
+  .app-backdrop-neutral {
+    background-color: #ffffff;
+  }
+
+  /* 对话/产物区画布底：保持透明，仅显示底层纯色 */
   .canvas-bg {
     background-color: transparent;
-    background-image: var(--canvas-pattern);
-    background-size: var(--canvas-pattern-size);
   }
 }
 
@@ -159,6 +207,51 @@
 
 .katex {
   font-size: 1.05em;
+}
+
+/* 输入光标统一使用系统默认的深色，避免被玻璃组件的浅色文字继承成白色 */
+input,
+textarea {
+  caret-color: currentColor;
+}
+
+[data-edu-mode='apple'] input,
+[data-edu-mode='apple'] textarea {
+  caret-color: #1d1d1f;
+}
+
+
+/* Liquid Glass 组件源码按 Tailwind v4 写法使用少量工具类，这里在 v3 下补齐（不改组件源码） */
+.bg-black\/\(--glass-dialog-dim\) {
+  background-color: rgb(0 0 0 / var(--glass-dialog-dim));
+}
+.bg-white\/\(--glass-card-tint\) {
+  background-color: rgb(255 255 255 / var(--glass-card-tint));
+}
+.bg-current\/8 {
+  background-color: hsl(var(--foreground) / 0.08);
+}
+.bg-current\/10 {
+  background-color: hsl(var(--foreground) / 0.1);
+}
+.hover\:bg-current\/15:hover {
+  background-color: hsl(var(--foreground) / 0.15);
+}
+.bg-current\/15 {
+  background-color: hsl(var(--foreground) / 0.15);
+}
+.data-\[highlighted\]\:bg-current\/10[data-highlighted] {
+  background-color: hsl(var(--foreground) / 0.1);
+}
+.data-\[highlighted\]\:bg-black\/8[data-highlighted] {
+  background-color: rgb(0 0 0 / 0.08);
+}
+.origin-\(--transform-origin\) {
+  transform-origin: var(--transform-origin);
+}
+.backdrop-blur-\(--glass-card-blur\) {
+  -webkit-backdrop-filter: blur(var(--glass-card-blur)) saturate(1.5);
+  backdrop-filter: blur(var(--glass-card-blur)) saturate(1.5);
 }
 
 @media (prefers-reduced-motion: reduce) {

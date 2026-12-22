@@ -2,7 +2,7 @@ import type { ReactElement } from 'react'
 import { ArrowLeft, CheckCircle2, Lightbulb, RefreshCw, Volume2, XCircle } from 'lucide-react'
 import type { InteractiveQuizBlock } from '@shared/schemas/lesson.schema'
 import { useLessonStore } from '../../stores/useLessonStore'
-import { Button } from '../ui/button'
+import ActionButton from '../common/ActionButton'
 import { cn } from '@renderer/lib/utils'
 import PlainMath from './PlainMath'
 
@@ -45,10 +45,9 @@ export default function QuizPage(): ReactElement {
                 想听哪道题的讲解？点对应题目听老师讲，也可以一次全听。
               </p>
             </div>
-            <Button variant="outline" size="sm" onClick={exitQuiz}>
-              <ArrowLeft className="h-4 w-4" />
+            <ActionButton variant="outline" size="sm" icon={<ArrowLeft />} onClick={exitQuiz}>
               返回讲义
-            </Button>
+            </ActionButton>
           </div>
           <div className="space-y-2">
             {quizQueue.map((id, i) => {
@@ -77,27 +76,26 @@ export default function QuizPage(): ReactElement {
                     <PlainMath text={quiz.content.question} />
                   </p>
                   <div className="mt-2">
-                    <Button
+                    <ActionButton
                       variant="outline"
                       size="sm"
+                      icon={<Volume2 />}
                       onClick={() => void explainQuiz(id)}
                     >
-                      <Volume2 className="h-3.5 w-3.5" />
                       听老师讲讲这道题
-                    </Button>
+                    </ActionButton>
                   </div>
                 </div>
               )
             })}
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => void explainAllQuiz()}>
-              <Volume2 className="h-3.5 w-3.5" />
+            <ActionButton size="sm" icon={<Volume2 />} onClick={() => void explainAllQuiz()}>
               全部听一遍
-            </Button>
-            <Button size="sm" variant="outline" onClick={exitQuiz}>
+            </ActionButton>
+            <ActionButton size="sm" variant="outline" onClick={exitQuiz}>
               不用了，返回讲义
-            </Button>
+            </ActionButton>
           </div>
         </div>
       </div>
@@ -110,10 +108,9 @@ export default function QuizPage(): ReactElement {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-sm text-muted-foreground">
         <span>暂无题目</span>
-        <Button variant="outline" size="sm" onClick={exitQuiz}>
-          <ArrowLeft className="h-4 w-4" />
+        <ActionButton variant="outline" size="sm" icon={<ArrowLeft />} onClick={exitQuiz}>
           返回讲义
-        </Button>
+        </ActionButton>
       </div>
     )
   }
@@ -126,10 +123,9 @@ export default function QuizPage(): ReactElement {
   return (
     <div className="flex h-full flex-col">
       <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border/70 bg-card px-4 py-2">
-        <Button variant="ghost" size="sm" onClick={exitQuiz}>
-          <ArrowLeft className="h-4 w-4" />
+        <ActionButton variant="ghost" size="sm" icon={<ArrowLeft />} onClick={exitQuiz}>
           返回讲义
-        </Button>
+        </ActionButton>
         <span className="text-[13px] font-medium tabular-nums">
           第 {quizIndex + 1} / {quizQueue.length} 题
         </span>
@@ -159,31 +155,36 @@ export default function QuizPage(): ReactElement {
             const showCorrect = answered && isCorrect
             const showWrong = answered && isSelected && !isCorrect
             return (
-              <button
+              <ActionButton
                 key={option.key}
-                type="button"
+                variant="outline"
+                size="sm"
                 disabled={answered || quizBusy}
                 onClick={() => void submitOption(currentId, option.key)}
                 className={cn(
-                  'flex w-full items-start gap-2 rounded-xl border border-border/80 bg-card px-3.5 py-2.5 text-left text-sm transition-colors personal:rounded-lg',
-                  !answered && 'hover:border-primary/40 hover:bg-primary/[0.04]',
-                  showCorrect && 'border-success/50 bg-success/[0.08]',
-                  showWrong && 'border-destructive/50 bg-destructive/[0.06]',
+                  '!h-auto w-full !justify-start gap-2 !whitespace-normal px-3.5 py-2.5 text-left text-sm',
+                  !answered && '!border-primary/40 hover:!bg-primary/[0.04]',
+                  showCorrect && '!border-success/50 !bg-success/[0.08]',
+                  showWrong && '!border-destructive/50 !bg-destructive/[0.06]',
                   answered && !showCorrect && !showWrong && 'opacity-60'
                 )}
               >
                 <span className="font-semibold">{option.key}.</span>
                 <PlainMath text={option.text} className="flex-1" />
-              </button>
+              </ActionButton>
             )
           })}
         </div>
 
         {!answered && (
-          <Button variant="outline" size="sm" onClick={() => void requestHint(currentId)}>
-            <Lightbulb className="h-4 w-4" />
+          <ActionButton
+            variant="outline"
+            size="sm"
+            icon={<Lightbulb />}
+            onClick={() => void requestHint(currentId)}
+          >
             我需要一点提示
-          </Button>
+          </ActionButton>
         )}
 
         {answered && (
@@ -217,27 +218,27 @@ export default function QuizPage(): ReactElement {
               <div className="text-sm text-muted-foreground">正在生成同类变式题…</div>
             ) : (
               <div className="flex flex-wrap gap-2">
-                <Button
+                <ActionButton
                   variant="outline"
                   size="sm"
+                  icon={<Volume2 />}
                   onClick={() => void explainQuiz(currentId)}
                 >
-                  <Volume2 className="h-3.5 w-3.5" />
                   听老师讲讲这道题
-                </Button>
+                </ActionButton>
                 {!answer?.correct && !limitReached[currentId] && (
-                  <Button
+                  <ActionButton
                     variant="outline"
                     size="sm"
+                    icon={<RefreshCw />}
                     onClick={() => void requestVariant(currentId)}
                   >
-                    <RefreshCw className="h-3.5 w-3.5" />
                     来道同类题练练
-                  </Button>
+                  </ActionButton>
                 )}
-                <Button size="sm" onClick={nextQuiz}>
+                <ActionButton size="sm" onClick={nextQuiz}>
                   下一题
-                </Button>
+                </ActionButton>
               </div>
             )}
           </div>

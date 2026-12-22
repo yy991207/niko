@@ -5,16 +5,16 @@ import type {
   MistakeRecordDTO,
 } from '@shared/schemas/ipc'
 import { Badge } from '../components/ui/badge'
-import { Button } from '../components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
+import ActionButton from '../components/common/ActionButton'
+import SurfaceCard from '../components/common/SurfaceCard'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '../components/ui/dialog'
+  GlassDialog,
+  GlassDialogClose,
+  GlassDialogContent,
+  GlassDialogDescription,
+  GlassDialogFooter,
+  GlassDialogTitle,
+} from '../components/liquid-glass/glass-dialog'
 import PlainMath from '../components/textbook/PlainMath'
 import { cn } from '@renderer/lib/utils'
 
@@ -76,10 +76,10 @@ export default function MistakeBookPage(): ReactElement {
             <p className="text-sm text-muted-foreground">还没有错题记录，做错的题会自动收录到这里。</p>
           )}
           {mistakes.map((mistake) => (
-            <Card key={mistake.id}>
-              <CardHeader className="space-y-1 p-4 pb-2">
+            <SurfaceCard key={mistake.id} className="overflow-hidden">
+              <div className="space-y-1 p-4 pb-2">
                 <div className="flex items-center justify-between gap-2">
-                  <CardTitle className="text-sm">{mistake.chapter}</CardTitle>
+                  <h3 className="text-sm font-semibold">{mistake.chapter}</h3>
                   <div className="flex items-center gap-2">
                     <Badge variant={mistake.is_resolved ? 'secondary' : 'destructive'}>
                       {mistake.is_resolved ? '已掌握' : '待巩固'}
@@ -89,26 +89,26 @@ export default function MistakeBookPage(): ReactElement {
                     </span>
                   </div>
                 </div>
-              </CardHeader>
-              <CardContent className="space-y-2 p-4 pt-0 text-sm">
+              </div>
+              <div className="space-y-2 p-4 pt-0 text-sm">
                 <PlainMath text={mistake.question.content.question} />
                 <p className="text-xs text-muted-foreground">
                   你的答案：{mistake.wrong_key}　正确答案：{mistake.question.content.correct_answer}
                   　重练次数：{mistake.retry_count}
                 </p>
-                <div className="rounded-lg bg-muted p-3">
+                <div className="rounded-xl bg-muted/60 p-3 ring-1 ring-inset ring-border/50 personal:rounded-lg">
                   <p className="mb-1 font-semibold">解析</p>
                   <PlainMath text={mistake.question.content.analysis} />
                 </div>
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+                <div className="rounded-xl border border-warning/30 bg-warning/[0.08] p-3 personal:rounded-lg">
                   <span className="font-semibold">注意：</span>
                   <PlainMath text={mistake.question.content.attention} />
                 </div>
-                <Button size="sm" variant="outline" onClick={() => openRetry(mistake)}>
+                <ActionButton size="sm" variant="outline" onClick={() => openRetry(mistake)}>
                   一键重练
-                </Button>
-              </CardContent>
-            </Card>
+                </ActionButton>
+              </div>
+            </SurfaceCard>
           ))}
         </section>
 
@@ -140,20 +140,18 @@ export default function MistakeBookPage(): ReactElement {
         </section>
       </div>
 
-      <Dialog
+      <GlassDialog
         open={Boolean(retrying)}
         onOpenChange={(open) => {
           if (!open) setRetrying(null)
         }}
       >
-        <DialogContent className="max-h-[88vh] max-w-[560px] overflow-y-auto">
+        <GlassDialogContent className="max-h-[88vh] overflow-hidden">
           {retrying && (
             <>
-              <DialogHeader>
-                <DialogTitle>重练错题</DialogTitle>
-                <DialogDescription>{retrying.chapter}</DialogDescription>
-              </DialogHeader>
-              <div className="space-y-3 text-sm">
+              <GlassDialogTitle>重练错题</GlassDialogTitle>
+              <GlassDialogDescription>{retrying.chapter}</GlassDialogDescription>
+              <div className="min-h-0 max-h-[56vh] space-y-3 overflow-y-auto px-1 pb-1 text-sm">
                 <PlainMath text={retrying.question.content.question} />
                 <div className="space-y-2">
                   {retrying.question.content.options.map((option) => {
@@ -161,22 +159,23 @@ export default function MistakeBookPage(): ReactElement {
                     const isCorrect = option.key === retrying.question.content.correct_answer
                     const answered = Boolean(result)
                     return (
-                      <button
+                      <ActionButton
                         key={option.key}
-                        type="button"
+                        variant="outline"
+                        size="sm"
                         disabled={answered}
                         onClick={() => void submitRetry(option.key)}
                         className={cn(
-                          'flex w-full items-start gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors',
-                          !answered && 'hover:border-primary hover:bg-primary/5',
-                          answered && isCorrect && 'border-emerald-500 bg-emerald-50',
-                          answered && isSelected && !isCorrect && 'border-destructive bg-red-50',
+                          '!h-auto w-full !justify-start gap-2 !whitespace-normal px-3.5 py-2.5 text-left text-sm',
+                          !answered && '!border-primary/40 hover:!bg-primary/[0.04]',
+                          answered && isCorrect && '!border-success/50 !bg-success/[0.08]',
+                          answered && isSelected && !isCorrect && '!border-destructive/50 !bg-destructive/[0.06]',
                           answered && !isCorrect && !isSelected && 'opacity-60'
                         )}
                       >
                         <span className="font-semibold">{option.key}.</span>
                         <PlainMath text={option.text} className="flex-1" />
-                      </button>
+                      </ActionButton>
                     )
                   })}
                 </div>
@@ -184,32 +183,32 @@ export default function MistakeBookPage(): ReactElement {
                   <div className="space-y-2">
                     <div
                       className={cn(
-                        'rounded-lg p-3',
-                        result.correct ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'
+                        'rounded-xl border p-3.5 text-[13px] leading-relaxed personal:rounded-lg',
+                        result.correct
+                          ? 'border-success/25 bg-success/[0.07] text-success'
+                          : 'border-destructive/25 bg-destructive/[0.06] text-destructive'
                       )}
                     >
                       {result.correct ? '回答正确，错题已标记为已掌握。' : '回答错误，再看看解析吧。'}
                     </div>
-                    <div className="rounded-lg bg-muted p-3">
+                    <div className="rounded-xl bg-muted/60 p-3.5 ring-1 ring-inset ring-border/50 personal:rounded-lg">
                       <p className="mb-1 font-semibold">解析</p>
                       <PlainMath text={retrying.question.content.analysis} />
                     </div>
-                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+                    <div className="rounded-xl border border-warning/30 bg-warning/[0.08] p-3.5 text-[13px] leading-relaxed personal:rounded-lg">
                       <span className="font-semibold">注意：</span>
                       <PlainMath text={retrying.question.content.attention} />
                     </div>
                   </div>
                 )}
               </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setRetrying(null)}>
-                  关闭
-                </Button>
-              </DialogFooter>
+              <GlassDialogFooter>
+                <GlassDialogClose onClick={() => setRetrying(null)}>关闭</GlassDialogClose>
+              </GlassDialogFooter>
             </>
           )}
-        </DialogContent>
-      </Dialog>
+        </GlassDialogContent>
+      </GlassDialog>
     </main>
   )
 }

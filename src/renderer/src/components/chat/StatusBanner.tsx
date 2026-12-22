@@ -44,7 +44,7 @@ export default function StatusBanner({
         </span>
       )}
       <div className="min-w-0 flex-1">{children}</div>
-      {actions && <div className="flex shrink-0 flex-wrap items-center gap-1.5">{actions}</div>}
+      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>
   )
 }

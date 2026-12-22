@@ -1,7 +1,8 @@
 import type { ReactElement } from 'react'
 import { ClipboardList } from 'lucide-react'
 import { useLessonStore } from '../../stores/useLessonStore'
-import { Button } from '../ui/button'
+import ActionButton from '../common/ActionButton'
+import SurfaceCard from '../common/SurfaceCard'
 
 // 讲义里的统一答题入口：所有小测题都在右侧答题页完成
 export default function QuizEntryCard(): ReactElement {
@@ -16,7 +17,7 @@ export default function QuizEntryCard(): ReactElement {
   const done = quizzes.filter((b) => answers[b.block_id]).length
 
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-primary/20 bg-primary/[0.045] p-4 personal:rounded-xl">
+    <SurfaceCard className="flex flex-wrap items-center gap-3 border-primary/20 bg-primary/[0.045] p-4 personal:rounded-xl">
       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-inset ring-primary/15 personal:rounded-lg">
         <ClipboardList className="h-4 w-4" />
       </div>
@@ -27,9 +28,9 @@ export default function QuizEntryCard(): ReactElement {
           {done > 0 ? ` · 已答 ${done} / ${quizzes.length}` : ''}
         </p>
       </div>
-      <Button size="sm" onClick={() => enterQuiz()} className="rounded-full px-3.5 personal:rounded-md">
+      <ActionButton size="sm" onClick={() => enterQuiz()}>
         {done === 0 ? '开始答题' : '继续答题'}
-      </Button>
-    </div>
+      </ActionButton>
+    </SurfaceCard>
   )
 }

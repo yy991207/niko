@@ -6,8 +6,9 @@ import {
   type RefObject,
 } from 'react'
 import { Loader2, Send } from 'lucide-react'
-import { Button } from '../ui/button'
 import { Textarea } from '../ui/textarea'
+import { GlassButton } from '../liquid-glass/glass-button'
+import { GlassCard } from '../liquid-glass/glass-card'
 import { cn } from '@renderer/lib/utils'
 
 interface Props {
@@ -19,6 +20,7 @@ interface Props {
   placeholder: string
   hint?: string
   maxLength?: number
+  accentClassName?: string
   textareaRef?: RefObject<HTMLTextAreaElement | null>
 }
 
@@ -35,6 +37,7 @@ export default function ChatComposer({
   placeholder,
   hint = 'Enter 发送 · Shift+Enter 换行',
   maxLength = DEFAULT_MAX_LENGTH,
+  accentClassName = 'bg-[#226758] text-white',
   textareaRef,
 }: Props): ReactElement {
   const innerRef = useRef<HTMLTextAreaElement | null>(null)
@@ -74,9 +77,11 @@ export default function ChatComposer({
 
   return (
     <div className="mx-auto w-full max-w-2xl">
-      <div
+      <GlassCard
+        tint={0.78}
+        blur={4}
         className={cn(
-          'rounded-2xl border border-input/80 bg-card shadow-[0_1px_2px_hsl(var(--foreground)/0.03)] transition-[border-color,box-shadow] focus-within:border-primary/45 focus-within:shadow-[0_0_0_4px_hsl(var(--primary)/0.08)] personal:rounded-xl'
+          'rounded-2xl border border-white/60 transition-[border-color,box-shadow] focus-within:border-primary/45 focus-within:shadow-[0_0_0_4px_hsl(var(--primary)/0.1)] personal:rounded-xl'
         )}
       >
         <Textarea
@@ -105,19 +110,21 @@ export default function ChatComposer({
               </span>
             )}
           </div>
-          <Button
+          <GlassButton
             type="button"
             size="sm"
+            material="tinted"
             onClick={triggerSend}
             disabled={!canSend}
             aria-label="发送"
-            className="h-8 shrink-0 gap-1.5 rounded-full px-3.5 personal:rounded-md"
+            icon={sending ? <Loader2 className="animate-spin" /> : <Send />}
+            iconPosition="start"
+            className={`shrink-0 ${accentClassName}`}
           >
-            {sending ? <Loader2 className="animate-spin" /> : <Send />}
             发送
-          </Button>
+          </GlassButton>
         </div>
-      </div>
+      </GlassCard>
     </div>
   )
 }

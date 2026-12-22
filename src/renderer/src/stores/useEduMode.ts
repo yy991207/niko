@@ -1,12 +1,12 @@
 import { create } from 'zustand'
 
-export type EduMode = 'family' | 'personal'
+export type EduMode = 'family' | 'personal' | 'apple'
 
 const STORAGE_KEY = 'edu.mode'
 
 function readSavedMode(): EduMode | null {
   const saved = localStorage.getItem(STORAGE_KEY)
-  return saved === 'family' || saved === 'personal' ? saved : null
+  return saved === 'family' || saved === 'personal' || saved === 'apple' ? saved : null
 }
 
 function applyModeToDocument(mode: EduMode): void {
@@ -17,9 +17,9 @@ const savedMode = readSavedMode()
 if (savedMode) applyModeToDocument(savedMode)
 
 interface EduModeState {
-  // 家庭教育 / 个人教育：只影响界面风格与文案，不影响教学内容
+  // 皮肤风格：家庭教育 / 个人教育 / Apple 风格；只影响界面风格与文案，不影响教学内容
   mode: EduMode
-  // 是否已经选过模式；未选过时首次进入展示模式选择页
+  // 是否已经选过皮肤；未选过时首次进入展示风格选择页
   chosen: boolean
   setMode: (mode: EduMode) => void
 }

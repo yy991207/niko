@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
 import type { KnowledgePointBlock } from '@shared/schemas/lesson.schema'
 import { Lightbulb } from 'lucide-react'
+import ActionButton from '../common/ActionButton'
 import PlainMath from './PlainMath'
 import TextbookCard from './TextbookCard'
 import Section from './Section'
@@ -62,14 +63,15 @@ export default function KnowledgeCard({
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
           <span className="mr-0.5 text-xs text-muted-foreground">猜你想问</span>
           {block.content.preset_questions.map((question, index) => (
-            <button
+            <ActionButton
               key={index}
-              type="button"
+              variant="outline"
+              size="sm"
               onClick={() => onChipClick(question)}
-              className="h-auto max-w-full whitespace-normal rounded-full border border-border/80 bg-card px-3 py-1 text-left text-xs leading-5 text-foreground/85 transition-colors hover:border-primary/35 hover:bg-primary/[0.05] hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 personal:rounded-md"
+              className="!h-auto max-w-full !whitespace-normal py-1.5 text-left font-normal leading-5"
             >
               <PlainMath text={question} />
-            </button>
+            </ActionButton>
           ))}
         </div>
       )}

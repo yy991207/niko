@@ -22,7 +22,7 @@ export default function PanelHeader({
   return (
     <div
       className={cn(
-        'flex h-12 shrink-0 items-center gap-2 bg-card px-3',
+        'flex h-12 shrink-0 items-center gap-2 bg-transparent px-3',
         bordered && 'border-b border-border/70',
         className
       )}

@@ -62,7 +62,7 @@ export default function ListItem({
       {actions && (
         <div
           className={cn(
-            'absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded-lg border border-border/60 bg-card/95 p-0.5 shadow-sm backdrop-blur-sm transition-opacity duration-150',
+            'absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-2 rounded-xl border border-border/60 bg-card/95 p-1 shadow-sm backdrop-blur-sm transition-opacity duration-150',
             'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
           )}
         >
