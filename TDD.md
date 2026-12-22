@@ -24,7 +24,7 @@
 | 公式与文本 | `@shared/utils/text`（自研） | 不再用 KaTeX 渲染，卡片与聊天统一转可读纯文本与口语文本 |
 | Markdown | `marked` 18 | 对话区消息渲染 |
 | 主进程运行时 | Node.js + TypeScript | 教学编排、音频调度、数据存储、IPC |
-| 大模型调用 | Pi Agent SDK（`@earendil-works/pi-coding-agent` 1.10） | 单次调用建内存会话（`createAgentSession` + `SessionManager.inMemory()` + `noTools: 'all'`），用设置里的 baseUrl / apiKey / model 注册自定义 provider，订阅 `message_update` 的 `text_delta` 取流式正文；不再自写 HTTP/SSE 客户端。课程生成资源用 `DefaultResourceLoader`（`additionalSkillPaths` 指向 `textbook-tutor-and-quiz`），并用 `/skill:textbook-tutor-and-quiz` 强制注入技能全文 |
+| 大模型调用 | Pi Agent SDK（`@earendil-works/pi-coding-agent` 1.10） | 单次调用建内存会话（`createAgentSession` + `SessionManager.inMemory()` + `noTools: 'all'`），用设置里的 baseUrl / apiKey / model 注册自定义 provider，订阅 `message_update` 的 `text_delta` 取流式正文；不再自写 HTTP/SSE 客户端。课程生成等场景用 `DefaultResourceLoader`（`additionalSkillPaths` 指向 `textbook-tutor-and-quiz`、`diagnostic-assessment`、`quiz-authoring` 三个技能目录），调用时用 `skills: string[]` 指定技能，客户端把 SKILL.md 正文拼成 `<skill>` 块放在提示词前注入 |
 | Agent 通信 | WebSocket（`ws`） | 主进程起本地 Agent WS 服务（`ws://127.0.0.1:17321`，环境变量 `AI_TUTOR_WS_PORT` 可覆盖），页面通过 `renderer/src/agent/agentSocket.ts` 请求/订阅；支持 `lesson:text-delta` 流式输出、打断、human-in-loop；二进制帧与 `voice:*` 预留语音输入（电话模式） |
 | 流式卡片解析 | 自研 `JsonBlockScanner` | 按花括号配对从流式输出切出完整卡片 JSON；未使用 `partial-json` |
 | 本地存储 | SQLite（`better-sqlite3` 13）+ Drizzle ORM 0.45 | 5 张表，建表语句 + 幂等补列 |
@@ -503,7 +503,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | type | payload | 说明 |
 | :--- | :--- | :--- |
 | `lesson:start` | `{ chapter }` | 开始课程，返回 `{ sessionId, artifactId }` |
-| `conversation:send` | `{ session_id?, message }` | 普通对话入口（空会话/纯聊天会话）：Pi Agent 判定意图；返回 `{ intent:'LESSON', sessionId, artifactId }`（已后台开始生成课程）或 `{ intent:'CHAT', sessionId, reply }`（已写入纯聊天会话与消息） |
+| `conversation:send` | `{ session_id?, message }` | 普通对话入口（空会话/纯聊天会话）：Pi Agent 判定意图。`CHAT` 返回 `{ intent:'CHAT', sessionId, reply }`（已写入纯聊天会话与消息）；`LESSON` 不直接开课，先走学情摸底（见 11.15）：信息已足够时返回 `{ intent:'LESSON', sessionId, artifactId, chapter?, reply? }` 并后台生成课程，否则返回摸底问题（`intent:'CHAT'`）并记录待摸底状态，后续回答继续摸底直至产出学情档案 |
 | `teaching:handle-event` | `UserEvent` | 交互事件（答题/提示/重听/划词/胶囊/重讲/节奏/费曼/提问），返回 `InteractionResult` |
 | `lesson:checkpoint` | `{ block_id }` | 页面播放到检查点，通知服务端下发 `human:request` |
 | `human:response` | `{ request_id, answer: 'CONTINUE' \| 'RETRY' }` | human-in-loop 回答；RETRY 的服务端结果通过 `human:result` 回推 |
@@ -570,11 +570,11 @@ human-in-loop 流程（检查点）：
 ## 8. 教学 Prompt 体系（`src/main/teaching/prompt.ts`） `[已实现]`
 
 ### 8.1 技能（Skill）加载方式 `[已实现]`
-* `src/main/agent/client.ts` 每次模型调用用 Pi 的 `DefaultResourceLoader`：`additionalSkillPaths` 指向 `app.getAppPath()/textbook-tutor-and-quiz` 与 `app.getAppPath()/diagnostic-assessment`（存在时），`noExtensions/noPromptTemplates/noThemes/noContextFiles` 为 true，`systemPromptOverride` 返回本次调用的 system prompt。`loader.reload()` 后技能清单已加载（验证得到 `skills: ['textbook-tutor-and-quiz']`，新增 `diagnostic-assessment` 同样加载）。
+* `src/main/agent/client.ts` 每次模型调用用 Pi 的 `DefaultResourceLoader`：`additionalSkillPaths` 指向 `app.getAppPath()/textbook-tutor-and-quiz`、`app.getAppPath()/diagnostic-assessment`、`app.getAppPath()/quiz-authoring`（存在时），`noExtensions/noPromptTemplates/noThemes/noContextFiles` 为 true，`systemPromptOverride` 返回本次调用的 system prompt。`loader.reload()` 后三个技能均已加载（`getSkills()` 可读到 `textbook-tutor-and-quiz`、`diagnostic-assessment`、`quiz-authoring`）。
 * 因本项目用 `noTools:'all'`（禁用 read/bash），Pi 原生的「技能列出到系统提示」条件（需声明 read/bash 工具）不满足；因此在 `reload()` 后用 `getSkills()` 把已加载技能的名称/描述/路径补进 system prompt。
 * 技能注入：`ChatOptions.skills?: string[]`（支持同时加载多个技能）。`client.ts` 从 `DefaultResourceLoader.getSkills()` 取到 Pi 加载的技能对象，读取 `SKILL.md` 正文（`stripFrontmatter`）拼成 `<skill name=... location=...>…</skill>` 块放在用户消息前；课程生成传 `skills: ['textbook-tutor-and-quiz', 'quiz-authoring']`（教辅体例 + 统一出题规范），变式题与 `USER_INPUT` 传 `skills: ['quiz-authoring']`，摸底传 `skills: ['diagnostic-assessment']`。技能中的 Markdown 输出格式由 `APP_RULES` 明确改为本软件 JSON 协议。
 * 开课摸底调用（`conversation.ts` 的 `runDiagnosticTurn`）传 `skills: ['diagnostic-assessment']`。
-* 其它调用（变式题、答疑、讲题、检查点重讲、普通对话意图识别）不注入技能全文，用各自的精简规则。`prompt.ts` 原 `TEACHING_RULES` 已拆为 `APP_RULES`（JSON 协议 + 补充要求）与 `VARIANT_RULES`。
+* 其它调用（答疑、讲题、检查点重讲、普通对话意图识别）不注入技能全文，用各自的精简规则。`prompt.ts` 原 `TEACHING_RULES` 已拆为 `APP_RULES`（JSON 协议 + 补充要求）与 `VARIANT_RULES`。
 * 注意：`references/考点手册 数学人教版 7a.md` 未被自动注入（技能正文仅作说明，且工具已禁用）。
 
 | 构造函数 | 用途 | 规则要点 |
@@ -737,22 +737,22 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * **滚动与光标修复**：`html, body, #root` 设置 `height:100%; overflow:hidden`，消除玻璃 canvas 溢出导致的整页外层滚动条（`ModePicker` 自身 `h-screen overflow-y-auto` 作为兜底）；`GlassDialogContent` 统一加 `overflow-hidden`，设置弹窗内部字段区用 `max-h-[calc(88vh-190px)] overflow-y-auto overflow-x-hidden`（表单输入用 `GlassInput` `size="sm"` 且 `clearable={false}`）；输入框与文本域的 `caret-color` 显式设为 `currentColor`（Apple 风格固定 `#1d1d1f`），避免继承浅色。
 * **其他**：右侧面板跟随滚动改用 `Switch`（kit），历史确认弹窗、输入框从原生 `window.confirm` / shadcn Dialog 统一升级；`StatusBanner` 按钮间距 ≥8px 以符合玻璃按钮不粘连规则；`TextbookCard` 继续保留「太快了 / 太简单」语义并改用图标按钮。
 
-### 11.13 普通对话与开课意图识别 `[已实现]`
+### 11.14 普通对话与开课意图识别 `[已实现]`
 * 移除前端写死逻辑：`StudyPage.handleSend` 不再 `if (!sessionId) startLesson(value)`；改为空会话或纯聊天会话（store `chatOnly`）发 `conversation:send`（`sendConversation`）。
 * 服务端 `services/conversation.ts`：`judgeConversation(history, message, signal)` 用一次 Pi Agent 调用返回 `LESSON` 或 `CHAT + reply`（`buildConversationMessages`）；解析失败抛 `PARSE_ERROR`。
 * WS `wsServer.ts` 路由：`LESSON` → `startLesson(message, sender, signal, session_id?)`（传入已有纯聊天会话 ID 时复用会话：保留历史消息、更新章节/状态/产物关联；新建时为普通开课）；`CHAT` → 无会话则 `createChatSession(message)`（纯聊天会话，`artifact_id=''`、`blocks_json='[]'`，chapter 暂存首条消息供列表展示），`appendChatMessage` 写入 user 与 assistant 消息，回复 `{ intent:'CHAT', sessionId, reply }`。
 * 前端 store：新增 `chatOnly`（纯聊天会话标记，加载会话时由 `artifactId 为空且 blocks 为空` 判定）、`chatThinking`（正在思考）与 `sendConversation`；收到 `LESSON` 时进入原课程生成状态并保留已有聊天消息，收到 `CHAT` 时追加老师回复。
 * 防误触：普通对话错误不设 `errorCode`，界面不显示课程「重试」按钮；`retryError` 只在 `errorCode` 存在时重新开课。
 
-### 11.14 开课前学情摸底与应试适配 `[已实现]`
+### 11.15 开课前学情摸底与应试适配 `[已实现]`
 * 新技能：`diagnostic-assessment/SKILL.md`（name `diagnostic-assessment`）：定义摸底三件事（熟悉程度/想学什么/考试要求）、摸底原则（一次最多 3 问、最多追问一次、提供「直接开始」跳过出口）与应试适配原则；已加入 `client.ts` 的 `additionalSkillPaths`。
-* `services/conversation.ts`：新增 `runDiagnosticTurn(topic, history, round, signal)`（`completeText(..., { skill: 'diagnostic-assessment' })`，用 `DiagnosticTurnSchema` 解析 `ready/reply/profile`，失败抛 `PARSE_ERROR`），以及内存中的待摸底会话 `pendingDiagnostics: Map<sessionId, {topic, rounds}>`（get/set/clear）。
+* `services/conversation.ts`：新增 `runDiagnosticTurn(topic, history, round, signal)`（`completeText(..., { skills: ['diagnostic-assessment'] })`，用 `DiagnosticTurnSchema` 解析 `ready/reply/profile`，失败抛 `PARSE_ERROR`），以及内存中的待摸底会话 `pendingDiagnostics: Map<sessionId, {topic, rounds}>`（get/set/clear）。
 * `wsServer.ts` 的 `conversation:send` 路由改为：优先处理待摸底会话（学生当前消息视为摸底回答）：`ready=false` 时保存追加轮次并把问题作为 `CHAT` 回复；`ready=true` 时清待摸底状态、写入确认语并以 `profile` 调用 `startLesson(pending.topic, ..., sessionId, profile)` 返回 `LESSON`。非待摸底时先 `judgeConversation`：`LESSON` 则新建/复用纯聊天会话，追加用户消息后调用 `runDiagnosticTurn(round=0)`：`ready=true` 则直接开课，否则设置待摸底并回复问题。`ConversationReply` 的 `LESSON` 分支新增可选 `reply`（确认语）与 `chapter`（实际章节主题，避免用学生对摸底问题的回答覆盖标题）。
 * `lesson.ts`：`startLesson(..., existingSessionId?, profile?)`，`profile` 透传到 `buildLessonMessages(chapter, profile)`；复用已有会话时不再重复插入用户消息（对话入口已写入）。
 * 前端：`useLessonStore.sendConversation` 收到 `LESSON` 时先把可选 `reply` 追加为老师消息，`chapterInput` 取 `res.chapter`；`StudyPage.handleQuickStart` 示例胶囊改走 `sendConversation`（同样先摸底）。
 * 限制：摸底状态仅内存（重启/切换会话后丢失，下次发送按新消息重判）；`retryError` 的重新生成直接 `startLesson` 不重复摸底。
 
-### 11.15 页面刷新状态恢复 `[已实现]`
+### 11.16 页面刷新状态恢复 `[已实现]`
 * 当前会话记忆：store 用 localStorage `study.activeSessionId` 记录当前会话（`rememberSession`），新会话时清除；`StudyPage` 挂载时调用 `restoreActiveSession()` 刷新列表并重新 `loadSession` 上次会话（会话已删除则清除记录）。
 * 服务端进行中状态：新增 `services/sessionActivity.ts`（`markGenerating/clearGenerating`、`inc/decPendingInteraction`、`inc/decPendingConversation`）；`lesson.ts` 在开始生成时标记、`lesson:stream-end` 或错误时清除；`wsServer.ts` 在交互、对话、检查点重讲（RETRY）前后计数。
 * 状态查询与同步：新增 WS `session:state` 请求返回 `{ streaming, pendingInteractions, pendingConversations, pendingDiagnostic }`，`loadSession` 拿到后恢复 `streaming`/`interactionStage`/`chatThinking`/`chatOnly`；各流程在回复后广播 `session:updated`，`onSessionUpdated` 对正在等待回复的页面从数据库重载消息并清除加载态（正常请求页面因已本地应用结果，只刷新会话列表，避免重复）。
@@ -761,7 +761,7 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * 切换会话不中断后台生成：`loadSession` / `newSession` 不再发 `interrupt`（只停本地播放）；WS 事件按信封 `session_id` 过滤，只应用到当前打开的会话（`App.tsx` 的 `forCurrentSession`）；切回仍在生成的会话时由 `session:state` 恢复 `streaming` 并补拉一次最新卡片/逐字稿，后续事件继续追加。
 * 限制：答题页作答状态与变式题仍在内存（刷新后回到原题重答，见 K10）；从空会话发起且尚未收到回复的新对话/新开课请求（拿不到 sessionId 前）刷新后无法恢复。
 
-### 11.16 统一题目创建规范（quiz-authoring 技能）与学生要题 `[已实现]`
+### 11.17 统一题目创建规范（quiz-authoring 技能）与学生要题 `[已实现]`
 * 新增 Pi 技能 `quiz-authoring/SKILL.md`：统一规定所有题目（同步小测、变式题、补充练习）的创建方法（卡片结构、四选项唯一答案、难度循环、严格控纲、题量上限 5、不得照抄已有题目），并写明「何时出题」（学生要题/考考我 → 按规范出题；普通提问/追问 → 正常答疑，不硬出题），由 Agent 按技能自行判断；代码不再有意图枚举、`PRACTICE/ANSWER` 分支或单独的出题 Prompt。
 * `client.ts` 支持一次注入多个技能（`skills?: string[]`，从 Pi 加载到的技能对象拼 `<skill>` 块）；`quiz-authoring` 目录加入 `additionalSkillPaths`。
 * `teaching.ts` 的 `USER_INPUT`：加载 `quiz-authoring` 技能，解析统一输出 `{ reply, questions? }`；`questions` 非空时规范化卡片（`block_id` 重写为 `x-` 开头、`voice_script` 置空、最多 5 张），写入 `runtime.blocks` 并经 `appendBlocksToArtifact` 追加到当前产物与 `learning_sessions.blocks_json`，逐张广播 `lesson:block-ready`，返回 `practice_block_ids`；为空则按普通答疑回复。变式题生成同样改为加载 `quiz-authoring` 技能。
@@ -769,7 +769,7 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * `appendVariantToArtifact` 泛化为 `appendBlocksToArtifact(runtime, blocks)`；删除 `buildPracticeQuizMessages`、`generatePracticeQuizzes` 与意图枚举分支。
 * 限制：补充练习不进入 `narration`（无预生成音频）；`restoreRuntime` 会把所有 `INTERACTIVE_QUIZ`（含补充练习）计入 `quizTotal`，重启后会话通关判定会要求这些题也答对。
 
-### 11.17 产物去学习绑定新会话与 AI 回复换通俗讲法 `[已实现]`
+### 11.18 产物去学习绑定新会话与 AI 回复换通俗讲法 `[已实现]`
 * **事件契约**：`event.schema.ts` 新增 `SIMPLIFY_REPLY` 事件与 `payload.target_reply`（被点击重讲的 AI 回复原文）；`wsServer` 的 `teaching:handle-event` 路由无需改动，前端随请求带 `user_text: '没听懂，换个更通俗的方式讲讲'` 写入会话记录。
 * **后端重讲**：`prompt.ts` 新增 `buildSimplerReplyMessages(chapter, contextText, previousReply, pace)`；`teaching.ts` 新增 `SIMPLIFY_REPLY` 分支，读取 `target_reply` 与当前卡片上下文调用模型生成更通俗的 `{ text, voice_script:"" }`（直白结论 + 分两步 + 生活化例子，150 字内，遵循当前节奏偏好），通过 `sendReplyAudio` 以临时通道合成语音并推 `lesson:audio-ready`（沿用既有 `interactionStage` 两段与音频队列播放逻辑），返回 `EXPLANATION` 由 `handleInteraction` 写入聊天。
 * **前端展示与发送**：`ChatMessage` 在 `role === 'assistant'` 且 `canSimplify`（由 `StudyPage` 用 `Boolean(sessionId && artifactId)` 计算）时，在气泡下方渲染操作按钮；按用户要求默认隐藏，仅在鼠标悬停该条消息的 `.group` 时显示（`opacity-0 group-hover:opacity-100 group-focus-within:opacity-100`，仅悬停的那条可见，保留时间戳行高避免跳动）；点击后 `useLessonStore.simplifyReply(replyText)` 调 `sendEvent`，自动在聊天区插入用户发言与老师占位并接收重讲回复；进行中禁用按钮防连点；未绑定产物 id 的普通聊天会话不显示。
@@ -794,7 +794,7 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 | 编号 | 问题 | 影响 | 处理 |
 | :--- | :--- | :--- | :--- |
 | K1 | `lesson:stream-end` 可能重复发送（首批后一次、全部完成后一次） | 前端重复拉产物详情、重复刷新会话列表；无致命影响 | 11.10 |
-| K2 | 交互提问的用户消息未落库 | 重载会话只剩老师回复 | 已处理（11.15，随请求带 user_text 落库） |
+| K2 | 交互提问的用户消息未落库 | 重载会话只剩老师回复 | 已处理（11.16，随请求带 user_text 落库） |
 | K3 | `learning_sessions.blocks_json` 与产物双写 | 数据冗余、可能不一致 | 11.5 |
 | K4 | 变式题无轮次上限、无出口 | 连续答错会无限循环 | 已处理（11.3，上限 3 道） |
 | K5 | （评审误记）错题本重练答错会把 `is_resolved` 改回 0 | 核对代码后确认未发生，已掌握只升不降 | 已更正（11.4） |

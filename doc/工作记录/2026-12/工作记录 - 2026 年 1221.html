@@ -198,7 +198,7 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>Tooltip 悬停效果、产物重命名/删除确认的实际执行、错题本页在个人教育模式下的截图未逐一检查；错题本页内部个别旧配色（暖黄提示块）未统一重做。</li>
 </ul>
 
-<h2>第六轮：删除空会话写死开课逻辑，改为 Pi Agent 意图识别 + 普通对话</h2>
+<h2>第七轮：删除空会话写死开课逻辑，改为 Pi Agent 意图识别 + 普通对话</h2>
 <h3>改动背景</h3>
 <p>旧逻辑在空会话发送任何文字都直接 startLesson（写死），输入「你好」也会触发备课生成课程。改为由 Pi Agent 判定意图：明确要学某章节才开课，其余作为普通对话回复。</p>
 <h3>主要修改点</h3>
@@ -220,7 +220,7 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>未用真实模型实测「你好」→ 普通对话与「七年级数学上册 1.2.4 绝对值」→ 开课的区分效果；纯聊天会话内再开课、历史回看需实机确认。</li>
 </ul>
 
-<h2>第七轮：单实例锁（修复多实例缓存拒绝访问与 WS 端口占用）</h2>
+<h2>第八轮：单实例锁（修复多实例缓存拒绝访问与 WS 端口占用）</h2>
 <h3>改动背景</h3>
 <p>同时运行多个 Electron 实例时日志出现 <code>Unable to move/create cache: 拒绝访问 (0x5)</code>（多个实例争抢同一用户数据目录）以及 <code>Agent WebSocket 服务异常 listen EADDRINUSE 127.0.0.1:17321</code>（WS 端口被旧实例占用）。</p>
 <h3>主要修改点</h3>
@@ -238,7 +238,7 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>未验证双击二次启动时旧窗口聚焦的表现；需重启后确认日志不再出现缓存拒绝访问与 EADDRINUSE。</li>
 </ul>
 
-<h2>第八轮：按 Pi 原生技能机制加载 textbook-tutor-and-quiz</h2>
+<h2>第九轮：按 Pi 原生技能机制加载 textbook-tutor-and-quiz</h2>
 <h3>改动背景</h3>
 <p>之前 SKILL.md 只是写 prompt 的参考，规则被硬编码进 prompt.ts，Pi Agent 的 ResourceLoader 把技能关掉了。用户要求改为方案 B：ResourceLoader 换成 Pi 的 DefaultResourceLoader 并配 additionalSkillPaths 指向 textbook-tutor-and-quiz，让技能走 Pi 原生机制。</p>
 <h3>主要修改点</h3>
@@ -258,204 +258,6 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <h3>未验证项</h3>
 <ul>
 <li>未用真实模型跑一次完整课程生成验证模型是否按技能 + JSON 协议输出；<code>references/考点手册 数学人教版 7a.md</code> 未自动注入（工具已禁用，仅作说明）。</li>
-</ul>
-
-<h2>第九轮：新增学情摸底技能，开课前先摸底并生成应试导向课程</h2>
-<h3>改动背景</h3>
-<p>用户要求新增 skill：创建课程前先对学生摸底，了解其对当前主题的熟悉程度与想学的内容，据此生成适配的应试教育课程。</p>
-<h3>主要修改点</h3>
-<ul>
-<li>新增 Pi 技能 <code>diagnostic-assessment/SKILL.md</code>（摸底三件事、摸底原则、跳过出口、学情档案字段、应试适配原则）；<code>client.ts</code> 的 <code>additionalSkillPaths</code> 加入 <code>diagnostic-assessment</code> 目录；摸底调用传 <code>skill: 'diagnostic-assessment'</code> 强制展开技能。</li>
-<li>共享契约：<code>ConversationReply</code> 的 <code>LESSON</code> 分支新增可选 <code>reply</code>（确认语）与 <code>chapter</code>（实际章节/主题）；新增 <code>StudentProfileSchema/StudentProfile</code>。</li>
-<li>Prompt：<code>prompt.ts</code> 新增 <code>DIAGNOSTIC_RULES</code> 与 <code>buildDiagnosticMessages</code>（输出 ready/reply/profile）；<code>buildLessonMessages(chapter, profile)</code> 增加学情档案与应试适配要求。</li>
-<li>后端：<code>conversation.ts</code> 新增 <code>runDiagnosticTurn</code> 与待摸底内存状态（get/set/clear）；<code>wsServer.ts</code> 的 <code>conversation:send</code> 改为：开课意图先摸底（追问/产出档案→带 profile 开课），待摸底会话的回答继续摸底，普通对话不变；<code>lesson.ts</code> 的 <code>startLesson</code> 新增 <code>profile</code> 参数并透传，复用已有会话时不再重复插入用户消息。</li>
-<li>前端：<code>sendConversation</code> 收到 LESSON 时先追加确认语，<code>chapterInput</code> 用 <code>res.chapter</code>；示例章节胶囊改走 <code>sendConversation</code>（同样先摸底）；移除 StudyPage 未使用的 startLesson 引用。</li>
-<li>文档：PRD 4.1/5.9/7、TDD 目录/8.1/8/11.14、开发手册《关键机制速查》同步。</li>
-</ul>
-<h3>异常处理</h3>
-<p>摸底输出解析失败抛 <code>PARSE_ERROR</code> 并清「正在思考…」，不创建课程；待摸底状态仅内存，重启或切换会话后丢失，下次发送按新消息重新判定；最多追问两次后强制产出档案。</p>
-<h3>涉及模块</h3>
-<p>diagnostic-assessment/SKILL.md、shared/schemas/agent.schema.ts、src/main（agent/client、agent/wsServer、teaching/prompt、services/conversation、services/lesson）、src/renderer/src（stores/useLessonStore、pages/StudyPage）、PRD.md、TDD.md、doc/开发手册/关键机制速查.html。</p>
-<h3>测试或检查情况</h3>
-<ul>
-<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
-</ul>
-<h3>未验证项</h3>
-<ul>
-<li>需重启应用后用真实模型实测：输入章节 → 收到摸底问题 → 回答后产出档案并开课；「直接开始」跳过；课程内容是否体现学情适配。</li>
-</ul>
-
-<h2>第十轮：修复刷新页面丢失生成任务与会话回复状态</h2>
-<h3>改动背景</h3>
-<p>用户反馈生成任务和会话回复在刷新页面时容易丢状态。排查原因：①页面刷新时旧 WS 连接关闭触发 <code>clients.size===0</code> 立即 abort 所有模型请求并取消挂起请求；②当前会话只存在于 renderer 内存，刷新后不回恢复；③交互问答的用户发言未落库，且回复只回给原请求连接，刷新后的页面收不到；④没有查询「会话进行中状态」的接口。</p>
-<h3>主要修改点</h3>
-<ul>
-<li>新增 <code>services/sessionActivity.ts</code> 跟踪生成中/进行中交互/进行中对话计数；<code>lesson.ts</code> 开始生成标记、stream-end 或失败清除。</li>
-<li><code>wsServer.ts</code>：新增 WS <code>session:state</code> 请求返回会话进行中状态；交互/对话/检查点重讲完成后广播 <code>session:updated</code>；交互请求的 <code>user_text</code> 与检查点「听懂了/没听懂」写入 <code>chat_messages</code>；所有连接断开改为 10 秒宽限再取消（避免刷新瞬断中断生成）；<code>UserEventSchema</code> 新增可选 <code>user_text</code>；<code>agent.schema.ts</code> 新增 <code>session:state</code> / <code>session:updated</code> / <code>SessionState</code> 契约。</li>
-<li>前端：store 用 localStorage <code>study.activeSessionId</code> 记住当前会话，新增 <code>restoreActiveSession</code>（StudyPage 挂载时调用）与 <code>onSessionUpdated</code>（App 订阅）；<code>loadSession</code> 查 <code>session:state</code> 恢复 streaming / 等待回复 / 摸底状态；<code>sendEvent</code> 附带 <code>user_text</code>；交互/对话/开课响应后更新会话记忆。</li>
-<li>文档：PRD 5.6/7、TDD 6.4/11.15/K2、开发手册《关键机制速查》同步；新增已知限制（答题页作答状态仍内存、未拿到 sessionId 前的新请求刷新不可恢复）。</li>
-</ul>
-<h3>涉及模块</h3>
-<p>shared/schemas（agent.schema、event.schema）、src/main（services/sessionActivity 新增、services/lesson、agent/wsServer）、src/renderer/src（agentSocket 无需改、App、pages/StudyPage、stores/useLessonStore）、PRD.md、TDD.md、doc/开发手册/关键机制速查.html。</p>
-<h3>测试或检查情况</h3>
-<ul>
-<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
-</ul>
-<h3>未验证项</h3>
-<ul>
-<li>未实机做页面刷新回归：生成中刷新继续接收卡片/音频、等待回复中刷新后自动出现回复、断连 10 秒宽限需人工确认。</li>
-</ul>
-
-<h2>第十一轮：接入 Liquid Glass 组件与 Apple 风格皮肤</h2>
-
-<h3>改动背景</h3>
-<p>按要求安装 <code>bilalgursen/liquid-glass</code> 技能，并在界面中引入该组件库做样式重构：新增顶栏皮肤选择图标（点开为玻璃菜单），把原有家庭教育、个人教育两套皮肤与新增的 Apple 风格统一纳入；随后按反馈连续收敛设计：不使用任何渐变颜色与花哨彩色背景；Apple 风格只用黑、白、灰、蓝四色、主色为白、按钮为透明玻璃/蓝色/黑色且所有组件使用 Liquid Glass；修复弹窗与整页外层滚动条；输入光标改为系统默认深色。</p>
-
-<h3>主要修改点</h3>
-<ul>
-<li><strong>技能与组件安装</strong>：执行 <code>npx skills add bilalgursen/liquid-glass</code> 安装技能（<code>.agents/skills/liquid-glass</code>、<code>skills-lock.json</code>）；从官方 registry JSON 原样复制组件源码到 <code>src/renderer/src/components/liquid-glass/</code>（button、tabs、menu、popover 依赖、dialog、card、input、select、switch、button-group、badge 及玻璃引擎，未改组件源码，仅用 props/className 定制）；新增依赖 <code>@ui-sdk/core@0.1.0-beta.13</code>、<code>@ui-sdk/react@0.1.0-beta.13</code>；<code>index.css</code> 首行 <code>@import '@ui-sdk/core/web.css' layer(components)</code>，并为组件中少量 Tailwind v4 写法在 v3 下补兼容类。</li>
-<li><strong>三套皮肤与切换入口</strong>：<code>stores/useEduMode</code> 扩展为 <code>family / personal / apple</code>；新增 <code>lib/skins.ts</code> 统一名称、说明、配色圆点与强调色；顶栏移除原两段式模式开关，改为调色盘图标 <code>SkinPicker</code>（<code>GlassMenu</code> 菜单列出三套皮肤与配色预览）；首次进入的 <code>ModePicker</code> 改成三张玻璃卡片；<code>App.tsx</code> 顶栏导航改 <code>GlassTabs</code>，设置按钮改玻璃按钮；增加三块纯色背景（无渐变、无点阵/网格）。</li>
-<li><strong>Apple 风格</strong>：<code>[data-edu-mode='apple']</code> 设为纯白底、黑/白/灰/蓝四色（主色白、系统蓝 <code>211 100% 45%</code>，success/warning/destructive 全部映射为蓝/深灰/近黑，无其他色相）；大圆角；无任何渐变与装饰性背景。新增 <code>common/ActionButton</code> 适配器：Apple 下 default→蓝色玻璃按钮、destructive→黑色玻璃按钮、其余→透明玻璃玻璃按钮，其他皮肤保持原 shadcn 按钮；<code>common/SurfaceCard</code> 在 Apple 下渲染 <code>GlassCard</code>；<code>SettingsModal</code> 全部改为 <code>GlassDialog + GlassInput + GlassSelect + GlassSwitch + GlassButton</code>；确认删除、重命名产物、错题重练弹窗改 <code>GlassDialog</code>；<code>ChatComposer</code> 表面改 <code>GlassCard</code> 且发送键为 <code>GlassButton</code>；讲义卡片、小测入口、错题卡片走 <code>SurfaceCard</code>；示例胶囊、猜你想问、答题选项、错题选项经 <code>ActionButton</code> 在 Apple 下变为玻璃按钮；Demo 徽标在 Apple 下用 <code>GlassBadge</code>；右上设置按钮改透明玻璃。</li>
-<li><strong>滚动条修复</strong>：页面根节点 <code>html, body, #root</code> 加 <code>overflow: hidden</code>（玻璃按钮 canvas 向下溢出约 10px 导致整页外层滚动条）；<code>ModePicker</code> 自身 <code>h-screen overflow-y-auto</code> 作为兜底；所有 <code>GlassDialogContent</code> 加 <code>overflow-hidden</code> 阻止弹窗最外层滚动，设置弹窗字段区改为 <code>max-h-[calc(88vh-190px)] overflow-y-auto overflow-x-hidden</code>，<code>GlassInput</code> 改 <code>size="sm"</code> 且 <code>clearable={false}</code> 以消除字段区横向溢出与不必要的滚动条。</li>
-<li><strong>输入光标</strong>：<code>index.css</code> 全局给 <code>input, textarea</code> 设 <code>caret-color: currentColor</code>，Apple 风格固定 <code>#1d1d1f</code>，避免浅色光标看不清。</li>
-<li><strong>文档同步</strong>：更新 PRD 3.1 / 3.7 / 验收口径 / O13，TDD 技术栈、目录树、模块表与 11.13，开发手册关键机制速查。</li>
-</ul>
-
-<h3>异常处理</h3>
-<ul>
-<li>皮肤菜单的 <code>GlassMenuLabel</code> 必须包在 <code>GlassMenuGroup</code> 内，否则 UI SDK 抛错白屏（已修正）。</li>
-<li>菜单项点击用真实指针事件验证可切换皮肤；程序化 <code>el.click()</code> 在 UI SDK 菜单项上不触发选中，属测试方式问题。</li>
-<li>Apple 风格下切换皮肤时，玻璃按钮取色通过显式颜色类名变化触发引擎重绘；<code>Switch</code> 用 <code>key={eduMode}</code> 与显式色值确保换肤后重绘。</li>
-<li>页面文档溢出被根节点隐藏；弹窗外壳固定 overflow hidden，内容超高只在内部滚动区滚动；输入光标强制深色。</li>
-</ul>
-
-<h3>涉及模块</h3>
-<p><code>package.json</code>、<code>src/renderer/src/components/liquid-glass/*</code>（vendored）、<code>components/SkinPicker.tsx</code>、<code>components/ModePicker.tsx</code>、<code>components/common/{ActionButton,SurfaceCard,ConfirmDialog,ListItem,PanelHeader}.tsx</code>、<code>components/chat/{ChatComposer,StatusBanner}.tsx</code>、<code>components/settings/SettingsModal.tsx</code>、<code>components/textbook/{TextbookCard,QuizEntryCard,QuizPage,KnowledgeCard}.tsx</code>、<code>pages/{StudyPage,ArtifactsPage,MistakeBookPage}.tsx</code>、<code>stores/useEduMode.ts</code>、<code>lib/skins.ts</code>、<code>index.css</code>、<code>tailwind.config.js</code>、<code>App.tsx</code>（部分已在并行提交中写入）、<code>.agents/skills/liquid-glass</code>、<code>skills-lock.json</code>、PRD.md、TDD.md、关键机制速查。</p>
-
-<h3>影响范围</h3>
-<p>全部界面皮肤与控件样式：顶栏、学习页、产物页、错题本页、设置弹窗、首次风格选择页；业务逻辑、数据、主进程未改。新增 <code>@ui-sdk</code> 两个 beta 依赖与约 1MB vendored 玻璃组件源码，构建产物约 2MB。</p>
-
-<h3>测试或检查情况</h3>
-<ul>
-<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
-<li>开发态 CDP 实机截图检查：模式选择页（三卡、纯色背景、无渐变）、Apple 风格主页与已加载会话（白底、仅黑白灰蓝、全套玻璃卡片/按钮/输入/开关/菜单）、皮肤切换玻璃菜单、设置 GlassDialog（GlassInput / GlassSelect 弹层 / GlassSwitch）、错题本页 Apple 风格、家庭教育风格回归。</li>
-<li>脚本检查：页面根节点无外层滚动条；弹窗 content 的 <code>overflow-y</code> 为 hidden、内部字段区才滚动；<code>GlassInput</code> 与聊天 textarea 的 <code>caret-color</code> 为深色（<code>rgb(23,23,23)</code> / <code>#1d1d1f</code>）。</li>
-</ul>
-
-<h3>未验证项</h3>
-<ul>
-<li>未在真实中文输入法下逐字验证输入与设置表单保存全流程（仅验证输入渲染、光标颜色与 Select 弹层打开）。</li>
-<li>Apple 风格下讲义页卡片/按钮玻璃层较多（打开整节会话时 canvas 数约 56），未做低配机性能/帧率实测。</li>
-<li>未在最小窗口 1024×720 下重新检查设置弹窗内部滚动与模式选择页滚动。</li>
-<li>未对 Apple 风格下每个交互（答题提交、重练弹窗提交、删除确认执行、皮肤菜单真实指针切换）逐一跑完整回归。</li>
-</ul>
-
-<h2>第十一轮：修复切换会话丢失生成状态与事件串会话</h2>
-<h3>改动背景</h3>
-<p>用户反馈切换会话后生成状态就没有了。排查发现：<code>loadSession</code>/<code>newSession</code> 切会话时会向旧会话发 <code>interrupt</code> 直接中断后台生成；同时 WS 流式事件没有按 <code>session_id</code> 过滤，后台会话的卡片/音频会串到当前打开的会话里。</p>
-<h3>主要修改点</h3>
-<ul>
-<li><code>useLessonStore</code>：<code>loadSession</code>、<code>newSession</code>、<code>startLesson</code> 去掉切断上一个会话的 <code>agentSocket.interrupt</code>（切会话只停本地播放；仅交互/对话里 barge-in 保留 interrupt）；<code>loadSession</code> 在 <code>session:state.streaming</code> 为 true 时补拉一次最新卡片与逐字稿，避免切换瞬间漏事件。</li>
-<li><code>App.tsx</code>：所有会话级流式事件（block-ready / audio-ready / stream-end / lesson-error / interaction-stage / human-request / human-cancel / human-result）统一用 <code>forCurrentSession</code> 按信封 <code>session_id</code> 过滤，只应用到当前会话。</li>
-<li>文档：PRD 5.6/7、TDD 11.15、开发手册《关键机制速查》同步切换会话行为。</li>
-</ul>
-<h3>涉及模块</h3>
-<p>src/renderer/src（App.tsx、stores/useLessonStore.ts）、PRD.md、TDD.md、doc/开发手册/关键机制速查.html。</p>
-<h3>测试或检查情况</h3>
-<ul>
-<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
-</ul>
-<h3>未验证项</h3>
-<ul>
-<li>未实机点选切换会话验证生成中切走切回的状态恢复与不串会话。</li>
-</ul>
-
-<h2>第十二轮：学生要题时生成练习题卡片并追加到当前产物</h2>
-<h3>改动背景</h3>
-<p>用户在已有课程会话里输入「出两道题目练一下」，原实现只按答疑回了一段纯文字，没有产生可作答的题目、也没有进产物。要求改为创建新的产物或在当前产物中新增内容。</p>
-<h3>主要修改点</h3>
-<ul>
-<li>共享契约：<code>InteractionResultSchema</code> 新增 <code>practice_block_ids?: string[]</code>。</li>
-<li>Prompt：<code>prompt.ts</code> 新增 <code>buildUserInputMessages</code>（区分 PRACTICE 要题 / ANSWER 答疑）与 <code>buildPracticeQuizMessages</code>（按章节与当前卡片内容出 N 道同步小测，难度覆盖 BASIC/APPLICATION/TRAP，严格控纲）。</li>
-<li>主进程 <code>teaching.ts</code>：<code>USER_INPUT</code> 改为先判定意图；<code>PRACTICE</code> 时 <code>generatePracticeQuizzes</code> 生成 1~5 张 <code>x-</code> 前缀的练习题卡片，写入 <code>runtime.blocks</code> 并追加到当前产物（<code>appendVariantToArtifact</code> 泛化为 <code>appendBlocksToArtifact</code>），逐张广播 <code>lesson:block-ready</code>，返回 <code>practice_block_ids</code>；<code>ANSWER</code> 保持原答疑行为。</li>
-<li>前端：<code>applyInteractionResult</code> 收到 <code>practice_block_ids</code> 后自动 <code>enterQuiz(第一个新题)</code> 打开答题页定位到新题；<code>QuizEntryCard</code> 文案改为「共 N 题」。</li>
-<li>文档：PRD 5.4/5.5/7、TDD 3.3/4.3/8/11.16、开发手册《关键机制速查》同步。</li>
-</ul>
-<h3>涉及模块</h3>
-<p>shared/schemas/event.schema.ts、src/main/teaching/prompt.ts、src/main/services/teaching.ts、src/renderer/src（stores/useLessonStore、components/textbook/QuizEntryCard）、PRD.md、TDD.md、doc/开发手册/关键机制速查.html。</p>
-<h3>测试或检查情况</h3>
-<ul>
-<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
-<li>实机 WS 实测：对已有课程会话发 <code>USER_INPUT</code>「出两道题练一下」，返回 <code>practice_block_ids: ["x-...","x-..."]</code> 与确认语，数据库产物 <code>blocks_json</code> 从 10 张增至 12 张（新增补充练习 1 BASIC、补充练习 2 APPLICATION）。</li>
-</ul>
-<h3>未验证项</h3>
-<ul>
-<li>未在界面上点选验证自动切到答题页定位新题与作答入库；题目由模型生成未人工检查内容质量。</li>
-</ul>
-
-<h2>第十三轮：题目创建与是否出题的判断统一收进 quiz-authoring 技能</h2>
-<h3>改动背景</h3>
-<p>上一轮在 <code>USER_INPUT</code> 里写了 PRACTICE/ANSWER 意图枚举与分支、单独的出题 Prompt；用户要求这些判断不写在代码里，而是在 skill 中写明「所有题目创建都走这个 skill 指定的创建方法」，是否出题、怎么出题都交给 Agent 自行判断。</p>
-<h3>主要修改点</h3>
-<ul>
-<li>新增 Pi 技能 <code>quiz-authoring/SKILL.md</code>：统一题目创建规范（卡片结构、四选项唯一答案、难度循环、控纲、题量上限 5、不得照抄）与「对话中何时出题」的判断说明；<code>client.ts</code> 的 <code>additionalSkillPaths</code> 加入该目录。</li>
-<li><code>client.ts</code>：<code>ChatOptions.skill</code> 改为 <code>skills?: string[]</code>，支持同时注入多个技能（从 <code>DefaultResourceLoader.getSkills()</code> 取正文拼 <code>&lt;skill&gt;</code> 块）；课程生成注入 <code>textbook-tutor-and-quiz</code> + <code>quiz-authoring</code>，变式题与 <code>USER_INPUT</code> 注入 <code>quiz-authoring</code>，摸底注入 <code>diagnostic-assessment</code>。</li>
-<li><code>prompt.ts</code>：删除 <code>PRACTICE_RULES</code> / <code>buildPracticeQuizMessages</code>；<code>buildUserInputMessages</code> 改为统一输出 <code>{ reply, questions: [] }</code>，不写意图枚举；<code>buildVariantQuizMessages</code> 改为引用 quiz-authoring 技能规范。</li>
-<li><code>teaching.ts</code>：删除 <code>generatePracticeQuizzes</code> 与意图分支；<code>USER_INPUT</code> 解析 {reply, questions}，questions 非空时规范化（<code>x-</code> 前缀、voice_script 置空、最多 5 张）→ 写入 runtime + <code>appendBlocksToArtifact</code> → 广播 <code>lesson:block-ready</code> → 返回 <code>practice_block_ids</code>；为空则普通答疑。变式题生成加 <code>skills: ['quiz-authoring']</code>。</li>
-<li><code>textbook-tutor-and-quiz/SKILL.md</code> 补一行：同步小测题目创建同时遵循 quiz-authoring 规范。</li>
-<li>文档：PRD 5.4/5.5、TDD 目录/8.1/8/11.16、开发手册《关键机制速查》同步。</li>
-</ul>
-<h3>涉及模块</h3>
-<p>quiz-authoring/SKILL.md（新增）、textbook-tutor-and-quiz/SKILL.md、src/main/agent/client.ts、src/main/teaching/prompt.ts、src/main/services/teaching.ts、src/main/services/lesson.ts、src/main/services/conversation.ts、PRD.md、TDD.md、doc/开发手册/关键机制速查.html。</p>
-<h3>测试或检查情况</h3>
-<ul>
-<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
-<li>实机 WS 验证（真实模型）：开课并生成完成后发「出两道题练一下」→ 返回 <code>practice_block_ids: ["x-6ffb7917","x-f89a3bb4"]</code> 与确认语；再发「负数是怎样定义的？」→ 正常文字答疑、无新增题目。</li>
-</ul>
-<h3>未验证项</h3>
-<ul>
-<li>未在界面上点选确认自动切入答题页定位新题；未人工比对课程同步小测是否完全遵循 quiz-authoring 规范。</li>
-</ul>
-
-<h2>第十三轮：产物去学习绑定新会话与 AI 回复悬浮换通俗讲法</h2>
-
-<h3>改动背景</h3>
-<p>需求：会话 id 绑定产物 id 时，每条 AI 回复气泡下方显示“没听懂，换个更通俗的方式讲讲”，点击后自动发送消息让老师按需求重新讲解；按反馈改为默认不显示，鼠标悬停到哪条 AI 回复气泡就只显示那一条的按钮。产物详情标题旁新增“去学习”图标，点击后创建新的会话并绑定该产物 id，沿用现有讲义、预存音频与播放语音逻辑。</p>
-
-<h3>主要修改点</h3>
-<ul>
-<li><strong>交互契约与后端重讲</strong>：<code>shared/schemas/event.schema.ts</code> 新增 <code>SIMPLIFY_REPLY</code> 事件与 <code>payload.target_reply</code>；<code>prompt.ts</code> 新增 <code>buildSimplerReplyMessages</code>（直白结论 + 分两步 + 生活化例子，150 字内，遵循当前节奏偏好）；<code>teaching.ts</code> 新增 <code>SIMPLIFY_REPLY</code> 分支，调用模型后走既有 <code>sendReplyAudio</code> 临时语音通道与阶段事件，返回 <code>EXPLANATION</code> 写入聊天记录；<code>restoreRuntime</code> 优先读取绑定产物的 <code>blocks_json</code>，使多个会话共用同一产物时卡片一致。</li>
-<li><strong>前端消息与发送</strong>：<code>useLessonStore</code> 新增 <code>simplifyReply(replyText, blockId?)</code> 并在 <code>sendEvent</code> 中为新事件自动插入学生发言“没听懂，换个更通俗的方式讲讲”；<code>ChatMessage</code> 新增 <code>canSimplify / simplifyBusy / onSimplify</code>，按钮所在行用 <code>opacity-0</code> 默认隐藏，通过 <code>group-hover / group-focus-within</code> 仅显示鼠标悬停的那条回复，保留时间戳行高避免跳动；进行中禁用按钮防连点，占位“我来看看…”不显示；<code>StudyPage</code> 以 <code>Boolean(sessionId && artifactId)</code> 判断当前会话已绑定产物才展示。</li>
-<li><strong>产物去学习</strong>：<code>shared/schemas/ipc.ts</code>、<code>src/preload/index.ts</code>、<code>src/main/ipc/index.ts</code> 新增 invoke 通道 <code>sessions:create-from-artifact</code>（共 17 个 invoke）；<code>library.createSessionFromArtifact(artifactId)</code> 创建新会话，<code>artifactId = artifact.id</code>、<code>chapter = artifact.title</code>，复制产物的 <code>blocks_json</code>，返回 <code>{ sessionId }</code>；<code>ArtifactsPage</code> 在产物详情 <code>PanelHeader</code> 标题右侧加“去学习”图标按钮（<code>GraduationCap</code>，<code>aria-label</code>/<code>title</code> 为“去学习”，创建中显示加载态），点击后 <code>createSessionFromArtifact</code> → <code>loadSession</code> → 切到学习页，失败时在标题下提示错误；新会话仍通过 <code>runtime.artifactId</code> 读取产物念白与预生成音频缓存，重听/答疑沿用现有音频队列逻辑。</li>
-<li><strong>文档同步</strong>：更新 PRD 3.2 / 3.4 / 5.4 / 5.6 / 验收口径，TDD 6.1 通道数、11.17 说明，开发手册关键机制速查。</li>
-</ul>
-
-<h3>异常处理</h3>
-<ul>
-<li>去学习创建会话失败时在产物标题下显示错误文字（<code>studyError</code>），按钮不重复触发（<code>creatingSession</code> 防止连点）。</li>
-<li>重讲进行中按钮禁用，避免重复发送；未配置模型或网络失败走既有交互错误处理（<code>failInteraction</code>）。</li>
-<li>未绑定产物 id 的普通聊天会话不显示换讲法按钮；占位回复“我来看看…”不显示。</li>
-<li>共用一个产物的多个会话由 <code>getSession</code> 与 <code>restoreRuntime</code> 统一读产物卡片，避免会话副本陈旧。</li>
-</ul>
-
-<h3>涉及模块</h3>
-<p><code>shared/schemas/{event.schema.ts,ipc.ts}</code>、<code>src/main/services/{teaching.ts,library.ts}</code>、<code>src/main/teaching/prompt.ts</code>、<code>src/main/ipc/index.ts</code>、<code>src/preload/index.ts</code>、<code>src/renderer/src/stores/useLessonStore.ts</code>、<code>components/chat/ChatMessage.tsx</code>、<code>pages/{StudyPage,ArtifactsPage}.tsx</code>、PRD.md、TDD.md、doc/开发手册/关键机制速查.html。</p>
-
-<h3>影响范围</h3>
-<p>产物页详情头部、学习页聊天消息显示与交互事件；新增 1 个 invoke 通道与 1 类事件；不改数据库表结构，复用现有会话/产物/聊天记录与音频缓存。</p>
-
-<h3>测试或检查情况</h3>
-<ul>
-<li>开发态 CDP 实机验证：产物详情标题旁“去学习”图标显示与点击后切到学习页，数据库生成新会话且 <code>artifact_id</code> 等于对应产物 id；聊天区展示产物卡片与念白。</li>
-<li>验证悬停按钮逻辑：默认 <code>opacity:0</code> 且 <code>pointer-events:none</code>；鼠标移入气泡或聚焦时显示，同一时刻仅当前气泡的按钮可见；点击后聊天区自动出现学生发言“没听懂，换个更通俗的方式讲讲”与加载态，等待后收到老师更通俗的重讲回复且无错误提示，新回复下同样带（悬停显示的）按钮。</li>
-<li><code>npx tsc --noEmit</code>、<code>npm run build</code> 已在本轮改动后运行通过（随后仓库有并行轮次在途修改导致构建暂时受其影响，以交付时最终结果为准）。</li>
-</ul>
-
-<h3>未验证项</h3>
-<ul>
-<li>未在真实鼠标环境下逐条检查多气泡悬停切换的过渡细节（CDP 合成鼠标的 :hover 不稳定，采用强制显示验证了样式生成与点击链路）。</li>
-<li>未用系统扬声器实际听声确认重讲语音播放（已验证走 <code>sendReplyAudio</code> 临时语音通道且无 TTS 失败提示）；TTS 仍可能受在线 429 重试影响。</li>
-<li>去学习后“讲解”重听读取产物预生成音频的完整播放回归未逐段验证；未在最小窗口与三套皮肤下逐一截图检查。</li>
 </ul>
 </body>
 </html>
