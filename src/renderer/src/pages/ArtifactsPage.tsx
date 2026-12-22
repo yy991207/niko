@@ -171,13 +171,27 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
     await load()
   }
 
+  // 删除产物后，若当前学习会话绑定过被删产物则重新载入，使会话按产物 id 查不到已删产物
+  const reloadSessionIfBound = async (ids: string[]): Promise<void> => {
+    const store = useLessonStore.getState()
+    const sid = store.sessionId
+    if (!sid) return
+    const affected =
+      ids.includes(store.artifactId ?? '') ||
+      store.sessionArtifacts.some((item) => ids.includes(item.id))
+    if (!affected) return
+    await store.loadSession(sid)
+  }
+
   const handleDelete = async (): Promise<void> => {
     if (!deleteTarget) return
-    await window.tutorApi.deleteArtifact(deleteTarget.id)
-    if (activeId === deleteTarget.id) {
+    const deletedId = deleteTarget.id
+    await window.tutorApi.deleteArtifact(deletedId)
+    if (activeId === deletedId) {
       close()
     }
     await load()
+    await reloadSessionIfBound([deletedId])
   }
 
   const enterBatchMode = (): void => {
@@ -531,6 +545,7 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
             close()
           }
           await load()
+          await reloadSessionIfBound(ids)
           setBatchDeleteOpen(false)
           exitBatchMode()
         }}

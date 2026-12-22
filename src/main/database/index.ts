@@ -35,7 +35,6 @@ CREATE TABLE IF NOT EXISTS learning_sessions (
   chapter TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'IN_PROGRESS',
   artifact_id TEXT NOT NULL DEFAULT '',
-  blocks_json TEXT NOT NULL DEFAULT '[]',
   diagnostic_json TEXT NOT NULL DEFAULT '',
   quiz_state_json TEXT NOT NULL DEFAULT '',
   quiz_ui_json TEXT NOT NULL DEFAULT '',

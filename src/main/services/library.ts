@@ -28,6 +28,7 @@ import { requireAccountId } from './auth'
 import { removeArtifactAudioCache } from './audioPrebuild'
 import { accuracyFromQuizState, buildSessionQuizDetail, saveQuizUi } from './sessionProgress'
 import { parseBlocks, parseNarration } from './lessonJson'
+import { deleteRuntime } from './lessonState'
 
 const SessionStatusSchema = z.enum(['IN_PROGRESS', 'MASTERED'])
 
@@ -165,9 +166,10 @@ export function attachArtifactToSession(
   const now = Date.now()
   linkArtifactToSession(targetSessionId, artifactId, now)
   if (!session.artifactId) {
+    // 会话只记录绑定的产物 id，卡片/念白仍按 id 查产物表，不复制到会话
     getDb()
       .update(learningSessions)
-      .set({ artifactId, blocksJson: artifact.blocksJson, updatedAt: now })
+      .set({ artifactId, updatedAt: now })
       .where(eq(learningSessions.id, targetSessionId))
       .run()
   } else {
@@ -206,7 +208,8 @@ export function getSession(id: string): LearningSessionDetailDTO | null {
         .where(and(eq(artifacts.id, defaultArtifactId), eq(artifacts.ownerId, ownerId)))
         .get()
     : undefined
-  const blocks: LessonBlock[] = artifact ? parseBlocks(artifact.blocksJson) : parseBlocks(row.blocksJson)
+  // 会话不保存卡片副本：按绑定的产物 id 查询产物表，产物已删除（或解绑）时查不到卡片与念白
+  const blocks: LessonBlock[] = artifact ? parseBlocks(artifact.blocksJson) : []
   const quizDetail = buildSessionQuizDetail(id)
   return {
     id: row.id,
@@ -238,7 +241,6 @@ export function createChatSession(title: string): string {
       chapter: title.slice(0, 60),
       status: 'IN_PROGRESS',
       artifactId: '',
-      blocksJson: '[]',
       createdAt: now,
       updatedAt: now,
     })
@@ -246,7 +248,7 @@ export function createChatSession(title: string): string {
   return id
 }
 
-// 从已有产物创建新会话并绑定产物 id：复制卡片供运行时恢复，讲稿与音频仍读产物缓存
+// 从已有产物创建新会话并绑定产物 id：会话只存产物 id，卡片/念白/音频都按 id 读产物
 export function createSessionFromArtifact(artifactId: string): { sessionId: string } {
   const ownerId = requireAccountId()
   const artifact = getDb()
@@ -268,7 +270,6 @@ export function createSessionFromArtifact(artifactId: string): { sessionId: stri
       chapter: artifact.title || '继续学习',
       status: 'IN_PROGRESS',
       artifactId: artifact.id,
-      blocksJson: artifact.blocksJson,
       createdAt: now,
       updatedAt: now,
     })
@@ -421,11 +422,20 @@ export function deleteArtifacts(ids: string[]): void {
     .all()
     .map((row) => row.id)
   if (owned.length === 0) return
+  // 绑定这些产物作为默认产物的会话：删除产物后清空默认产物 id 与内存运行时，会话再查询时按 id 查不到产物
+  const boundSessions = db
+    .select({ id: learningSessions.id })
+    .from(learningSessions)
+    .where(inArray(learningSessions.artifactId, owned))
+    .all()
   db.delete(sessionArtifacts).where(inArray(sessionArtifacts.artifactId, owned)).run()
   db.update(learningSessions)
-    .set({ artifactId: '' })
+    .set({ artifactId: '', updatedAt: Date.now() })
     .where(inArray(learningSessions.artifactId, owned))
     .run()
+  for (const session of boundSessions) {
+    deleteRuntime(session.id)
+  }
   db.delete(artifacts).where(inArray(artifacts.id, owned)).run()
   for (const artifactId of owned) {
     removeArtifactAudioCache(artifactId)

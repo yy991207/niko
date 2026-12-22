@@ -31,7 +31,7 @@ export const learningSessions = sqliteTable('learning_sessions', {
   chapter: text('chapter').notNull(),
   status: text('status').notNull().default('IN_PROGRESS'),
   artifactId: text('artifact_id').notNull().default(''),
-  blocksJson: text('blocks_json').notNull().default('[]'),
+  // 会话只保存绑定的产物 id（session_artifacts + artifact_id），卡片与念白不复制到会话，按 id 查询产物表
   // 待完成的开课学情摸底状态（JSON：{topic, rounds}），空串表示无待摸底
   diagnosticJson: text('diagnostic_json').notNull().default(''),
   // 答题进度（服务端运行时状态，JSON），刷新/重启后恢复

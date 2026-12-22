@@ -272,12 +272,12 @@ function restoreRuntime(sessionId: string): SessionRuntime | undefined {
     .where(eq(learningSessions.id, sessionId))
     .get()
   if (!row) return undefined
-  // 绑定产物的会话以产物卡片为最新数据源，避免多会话共用同一产物时卡片陈旧
+  // 会话只存产物 id：卡片始终按 id 读产物表；产物已删除时查不到任何卡片
   const artifactRow = row.artifactId
     ? getDb().select().from(artifacts).where(eq(artifacts.id, row.artifactId)).get()
     : undefined
-  const blocks: LessonBlock[] = parseBlocks(artifactRow?.blocksJson ?? row.blocksJson)
-  const runtime = createRuntime(sessionId, row.subject, row.chapter, row.artifactId)
+  const blocks: LessonBlock[] = artifactRow ? parseBlocks(artifactRow.blocksJson) : []
+  const runtime = createRuntime(sessionId, row.subject, row.chapter, artifactRow ? row.artifactId : '')
   for (const block of blocks) {
     // 旧版本可能把变式题写进了产物，变式题只属于会话，不参与基础小测计数
     if (/^v-/.test(block.block_id)) continue
@@ -346,6 +346,7 @@ function appendBlocksToArtifact(runtime: SessionRuntime, newBlocks: LessonBlock[
   if (toAdd.length === 0) return
   const blocksJson = JSON.stringify([...blocks, ...toAdd])
   const now = Date.now()
+  // 卡片只写产物表，会话按绑定的产物 id 读取，不保留副本
   getDb()
     .update(artifacts)
     .set({ blocksJson, updatedAt: now })
@@ -353,7 +354,7 @@ function appendBlocksToArtifact(runtime: SessionRuntime, newBlocks: LessonBlock[
     .run()
   getDb()
     .update(learningSessions)
-    .set({ blocksJson, updatedAt: now })
+    .set({ updatedAt: now })
     .where(eq(learningSessions.id, runtime.sessionId))
     .run()
 }

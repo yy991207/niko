@@ -59,3 +59,8 @@ export function createRuntime(
 export function getRuntime(sessionId: string): SessionRuntime | undefined {
   return sessions.get(sessionId)
 }
+
+// 清除会话的内存运行时（如绑定的产物被删除后，后续交互需按数据库重新恢复）
+export function deleteRuntime(sessionId: string): void {
+  sessions.delete(sessionId)
+}

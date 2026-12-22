@@ -79,7 +79,6 @@ export async function startLesson(
         ...(keepTitle ? {} : { subject, chapter }),
         status: 'IN_PROGRESS',
         artifactId,
-        blocksJson: '[]',
         // 同一会话生成新一节课时重置上一节的答题进度与检查点
         quizStateJson: '',
         quizUiJson: '',
@@ -98,7 +97,6 @@ export async function startLesson(
         chapter,
         status: 'IN_PROGRESS',
         artifactId,
-        blocksJson: '[]',
         createdAt: now,
         updatedAt: now,
       })
@@ -193,6 +191,7 @@ async function runLessonGeneration(
             }
             const blocksJson = JSON.stringify(blocks)
             const now = Date.now()
+            // 卡片只写产物表，会话仅保留产物 id，按 id 读取最新卡片
             getDb()
               .update(artifacts)
               .set({ blocksJson, updatedAt: now })
@@ -200,7 +199,7 @@ async function runLessonGeneration(
               .run()
             getDb()
               .update(learningSessions)
-              .set({ blocksJson, updatedAt: now })
+              .set({ updatedAt: now })
               .where(eq(learningSessions.id, sessionId))
               .run()
             send(AgentServerEvent.lessonBlockReady, block)
