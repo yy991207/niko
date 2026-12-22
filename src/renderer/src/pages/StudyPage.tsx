@@ -101,6 +101,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const mastered = useLessonStore((s) => s.mastered)
   const audioPlaying = useLessonStore((s) => s.audioPlaying)
   const audioPaused = useLessonStore((s) => s.audioPaused)
+  const courseAudioLoading = useLessonStore((s) => s.courseAudioLoading)
   const interactionStage = useLessonStore((s) => s.interactionStage)
 
   const loadSessions = useLessonStore((s) => s.loadSessions)
@@ -130,6 +131,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const cyclePlaybackRate = useLessonStore((s) => s.cyclePlaybackRate)
   const canResumeCourse = useLessonStore((s) => s.canResumeCourse)
   const resumeCourse = useLessonStore((s) => s.resumeCourse)
+  const playCourse = useLessonStore((s) => s.playCourse)
   const autoPlayCountdown = useLessonStore((s) => s.autoPlayCountdown)
   const checkpoint = useLessonStore((s) => s.checkpoint)
   const feynman = useLessonStore((s) => s.feynman)
@@ -354,6 +356,16 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const viewingOther = Boolean(openArtifactId && openArtifactId !== artifactId)
   // 课程目录卡片不计入“N 张卡片”的正文进度
   const teachingBlockCount = blocks.filter((block) => block.type !== 'COURSE_OUTLINE').length
+  // 课程音频已就绪（有讲稿）就常驻展示倍速控件；空闲（刷新/重进已生成课程）时提供“播放讲解”入口
+  const hasCourseAudio = narration.length > 0
+  const canStartCourse =
+    hasCourseAudio &&
+    !streaming &&
+    !audioPlaying &&
+    !canResumeCourse &&
+    !checkpoint &&
+    !feynman &&
+    !quizMode
   const previewBlocks = useMemo(() => [...blocks, ...Object.values(variants)], [blocks, variants])
 
   const placeholder = feynman
@@ -571,7 +583,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                 title={sessionId ? '把已有产物添加到当前对话' : '从产物中添加文档'}
                 onClick={() => void openAttachDialog()}
               />
-              {(audioPlaying || playbackRate !== 1 || canResumeCourse || autoPlayCountdown !== null) && (
+              {(hasCourseAudio || audioPlaying || playbackRate !== 1 || canResumeCourse || autoPlayCountdown !== null) && (
               <>
                 {canResumeCourse && autoPlayCountdown === null && !checkpoint && !feynman && (
                   <GlassButton
@@ -581,6 +593,17 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                     onClick={resumeCourse}
                   >
                     继续上课
+                  </GlassButton>
+                )}
+                {canStartCourse && (
+                  <GlassButton
+                    size="sm"
+                    icon={<Play />}
+                    iconPosition="start"
+                    disabled={courseAudioLoading}
+                    onClick={() => void playCourse()}
+                  >
+                    {courseAudioLoading ? '加载语音…' : '播放讲解'}
                   </GlassButton>
                 )}
                 <GlassButton
