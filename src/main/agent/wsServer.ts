@@ -81,6 +81,11 @@ function broadcastSessionUpdated(sessionId: string): void {
   broadcast({ type: AgentServerEvent.sessionUpdated, session_id: sessionId, payload: {} })
 }
 
+// 新会话首条消息：会话与用户消息已落库，立即通知页面刷新会话列表并切换到该会话
+function broadcastSessionCreated(sessionId: string): void {
+  broadcast({ type: AgentServerEvent.sessionCreated, session_id: sessionId, payload: {} })
+}
+
 // 事件与流式输出广播给所有已连接页面，页面重连后仍能收到进行中的生成
 function createSender(): AgentSender {
   return {
@@ -268,7 +273,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         const input = ConversationSendPayloadSchema.parse(payload)
         const controller = new AbortController()
         const untrack = trackController(input.session_id ?? '__new__', controller)
-        const trackedSessionId = input.session_id ?? null
+        let trackedSessionId = input.session_id ?? null
         if (trackedSessionId) incPendingConversation(trackedSessionId)
         const loadHistory = (sid: string): { role: 'user' | 'assistant'; content: string }[] =>
           listSessionMessages(sid)
@@ -278,6 +283,14 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           const sessionId = input.session_id ?? null
           // 只能继续自己账户下的会话
           if (sessionId) assertSessionOwned(sessionId)
+          // 新会话：先落库会话与用户消息并立即通知页面刷新列表（不等意图判定/回复，避免会话列表更新延迟）
+          const sid = sessionId ?? createChatSession(input.message)
+          if (!sessionId) {
+            appendChatMessage(sid, 'user', input.message)
+            trackedSessionId = sid
+            incPendingConversation(sid)
+            broadcastSessionCreated(sid)
+          }
           const pending = sessionId ? getPendingDiagnostic(sessionId) : undefined
 
           // 阶段一：摸底进行中，本轮是学生对摸底问题的回答
@@ -327,9 +340,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           const judgement = await judgeConversation(history, input.message, controller.signal)
 
           if (judgement.intent === 'LESSON') {
-            // 开课前先摸底：复用或创建纯聊天会话，提摸底问题（信息已足够时直接开课）
-            const sid = sessionId ?? createChatSession(input.message)
-            appendChatMessage(sid, 'user', input.message)
+            // 开课前先摸底：会话与用户消息已在入口处落库，直接提摸底问题（信息已足够时直接开课）
             const turn = await runDiagnosticTurn(
               input.message,
               loadHistory(sid),
@@ -368,9 +379,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             return
           }
 
-          // 普通对话
-          const sid = sessionId ?? createChatSession(input.message)
-          appendChatMessage(sid, 'user', input.message)
+          // 普通对话（会话与用户消息已在入口处落库）
           appendChatMessage(sid, 'assistant', judgement.reply)
           const response: ConversationReply = {
             intent: 'CHAT',

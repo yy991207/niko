@@ -118,6 +118,8 @@ interface LessonState {
   loadSession: (id: string) => Promise<void>
   // 服务端通知会话消息已更新（用于刷新后等待中的回复完成时同步）
   onSessionUpdated: (payload: { session_id: string }) => void
+  // 服务端通知新会话首条消息已落库（不等意图判定/回复就刷新会话列表并切到该会话）
+  onSessionCreated: (payload: { session_id: string }) => void
   deleteSession: (id: string) => Promise<void>
   deleteSessions: (ids: string[]) => Promise<void>
   newSession: () => void
@@ -784,6 +786,16 @@ export const useLessonStore = create<LessonState>((set, get) => {
         }
         void get().loadSessions()
       })()
+    },
+
+    onSessionCreated: (payload) => {
+      const state = get()
+      // 只接收仍在“新会话”页时创建的会话；已打开其他会话或又点了新建会话则忽略
+      if (state.sessionId) return
+      rememberSession(payload.session_id)
+      // 新会话先按纯对话态占住会话 id，后续回复返回再按意图切到课程或保持对话
+      set({ sessionId: payload.session_id, chatOnly: true })
+      void get().loadSessions()
     },
 
     loadSession: async (id) => {

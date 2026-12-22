@@ -145,6 +145,9 @@ export default function App(): ReactElement {
     const offSessionUpdated = agentSocket.on(AgentServerEvent.sessionUpdated, (payload) =>
       useLessonStore.getState().onSessionUpdated(payload as { session_id: string })
     )
+    const offSessionCreated = agentSocket.on(AgentServerEvent.sessionCreated, (payload) =>
+      useLessonStore.getState().onSessionCreated(payload as { session_id: string })
+    )
     audioQueue.onSegmentEnd = (payload) =>
       useLessonStore.getState().onSegmentEnd(payload)
     audioQueue.onActive = (blockId, section) => {
@@ -173,6 +176,7 @@ export default function App(): ReactElement {
       offHumanCancel()
       offHumanResult()
       offSessionUpdated()
+      offSessionCreated()
       useLessonStore.getState().stopChatSpeech()
       audioQueue.stopAll()
     }

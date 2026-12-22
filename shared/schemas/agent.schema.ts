@@ -19,6 +19,8 @@ export const AgentServerEvent = {
   humanCancel: 'human:cancel',
   humanResult: 'human:result',
   sessionUpdated: 'session:updated',
+  // 新会话首条消息：会话已提前落库，页面据此立即刷新会话列表并切到该会话（不等意图判定/回复）
+  sessionCreated: 'session:created',
 } as const
 
 // 客户端 -> 服务端
