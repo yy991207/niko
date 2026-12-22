@@ -5,6 +5,7 @@ import { testConnection } from '../services/llm'
 import { synthesizeSpeech, testTts } from '../services/speech'
 import {
   answerMistake,
+  createSessionFromArtifact,
   deleteArtifact,
   deleteSession,
   getArtifact,
@@ -81,6 +82,10 @@ export function registerIpcHandlers(): void {
   // 本地学情与错题本
   handle(IpcInvoke.sessionsList, () => listSessions())
   handle(IpcInvoke.sessionGet, (_event, id) => getSession(String(id)))
+  // 从产物创建一条绑定该产物 id 的新会话（去学习入口）
+  handle(IpcInvoke.sessionCreateFromArtifact, (_event, id) =>
+    createSessionFromArtifact(String(id))
+  )
   handle(IpcInvoke.sessionDelete, (_event, id) => {
     deleteSession(String(id))
     return { success: true }

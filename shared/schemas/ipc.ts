@@ -25,6 +25,7 @@ export const IpcInvoke = {
   speechSpeak: 'speech:speak',
   sessionsList: 'sessions:list',
   sessionGet: 'sessions:get',
+  sessionCreateFromArtifact: 'sessions:create-from-artifact',
   sessionDelete: 'sessions:delete',
   sessionMessages: 'sessions:messages',
   artifactsList: 'artifacts:list',
@@ -188,6 +189,7 @@ export interface TutorBridgeApi {
   // 2. 本地学情与错题本
   listSessions: () => Promise<LearningSessionDTO[]>
   getSession: (id: string) => Promise<LearningSessionDetailDTO | null>
+  createSessionFromArtifact: (artifactId: string) => Promise<{ sessionId: string }>
   deleteSession: (id: string) => Promise<{ success: boolean }>
   listSessionMessages: (sessionId: string) => Promise<ChatMessageDTO[]>
   listArtifacts: () => Promise<ArtifactDTO[]>

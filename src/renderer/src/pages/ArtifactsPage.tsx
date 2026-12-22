@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
-import { BookOpen, Package, Pencil, Trash2, X } from 'lucide-react'
+import { BookOpen, GraduationCap, Loader2, Package, Pencil, Trash2, X } from 'lucide-react'
 import type { ArtifactDTO, ArtifactDetailDTO } from '@shared/schemas/ipc'
+import { useLessonStore } from '../stores/useLessonStore'
 import ActionButton from '../components/common/ActionButton'
 import {
   GlassDialog,
@@ -37,6 +38,8 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
   const [renameTitle, setRenameTitle] = useState('')
   const [error, setError] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<ArtifactDTO | null>(null)
+  const [creatingSession, setCreatingSession] = useState(false)
+  const [studyError, setStudyError] = useState('')
   const initialOpenedRef = useRef(false)
 
   const load = useCallback(async (): Promise<void> => {
@@ -49,9 +52,26 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
 
   const open = useCallback(async (id: string): Promise<void> => {
     setActiveId(id)
+    setStudyError('')
     const data = await window.tutorApi.getArtifact(id)
     setDetail(data)
   }, [])
+
+  // 产物详情“去学习”：创建一条绑定该产物 id 的新会话，载入学习页（沿用现有音频与讲解逻辑）
+  const goStudyFromArtifact = async (artifact: ArtifactDetailDTO): Promise<void> => {
+    if (creatingSession) return
+    setCreatingSession(true)
+    setStudyError('')
+    try {
+      const { sessionId } = await window.tutorApi.createSessionFromArtifact(artifact.id)
+      await useLessonStore.getState().loadSession(sessionId)
+      onGoStudy?.()
+    } catch (err) {
+      setStudyError(err instanceof Error ? err.message : '创建学习会话失败，请重试')
+    } finally {
+      setCreatingSession(false)
+    }
+  }
 
   useEffect(() => {
     void load()
@@ -189,7 +209,21 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
         {detail ? (
           <>
             <PanelHeader
-              title={<span className="min-w-0 truncate">{detail.title}</span>}
+              title={
+                <>
+                  <span className="min-w-0 truncate">{detail.title}</span>
+                  <ActionButton
+                    variant="ghost"
+                    size="iconSm"
+                    icon={creatingSession ? <Loader2 className="animate-spin" /> : <GraduationCap />}
+                    className="shrink-0 text-muted-foreground hover:text-primary"
+                    aria-label="去学习"
+                    title="去学习"
+                    disabled={creatingSession}
+                    onClick={() => void goStudyFromArtifact(detail)}
+                  />
+                </>
+              }
               subtitle={`${detail.block_count} 张卡片 · 更新于 ${formatTime(detail.updated_at)}`}
               actions={
                 <ActionButton
@@ -203,6 +237,7 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
                 />
               }
             />
+            {studyError && <p className="px-4 pt-2 text-xs text-destructive">{studyError}</p>}
             <div className="min-h-0 flex-1 overflow-y-auto p-4">
               <div className="mx-auto w-full max-w-3xl">
                 <ArtifactPreview

@@ -104,6 +104,30 @@ export function createChatSession(title: string): string {
   return id
 }
 
+// 从已有产物创建新会话并绑定产物 id：复制卡片供运行时恢复，讲稿与音频仍读产物缓存
+export function createSessionFromArtifact(artifactId: string): { sessionId: string } {
+  const artifact = getDb().select().from(artifacts).where(eq(artifacts.id, artifactId)).get()
+  if (!artifact) {
+    throw new Error('产物不存在，无法开始学习')
+  }
+  const id = randomUUID()
+  const now = Date.now()
+  getDb()
+    .insert(learningSessions)
+    .values({
+      id,
+      subject: '',
+      chapter: artifact.title || '继续学习',
+      status: 'IN_PROGRESS',
+      artifactId: artifact.id,
+      blocksJson: artifact.blocksJson,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run()
+  return { sessionId: id }
+}
+
 // 写入一条聊天消息并刷新会话最近学习时间（教学服务与普通对话共用）
 export function appendChatMessage(
   sessionId: string,

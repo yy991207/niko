@@ -99,6 +99,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const replayBlock = useLessonStore((s) => s.replayBlock)
   const askSelection = useLessonStore((s) => s.askSelection)
   const clickChip = useLessonStore((s) => s.clickChip)
+  const simplifyReply = useLessonStore((s) => s.simplifyReply)
   const adjustPace = useLessonStore((s) => s.adjustPace)
   const sendUserInput = useLessonStore((s) => s.sendUserInput)
   const sendConversation = useLessonStore((s) => s.sendConversation)
@@ -255,6 +256,14 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
     // 示例胶囊也走对话入口：意图识别后先摸底再开课
     if (streaming || chatThinking) return
     void sendConversation(text)
+  }
+
+  // 仅当当前会话已绑定产物 id 时，AI 回复气泡下才展示“换个更通俗的方式讲讲”
+  const canSimplifyReply = Boolean(sessionId && artifactId)
+  const simplifyBusy = interactionStage !== null || streaming || chatThinking || sending
+  const handleSimplifyReply = (replyText: string): void => {
+    if (simplifyBusy) return
+    void simplifyReply(replyText)
   }
 
   const handleFollowPlaybackChange = (checked: boolean): void => {
@@ -637,6 +646,9 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                       role={message.role}
                       text={message.text}
                       createdAt={message.createdAt}
+                      canSimplify={canSimplifyReply}
+                      simplifyBusy={simplifyBusy}
+                      onSimplify={handleSimplifyReply}
                     />
                   ))}
 

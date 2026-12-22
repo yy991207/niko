@@ -19,6 +19,8 @@ const api: TutorBridgeApi = {
   // 2. 本地学情与错题本
   listSessions: () => ipcRenderer.invoke(IpcInvoke.sessionsList),
   getSession: (id) => ipcRenderer.invoke(IpcInvoke.sessionGet, id),
+  createSessionFromArtifact: (artifactId) =>
+    ipcRenderer.invoke(IpcInvoke.sessionCreateFromArtifact, artifactId),
   deleteSession: (id) => ipcRenderer.invoke(IpcInvoke.sessionDelete, id),
   listSessionMessages: (sessionId) => ipcRenderer.invoke(IpcInvoke.sessionMessages, sessionId),
   listArtifacts: () => ipcRenderer.invoke(IpcInvoke.artifactsList),
