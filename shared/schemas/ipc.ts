@@ -253,7 +253,11 @@ export interface TutorBridgeApi {
   listSessions: () => Promise<LearningSessionDTO[]>
   getSession: (id: string) => Promise<LearningSessionDetailDTO | null>
   createSessionFromArtifact: (artifactId: string) => Promise<{ sessionId: string }>
-  attachArtifactToSession: (artifactId: string, sessionId: string) => Promise<{ success: boolean }>
+  // 把已有产物添加到当前对话；sessionId 为空（新会话）时自动创建会话并返回其 id
+  attachArtifactToSession: (
+    artifactId: string,
+    sessionId: string | null
+  ) => Promise<{ success: boolean; sessionId: string }>
   deleteSession: (id: string) => Promise<{ success: boolean }>
   deleteSessions: (ids: string[]) => Promise<{ success: boolean }>
   listSessionMessages: (sessionId: string) => Promise<ChatMessageDTO[]>
@@ -286,7 +290,8 @@ export const RenameArtifactInputSchema = z.object({
 
 export const AttachArtifactInputSchema = z.object({
   artifactId: z.string().min(1),
-  sessionId: z.string().min(1),
+  // 新会话还没有会话记录时为 null，由主进程创建会话后再关联产物
+  sessionId: z.string().min(1).nullable(),
 })
 
 export const BatchDeleteInputSchema = z.object({

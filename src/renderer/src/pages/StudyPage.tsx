@@ -555,17 +555,15 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
           }
           actions={
             <>
-              {sessionId && (
-                <ActionButton
-                  variant="ghost"
-                  size="iconSm"
-                  icon={<Plus />}
-                  className="text-muted-foreground hover:text-foreground"
-                  aria-label="添加已有产物"
-                  title="把已有产物添加到当前对话"
-                  onClick={() => void openAttachDialog()}
-                />
-              )}
+              <ActionButton
+                variant="ghost"
+                size="iconSm"
+                icon={<Plus />}
+                className="text-muted-foreground hover:text-foreground"
+                aria-label="从产物中添加文档"
+                title={sessionId ? '把已有产物添加到当前对话' : '从产物中添加文档'}
+                onClick={() => void openAttachDialog()}
+              />
               {(audioPlaying || playbackRate !== 1 || canResumeCourse || autoPlayCountdown !== null) && (
               <>
                 {canResumeCourse && autoPlayCountdown === null && !checkpoint && !feynman && (
@@ -835,6 +833,15 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                     </ActionButton>
                   ))}
                 </div>
+                <ActionButton
+                  variant="outline"
+                  size="sm"
+                  icon={<FileText />}
+                  disabled={streaming}
+                  onClick={() => void openAttachDialog()}
+                >
+                  从产物中添加文档
+                </ActionButton>
               </div>
             ) : (
               <div className="mx-auto w-full max-w-2xl space-y-4 personal:space-y-3">
@@ -1060,9 +1067,11 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
 
       <GlassDialog open={attachOpen} onOpenChange={(open) => setAttachOpen(open)}>
         <GlassDialogContent className="overflow-hidden! [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <GlassDialogTitle>添加已有产物</GlassDialogTitle>
+          <GlassDialogTitle>从产物中添加文档</GlassDialogTitle>
           <GlassDialogDescription>
-            把已有产物添加到当前对话，在右侧预览区切换查看。
+            {sessionId
+              ? '把已有产物添加到当前对话，在右侧预览区切换查看。'
+              : '选择一份已有产物添加进来，会新建一条会话，可在右侧预览区查看并针对文档内容向老师提问。'}
           </GlassDialogDescription>
           <div className="mt-3 max-h-72 space-y-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {attachLoading && (

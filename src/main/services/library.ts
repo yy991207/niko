@@ -131,17 +131,13 @@ export function linkArtifactToSession(
   getDb().insert(sessionArtifacts).values({ sessionId, artifactId, createdAt }).run()
 }
 
-// 把已有产物添加到当前对话（会话无默认产物时同时设为当前产物，并写入一条产物消息）
-export function attachArtifactToSession(sessionId: string, artifactId: string): void {
+// 把已有产物添加到当前对话（会话无默认产物时同时设为当前产物，并写入一条产物消息）。
+// sessionId 为空表示新会话（尚未落库）：先按产物标题创建一条会话再关联，返回实际会话 id。
+export function attachArtifactToSession(
+  sessionId: string | null,
+  artifactId: string
+): { sessionId: string } {
   const ownerId = requireAccountId()
-  const session = getDb()
-    .select()
-    .from(learningSessions)
-    .where(and(eq(learningSessions.id, sessionId), eq(learningSessions.ownerId, ownerId)))
-    .get()
-  if (!session) {
-    throw new Error('当前对话不存在，请先打开或新建一个对话')
-  }
   const artifact = getDb()
     .select()
     .from(artifacts)
@@ -150,29 +146,47 @@ export function attachArtifactToSession(sessionId: string, artifactId: string): 
   if (!artifact) {
     throw new Error('产物不存在或已被删除')
   }
+  const targetSessionId = sessionId || createChatSession(artifact.title || '新会话')
+  const session = getDb()
+    .select()
+    .from(learningSessions)
+    .where(and(eq(learningSessions.id, targetSessionId), eq(learningSessions.ownerId, ownerId)))
+    .get()
+  if (!session) {
+    throw new Error('当前对话不存在，请先打开或新建一个对话')
+  }
   const already = getDb()
     .select()
     .from(sessionArtifacts)
-    .where(and(eq(sessionArtifacts.sessionId, sessionId), eq(sessionArtifacts.artifactId, artifactId)))
+    .where(
+      and(eq(sessionArtifacts.sessionId, targetSessionId), eq(sessionArtifacts.artifactId, artifactId))
+    )
     .get()
   const now = Date.now()
-  linkArtifactToSession(sessionId, artifactId, now)
+  linkArtifactToSession(targetSessionId, artifactId, now)
   if (!session.artifactId) {
     getDb()
       .update(learningSessions)
       .set({ artifactId, blocksJson: artifact.blocksJson, updatedAt: now })
-      .where(eq(learningSessions.id, sessionId))
+      .where(eq(learningSessions.id, targetSessionId))
       .run()
   } else {
     getDb()
       .update(learningSessions)
       .set({ updatedAt: now })
-      .where(eq(learningSessions.id, sessionId))
+      .where(eq(learningSessions.id, targetSessionId))
       .run()
   }
   if (!already) {
-    appendChatMessage(sessionId, 'assistant', artifact.title || '已添加产物', artifactId, 'artifact')
+    appendChatMessage(
+      targetSessionId,
+      'assistant',
+      artifact.title || '已添加产物',
+      artifactId,
+      'artifact'
+    )
   }
+  return { sessionId: targetSessionId }
 }
 
 export function getSession(id: string): LearningSessionDetailDTO | null {

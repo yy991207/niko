@@ -905,11 +905,13 @@ export const useLessonStore = create<LessonState>((set, get) => {
 
     attachArtifactToSession: async (artifactId) => {
       const state = get()
-      if (!state.sessionId) throw new Error('请先打开或新建一个对话')
-      const sessionId = state.sessionId
-      await window.tutorApi.attachArtifactToSession(artifactId, sessionId)
+      const prevSessionId = state.sessionId
+      // 新会话（sessionId 为空）由主进程先创建会话再关联产物，返回新的会话 id
+      const res = await window.tutorApi.attachArtifactToSession(artifactId, prevSessionId)
+      const sessionId = res.sessionId
+      if (!sessionId) throw new Error('添加产物失败，请重试')
       const detail = await window.tutorApi.getSession(sessionId)
-      if (!detail || get().sessionId !== sessionId) return
+      if (!detail || (get().sessionId && get().sessionId !== sessionId)) return
       const dbMessages = await window.tutorApi.listSessionMessages(sessionId)
       const messages: ChatMessage[] = dbMessages.length
         ? dbMessages.map((m) => ({
@@ -921,12 +923,18 @@ export const useLessonStore = create<LessonState>((set, get) => {
             createdAt: m.created_at,
           }))
         : get().messages
-      if (!state.artifactId) {
-        // 纯聊天会话首次加入产物：设为当前产物并进入可预览/学习状态
+      const sessionArtifacts = detail.artifacts ?? []
+      if (!prevSessionId || !state.artifactId) {
+        // 新会话或纯聊天会话首次加入产物：设为当前产物并进入可预览/学习状态
         const firstBlock = detail.blocks[0] ?? null
         const activeId = detail.artifact_id || artifactId
+        const chapterText = detail.subject
+          ? `${detail.subject} ${detail.chapter}`
+          : detail.chapter
         set({
-          sessionArtifacts: detail.artifacts ?? [],
+          sessionId,
+          chapterInput: chapterText,
+          sessionArtifacts,
           messages,
           artifactId: activeId,
           blocks: detail.blocks,
@@ -935,9 +943,11 @@ export const useLessonStore = create<LessonState>((set, get) => {
           openArtifactId: activeId,
           previewArtifactDetail: null,
           chatOnly: false,
+          mastered: detail.status === 'MASTERED',
         })
+        rememberSession(sessionId)
       } else {
-        set({ sessionArtifacts: detail.artifacts ?? [], messages })
+        set({ sessionArtifacts, messages })
         if (artifactId === get().artifactId) {
           set({ openArtifactId: artifactId, previewArtifactDetail: null })
         } else {

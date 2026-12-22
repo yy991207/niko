@@ -95,9 +95,9 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
     }
   }
 
-  // 把已有产物添加到当前对话，并在学习页右侧预览显示
+  // 把已有产物添加到当前对话（新会话时自动创建一条会话），并在学习页右侧预览显示
   const attachToCurrentSession = async (artifact: ArtifactDetailDTO): Promise<void> => {
-    if (!currentSessionId || attaching) return
+    if (attaching) return
     setAttaching(true)
     setStudyError('')
     try {
@@ -337,9 +337,9 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
                     size="iconSm"
                     icon={attaching ? <Loader2 className="animate-spin" /> : <Plus />}
                     className="shrink-0 text-muted-foreground hover:text-primary"
-                    aria-label="加入当前对话"
-                    title={currentSessionId ? '加入当前对话' : '请先打开或新建一个对话'}
-                    disabled={!currentSessionId || attaching}
+                    aria-label="从产物中添加文档"
+                    title={currentSessionId ? '加入当前对话' : '在新会话中添加文档'}
+                    disabled={attaching}
                     onClick={() => void attachToCurrentSession(detail)}
                   />
                 </>

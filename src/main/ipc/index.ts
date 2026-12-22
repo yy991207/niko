@@ -177,11 +177,11 @@ export function registerIpcHandlers(): void {
     deleteArtifacts(input.ids)
     return { success: true }
   })
-  // 把已有产物添加到当前对话
+  // 把已有产物添加到当前对话；新会话（sessionId 为空）由主进程创建会话后再关联
   handle(IpcInvoke.artifactAttachToSession, (_event, raw) => {
     const input = IpcSchemas.artifactAttach.parse(raw)
-    attachArtifactToSession(input.sessionId, input.artifactId)
-    return { success: true }
+    const result = attachArtifactToSession(input.sessionId ?? null, input.artifactId)
+    return { success: true, sessionId: result.sessionId }
   })
   handle(IpcInvoke.mistakesList, () => listMistakes())
   handle(IpcInvoke.mistakesGetQuiz, (_event, id) => getMistakeQuiz(String(id)))
