@@ -85,7 +85,7 @@ export async function runDiagnosticTurn(
   const config = await loadChatConfig()
   const raw = await completeText(config, buildDiagnosticMessages(topic, history, round), {
     signal,
-    skill: 'diagnostic-assessment',
+    skills: ['diagnostic-assessment'],
   })
   try {
     const parsed = DiagnosticTurnSchema.parse(JSON.parse(extractJson(raw)))

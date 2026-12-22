@@ -193,8 +193,8 @@ async function runLessonGeneration(
             send(AgentServerEvent.lessonBlockReady, block)
           }
         },
-        // 课程生成强制注入 Pi 技能 textbook-tutor-and-quiz（教辅体例与硬性约束）
-        { signal, skill: 'textbook-tutor-and-quiz' }
+        // 课程生成强制注入 Pi 技能：教辅体例 + 统一出题规范（同步小测也走题目创建规范）
+        { signal, skills: ['textbook-tutor-and-quiz', 'quiz-authoring'] }
       )
       if (blocks.length === 0) {
         throw new LessonError('PARSE_ERROR', '模型没有返回有效的教辅卡片')

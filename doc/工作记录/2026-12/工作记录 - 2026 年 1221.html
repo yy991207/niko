@@ -392,5 +392,29 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>未在界面上点选验证自动切到答题页定位新题与作答入库；题目由模型生成未人工检查内容质量。</li>
 </ul>
+
+<h2>第十三轮：题目创建与是否出题的判断统一收进 quiz-authoring 技能</h2>
+<h3>改动背景</h3>
+<p>上一轮在 <code>USER_INPUT</code> 里写了 PRACTICE/ANSWER 意图枚举与分支、单独的出题 Prompt；用户要求这些判断不写在代码里，而是在 skill 中写明「所有题目创建都走这个 skill 指定的创建方法」，是否出题、怎么出题都交给 Agent 自行判断。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>新增 Pi 技能 <code>quiz-authoring/SKILL.md</code>：统一题目创建规范（卡片结构、四选项唯一答案、难度循环、控纲、题量上限 5、不得照抄）与「对话中何时出题」的判断说明；<code>client.ts</code> 的 <code>additionalSkillPaths</code> 加入该目录。</li>
+<li><code>client.ts</code>：<code>ChatOptions.skill</code> 改为 <code>skills?: string[]</code>，支持同时注入多个技能（从 <code>DefaultResourceLoader.getSkills()</code> 取正文拼 <code>&lt;skill&gt;</code> 块）；课程生成注入 <code>textbook-tutor-and-quiz</code> + <code>quiz-authoring</code>，变式题与 <code>USER_INPUT</code> 注入 <code>quiz-authoring</code>，摸底注入 <code>diagnostic-assessment</code>。</li>
+<li><code>prompt.ts</code>：删除 <code>PRACTICE_RULES</code> / <code>buildPracticeQuizMessages</code>；<code>buildUserInputMessages</code> 改为统一输出 <code>{ reply, questions: [] }</code>，不写意图枚举；<code>buildVariantQuizMessages</code> 改为引用 quiz-authoring 技能规范。</li>
+<li><code>teaching.ts</code>：删除 <code>generatePracticeQuizzes</code> 与意图分支；<code>USER_INPUT</code> 解析 {reply, questions}，questions 非空时规范化（<code>x-</code> 前缀、voice_script 置空、最多 5 张）→ 写入 runtime + <code>appendBlocksToArtifact</code> → 广播 <code>lesson:block-ready</code> → 返回 <code>practice_block_ids</code>；为空则普通答疑。变式题生成加 <code>skills: ['quiz-authoring']</code>。</li>
+<li><code>textbook-tutor-and-quiz/SKILL.md</code> 补一行：同步小测题目创建同时遵循 quiz-authoring 规范。</li>
+<li>文档：PRD 5.4/5.5、TDD 目录/8.1/8/11.16、开发手册《关键机制速查》同步。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>quiz-authoring/SKILL.md（新增）、textbook-tutor-and-quiz/SKILL.md、src/main/agent/client.ts、src/main/teaching/prompt.ts、src/main/services/teaching.ts、src/main/services/lesson.ts、src/main/services/conversation.ts、PRD.md、TDD.md、doc/开发手册/关键机制速查.html。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
+<li>实机 WS 验证（真实模型）：开课并生成完成后发「出两道题练一下」→ 返回 <code>practice_block_ids: ["x-6ffb7917","x-f89a3bb4"]</code> 与确认语；再发「负数是怎样定义的？」→ 正常文字答疑、无新增题目。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未在界面上点选确认自动切入答题页定位新题；未人工比对课程同步小测是否完全遵循 quiz-authoring 规范。</li>
+</ul>
 </body>
 </html>

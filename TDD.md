@@ -40,6 +40,7 @@ ai-tutor/
 ├── PRD.md / TDD.md                     # 产品需求 / 技术设计文档
 ├── textbook-tutor-and-quiz/            # 《七天学案》教学参考与 SKILL.md（教学体例技能）
 ├── diagnostic-assessment/              # 开课前学情摸底技能 SKILL.md
+├── quiz-authoring/                     # 统一题目创建规范技能 SKILL.md（同步小测/变式题/补充练习）
 ├── shared/
 │   ├── schemas/
 │   │   ├── lesson.schema.ts            # 四类卡片、讲稿分段、产物逐字稿
@@ -75,7 +76,7 @@ ai-tutor/
 │   │   ├── database/
 │   │   │   ├── index.ts                # SQLite 初始化、WAL、建表、幂等补列
 │   │   │   └── schema.ts               # Drizzle 表定义（5 张表）
-│   │   └── ipc/index.ts                # 16 个 invoke 处理器（设置/语音/本地学情），统一异常日志
+│   │   └── ipc/index.ts                # 17 个 invoke 处理器（设置/语音/本地学情），统一异常日志
 │   ├── preload/
 │   │   ├── index.ts                    # contextBridge 暴露 window.tutorApi；渲染错误转发
 │   │   └── global.d.ts                 # window.tutorApi 类型声明
@@ -211,7 +212,7 @@ main: startLesson
 | `CHECKPOINT_RETRY` | `buildCheckpointRetryMessages`，上下文为当前卡片 `content` | `EXPLANATION` | 临时 |
 | `PACE_ADJUST` | 把 `runtime.pace` 设为 `SLOWER/FASTER` 并返回固定确认话术；该偏好通过 `prompt.ts` 的 `paceRule` 注入后续临时讲解 Prompt（`buildCheckpointRetryMessages` / `buildQuizExplainMessages` / `buildQuizReplayMessages`）；课程讲稿已预生成不回溯；重载会话后恢复 `NORMAL` | `PACE_ACK` | 临时 |
 | `FEYNMAN_EXPLAIN` | `buildFeynmanMessages(chapter, context, user_message)` | `EXPLANATION` | 临时 |
-| `USER_INPUT` | 先 `buildUserInputMessages` 判定意图：`ANSWER` 走原答疑（text 追加「需要继续当前课程吗？」）；`PRACTICE`（学生要题）走 `generatePracticeQuizzes`：用 `buildPracticeQuizMessages` 生成 1~5 张 `INTERACTIVE_QUIZ`（`block_id` 以 `x-` 开头，`voice_script` 为空），写入 `runtime.blocks` 与当前产物 `blocks_json`（`appendBlocksToArtifact`），逐张广播 `lesson:block-ready`，返回 `practice_block_ids` 让前端自动进入答题页；语音只读确认语 | `EXPLANATION` | 临时 |
+| `USER_INPUT` | `completeText(..., { skills: ['quiz-authoring'] })` 加载统一出题规范技能；代码不做意图分支，只解析统一输出 `{ reply, questions? }`：`questions` 非空时把卡片规范化（`block_id` 重写为 `x-` 开头、`voice_script` 为空、最多 5 张），写入 `runtime.blocks` 与当前产物 `blocks_json`（`appendBlocksToArtifact`），逐张广播 `lesson:block-ready`，返回 `practice_block_ids` 让前端自动进入答题页；`questions` 为空则按普通答疑回复（追加「需要继续当前课程吗？」）；语音只读 `reply` | `EXPLANATION` | 临时 |
 
 * `generateVariant`：非流式 `completeText(buildVariantQuizMessages(...))` → `extractJson` → `InteractiveQuizBlockSchema.parse`，`block_id = 'v-' + 8位随机`；写入 `runtime.variants` 并追加进产物与会话 `blocks_json`。解析失败抛 `PARSE_ERROR`「变式题生成失败，请重试」。
 * 错题记录字段：`wrong_key` 记首次选错项；`question_json` 存原题完整 JSON；`retry_count` 变式题每次作答与错题本重练都会 +1。
@@ -457,7 +458,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 
 > 课程生成、交互问答、流式推送与 human-in-loop 已全部迁移到 Agent WebSocket（见 6.2 / 6.4）；IPC 只保留非 Agent 能力。
 
-### 6.1 invoke 通道（Renderer → Main，16 个） `[已实现]`
+### 6.1 invoke 通道（Renderer → Main，17 个） `[已实现]`
 
 | 通道 | 入参校验 | 返回 |
 | :--- | :--- | :--- |
@@ -468,6 +469,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `speech:speak` | `SpeakInputSchema { text, blockId, section? }` | `AudioReadyPayload`（temp） |
 | `sessions:list` | — | `LearningSessionDTO[]` |
 | `sessions:get` | id | `LearningSessionDetailDTO \| null` |
+| `sessions:create-from-artifact` | artifactId | `{ sessionId: string }`（新建会话并绑定 `artifact_id`，复制产物卡片到会话供运行时恢复） |
 | `sessions:delete` | id | `{ success: true }` |
 | `sessions:messages` | sessionId | `ChatMessageDTO[]` |
 | `artifacts:list` | — | `ArtifactDTO[]` |
@@ -570,19 +572,18 @@ human-in-loop 流程（检查点）：
 ### 8.1 技能（Skill）加载方式 `[已实现]`
 * `src/main/agent/client.ts` 每次模型调用用 Pi 的 `DefaultResourceLoader`：`additionalSkillPaths` 指向 `app.getAppPath()/textbook-tutor-and-quiz` 与 `app.getAppPath()/diagnostic-assessment`（存在时），`noExtensions/noPromptTemplates/noThemes/noContextFiles` 为 true，`systemPromptOverride` 返回本次调用的 system prompt。`loader.reload()` 后技能清单已加载（验证得到 `skills: ['textbook-tutor-and-quiz']`，新增 `diagnostic-assessment` 同样加载）。
 * 因本项目用 `noTools:'all'`（禁用 read/bash），Pi 原生的「技能列出到系统提示」条件（需声明 read/bash 工具）不满足；因此在 `reload()` 后用 `getSkills()` 把已加载技能的名称/描述/路径补进 system prompt。
-* 课程生成（`lesson.ts` 的 `streamChat`）传 `skill: 'textbook-tutor-and-quiz'`：`client.ts` 把用户提示词包成 `/skill:textbook-tutor-and-quiz <原始提示词>` 并开启 `expandPromptTemplates`，Pi 将 `SKILL.md` 正文展开为 `<skill ...>…</skill>` 块随用户消息发给模型，保证每次生成课程都按技能体例与硬性约束（不依赖模型自己决定是否读技能）；技能中的 Markdown 输出格式由 `APP_RULES` 明确改为本软件 JSON 协议。
-* 开课摸底调用（`conversation.ts` 的 `runDiagnosticTurn`）传 `skill: 'diagnostic-assessment'`，强制展开摸底技能正文。
+* 技能注入：`ChatOptions.skills?: string[]`（支持同时加载多个技能）。`client.ts` 从 `DefaultResourceLoader.getSkills()` 取到 Pi 加载的技能对象，读取 `SKILL.md` 正文（`stripFrontmatter`）拼成 `<skill name=... location=...>…</skill>` 块放在用户消息前；课程生成传 `skills: ['textbook-tutor-and-quiz', 'quiz-authoring']`（教辅体例 + 统一出题规范），变式题与 `USER_INPUT` 传 `skills: ['quiz-authoring']`，摸底传 `skills: ['diagnostic-assessment']`。技能中的 Markdown 输出格式由 `APP_RULES` 明确改为本软件 JSON 协议。
+* 开课摸底调用（`conversation.ts` 的 `runDiagnosticTurn`）传 `skills: ['diagnostic-assessment']`。
 * 其它调用（变式题、答疑、讲题、检查点重讲、普通对话意图识别）不注入技能全文，用各自的精简规则。`prompt.ts` 原 `TEACHING_RULES` 已拆为 `APP_RULES`（JSON 协议 + 补充要求）与 `VARIANT_RULES`。
 * 注意：`references/考点手册 数学人教版 7a.md` 未被自动注入（技能正文仅作说明，且工具已禁用）。
 
 | 构造函数 | 用途 | 规则要点 |
 | :--- | :--- | :--- |
-| `buildUserInputMessages` | 已有课程自由输入的意图判定 + 答疑 | 区分 `PRACTICE`（要题：输出 count 1~5、topic、reply）与 `ANSWER`（答疑 text）；其余规则同 `buildQuestionAnswerMessages` |
-| `buildPracticeQuizMessages` | 学生要题时生成补充练习题 | 按章节与当前卡片内容出 N 道 `INTERACTIVE_QUIZ`（四选项、答案唯一、难度覆盖 BASIC/APPLICATION/TRAP、解析与注意、voice_script 空数组），严格控纲 |
+| `buildUserInputMessages` | 已有课程自由输入（答疑/出题统一入口） | 加载 `quiz-authoring` 技能；输出统一 JSON `{ reply, questions: [] }`；是否出题、出几道、怎么出题完全由 Agent 按技能自行判断，代码不做意图枚举 |
 | `buildConversationMessages` | 普通对话入口的意图判定 + 回复 | 输出 JSON：`{"intent":"LESSON"}` 或 `{"intent":"CHAT","reply":"..."}`；附带历史对话；CHAT 回复 80 字以内、口语化、不超纲、闲聊引导到章节、拒绝无关话题 |
 | `buildDiagnosticMessages` | 开课前学情摸底（单轮） | 传入主题、历史对话、已追问次数；输出 JSON：`{"ready":false,"reply":"问题"}` 或 `{"ready":true,"profile":{level,goal,examGoal,focus,summary},"reply":"确认语"}`；已追问达 2 次必须 ready=true |
 | `buildLessonMessages` | 整节课程卡片 | `APP_RULES` + 可选学情档案适配块（按 level/goal/examGoal/focus/summary 调整难度与讲解粒度、紧扣考点得分点）+ `SCHEMA_DESCRIPTION`；固定体例与数量；voice_script 分段并带 `opening`/`transition-a/b/c`/`closing`；小测讲稿留空；强调重复与口语提示 |
-| `buildVariantQuizMessages` | 错题同源变式题 | 输出单张 `INTERACTIVE_QUIZ` JSON；同知识点同类型、换数字或情境 |
+| `buildVariantQuizMessages` | 错题同源变式题 | 加载 `quiz-authoring` 技能；只要求输出单张 `INTERACTIVE_QUIZ` JSON（同知识点同类型、换数字或情境） |
 | `buildQuizExplainMessages` | 主动点播讲题 | 输出 `{text, voice_script:""}`；先评所选选项再讲正确思路；150 字内 |
 | `buildQuizReplayMessages` | 小测卡片重听 | 已作答讲思路与易错；未作答只给思路不剧透；100 字内 |
 | `buildCheckpointRetryMessages` | 检查点重讲 | 换通俗说法或生活例子重讲核心要点；150 字内 |
@@ -760,11 +761,20 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * 切换会话不中断后台生成：`loadSession` / `newSession` 不再发 `interrupt`（只停本地播放）；WS 事件按信封 `session_id` 过滤，只应用到当前打开的会话（`App.tsx` 的 `forCurrentSession`）；切回仍在生成的会话时由 `session:state` 恢复 `streaming` 并补拉一次最新卡片/逐字稿，后续事件继续追加。
 * 限制：答题页作答状态与变式题仍在内存（刷新后回到原题重答，见 K10）；从空会话发起且尚未收到回复的新对话/新开课请求（拿不到 sessionId 前）刷新后无法恢复。
 
-### 11.16 学生要题生成补充练习并追加到产物 `[已实现]`
-* `teaching.ts` 的 `USER_INPUT` 改为先调用 `buildUserInputMessages` 判定意图（兼容原答疑）：`PRACTICE` 时调用 `generatePracticeQuizzes`，把 1~5 张练习题卡片写入 `runtime.blocks` 并通过 `appendBlocksToArtifact` 追加到当前产物与 `learning_sessions.blocks_json`；逐张广播 `lesson:block-ready`（带 session_id）；返回 `practice_block_ids`。
-* 前端 `applyInteractionResult` 收到 `practice_block_ids` 后调用 `enterQuiz(第一个新题 ID)` 自动打开答题页定位到新题；答题队列按非 `v-` 前缀的 `INTERACTIVE_QUIZ` 合并，新题可作答/判分/错题入库；`QuizEntryCard` 计数改为「共 N 题」。
-* `appendVariantToArtifact` 泛化为 `appendBlocksToArtifact(runtime, blocks)`，变式题与补充练习题共用。
-* 限制：补充练习不进入 `narration`（无预生成音频），讲解放任点播；`restoreRuntime` 会把所有 `INTERACTIVE_QUIZ`（含补充练习）计入 `quizTotal`，重启后会话通关判定会要求这些题也答对。
+### 11.16 统一题目创建规范（quiz-authoring 技能）与学生要题 `[已实现]`
+* 新增 Pi 技能 `quiz-authoring/SKILL.md`：统一规定所有题目（同步小测、变式题、补充练习）的创建方法（卡片结构、四选项唯一答案、难度循环、严格控纲、题量上限 5、不得照抄已有题目），并写明「何时出题」（学生要题/考考我 → 按规范出题；普通提问/追问 → 正常答疑，不硬出题），由 Agent 按技能自行判断；代码不再有意图枚举、`PRACTICE/ANSWER` 分支或单独的出题 Prompt。
+* `client.ts` 支持一次注入多个技能（`skills?: string[]`，从 Pi 加载到的技能对象拼 `<skill>` 块）；`quiz-authoring` 目录加入 `additionalSkillPaths`。
+* `teaching.ts` 的 `USER_INPUT`：加载 `quiz-authoring` 技能，解析统一输出 `{ reply, questions? }`；`questions` 非空时规范化卡片（`block_id` 重写为 `x-` 开头、`voice_script` 置空、最多 5 张），写入 `runtime.blocks` 并经 `appendBlocksToArtifact` 追加到当前产物与 `learning_sessions.blocks_json`，逐张广播 `lesson:block-ready`，返回 `practice_block_ids`；为空则按普通答疑回复。变式题生成同样改为加载 `quiz-authoring` 技能。
+* 前端 `applyInteractionResult` 收到 `practice_block_ids` 后调用 `enterQuiz(第一个新题 ID)` 自动打开答题页定位到新题；答题队列按非 `v-` 前缀的 `INTERACTIVE_QUIZ` 合并；`QuizEntryCard` 计数改为「共 N 题」。
+* `appendVariantToArtifact` 泛化为 `appendBlocksToArtifact(runtime, blocks)`；删除 `buildPracticeQuizMessages`、`generatePracticeQuizzes` 与意图枚举分支。
+* 限制：补充练习不进入 `narration`（无预生成音频）；`restoreRuntime` 会把所有 `INTERACTIVE_QUIZ`（含补充练习）计入 `quizTotal`，重启后会话通关判定会要求这些题也答对。
+
+### 11.17 产物去学习绑定新会话与 AI 回复换通俗讲法 `[已实现]`
+* **事件契约**：`event.schema.ts` 新增 `SIMPLIFY_REPLY` 事件与 `payload.target_reply`（被点击重讲的 AI 回复原文）；`wsServer` 的 `teaching:handle-event` 路由无需改动，前端随请求带 `user_text: '没听懂，换个更通俗的方式讲讲'` 写入会话记录。
+* **后端重讲**：`prompt.ts` 新增 `buildSimplerReplyMessages(chapter, contextText, previousReply, pace)`；`teaching.ts` 新增 `SIMPLIFY_REPLY` 分支，读取 `target_reply` 与当前卡片上下文调用模型生成更通俗的 `{ text, voice_script:"" }`（直白结论 + 分两步 + 生活化例子，150 字内，遵循当前节奏偏好），通过 `sendReplyAudio` 以临时通道合成语音并推 `lesson:audio-ready`（沿用既有 `interactionStage` 两段与音频队列播放逻辑），返回 `EXPLANATION` 由 `handleInteraction` 写入聊天。
+* **前端展示与发送**：`ChatMessage` 在 `role === 'assistant'` 且 `canSimplify`（由 `StudyPage` 用 `Boolean(sessionId && artifactId)` 计算）时，在气泡下方渲染操作按钮；按用户要求默认隐藏，仅在鼠标悬停该条消息的 `.group` 时显示（`opacity-0 group-hover:opacity-100 group-focus-within:opacity-100`，仅悬停的那条可见，保留时间戳行高避免跳动）；点击后 `useLessonStore.simplifyReply(replyText)` 调 `sendEvent`，自动在聊天区插入用户发言与老师占位并接收重讲回复；进行中禁用按钮防连点；未绑定产物 id 的普通聊天会话不显示。
+* **产物去学习**：新增 invoke 通道 `sessions:create-from-artifact`（shared `IpcInvoke`、preload、main ipc 同步）；`library.createSessionFromArtifact(artifactId)` 创建新 `learning_sessions` 行，设置 `artifactId = artifact.id`、`chapter = artifact.title`、并复制 `artifact.blocksJson`，返回 `{ sessionId }`；`ArtifactsPage` 在产物详情 `PanelHeader` 标题右侧新增「去学习」图标按钮（`GraduationCap`，`aria-label`/`title` 为「去学习」），点击后调用该接口、`useLessonStore.loadSession(sessionId)` 并切到学习页，失败时在标题下提示错误。
+* **语音与数据一致性**：新会话 `runtime.artifactId` 指向原产物，`replayBlock` / `sendBlockAudio` 继续读取产物 `narration_json` 与预生成音频缓存（无缓存时按现有逻辑即时合成并写回），`ChatComposer` 提问与重听走现有 `audioQueue` 临时/课程队列；`restoreRuntime`（`teaching.ts`）优先读取绑定产物的 `blocks_json`，保证多个会话共用同一产物时卡片与变式/补充题一致；`getSession` 仍以产物卡片和念白为数据源。
 
 ---
 

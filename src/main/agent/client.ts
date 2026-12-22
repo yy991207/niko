@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
@@ -32,8 +32,8 @@ export interface ChatOptions {
   timeoutMs?: number
   // 原始文本增量回调（WS 流式输出用）
   onDelta?: (delta: string) => void
-  // 需要强制加载的 Pi 技能名（如 textbook-tutor-and-quiz），通过 /skill:name 注入完整技能内容
-  skill?: string
+  // 需要强制加载的 Pi 技能名列表（如 textbook-tutor-and-quiz、quiz-authoring），通过技能块注入完整技能内容
+  skills?: string[]
 }
 
 // 把设置里的接口地址规整为 Pi 需要的 API 基地址：去掉 /chat/completions，缺少版本号时补 /v1
@@ -124,8 +124,8 @@ async function runPiAgent(
     compaction: { enabled: false },
     retry: { enabled: false },
   })
-  // 走 Pi 原生技能机制：DefaultResourceLoader 从项目目录加载技能（教学体例 + 开课摸底）
-  const skillDirs = ['textbook-tutor-and-quiz', 'diagnostic-assessment']
+  // 走 Pi 原生技能机制：DefaultResourceLoader 从项目目录加载技能（教学体例 / 开课摸底 / 统一出题规范）
+  const skillDirs = ['textbook-tutor-and-quiz', 'diagnostic-assessment', 'quiz-authoring']
     .map((dir) => join(app.getAppPath(), dir))
     .filter((dir) => existsSync(dir))
   let finalSystemPrompt = systemPrompt
@@ -204,9 +204,22 @@ async function runPiAgent(
   })
 
   try {
-    // 需要时用 /skill:name 强制展开技能全文（技能名后必须以空格接请求，Pi 才能识别），否则按普通提示词发送
-    const finalPrompt = options.skill ? `/skill:${options.skill} ${promptText}` : promptText
-    await session.prompt(finalPrompt, { expandPromptTemplates: Boolean(options.skill) })
+    // 把 Pi DefaultResourceLoader 加载到的技能正文拼进提示词（支持多个技能同时加载）
+    const wantedSkills = options.skills ?? []
+    const skillBlocks = wantedSkills
+      .map((name) => {
+        const skill = loadedSkills.find((item) => item.name === name)
+        if (!skill) return ''
+        try {
+          const body = pi.stripFrontmatter(readFileSync(skill.filePath, 'utf-8')).trim()
+          return `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n${body}\n</skill>`
+        } catch {
+          return ''
+        }
+      })
+      .filter(Boolean)
+    const finalPrompt = skillBlocks.length ? `${skillBlocks.join('\n\n')}\n\n${promptText}` : promptText
+    await session.prompt(finalPrompt, { expandPromptTemplates: false })
     if (abortedByUser) {
       throw new LessonError('INTERRUPTED', '已打断当前回答')
     }

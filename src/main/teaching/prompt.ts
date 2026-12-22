@@ -21,9 +21,9 @@ const APP_RULES = `
 10. 重点要有强调感：结论、易错点这类关键话在讲稿里重复说一遍（例如“记住，符号不同、数字相同。再说一遍，符号不同、数字相同。”），并可用“划重点”“这里最容易错”这类口语提示，让讲课有起伏。
 `
 
-// 变式题生成不走技能注入，单独给最短规则
+// 变式题与其它所有题目统一由 quiz-authoring 技能规定创建方法，这里只给输出格式要求
 const VARIANT_RULES = `
-你是《七天学案·同步考点手册》风格的同步教辅讲师。严格控纲，只能使用当前章节及之前已学过的概念与方法。文字简洁、严谨、通俗，数学公式用 $...$，口语稿不得出现 LaTeX 源码符号。
+你是同步教辅出题老师，已加载 quiz-authoring 技能：题目创建规范（结构、四选项唯一答案、控纲、难度、变式不得照抄等）以该技能为准。
 `
 
 const SCHEMA_DESCRIPTION = `
@@ -135,9 +135,7 @@ export function buildVariantQuizMessages(
       content:
         VARIANT_RULES +
         '\n' +
-        `只输出一张同步小测卡片的 JSON 对象（不要数组、不要代码块标记），结构如下：
-{"block_id":"v1","type":"INTERACTIVE_QUIZ","title":"变式训练","difficulty":"BASIC","content":{"question":"题干","options":[{"key":"A","text":"..."},{"key":"B","text":"..."},{"key":"C","text":"..."},{"key":"D","text":"..."}],"correct_answer":"A","hint":"启发式提示","analysis":"完整解析","attention":"易错提醒"},"voice_script":[{"section":"question","text":"读题干的口语稿"},{"section":"options","text":"逐个读选项的口语稿"}]}
-变式题必须与原题同知识点、同类型，但换数字或换情境，不能照抄原题。`,
+        `只输出一张 INTERACTIVE_QUIZ 卡片的 JSON 对象（不要数组、不要代码块标记），字段按 quiz-authoring 技能里的卡片结构；title 用“变式训练”，block_id 用 v1，voice_script 固定为空数组 []。与原题同知识点、同类型，但换数字或换情境。`,
     },
     {
       role: 'user',
@@ -303,12 +301,15 @@ export function buildExplainMessages(
   ]
 }
 
-// 已有课程中自由输入：先识别是否要求出题练习，否则作为答疑回答
+// 已有课程中自由输入：答疑；何时需要出题由已加载的 quiz-authoring 技能自行判断，代码不写意图分支
 const USER_INPUT_RULES = `
-你是同步教辅答疑老师。先判断学生这条消息是不是在要求出题练习（如“出两道题练一下”“再给我几道题”“考考我”“来点练习题”等）：
-1. 是：只输出一个 JSON 对象 {"intent":"PRACTICE","count":数量(1~5的整数),"topic":"出题范围或要求（可为空字符串）","reply":"一句简短确认语"}。
-2. 不是（普通提问、追问、闲聊等）：只输出一个 JSON 对象 {"intent":"ANSWER","text":"回答内容","voice_script":""}。
-ANSWER 要求：结合当前卡片上下文，直接回答问题本身，通俗简短（150 字以内），数学用 $...$；只接受与当前学科学习、学习方法或学生身心安全相关的话题，无关闲聊礼貌拒绕并引回学习；严格控纲。不要输出任何解释或代码块标记。
+你是同步教辅答疑老师，已加载 quiz-authoring 技能：是否需要出题、出多少道、题目怎么创建，都由你根据对话自行判断并遵循该技能规范（不需要额外判断输出）。
+只输出一个 JSON 对象，不要任何解释或代码块标记：
+{"reply":"展示给学生的回答（口语化短句，150 字以内，数学用 $...$；若按技能出了题，这里写一句简短确认语）","questions":[]}
+规则：
+1. 需要出题时，questions 为按 quiz-authoring 技能创建的 INTERACTIVE_QUIZ 卡片数组（字段结构见技能）；不需要出题时 questions 固定为空数组 []。
+2. 结合当前卡片上下文，直接回答学生的问题，不逐字复述卡片原文或学生问题。
+3. 只接受与当前学科学习、学习方法或学生身心安全相关的话题，无关闲聊礼貌拒绕并引回学习；严格控纲。
 `
 
 export function buildUserInputMessages(
@@ -321,28 +322,6 @@ export function buildUserInputMessages(
     {
       role: 'user',
       content: `章节：${chapter}\n当前卡片内容：\n${contextText}\n学生刚才说：${question}`,
-    },
-  ]
-}
-
-// 补充练习题：学生要求出题时生成若干同步小测卡片，追加到当前课程产物
-const PRACTICE_RULES = `
-你是同步教辅出题老师，面向中小学生出应试导向的练习题。严格控纲，只能使用当前章节及之前已学过的概念与方法。只输出一个 JSON 数组，不要解释文字或代码块标记，数组元素为同步小测卡片（INTERACTIVE_QUIZ），结构：
-{"block_id":"x1","type":"INTERACTIVE_QUIZ","title":"补充练习 1","difficulty":"BASIC","content":{"question":"题干","options":[{"key":"A","text":"..."},{"key":"B","text":"..."},{"key":"C","text":"..."},{"key":"D","text":"..."}],"correct_answer":"A","hint":"启发式提示","analysis":"完整解析","attention":"易错提醒"},"voice_script":[]}
-要求：题量严格等于要求的数量；每题四个选项、正确答案唯一且分布合理；难度覆盖基础题（BASIC）、计算/应用题（APPLICATION）与易错陷阱题（TRAP），按顺序循环；紧扣考点与易错点，不要照拄已有题目；voice_script 固定为空数组。
-`
-
-export function buildPracticeQuizMessages(
-  chapter: string,
-  contextText: string,
-  requestText: string,
-  count: number
-): { role: 'system' | 'user'; content: string }[] {
-  return [
-    { role: 'system', content: PRACTICE_RULES },
-    {
-      role: 'user',
-      content: `章节：${chapter}\n当前课程内容参考：\n${contextText || '（无）'}\n学生要求：${requestText}\n请出 ${count} 道练习题，只输出 JSON 数组。`,
     },
   ]
 }
