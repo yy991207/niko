@@ -64,11 +64,24 @@ export const AgentTextDeltaPayloadSchema = z.object({
 })
 export type AgentTextDeltaPayload = z.infer<typeof AgentTextDeltaPayloadSchema>
 
-// AI 回复过程的“思考过程”条目：步骤说明 / 调用的技能 / 模型思考内容（累计文本）
+// 执行进度：current/total（如已生成卡片数 / 目录卡片总数、已合成音频段数 / 总段数）
+export const TraceProgressSchema = z.object({
+  current: z.number(),
+  total: z.number(),
+})
+export type TraceProgress = z.infer<typeof TraceProgressSchema>
+
+// AI 回复过程的“思考过程”条目：步骤说明 / 调用的技能（可带执行进度）/ 模型思考内容（累计文本）/ 带进度的执行项
 export const TraceItemSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('step'), text: z.string() }),
-  z.object({ kind: z.literal('skill'), name: z.string(), label: z.string() }),
+  z.object({
+    kind: z.literal('skill'),
+    name: z.string(),
+    label: z.string(),
+    progress: TraceProgressSchema.optional(),
+  }),
   z.object({ kind: z.literal('thinking'), text: z.string() }),
+  z.object({ kind: z.literal('progress'), text: z.string(), current: z.number(), total: z.number() }),
 ])
 export type TraceItem = z.infer<typeof TraceItemSchema>
 

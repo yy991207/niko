@@ -339,7 +339,8 @@ async function runLessonGeneration(
       )
       return normalizeOutline(raw, chapter)
     }
-    trace?.step('规划课程目录')
+    // 规划课程目录：用进度项展示（0/1 → 1/1），并记录本次调用注入的技能
+    trace?.progress('规划课程目录', 0, 1)
     emitSkills(trace, ['textbook-tutor-and-quiz', 'quiz-authoring'])
     let outline: CourseOutlineBlock | null = null
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -356,16 +357,22 @@ async function runLessonGeneration(
     }
     const courseOutline: CourseOutlineBlock = outline
     pushBlock(courseOutline)
+    trace?.progress('规划课程目录', 1, 1)
     logger.info('Lesson', '课程目录已生成', {
       sessionId,
       itemCount: courseOutline.content.items.length,
     })
 
     // ===== 第二步：按目录的四大模块逐个生成正文卡片（每张卡片与目录条目一一对应） =====
+    // 产物生成总进度：已产出正文卡片 / 课程目录条目总数（挂在“同步教辅内容生成”技能上展示）
+    const totalCards = courseOutline.content.items.length
+    let producedCards = 0
+    trace?.skillProgress('textbook-tutor-and-quiz', 0, totalCards)
     for (const kind of MODULE_ORDER) {
       const items = courseOutline.content.items.filter((item) => item.kind === kind)
       if (items.length === 0) continue
-      trace?.step(`生成「${MODULE_LABEL[kind]}」模块（${items.length} 张卡片）`)
+      const moduleText = `生成「${MODULE_LABEL[kind]}」模块`
+      trace?.progress(moduleText, 0, items.length)
       emitSkills(trace, ['textbook-tutor-and-quiz', 'quiz-authoring'])
       const runModule = async (): Promise<number> => {
         let produced = 0
@@ -402,6 +409,10 @@ async function runLessonGeneration(
               }
               produced += 1
               pushBlock(block)
+              // 卡片产出即推进模块进度与产物总进度（页面折叠状态下也能看到进度条前进）
+              trace?.progress(moduleText, produced, items.length)
+              producedCards += 1
+              trace?.skillProgress('textbook-tutor-and-quiz', producedCards, totalCards)
             }
           },
           // 课程生成强制注入 Pi 技能：教辅体例 + 统一出题规范（同步小测也走题目创建规范）
@@ -457,9 +468,8 @@ async function runLessonGeneration(
       .run()
 
     logger.info('Lesson', '课程生成完成', { sessionId, artifactId, blockCount: blocks.length })
-    trace?.step('整理讲稿并预生成讲解音频')
 
-    // 文字全部生成完成后，按产物汇总整份逐字稿并预生成音频（并发上限 5）
+    // 文字全部生成完成后，按产物汇总整份逐字稿并预生成音频（并发上限 2）
     const narration: NarrationSegment[] = []
     for (const block of blocks) {
       // 每张卡片的第一段正文前带上卡片标题，念白与衔接语原样朗读
@@ -481,6 +491,10 @@ async function runLessonGeneration(
     const narrationJson = JSON.stringify(narration)
     const now = Date.now()
     getDb().update(artifacts).set({ narrationJson, updatedAt: now }).where(eq(artifacts.id, artifactId)).run()
+
+    // 讲解音频预生成进度：已处理段数 / 讲稿总段数（首批先合成先播，其余后台并发补齐）
+    const audioProgressText = '预生成讲解音频'
+    trace?.progress(audioProgressText, 0, narration.length)
 
     const synthesize = async (text: string, voice: string, rate: number) =>
       synthesizeSpeech(text, voice, rate, null, null, 'course')
@@ -523,18 +537,28 @@ async function runLessonGeneration(
     const firstBlockEnd = narration.findIndex((n, i) => i > 0 && n.block_id !== narration[0].block_id)
     const firstBatchEnd = firstBlockEnd === -1 ? Math.min(narration.length, 5) : firstBlockEnd
     const firstBatch = narration.slice(0, firstBatchEnd)
-    await prebuildNarrationAudio(artifactId, firstBatch, synthesize)
+    await prebuildNarrationAudio(artifactId, firstBatch, synthesize, 0, (processed) =>
+      trace?.progress(audioProgressText, Math.min(processed, firstBatchEnd), narration.length)
+    )
     for (let index = 0; index < firstBatchEnd; index++) pushSegment(index)
+    trace?.progress(audioProgressText, firstBatchEnd, narration.length)
     logger.info('Lesson', '课程首批音频已推送', { artifactId, count: firstBatchEnd })
 
     // 其余段落后台并发预生成，完成后按顺序推送
     const rest = narration.slice(firstBatchEnd)
     if (rest.length > 0) {
-      void prebuildNarrationAudio(artifactId, rest, synthesize, firstBatchEnd).then((succeeded) => {
+      void prebuildNarrationAudio(artifactId, rest, synthesize, firstBatchEnd, (processed) =>
+        trace?.progress(
+          audioProgressText,
+          Math.min(firstBatchEnd + processed, narration.length),
+          narration.length
+        )
+      ).then((succeeded) => {
         getDb().update(artifacts).set({ audioReady: 1, updatedAt: Date.now() }).where(eq(artifacts.id, artifactId)).run()
         logger.info('Lesson', '产物音频预生成完成', { artifactId, total: narration.length, succeeded })
         for (let index = firstBatchEnd; index < narration.length; index++) pushSegment(index)
         const endPayload: StreamEndPayload = { session_id: sessionId }
+        trace?.progress(audioProgressText, narration.length, narration.length)
         trace?.finish()
         send(AgentServerEvent.lessonStreamEnd, endPayload)
         clearGenerating(sessionId)
@@ -542,6 +566,7 @@ async function runLessonGeneration(
     } else {
       getDb().update(artifacts).set({ audioReady: 1, updatedAt: Date.now() }).where(eq(artifacts.id, artifactId)).run()
       const endPayload: StreamEndPayload = { session_id: sessionId }
+      trace?.progress(audioProgressText, narration.length, narration.length)
       trace?.finish()
       send(AgentServerEvent.lessonStreamEnd, endPayload)
       clearGenerating(sessionId)

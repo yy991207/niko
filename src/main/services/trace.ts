@@ -1,6 +1,6 @@
 import type { TraceItem } from '@shared/schemas/agent.schema'
 
-// AI 回复的“思考过程”记录器：收集步骤、技能调用与模型思考内容，
+// AI 回复的“思考过程”记录器：收集步骤、技能调用、执行进度与模型思考内容，
 // 变化时节流把快照推给页面（chat:trace），结束时给出可落库的快照。
 
 export interface TraceSnapshot {
@@ -33,12 +33,45 @@ export class TraceRecorder {
     this.emit()
   }
 
-  // 技能调用（name 为 Pi 技能目录名，label 为中文说明）；连续重复调用只记一次
+  // 技能调用（name 为 Pi 技能目录名，label 为中文说明）；同一轮内同名技能只记一条
   skill(name: string, label: string): void {
     if (this.finished) return
-    const last = this.items[this.items.length - 1]
-    if (last && last.kind === 'skill' && last.name === name) return
+    const existing = this.items.find((item) => item.kind === 'skill' && item.name === name)
+    if (existing) return
     this.items.push({ kind: 'skill', name, label })
+    this.emit()
+  }
+
+  // 更新某技能的执行进度（如生成课程产物时已产出卡片 / 目录卡片总数）
+  skillProgress(name: string, current: number, total: number): void {
+    if (this.finished) return
+    for (let index = this.items.length - 1; index >= 0; index--) {
+      const item = this.items[index]
+      if (item.kind !== 'skill' || item.name !== name) continue
+      if (item.progress && item.progress.current === current && item.progress.total === total) return
+      item.progress = { current, total }
+      this.emit()
+      return
+    }
+  }
+
+  // 带进度的执行项（如“生成「知识精讲」模块 1/2”“预生成讲解音频 5/12”）：
+  // 同名的进度项只保留一条并原地更新，顺序即首次出现的位置
+  progress(text: string, current: number, total: number): void {
+    const value = text.trim()
+    if (this.finished || !value) return
+    const safeTotal = Math.max(0, total)
+    const safeCurrent = Math.max(0, Math.min(current, safeTotal || current))
+    for (let index = this.items.length - 1; index >= 0; index--) {
+      const item = this.items[index]
+      if (item.kind !== 'progress' || item.text !== value) continue
+      if (item.current === safeCurrent && item.total === safeTotal) return
+      item.current = safeCurrent
+      item.total = safeTotal
+      this.emit()
+      return
+    }
+    this.items.push({ kind: 'progress', text: value, current: safeCurrent, total: safeTotal })
     this.emit()
   }
 
@@ -56,7 +89,11 @@ export class TraceRecorder {
 
   snapshot(): TraceSnapshot {
     return {
-      items: this.items.map((item) => ({ ...item })),
+      items: this.items.map((item) =>
+        item.kind === 'skill' && item.progress
+          ? { ...item, progress: { ...item.progress } }
+          : { ...item }
+      ),
       duration_ms: Date.now() - this.startedAt,
     }
   }

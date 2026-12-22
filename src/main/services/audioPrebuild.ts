@@ -66,17 +66,20 @@ export function removeArtifactAudioCache(artifactId: string): void {
   }
 }
 
-// 以产物为单位预生成整份逐字稿音频：并发上限 5，全部完成后返回
+// 以产物为单位预生成整份逐字稿音频：并发上限 2，全部完成后返回
+// onProgress(processed) 每次处理完一段（成功或失败）回调一次，供页面展示合成进度
 export async function prebuildNarrationAudio(
   artifactId: string,
   narration: NarrationSegment[],
   synthesize: (text: string, voice: string, rate: number) => Promise<AudioReadyPayload>,
-  startIndex = 0
+  startIndex = 0,
+  onProgress?: (processed: number) => void
 ): Promise<number> {
   mkdirSync(audioDir(artifactId), { recursive: true })
   const settings = await getSettingsDTO()
   let nextOffset = 0
   let succeeded = 0
+  let processed = 0
 
   const worker = async (): Promise<void> => {
     while (true) {
@@ -98,6 +101,12 @@ export async function prebuildNarrationAudio(
         logger.error('Speech', `产物 ${artifactId} 第 ${index} 段语音合成失败`, err)
         writeFileSync(segmentFile(artifactId, index), '')
         writeFileSync(segmentMeta(artifactId, index), JSON.stringify({ failed: true }))
+      }
+      processed++
+      try {
+        onProgress?.(processed)
+      } catch (err) {
+        logger.warn('Speech', '音频预生成进度回调异常', err)
       }
     }
   }
