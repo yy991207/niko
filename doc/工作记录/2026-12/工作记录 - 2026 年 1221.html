@@ -416,5 +416,46 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>未在界面上点选确认自动切入答题页定位新题；未人工比对课程同步小测是否完全遵循 quiz-authoring 规范。</li>
 </ul>
+
+<h2>第十三轮：产物去学习绑定新会话与 AI 回复悬浮换通俗讲法</h2>
+
+<h3>改动背景</h3>
+<p>需求：会话 id 绑定产物 id 时，每条 AI 回复气泡下方显示“没听懂，换个更通俗的方式讲讲”，点击后自动发送消息让老师按需求重新讲解；按反馈改为默认不显示，鼠标悬停到哪条 AI 回复气泡就只显示那一条的按钮。产物详情标题旁新增“去学习”图标，点击后创建新的会话并绑定该产物 id，沿用现有讲义、预存音频与播放语音逻辑。</p>
+
+<h3>主要修改点</h3>
+<ul>
+<li><strong>交互契约与后端重讲</strong>：<code>shared/schemas/event.schema.ts</code> 新增 <code>SIMPLIFY_REPLY</code> 事件与 <code>payload.target_reply</code>；<code>prompt.ts</code> 新增 <code>buildSimplerReplyMessages</code>（直白结论 + 分两步 + 生活化例子，150 字内，遵循当前节奏偏好）；<code>teaching.ts</code> 新增 <code>SIMPLIFY_REPLY</code> 分支，调用模型后走既有 <code>sendReplyAudio</code> 临时语音通道与阶段事件，返回 <code>EXPLANATION</code> 写入聊天记录；<code>restoreRuntime</code> 优先读取绑定产物的 <code>blocks_json</code>，使多个会话共用同一产物时卡片一致。</li>
+<li><strong>前端消息与发送</strong>：<code>useLessonStore</code> 新增 <code>simplifyReply(replyText, blockId?)</code> 并在 <code>sendEvent</code> 中为新事件自动插入学生发言“没听懂，换个更通俗的方式讲讲”；<code>ChatMessage</code> 新增 <code>canSimplify / simplifyBusy / onSimplify</code>，按钮所在行用 <code>opacity-0</code> 默认隐藏，通过 <code>group-hover / group-focus-within</code> 仅显示鼠标悬停的那条回复，保留时间戳行高避免跳动；进行中禁用按钮防连点，占位“我来看看…”不显示；<code>StudyPage</code> 以 <code>Boolean(sessionId && artifactId)</code> 判断当前会话已绑定产物才展示。</li>
+<li><strong>产物去学习</strong>：<code>shared/schemas/ipc.ts</code>、<code>src/preload/index.ts</code>、<code>src/main/ipc/index.ts</code> 新增 invoke 通道 <code>sessions:create-from-artifact</code>（共 17 个 invoke）；<code>library.createSessionFromArtifact(artifactId)</code> 创建新会话，<code>artifactId = artifact.id</code>、<code>chapter = artifact.title</code>，复制产物的 <code>blocks_json</code>，返回 <code>{ sessionId }</code>；<code>ArtifactsPage</code> 在产物详情 <code>PanelHeader</code> 标题右侧加“去学习”图标按钮（<code>GraduationCap</code>，<code>aria-label</code>/<code>title</code> 为“去学习”，创建中显示加载态），点击后 <code>createSessionFromArtifact</code> → <code>loadSession</code> → 切到学习页，失败时在标题下提示错误；新会话仍通过 <code>runtime.artifactId</code> 读取产物念白与预生成音频缓存，重听/答疑沿用现有音频队列逻辑。</li>
+<li><strong>文档同步</strong>：更新 PRD 3.2 / 3.4 / 5.4 / 5.6 / 验收口径，TDD 6.1 通道数、11.17 说明，开发手册关键机制速查。</li>
+</ul>
+
+<h3>异常处理</h3>
+<ul>
+<li>去学习创建会话失败时在产物标题下显示错误文字（<code>studyError</code>），按钮不重复触发（<code>creatingSession</code> 防止连点）。</li>
+<li>重讲进行中按钮禁用，避免重复发送；未配置模型或网络失败走既有交互错误处理（<code>failInteraction</code>）。</li>
+<li>未绑定产物 id 的普通聊天会话不显示换讲法按钮；占位回复“我来看看…”不显示。</li>
+<li>共用一个产物的多个会话由 <code>getSession</code> 与 <code>restoreRuntime</code> 统一读产物卡片，避免会话副本陈旧。</li>
+</ul>
+
+<h3>涉及模块</h3>
+<p><code>shared/schemas/{event.schema.ts,ipc.ts}</code>、<code>src/main/services/{teaching.ts,library.ts}</code>、<code>src/main/teaching/prompt.ts</code>、<code>src/main/ipc/index.ts</code>、<code>src/preload/index.ts</code>、<code>src/renderer/src/stores/useLessonStore.ts</code>、<code>components/chat/ChatMessage.tsx</code>、<code>pages/{StudyPage,ArtifactsPage}.tsx</code>、PRD.md、TDD.md、doc/开发手册/关键机制速查.html。</p>
+
+<h3>影响范围</h3>
+<p>产物页详情头部、学习页聊天消息显示与交互事件；新增 1 个 invoke 通道与 1 类事件；不改数据库表结构，复用现有会话/产物/聊天记录与音频缓存。</p>
+
+<h3>测试或检查情况</h3>
+<ul>
+<li>开发态 CDP 实机验证：产物详情标题旁“去学习”图标显示与点击后切到学习页，数据库生成新会话且 <code>artifact_id</code> 等于对应产物 id；聊天区展示产物卡片与念白。</li>
+<li>验证悬停按钮逻辑：默认 <code>opacity:0</code> 且 <code>pointer-events:none</code>；鼠标移入气泡或聚焦时显示，同一时刻仅当前气泡的按钮可见；点击后聊天区自动出现学生发言“没听懂，换个更通俗的方式讲讲”与加载态，等待后收到老师更通俗的重讲回复且无错误提示，新回复下同样带（悬停显示的）按钮。</li>
+<li><code>npx tsc --noEmit</code>、<code>npm run build</code> 已在本轮改动后运行通过（随后仓库有并行轮次在途修改导致构建暂时受其影响，以交付时最终结果为准）。</li>
+</ul>
+
+<h3>未验证项</h3>
+<ul>
+<li>未在真实鼠标环境下逐条检查多气泡悬停切换的过渡细节（CDP 合成鼠标的 :hover 不稳定，采用强制显示验证了样式生成与点击链路）。</li>
+<li>未用系统扬声器实际听声确认重讲语音播放（已验证走 <code>sendReplyAudio</code> 临时语音通道且无 TTS 失败提示）；TTS 仍可能受在线 429 重试影响。</li>
+<li>去学习后“讲解”重听读取产物预生成音频的完整播放回归未逐段验证；未在最小窗口与三套皮肤下逐一截图检查。</li>
+</ul>
 </body>
 </html>
