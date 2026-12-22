@@ -568,5 +568,33 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>未启动应用实测：产物页「去上课」下拉的展开样式（玻璃菜单在三套皮肤下）、「新的对话」入口、选择已有对话后右侧预览定位与提问、超过 10 条对话时的截断显示。</li>
 </ul>
 
+<h2>第二十八轮：会话与产物只保留绑定关系，移除会话里的卡片副本（产物删除后会话查不到产物）</h2>
+<h3>改动背景</h3>
+<p>用户说明：会话和产物是单独存储的，二者只存在绑定关系（保存产物 id），不是把产物复制一份存到会话里；会话中通过 id 查看产物详情。因此产物删除后，会话中对应产物的查询逻辑应当是查不到。此前 <code>learning_sessions.blocks_json</code> 会复制保存一份产物卡片，<code>getSession</code> / <code>restoreRuntime</code> 在产物不存在时回退读会话副本，导致产物删除后会话仍能展示旧卡片。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><strong>数据库</strong>：<code>database/schema.ts</code> 与 <code>database/index.ts</code> 建表语句移除 <code>learning_sessions.blocks_json</code> 列（新库不再建列；旧库保留该列但代码不再读写）。</li>
+<li><strong>停止复制与双写</strong>：<code>library.createSessionFromArtifact</code>、<code>library.attachArtifactToSession</code>、<code>library.createChatSession</code>、<code>lesson.startLesson</code> 不再向会话写 <code>blocksJson</code>；<code>lesson.runLessonGeneration</code> 逐卡生成和 <code>teaching.appendBlocksToArtifact</code>（补充练习追加）只更新 <code>artifacts.blocks_json</code>，会话侧仅刷新 <code>updated_at</code>。</li>
+<li><strong>按 id 查询</strong>：<code>library.getSession</code> 的 <code>blocks</code> 仅在默认产物存在时取 <code>parseBlocks(artifact.blocksJson)</code>，否则为 <code>[]</code>（不再回退 <code>row.blocksJson</code>）；<code>teaching.restoreRuntime</code> 同样只在产物存在时载入卡片并设置 <code>runtime.artifactId</code>（否则为空串），<code>artifactContext</code> 查不到产物即无卡片上下文。</li>
+<li><strong>删除产物联动</strong>：<code>library.deleteArtifacts</code> 继续清理 <code>session_artifacts</code>、把绑定会话的 <code>artifact_id</code> 置空并刷新 <code>updated_at</code>，同时新增通过 <code>lessonState.deleteRuntime(sessionId)</code> 清除这些会话的内存运行时，后续交互按数据库恢复到无卡片状态。</li>
+<li><strong>前端联动</strong>：<code>ArtifactsPage</code> 删除单个/批量产物后，若当前学习会话绑定过被删产物（<code>artifactId</code> 或 <code>sessionArtifacts</code> 命中），调用 <code>useLessonStore.loadSession(sessionId)</code> 重新载入，会话区卡片、产物入口与右侧预览按查询结果消失。</li>
+<li><strong>文档</strong>：PRD（5.6、7 验收）与 TDD（3.1、3.3、5.2、5.6、6.1、11.5、11.18、11.19、K3、新增 11.21）、开发手册《关键机制速查》同步。</li>
+</ul>
+<h3>异常处理</h3>
+<p>产物被删除或未绑定产物时，<code>getSession</code> 返回空 <code>blocks</code>/<code>narration</code> 与仅含有效产物的 <code>artifacts</code> 列表，<code>restoreRuntime</code> 返回无卡片运行时；页面侧产物入口在关联列表为空时不显示卡片，产物预览为 null 时关闭右侧预览。</p>
+<h3>涉及模块</h3>
+<p>src/main/database/schema.ts、src/main/database/index.ts、src/main/services/library.ts、src/main/services/lesson.ts、src/main/services/lessonState.ts、src/main/services/teaching.ts、src/renderer/src/pages/ArtifactsPage.tsx、PRD.md、TDD.md、doc/开发手册/关键机制速查.html。</p>
+<h3>影响范围</h3>
+<p>会话不再冗余保存产物卡片；多会话共用同一产物时统一读产物表；旧库历史会话的 <code>blocks_json</code> 副本不再参与展示（卡片以产物表为准，产物已删则查不到）；<code>attachArtifactToSession</code> / <code>createSessionFromArtifact</code> / 课程生成 / 补充练习的落库字段相应减少。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code>（tsc --noEmit）通过；<code>npm run build</code> 通过。</li>
+<li>说明：工作区另有一批未提交的在研改动（对话区语音改为按需点读相关：wsServer.ts、teaching.ts 部分、App.tsx、audioQueue.ts、ChatMessage.tsx、StudyPage.tsx、useLessonStore.ts），本次提交通过补丁方式只暂存了 <code>teaching.ts</code> 中属于本轮的 3 个 hunk，其余在研改动未纳入提交。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未启动应用实测：删除产物后重新打开绑定会话时卡片/产物入口/预览消失、提问时 Agent 看不到已删产物内容；旧库升级后历史会话卡片正常显示；课程生成与补充练习写入产物后各会话展示一致。</li>
+</ul>
+
 </body>
 </html>

@@ -162,7 +162,7 @@ main: startLesson
           │     └─ onDelta → JsonBlockScanner.push → 每个完整卡片 JSON
           │            → LessonBlockSchema.parse（失败抛 PARSE_ERROR）
           │            → blocks.push / runtime.blocks.set / quizTotal++
-          │            → 写 artifacts.blocks_json 与 learning_sessions.blocks_json（同时双写）
+          │            → 写 artifacts.blocks_json（会话只存产物 id，不复制卡片）
           │            → send('lesson:block-ready', block)
           ├─ blocks.length===0 且抛 LessonError → 自动重试一次
           ├─ 写入 chat_messages（assistant, kind='artifact', artifactId）
@@ -196,7 +196,7 @@ main: startLesson
 
 `invoke('teaching:handle-event', event)` → `handleInteraction`：
 
-1. `handleInteractionCore` 按 `event_type` 分发；`runtime` 优先取内存，取不到从数据库恢复（`restoreRuntime`：从 `learning_sessions.blocks_json` 重建卡片与 `quizTotal`，变式题与作答统计不恢复）。
+1. `handleInteractionCore` 按 `event_type` 分发；`runtime` 优先取内存，取不到从数据库恢复（`restoreRuntime`：按会话 `artifact_id` 从 `artifacts.blocks_json` 重建卡片与 `quizTotal`，产物已删除时查不到卡片；变式题与作答统计不恢复）。
 2. 回复类事件通过 `sendReplyAudio`：文本先完成 → 推 `lesson:interaction-stage { stage:'text_done' }` → 用 `textToSpeech(reply.text)` 合成临时语音推 `lesson:audio-ready` → 推 `voice_done`；返回 `InteractionResult`。
 3. 交互结果返回后，`handleInteraction` 把 `kind` 属于 `{EXPLANATION, FEEDBACK_CORRECT, FEEDBACK_WRONG, HINT, PACE_ACK, REPLAY}` 且 `text` 非空的回复写入 `chat_messages`（assistant）；并更新会话 `updated_at`。
    * 已知问题：交互时的用户发言只在前端 store 中即时显示，没有落库；重载会话后只剩老师回复。
@@ -215,7 +215,7 @@ main: startLesson
 | `FEYNMAN_EXPLAIN` | `buildFeynmanMessages(chapter, context, user_message)` | `EXPLANATION` | 临时 |
 | `USER_INPUT` | `completeText(..., { skills: ['quiz-authoring'] })` 加载统一出题规范技能；代码不做意图分支，只解析统一输出 `{ reply, questions? }`：`questions` 非空时把卡片规范化（`block_id` 重写为 `x-` 开头、`voice_script` 为空、最多 5 张），写入 `runtime.blocks` 与当前产物 `blocks_json`（`appendBlocksToArtifact`），逐张广播 `lesson:block-ready`，返回 `practice_block_ids` 让前端自动进入答题页；`questions` 为空则按普通答疑回复（追加「需要继续当前课程吗？」）；语音只读 `reply` | `EXPLANATION` | 临时 |
 
-* `generateVariant`：非流式 `completeText(buildVariantQuizMessages(...))` → `extractJson` → `InteractiveQuizBlockSchema.parse`，`block_id = 'v-' + 8位随机`；写入 `runtime.variants` 并追加进产物与会话 `blocks_json`。解析失败抛 `PARSE_ERROR`「变式题生成失败，请重试」。
+* `generateVariant`：非流式 `completeText(buildVariantQuizMessages(...))` → `extractJson` → `InteractiveQuizBlockSchema.parse`，`block_id = 'v-' + 8位随机`；只写入 `runtime.variants`（变式题只属于当前会话，落库在会话答题进度，不写入产物）。解析失败抛 `PARSE_ERROR`「变式题生成失败，请重试」。
 * 错题记录字段：`wrong_key` 记首次选错项；`question_json` 存原题完整 JSON；`retry_count` 变式题每次作答与错题本重练都会 +1。
 
 ### 3.4 前端音频队列状态机 `[已实现]`
@@ -407,8 +407,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `subject` | TEXT | 年级学科（由「…册」前缀拆分，可为空） |
 | `chapter` | TEXT | 章节/知识点 |
 | `status` | TEXT | `IN_PROGRESS` / `MASTERED` |
-| `artifact_id` | TEXT | 关联产物 ID |
-| `blocks_json` | TEXT | 卡片 JSON（与产物重复存储） |
+| `artifact_id` | TEXT | 绑定的默认产物 ID（会话不复制产物内容，卡片与念白按此 id 查 `artifacts`；产物删除后为空） |
 | `diagnostic_json` | TEXT | 待完成的开课学情摸底状态 JSON（`{topic, rounds}`），空串表示无待摸底；随会话删除 |
 | `quiz_state_json` | TEXT | 服务端答题进度（已答/答对/变式题列表/变式轮次计数/错题关联/已选选项/作答统计），见 `SessionQuizStateSchema` |
 | `quiz_ui_json` | TEXT | 答题页 UI 进度（`{quiz_queue, quiz_index, quiz_finished}`） |
@@ -456,9 +455,9 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 
 ### 5.6 数据关系与已知问题 `[已实现]`
 * 会话删除只删 `chat_messages` 与 `learning_sessions`，产物保留；此时产物 `session_id` 指向已不存在的会话。
-* 产物删除时同步清理 `session_artifacts` 关联、把绑定该产物的会话 `artifact_id` 置空，并删除 `userData/audio-cache/<产物id>` 音频缓存目录；聊天里的产物消息与关联错题不处理。
+* 产物删除时同步清理 `session_artifacts` 关联、把绑定该产物的会话 `artifact_id` 置空并清除这些会话的内存运行时，同时删除 `userData/audio-cache/<产物id>` 音频缓存目录；删除后会话按产物 id 查询不到卡片与念白（`getSession` 返回空 `blocks`/`narration`、`artifacts` 列表不含它，`restoreRuntime` 也查不到卡片）；聊天里的产物消息与关联错题不处理。
 * 账户删除时连带清理该账户名下的会话、聊天记录、会话-产物关联、产物（含音频缓存）与错题本。
-* `learning_sessions.blocks_json` 与 `artifacts.blocks_json` 双写同一份卡片 JSON；会话读取优先取产物。
+* **会话与产物只保存绑定关系**：会话不保存卡片/念白副本（`learning_sessions` 无 `blocks_json` 列），卡片与念白一律按 `artifact_id` / `session_artifacts` 读 `artifacts`；卡片写入（课程生成、补充练习）只写 `artifacts.blocks_json`。旧库中遗留的 `learning_sessions.blocks_json` 列不再读写。
 * 能力边界：无外键约束、无索引、无分页。改进见 11.5。
 
 ---
@@ -486,7 +485,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `speech:speak` | `SpeakInputSchema { text, blockId, section? }` | `AudioReadyPayload`（temp） |
 | `sessions:list` | — | `LearningSessionDTO[]` |
 | `sessions:get` | id | `LearningSessionDetailDTO \| null` |
-| `sessions:create-from-artifact` | artifactId | `{ sessionId: string }`（新建会话并绑定 `artifact_id`，复制产物卡片到会话供运行时恢复） |
+| `sessions:create-from-artifact` | artifactId | `{ sessionId: string }`（新建会话并绑定 `artifact_id`，卡片/念白按 id 读产物，不复制到会话） |
 | `sessions:delete` | id | `{ success: true }` |
 | `sessions:messages` | sessionId | `ChatMessageDTO[]` |
 | `sessions:save-quiz-ui` | `SaveQuizUiInputSchema { sessionId, quizQueue, quizIndex, quizFinished }` | `{ success: true }`（校验会话归属） |
@@ -698,7 +697,7 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 
 ### 11.5 数据持久化修正 `[待实现]`
 1. **交互用户消息落库**：`handleInteraction` 落库 assistant 回复前，先把对应 user 文本写入 `chat_messages`（或新增 `chat:add-message` 通道），保证重载会话问答成对出现。
-2. **卡片 JSON 单一数据源**：以 `artifacts.blocks_json` 为准，`learning_sessions.blocks_json` 停止写入并列为待删列（新库不再建列，旧库保留只读）。
+2. **卡片 JSON 单一数据源（已完成，见 11.21）**：以 `artifacts.blocks_json` 为唯一数据源；`learning_sessions.blocks_json` 已移除（新库不再建列，旧库保留列但不再读写）。
 3. **删除产物联动**：删除产物时清理对应音频缓存目录（`userData/audio-cache/{artifactId}`），聊天消息的 `artifact_id` 置空（或保留文本）；页面打开失效产物提示不存在。
 4. **作答状态持久化（建议）**：新增最简表或字段记录每题作答（`session_id`、`block_id`、`selected_key`、`is_correct`），用于恢复正确率与 `MASTERED` 状态、恢复变式题状态。
 5. **接口上限**：`chat_messages` 每会话最多保留 N 条（建议 200）；`artifacts` 列表分页或最多展示 N 条；`listMistakes` 分页。
@@ -761,7 +760,7 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 ### 11.14 普通对话与开课意图识别 `[已实现]`
 * 移除前端写死逻辑：`StudyPage.handleSend` 不再 `if (!sessionId) startLesson(value)`；改为空会话或纯聊天会话（store `chatOnly`）发 `conversation:send`（`sendConversation`）。
 * 服务端 `services/conversation.ts`：`judgeConversation(history, message, signal)` 用一次 Pi Agent 调用返回 `LESSON` 或 `CHAT + reply`（`buildConversationMessages`）；解析失败抛 `PARSE_ERROR`。
-* WS `wsServer.ts` 路由：`LESSON` → `startLesson(message, sender, signal, session_id?)`（传入已有纯聊天会话 ID 时复用会话：保留历史消息、更新章节/状态/产物关联；新建时为普通开课）；`CHAT` → 无会话则 `createChatSession(message)`（纯聊天会话，`artifact_id=''`、`blocks_json='[]'`，chapter 暂存首条消息供列表展示），`appendChatMessage` 写入 user 与 assistant 消息，回复 `{ intent:'CHAT', sessionId, reply }`。
+* WS `wsServer.ts` 路由：`LESSON` → `startLesson(message, sender, signal, session_id?)`（传入已有纯聊天会话 ID 时复用会话：保留历史消息、更新章节/状态/产物关联；新建时为普通开课）；`CHAT` → 无会话则 `createChatSession(message)`（纯聊天会话，`artifact_id=''`，chapter 暂存首条消息供列表展示），`appendChatMessage` 写入 user 与 assistant 消息，回复 `{ intent:'CHAT', sessionId, reply }`。
 * 前端 store：新增 `chatOnly`（纯聊天会话标记，加载会话时由 `artifactId 为空且 blocks 为空` 判定）、`chatThinking`（正在思考）与 `sendConversation`；收到 `LESSON` 时进入原课程生成状态并保留已有聊天消息，收到 `CHAT` 时追加老师回复。
 * 防误触：普通对话错误不设 `errorCode`，界面不显示课程「重试」按钮；`retryError` 只在 `errorCode` 存在时重新开课。
 
@@ -786,7 +785,7 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 ### 11.17 统一题目创建规范（quiz-authoring 技能）与学生要题 `[已实现]`
 * 新增 Pi 技能 `quiz-authoring/SKILL.md`：统一规定所有题目（同步小测、变式题、补充练习）的创建方法（卡片结构、四选项唯一答案、难度循环、严格控纲、题量上限 5、不得照抄已有题目），并写明「何时出题」（学生要题/考考我 → 按规范出题；普通提问/追问 → 正常答疑，不硬出题），由 Agent 按技能自行判断；代码不再有意图枚举、`PRACTICE/ANSWER` 分支或单独的出题 Prompt。
 * `client.ts` 支持一次注入多个技能（`skills?: string[]`，从 Pi 加载到的技能对象拼 `<skill>` 块）；`quiz-authoring` 目录加入 `additionalSkillPaths`。
-* `teaching.ts` 的 `USER_INPUT`：加载 `quiz-authoring` 技能，解析统一输出 `{ reply, questions? }`；`questions` 非空时规范化卡片（`block_id` 重写为 `x-` 开头、`voice_script` 置空、最多 5 张），写入 `runtime.blocks` 并经 `appendBlocksToArtifact` 追加到当前产物与 `learning_sessions.blocks_json`，逐张广播 `lesson:block-ready`，返回 `practice_block_ids`；为空则按普通答疑回复。变式题生成同样改为加载 `quiz-authoring` 技能。
+* `teaching.ts` 的 `USER_INPUT`：加载 `quiz-authoring` 技能，解析统一输出 `{ reply, questions? }`；`questions` 非空时规范化卡片（`block_id` 重写为 `x-` 开头、`voice_script` 置空、最多 5 张），写入 `runtime.blocks` 并经 `appendBlocksToArtifact` 追加到当前产物 `artifacts.blocks_json`，逐张广播 `lesson:block-ready`，返回 `practice_block_ids`；为空则按普通答疑回复。变式题生成同样改为加载 `quiz-authoring` 技能。
 * 前端 `applyInteractionResult` 收到 `practice_block_ids` 后调用 `enterQuiz(第一个新题 ID)` 自动打开答题页定位到新题；答题队列按非 `v-` 前缀的 `INTERACTIVE_QUIZ` 合并；`QuizEntryCard` 计数改为「共 N 题」。
 * `appendVariantToArtifact` 泛化为 `appendBlocksToArtifact(runtime, blocks)`；删除 `buildPracticeQuizMessages`、`generatePracticeQuizzes` 与意图枚举分支。
 * 限制：补充练习不进入 `narration`（无预生成音频）；`restoreRuntime` 会把所有 `INTERACTIVE_QUIZ`（含补充练习）计入 `quizTotal`，重启后会话通关判定会要求这些题也答对。
@@ -795,12 +794,12 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * **事件契约**：`event.schema.ts` 新增 `SIMPLIFY_REPLY` 事件与 `payload.target_reply`（被点击重讲的 AI 回复原文）；`wsServer` 的 `teaching:handle-event` 路由无需改动，前端随请求带 `user_text: '没听懂，换个更通俗的方式讲讲'` 写入会话记录。
 * **后端重讲**：`prompt.ts` 新增 `buildSimplerReplyMessages(chapter, contextText, previousReply, pace)`；`teaching.ts` 新增 `SIMPLIFY_REPLY` 分支，读取 `target_reply` 与当前卡片上下文调用模型生成更通俗的 `{ text, voice_script:"" }`（直白结论 + 分两步 + 生活化例子，150 字内，遵循当前节奏偏好），通过 `sendReplyAudio` 以临时通道合成语音并推 `lesson:audio-ready`（沿用既有 `interactionStage` 两段与音频队列播放逻辑），返回 `EXPLANATION` 由 `handleInteraction` 写入聊天。
 * **前端展示与发送**：`ChatMessage` 在 `role === 'assistant'` 且 `canSimplify`（由 `StudyPage` 用 `Boolean(sessionId && artifactId)` 计算）时，在气泡下方渲染操作按钮；按用户要求默认隐藏，仅在鼠标悬停该条消息的 `.group` 时显示（`opacity-0 group-hover:opacity-100 group-focus-within:opacity-100`，仅悬停的那条可见，保留时间戳行高避免跳动）；点击后 `useLessonStore.simplifyReply(replyText)` 调 `sendEvent`，自动在聊天区插入用户发言与老师占位并接收重讲回复；进行中禁用按钮防连点；未绑定产物 id 的普通聊天会话不显示。
-* **产物去学习**：新增 invoke 通道 `sessions:create-from-artifact`（shared `IpcInvoke`、preload、main ipc 同步）；`library.createSessionFromArtifact(artifactId)` 创建新 `learning_sessions` 行，设置 `artifactId = artifact.id`、`chapter = artifact.title`、并复制 `artifact.blocksJson`，返回 `{ sessionId }`；`ArtifactsPage` 产物详情 `PanelHeader` 标题旁的「去上课」下拉入口选「新的对话」时调用该接口、`useLessonStore.loadSession(sessionId)` 并切到学习页，失败时在标题下提示错误（原「去学习」独立图标按钮已由 11.20 的「去上课」下拉替代）。
+* **产物去学习**：新增 invoke 通道 `sessions:create-from-artifact`（shared `IpcInvoke`、preload、main ipc 同步）；`library.createSessionFromArtifact(artifactId)` 创建新 `learning_sessions` 行，设置 `artifactId = artifact.id`、`chapter = artifact.title`（不复制卡片，卡片/念白按 id 读产物），返回 `{ sessionId }`；`ArtifactsPage` 产物详情 `PanelHeader` 标题旁的「去上课」下拉入口选「新的对话」时调用该接口、`useLessonStore.loadSession(sessionId)` 并切到学习页，失败时在标题下提示错误（原「去学习」独立图标按钮已由 11.20 的「去上课」下拉替代）。
 * **语音与数据一致性**：新会话 `runtime.artifactId` 指向原产物，`replayBlock` / `sendBlockAudio` 继续读取产物 `narration_json` 与预生成音频缓存（无缓存时按现有逻辑即时合成并写回），`ChatComposer` 提问与重听走现有 `audioQueue` 临时/课程队列；`restoreRuntime`（`teaching.ts`）优先读取绑定产物的 `blocks_json`，保证多个会话共用同一产物时卡片与变式/补充题一致；`getSession` 仍以产物卡片和念白为数据源。
 
 ### 11.19 新会话从产物中添加文档与 Agent 查看 `[已实现]`
 * **IPC 契约**：`shared/schemas/ipc.ts` 中 `TutorBridgeApi.attachArtifactToSession(artifactId, sessionId: string | null)` 返回 `{ success, sessionId }`；`AttachArtifactInputSchema.sessionId` 允许 `null`（新会话尚无会话记录）；`ipc/index.ts` 的 `artifacts:attach-to-session` 返回 `{ success: true, sessionId }`。
-* **主进程**：`library.attachArtifactToSession(sessionId, artifactId)` 先校验产物归属当前账户；`sessionId` 为空时调用 `createChatSession(artifact.title || '新会话')` 创建会话（`artifact_id=''`、`blocks_json='[]'`、`chapter` 取产物标题前 60 字），再沿用原有关联逻辑：`linkArtifactToSession`（`session_artifacts` 幂等写入）、会话无默认产物时把 `artifact_id` 与 `blocks_json` 设为该产物，否则只更新 `updated_at`；首次关联写入一条 `kind='artifact'` 消息（内容为产物标题）；返回 `{ sessionId }`。
+* **主进程**：`library.attachArtifactToSession(sessionId, artifactId)` 先校验产物归属当前账户；`sessionId` 为空时调用 `createChatSession(artifact.title || '新会话')` 创建会话（`artifact_id=''`、`blocks_json='[]'`、`chapter` 取产物标题前 60 字），再沿用原有关联逻辑：`linkArtifactToSession`（`session_artifacts` 幂等写入）、会话无默认产物时把 `artifact_id` 设为该产物（不写卡片副本），否则只更新 `updated_at`；首次关联写入一条 `kind='artifact'` 消息（内容为产物标题）；返回 `{ sessionId }`。
 * **前端 store**：`useLessonStore.attachArtifactToSession(artifactId)` 把当前 `sessionId`（可为 `null`）传给 IPC，用返回的 `sessionId` 拉取会话详情与消息；新会话或纯聊天会话首次加入产物时一次性写入 `sessionId`、`chapterInput`、`sessionArtifacts`、`messages`、`artifactId`、`blocks`、`narration`、`activeBlockId`（首张卡片）、`openArtifactId`（打开右侧预览）、`chatOnly: false`、`mastered`，并 `rememberSession(sessionId)` 以便刷新后恢复；已有产物会话的追加逻辑不变。
 * **界面入口**：`StudyPage` 标题栏「+」按钮不再要求已有 `sessionId`（新会话悬停提示「从产物中添加文档」）；空会话页新增「从产物中添加文档」按钮；弹窗标题改为「从产物中添加文档」，新会话时说明会新建一条会话。产物页不再提供单独「+」按钮，改为 11.20 的「去上课」下拉。
 * **Agent 查看（沿用已有逻辑）**：新会话添加产物后 `chatOnly=false` 且 `artifactId` 非空，学习页输入走 `USER_INPUT` 交互；`restoreRuntime` 按会话 `artifact_id` 读取产物卡片构建运行时，`artifactContext(runtime)` 通过 `listSessionArtifacts(runtime.sessionId)` 汇总会话关联的全部产物卡片内容，注入 `buildUserInputMessages`（答疑）与 `buildSimplerReplyMessages`（换通俗讲法），未新增任何 Agent 侧分支。
@@ -809,6 +808,12 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * **界面**：`ArtifactsPage` 产物详情标题旁移除原「去学习」图标按钮与「从产物中添加文档（+）」图标按钮，改为 `GlassMenu` 触发的「去上课」下拉按钮（`GraduationCap` + 文案「去上课」+ `ChevronDown`，`aria-label`/`title` 为「去上课」，创建/关联中显示 `Loader2` 加载态）。
 * **菜单内容**：第一组「去上课」下为「新的对话」项（`Plus` 图标），点击调用 `goStudyInNewSession`：`createSessionFromArtifact` → `loadSession` → `sendUserInput(产物标题)` → 切到学习页（沿用原「去学习」逻辑）；分隔线后「已有对话」组在每次展开菜单时调用 `listSessions()` 刷新，最多显示最近 10 条（超过时标题显示「已有对话（最近 10 条）」），每项显示会话标题（有 `subject` 时为 `subject chapter`）与 `updated_at`（`formatDateTime`）；加载中/无对话时给出对应提示文本。选择某条已有对话调用 `goStudyInExistingSession`：`window.tutorApi.attachArtifactToSession(artifactId, sessionId)` → `loadSession(sessionId)` → `useLessonStore.getState().openArtifact(artifactId)`（让右侧预览定位到这份产物，若它已是该会话的默认产物则直接进入可互动视图）→ 切到学习页；失败在标题下方显示 `studyError`。
 * **与 Agent 查看的关系**：复用 `artifacts:attach-to-session` 的关联逻辑（`session_artifacts` / `artifact_id` / 产物消息），Agent 答疑与换通俗讲法通过 `artifactContext(runtime)` 同样可看到新加入的产物内容。
+
+### 11.21 会话与产物只保留绑定关系（移除会话卡片副本） `[已实现]`
+* **数据模型**：会话只保存绑定的产物 id（`learning_sessions.artifact_id` + `session_artifacts`），不复制卡片与念白；卡片/念白一律按 id 查 `artifacts`。`database/schema.ts` 与 `database/index.ts` 建表语句移除 `learning_sessions.blocks_json` 列（旧库保留该列但不再读写）。
+* **停止复制与双写**：`library.createSessionFromArtifact`、`library.attachArtifactToSession`、`lesson.startLesson`（既有会话复用与新会话插入）不再写入 `blocksJson`；`lesson.runLessonGeneration` 逐卡生成与 `teaching.appendBlocksToArtifact`（补充练习追加）只更新 `artifacts.blocks_json`，会话侧仅刷新 `updated_at`。
+* **按 id 查询与删除后查不到**：`library.getSession` 的 `blocks` 仅在默认产物存在时取 `parseBlocks(artifact.blocksJson)`，否则为空数组（不再回退 `row.blocksJson`）；`teaching.restoreRuntime` 同样只在产物存在时载入卡片，且 `runtime.artifactId` 仅在产物存在时赋值（否则为空串），`artifactContext` 中查不到产物即无卡片上下文。`library.deleteArtifacts` 删除产物时清理 `session_artifacts`、把绑定会话的 `artifact_id` 置空并刷新 `updated_at`，同时通过 `lessonState.deleteRuntime(sessionId)` 清除这些会话的内存运行时，后续交互按数据库恢复到无卡片状态。
+* **前端联动**：`ArtifactsPage` 删除单个/批量产物后若当前学习会话绑定过被删产物（`artifactId` 或 `sessionArtifacts` 命中），调用 `useLessonStore.loadSession(sessionId)` 重新载入，使会话区卡片、产物入口与右侧预览按查询结果消失（产物入口列表为空时不显示）。
 
 ---
 
@@ -829,7 +834,7 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 | :--- | :--- | :--- | :--- |
 | K1 | `lesson:stream-end` 可能重复发送（首批后一次、全部完成后一次） | 前端重复拉产物详情、重复刷新会话列表；无致命影响 | 11.10 |
 | K2 | 交互提问的用户消息未落库 | 重载会话只剩老师回复 | 已处理（11.16，随请求带 user_text 落库） |
-| K3 | `learning_sessions.blocks_json` 与产物双写 | 数据冗余、可能不一致 | 11.5 |
+| K3 | `learning_sessions.blocks_json` 与产物双写 | 数据冗余、可能不一致 | 已处理（11.21：移除会话副本，按产物 id 查询；产物删除后会话查不到产物） |
 | K4 | 变式题无轮次上限、无出口 | 连续答错会无限循环 | 已处理（11.3，上限 3 道） |
 | K5 | （评审误记）错题本重练答错会把 `is_resolved` 改回 0 | 核对代码后确认未发生，已掌握只升不降 | 已更正（11.4） |
 | K6 | 答题提交失败后 `answers` 已写入，无法重答 | 该题卡死 | 11.10 |
