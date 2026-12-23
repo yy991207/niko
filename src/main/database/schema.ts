@@ -80,6 +80,24 @@ export const chatMessages = sqliteTable('chat_messages', {
   createdAt: integer('created_at').notNull(),
 })
 
+// 用户自定义 Skill 配置（目录必须包含 SKILL.md，保存后下一次模型调用自动加载）
+export const skillConfigs = sqliteTable('skill_configs', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  dirPath: text('dir_path').notNull(),
+  enabled: integer('enabled').notNull().default(1),
+  createdAt: integer('created_at').notNull(),
+})
+
+// MCP 服务器配置（传输方式、命令/URL、环境变量、请求头整体加密存 config_json）
+export const mcpServers = sqliteTable('mcp_servers', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  encryptedConfig: text('encrypted_config').notNull().default(''),
+  enabled: integer('enabled').notNull().default(1),
+  createdAt: integer('created_at').notNull(),
+})
+
 // 本地错题本
 export const mistakeRecords = sqliteTable('mistake_records', {
   id: text('id').primaryKey(),

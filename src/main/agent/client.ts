@@ -5,6 +5,8 @@ import { app } from 'electron'
 import type { LessonErrorCode } from '@shared/schemas/ipc'
 import { JsonValueScanner } from '@shared/utils/jsonScan'
 import { logger } from '../logger'
+import { listEnabledSkillDirs } from '../services/skills'
+import { getEnabledMcpEntries } from '../services/mcp'
 
 export class LessonError extends Error {
   code: LessonErrorCode
@@ -127,16 +129,25 @@ async function runPiAgent(
     compaction: { enabled: false },
     retry: { enabled: false },
   })
-  // 走 Pi 原生技能机制：DefaultResourceLoader 从项目目录加载技能（教学体例 / 开课摸底 / 统一出题规范）
-  const skillDirs = ['textbook-tutor-and-quiz', 'diagnostic-assessment', 'quiz-authoring']
+  // 走 Pi 原生技能机制：内置教学技能（教学体例 / 开课摸底 / 统一出题规范）+ 设置页配置的用户技能
+  const builtinSkillDirs = ['textbook-tutor-and-quiz', 'diagnostic-assessment', 'quiz-authoring']
     .map((dir) => join(app.getAppPath(), dir))
     .filter((dir) => existsSync(dir))
+  const skillDirs = [...builtinSkillDirs, ...listEnabledSkillDirs()]
+  // 设置页配置的 MCP 服务器：每次调用前从数据库读取，保存后下一次调用自动生效
+  const mcpEntries = await getEnabledMcpEntries()
   let finalSystemPrompt = systemPrompt
   const resourceLoader = new pi.DefaultResourceLoader({
     cwd,
     agentDir,
     settingsManager,
     additionalSkillPaths: skillDirs,
+    // 只加载进程内联的 MCP 扩展，不从磁盘加载任何第三方扩展
+    extensionFactories: [
+      pi.createMcpExtension({
+        loadConfig: () => ({ servers: mcpEntries, errors: [] }),
+      }),
+    ],
     noExtensions: true,
     noPromptTemplates: true,
     noThemes: true,
@@ -145,7 +156,7 @@ async function runPiAgent(
     appendSystemPromptOverride: () => [],
   })
   await resourceLoader.reload()
-  // Pi 只在启用 read/bash 工具时才把技能清单写进系统提示；本项目禁用工具，这里把已加载的技能清单补进系统提示
+  // 系统提示被整体替换，这里把已加载的技能清单与已开放的工具说明补进系统提示
   const loadedSkills = resourceLoader.getSkills().skills
   if (loadedSkills.length > 0) {
     const skillLines = loadedSkills.map(
@@ -153,6 +164,7 @@ async function runPiAgent(
     )
     finalSystemPrompt = `${systemPrompt}\n\n可用技能（已加载，可在请求开头用 /skill:技能名 强制展开）：\n${skillLines.join('\n')}`
   }
+  finalSystemPrompt = `${finalSystemPrompt}\n\n可用工具：read（读文件）、bash（执行命令）、powershell（Windows 命令）、edit/write（改文件/写文件）、grep/find/ls（搜索与列目录），以及已配置的 MCP 工具（名称形如 mcp__服务器__工具）。需要读写文件、执行脚本或调用外部服务时直接调用工具，不需要时直接回答。`
 
   const { session } = await pi.createAgentSession({
     cwd,
@@ -163,8 +175,11 @@ async function runPiAgent(
     sessionManager: pi.SessionManager.inMemory(cwd),
     settingsManager,
     resourceLoader,
-    noTools: 'all',
+    // 开放全部内置工具：默认 read/bash/edit/write，用 + 形式追加 grep/find/ls/powershell（纯 + 列表不会过滤 MCP 工具）
+    tools: ['+grep', '+find', '+ls', '+powershell'],
   })
+  // 触发 session_start，让 MCP 扩展按配置连接服务器（stdio 子进程由主进程拉起，会话销毁时一并回收）
+  await session.bindExtensions({})
 
   let text = ''
   let lastAssistantError = ''

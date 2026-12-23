@@ -24,6 +24,15 @@ const api: TutorBridgeApi = {
   speak: (text, blockId, section) =>
     ipcRenderer.invoke(IpcInvoke.speechSpeak, { text, blockId, section: section ?? null }),
 
+  // 1.1 Skill 与 MCP 配置
+  listSkills: () => ipcRenderer.invoke(IpcInvoke.skillsList),
+  saveSkill: (input) => ipcRenderer.invoke(IpcInvoke.skillSave, input),
+  deleteSkill: (id) => ipcRenderer.invoke(IpcInvoke.skillDelete, id),
+  listMcpServers: () => ipcRenderer.invoke(IpcInvoke.mcpList),
+  saveMcpServer: (input) => ipcRenderer.invoke(IpcInvoke.mcpSave, input),
+  deleteMcpServer: (id) => ipcRenderer.invoke(IpcInvoke.mcpDelete, id),
+  testMcpServer: (input) => ipcRenderer.invoke(IpcInvoke.mcpTest, input),
+
   // 2. 本地学情与错题本
   listSessions: () => ipcRenderer.invoke(IpcInvoke.sessionsList),
   getSession: (id) => ipcRenderer.invoke(IpcInvoke.sessionGet, id),

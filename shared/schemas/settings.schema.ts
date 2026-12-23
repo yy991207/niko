@@ -55,3 +55,73 @@ export const TestTtsInputSchema = z.object({
 })
 
 export type TestTtsInput = z.infer<typeof TestTtsInputSchema>
+
+// ========== Skill 配置（用户自定义技能目录，保存后下一次模型调用自动加载） ==========
+export const SkillConfigDTOSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  dirPath: z.string(),
+  enabled: z.boolean(),
+  createdAt: z.number(),
+})
+export type SkillConfigDTO = z.infer<typeof SkillConfigDTOSchema>
+
+// 保存技能：id 缺省表示新增；目录由主进程校验必须存在 SKILL.md
+export const SaveSkillInputSchema = z.object({
+  id: z.string().optional(),
+  name: z.string().trim().min(1).max(60),
+  dirPath: z.string().trim().min(1).max(500),
+  enabled: z.boolean(),
+})
+export type SaveSkillInput = z.infer<typeof SaveSkillInputSchema>
+
+// ========== MCP 配置（stdio 走命令 + 参数，http 走 URL + 请求头） ==========
+export const McpServerConfigDTOSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  transport: z.enum(['stdio', 'http']),
+  command: z.string(),
+  args: z.array(z.string()),
+  env: z.record(z.string(), z.string()),
+  url: z.string(),
+  headers: z.record(z.string(), z.string()),
+  enabled: z.boolean(),
+  createdAt: z.number(),
+})
+export type McpServerConfigDTO = z.infer<typeof McpServerConfigDTOSchema>
+
+// 服务器名只允许字母、数字、下划线、连字符（Pi 用它拼工具名 mcp__<server>__<tool>）
+const McpServerNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  .regex(/^[A-Za-z0-9_-]+$/, '名称只能包含字母、数字、下划线和连字符')
+
+export const McpServerInputSchema = z.object({
+  name: McpServerNameSchema,
+  transport: z.enum(['stdio', 'http']),
+  command: z.string().trim().max(500),
+  args: z.array(z.string().max(500)).max(50),
+  env: z.record(z.string(), z.string()).default({}),
+  url: z.string().trim().max(1000),
+  headers: z.record(z.string(), z.string()).default({}),
+  enabled: z.boolean().default(true),
+})
+export type McpServerInput = z.infer<typeof McpServerInputSchema>
+
+export const SaveMcpInputSchema = McpServerInputSchema.extend({
+  id: z.string().optional(),
+})
+export type SaveMcpInput = z.infer<typeof SaveMcpInputSchema>
+
+// 测试连接：直接传表单当前值，不要求先保存
+export const McpTestInputSchema = McpServerInputSchema
+export type McpTestInput = z.infer<typeof McpTestInputSchema>
+
+export const McpTestResultSchema = z.object({
+  ok: z.boolean(),
+  message: z.string(),
+  tools: z.array(z.string()),
+})
+export type McpTestResult = z.infer<typeof McpTestResultSchema>

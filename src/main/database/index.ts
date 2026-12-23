@@ -70,6 +70,20 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   trace_ms INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS skill_configs (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  dir_path TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mcp_servers (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  encrypted_config TEXT NOT NULL DEFAULT '',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS mistake_records (
   id TEXT PRIMARY KEY,
   owner_id TEXT NOT NULL DEFAULT '',

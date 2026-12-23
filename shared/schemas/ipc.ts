@@ -9,8 +9,21 @@ import {
   TestConnectionInputSchema,
   TestTtsInput,
   TestTtsInputSchema,
+  SaveSkillInputSchema,
+  SaveMcpInputSchema,
+  McpTestInputSchema,
 } from './settings.schema'
-import type { AppSettingsDTO, SaveSettingsInput, TestConnectionInput } from './settings.schema'
+import type {
+  AppSettingsDTO,
+  SaveSettingsInput,
+  TestConnectionInput,
+  SkillConfigDTO,
+  SaveSkillInput,
+  McpServerConfigDTO,
+  SaveMcpInput,
+  McpTestInput,
+  McpTestResult,
+} from './settings.schema'
 import { QuizAnswerSchema, SaveQuizUiInputSchema } from './progress.schema'
 import type { QuizAnswer, SaveQuizUiInput } from './progress.schema'
 import { TraceItemSchema } from './agent.schema'
@@ -20,6 +33,14 @@ import type { TraceItem } from './agent.schema'
 export type { UserEvent, InteractionResult } from './event.schema'
 export type { LessonBlock, InteractiveQuizBlock } from './lesson.schema'
 export type { AppSettingsDTO, SaveSettingsInput, TestConnectionInput, TestTtsInput } from './settings.schema'
+export type {
+  SkillConfigDTO,
+  SaveSkillInput,
+  McpServerConfigDTO,
+  SaveMcpInput,
+  McpTestInput,
+  McpTestResult,
+} from './settings.schema'
 export type { QuizAnswer, SaveQuizUiInput } from './progress.schema'
 
 export const IpcInvoke = {
@@ -35,6 +56,14 @@ export const IpcInvoke = {
   settingsTest: 'settings:test',
   speechTest: 'speech:test',
   speechSpeak: 'speech:speak',
+  // Skill 配置与 MCP 配置
+  skillsList: 'skills:list',
+  skillSave: 'skills:save',
+  skillDelete: 'skills:delete',
+  mcpList: 'mcp:list',
+  mcpSave: 'mcp:save',
+  mcpDelete: 'mcp:delete',
+  mcpTest: 'mcp:test',
   sessionsList: 'sessions:list',
   sessionGet: 'sessions:get',
   sessionCreateFromArtifact: 'sessions:create-from-artifact',
@@ -256,6 +285,16 @@ export interface TutorBridgeApi {
     section?: string | null
   ) => Promise<AudioReadyPayload>
 
+  // Skill 配置（保存后下一次模型调用自动加载）
+  listSkills: () => Promise<SkillConfigDTO[]>
+  saveSkill: (input: SaveSkillInput) => Promise<SkillConfigDTO>
+  deleteSkill: (id: string) => Promise<{ success: boolean }>
+  // MCP 配置（stdio 服务器由主进程拉起子进程并管理生命周期）
+  listMcpServers: () => Promise<McpServerConfigDTO[]>
+  saveMcpServer: (input: SaveMcpInput) => Promise<McpServerConfigDTO>
+  deleteMcpServer: (id: string) => Promise<{ success: boolean }>
+  testMcpServer: (input: McpTestInput) => Promise<McpTestResult>
+
   // 2. 本地学情与错题本
   listSessions: () => Promise<LearningSessionDTO[]>
   getSession: (id: string) => Promise<LearningSessionDetailDTO | null>
@@ -324,6 +363,9 @@ export const IpcSchemas = {
   settingsTest: TestConnectionInputSchema,
   speechTest: TestTtsInputSchema,
   speechSpeak: SpeakInputSchema,
+  skillSave: SaveSkillInputSchema,
+  mcpSave: SaveMcpInputSchema,
+  mcpTest: McpTestInputSchema,
   artifactRename: RenameArtifactInputSchema,
   artifactAttach: AttachArtifactInputSchema,
   batchDelete: BatchDeleteInputSchema,

@@ -10,7 +10,7 @@ import {
 
 const SETTINGS_ROW_ID = 1
 
-async function encryptKey(plain: string): Promise<string> {
+export async function encryptKey(plain: string): Promise<string> {
   if (!(await safeStorage.isAsyncEncryptionAvailable())) {
     throw new Error('系统加密存储不可用，无法保存 API Key')
   }
@@ -18,7 +18,7 @@ async function encryptKey(plain: string): Promise<string> {
   return buffer.toString('base64')
 }
 
-async function decryptKey(encrypted: string): Promise<string> {
+export async function decryptKey(encrypted: string): Promise<string> {
   if (!encrypted) return ''
   if (!(await safeStorage.isAsyncEncryptionAvailable())) return ''
   try {

@@ -33,6 +33,8 @@ import {
 } from '../services/auth'
 import { disconnectAllClients } from '../agent/wsServer'
 import { getArtifactCourseAudio } from '../services/courseAudio'
+import { deleteSkill, listSkills, saveSkill } from '../services/skills'
+import { deleteMcpServer, listMcpServers, saveMcpServer, testMcpServer } from '../services/mcp'
 import { logger } from '../logger'
 
 function authState(): AuthState {
@@ -137,6 +139,23 @@ export function registerIpcHandlers(): void {
     )
     return audio
   })
+
+  // Skill 配置（保存后下一次模型调用自动加载）
+  handle(IpcInvoke.skillsList, () => listSkills())
+  handle(IpcInvoke.skillSave, (_event, raw) => saveSkill(IpcSchemas.skillSave.parse(raw)))
+  handle(IpcInvoke.skillDelete, (_event, id) => {
+    deleteSkill(String(id))
+    return { success: true }
+  })
+
+  // MCP 配置（stdio 服务器由主进程拉起子进程，连接在模型调用会话内建立与回收）
+  handle(IpcInvoke.mcpList, () => listMcpServers())
+  handle(IpcInvoke.mcpSave, (_event, raw) => saveMcpServer(IpcSchemas.mcpSave.parse(raw)))
+  handle(IpcInvoke.mcpDelete, (_event, id) => {
+    deleteMcpServer(String(id))
+    return { success: true }
+  })
+  handle(IpcInvoke.mcpTest, (_event, raw) => testMcpServer(IpcSchemas.mcpTest.parse(raw)))
 
   // 课程生成、交互问答、流式推送均走 Agent WebSocket 服务（见 main/agent/wsServer.ts），不再使用 IPC
 

@@ -20,7 +20,20 @@ import {
 } from '../liquid-glass/glass-dialog'
 import { GlassInput } from '../liquid-glass/glass-input'
 import { GlassSelect } from '../liquid-glass/glass-select'
+import { GlassTabs } from '../liquid-glass/glass-tabs'
 import { Switch as GlassSwitch } from '../liquid-glass/controls/Switch'
+import SkillsPanel from './SkillsPanel'
+import McpPanel from './McpPanel'
+
+type SettingsTab = 'llm' | 'tts' | 'skill' | 'mcp' | 'account'
+
+const SETTINGS_TABS: { value: SettingsTab; label: string }[] = [
+  { value: 'llm', label: '大模型' },
+  { value: 'tts', label: '语音' },
+  { value: 'skill', label: 'Skill 配置' },
+  { value: 'mcp', label: 'MCP 配置' },
+  { value: 'account', label: '账户管理' },
+]
 
 interface Props {
   open: boolean
@@ -40,6 +53,8 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
 
   const [baseUrl, setBaseUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
+  // 左侧菜单选中的配置分类（右侧显示对应详情）
+  const [tab, setTab] = useState<SettingsTab>('llm')
   const [modelName, setModelName] = useState('')
   const [speechRate, setSpeechRate] = useState(1.0)
   const [autoPlayAudio, setAutoPlayAudio] = useState(true)
@@ -119,6 +134,7 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
 
   useEffect(() => {
     if (!open) return
+    setTab('llm')
     void loadSettings().then(() => {
       const s = useSettingsStore.getState().settings
       if (!s) return
@@ -214,11 +230,22 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
         if (!value) onClose()
       }}
     >
-      <GlassDialogContent className="max-h-[88vh] overflow-hidden">
+      <GlassDialogContent className="!h-[min(600px,calc(100vh-2rem))] !w-[min(880px,calc(100vw-2rem))] overflow-hidden">
         <GlassDialogTitle>设置</GlassDialogTitle>
-        <GlassDialogDescription>配置大模型与语音参数，配置保存在本机。</GlassDialogDescription>
+        <GlassDialogDescription>配置大模型、语音、技能与 MCP 服务器，配置保存在本机。</GlassDialogDescription>
 
-        <div className="min-h-0 max-h-[calc(88vh-190px)] space-y-3 overflow-y-auto overflow-x-hidden px-1 pb-1 pt-1">
+        <div className="flex min-h-0 flex-1 gap-4">
+          <GlassTabs
+            aria-label="设置分类"
+            orientation="vertical"
+            size="md"
+            value={tab}
+            onValueChange={(next) => setTab(next as SettingsTab)}
+            options={SETTINGS_TABS}
+            className="w-[150px] shrink-0 self-start [&_button]:whitespace-nowrap"
+          />
+          <div className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-1 pb-1 pt-1">
+          {tab === 'llm' && (
           <section className="space-y-2">
             <h3 className="text-sm font-semibold">大模型（LLM）</h3>
             <div className="space-y-0.5">
@@ -280,9 +307,9 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
               )}
             </div>
           </section>
+          )}
 
-          <div className="h-px bg-border/60" />
-
+          {tab === 'tts' && (
           <section className="space-y-2">
             <h3 className="text-sm font-semibold">语音（TTS）</h3>
             <GlassSelect
@@ -324,9 +351,9 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
               )}
             </div>
           </section>
+          )}
 
-          <div className="h-px bg-border/60" />
-
+          {tab === 'account' && (
           <section className="space-y-2">
             <h3 className="text-sm font-semibold">账户管理</h3>
             <p className="px-1 text-xs text-muted-foreground">
@@ -413,22 +440,31 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
               </p>
             )}
           </section>
+          )}
 
-          {error && <p className="px-1 text-sm text-destructive">{error}</p>}
+          {tab === 'skill' && <SkillsPanel open={open} />}
+          {tab === 'mcp' && <McpPanel open={open} />}
+
+          {(tab === 'llm' || tab === 'tts') && error && (
+            <p className="px-1 text-sm text-destructive">{error}</p>
+          )}
+          </div>
         </div>
 
         <GlassDialogFooter>
-          <GlassDialogClose onClick={onClose}>取消</GlassDialogClose>
-          <GlassButton
-            type="button"
-            size="lg"
-            material="tinted"
-            className={`justify-center ${SKIN_ACCENT_CLASS[eduMode]}`}
-            onClick={() => void handleSave()}
-            disabled={saving}
-          >
-            {saving ? '保存中…' : '保存'}
-          </GlassButton>
+          <GlassDialogClose onClick={onClose}>关闭</GlassDialogClose>
+          {(tab === 'llm' || tab === 'tts') && (
+            <GlassButton
+              type="button"
+              size="lg"
+              material="tinted"
+              className={`justify-center ${SKIN_ACCENT_CLASS[eduMode]}`}
+              onClick={() => void handleSave()}
+              disabled={saving}
+            >
+              {saving ? '保存中…' : '保存'}
+            </GlassButton>
+          )}
         </GlassDialogFooter>
       </GlassDialogContent>
     </GlassDialog>
