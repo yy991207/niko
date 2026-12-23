@@ -14,7 +14,6 @@ import {
   GlassDialog,
   GlassDialogClose,
   GlassDialogContent,
-  GlassDialogDescription,
   GlassDialogFooter,
   GlassDialogTitle,
 } from '../liquid-glass/glass-dialog'
@@ -234,7 +233,6 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
     >
       <GlassDialogContent className="!h-[min(600px,calc(100vh-2rem))] !w-[min(880px,calc(100vw-2rem))] overflow-hidden">
         <GlassDialogTitle>设置</GlassDialogTitle>
-        <GlassDialogDescription>配置大模型、语音、提示词、技能与 MCP 服务器，配置保存在本机。</GlassDialogDescription>
 
         <div className="flex min-h-0 flex-1 gap-4">
           <GlassTabs
@@ -358,9 +356,6 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
           {tab === 'account' && (
           <section className="space-y-2">
             <h3 className="text-sm font-semibold">账户管理</h3>
-            <p className="px-1 text-xs text-muted-foreground">
-              除默认账号 root 外可新增、删除账号；删除账号会一并清理该账号的产物、会话与错题本。
-            </p>
             <ul className="space-y-1.5">
               {accounts.map((item) => {
                 const isRoot = item.username === 'root'
@@ -413,7 +408,7 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
                 />
               </div>
               <div className="min-w-0 flex-1 space-y-0.5">
-                <span className="block px-1 text-xs text-muted-foreground">密码（至少 6 位）</span>
+                <span className="block px-1 text-xs text-muted-foreground">密码</span>
                 <GlassInput
                   size="sm"
                   type="password"

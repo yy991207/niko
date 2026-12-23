@@ -91,6 +91,21 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>未实机回归课程目录/模块生成、学情摸底、变式题、讲题重讲、费曼点评等流程迁移后的完整输出（仅确认规则文本与迁移前一致、文件读取路径正确）。</li>
 <li>未在真实中文输入法下验证提示词文本框输入；<code>lecture/rules</code> 文件在打包后的路径未验证。</li>
 </ul>
+<h2>第三十六轮：设置面板移除说明文字</h2>
+<h3>改动背景</h3>
+<p>用户要求把设置面板里的文字说明都删掉，界面只保留标题、字段名与按钮。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>SettingsModal.tsx</code>：移除弹窗副标题（<code>GlassDialogDescription</code>）与账户管理说明段落；「密码（至少 6 位）」字段名改为「密码」。</li>
+<li><code>PromptPanel.tsx</code>：移除两段说明文字与文本框 placeholder，字段名改为「自定义系统提示词」。</li>
+<li><code>SkillsPanel.tsx</code> / <code>McpPanel.tsx</code>：移除各自说明段落与空列表提示；字段名去掉括号内说明（「参数」「环境变量」「请求头」）；技能名称 placeholder 去掉「（留空则取目录名）」。</li>
+</ul>
+<h3>涉及模块</h3>
+<p><code>src/renderer/src/components/settings/SettingsModal.tsx</code>、<code>PromptPanel.tsx</code>、<code>SkillsPanel.tsx</code>、<code>McpPanel.tsx</code>（仅渲染层文案，主进程与逻辑未改）。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code>、<code>npm run build</code> 通过；CDP 实测逐个切换六个分类，面板内只剩标题、字段名、按钮与列表内容，弹窗尺寸仍固定 880×600。</li>
+</ul>
 
 </body>
 </html>

@@ -205,17 +205,9 @@ export default function McpPanel({ open }: Props): ReactElement {
     <section className="space-y-3">
       <div className="space-y-1">
         <h3 className="text-sm font-semibold">MCP 配置</h3>
-        <p className="px-1 text-xs text-muted-foreground">
-          添加 MCP 服务器后，模型可直接调用它提供的工具。stdio 服务器由主进程启动子进程并回收，http 服务器由主进程直接请求；保存后下一次对话自动生效。
-        </p>
       </div>
 
       <ul className="space-y-1.5">
-        {servers.length === 0 && (
-          <li className="rounded-xl border border-dashed border-border/60 px-3 py-3 text-[13px] text-muted-foreground">
-            还没有配置 MCP 服务器，在下方添加。
-          </li>
-        )}
         {servers.map((item) => (
           <li
             key={item.id}
@@ -312,7 +304,7 @@ export default function McpPanel({ open }: Props): ReactElement {
               />
             </div>
             <div className="space-y-0.5">
-              <span className="block px-1 text-xs text-muted-foreground">参数（每行一个）</span>
+              <span className="block px-1 text-xs text-muted-foreground">参数</span>
               <Textarea
                 value={form.argsText}
                 onChange={(event) => setForm((prev) => ({ ...prev, argsText: event.target.value }))}
@@ -323,7 +315,7 @@ export default function McpPanel({ open }: Props): ReactElement {
               />
             </div>
             <div className="space-y-0.5">
-              <span className="block px-1 text-xs text-muted-foreground">环境变量（每行 键=值，可留空）</span>
+              <span className="block px-1 text-xs text-muted-foreground">环境变量</span>
               <Textarea
                 value={form.envText}
                 onChange={(event) => setForm((prev) => ({ ...prev, envText: event.target.value }))}
@@ -349,7 +341,7 @@ export default function McpPanel({ open }: Props): ReactElement {
               />
             </div>
             <div className="space-y-0.5">
-              <span className="block px-1 text-xs text-muted-foreground">请求头（每行 键: 值，可留空）</span>
+              <span className="block px-1 text-xs text-muted-foreground">请求头</span>
               <Textarea
                 value={form.headersText}
                 onChange={(event) => setForm((prev) => ({ ...prev, headersText: event.target.value }))}

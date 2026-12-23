@@ -37,20 +37,13 @@ export default function PromptPanel({ open }: Props): ReactElement {
     <section className="space-y-3">
       <div className="space-y-1">
         <h3 className="text-sm font-semibold">系统提示词</h3>
-        <p className="px-1 text-xs text-muted-foreground">
-          这里填写的内容会追加到每次模型调用的系统提示词末尾（内置教学规则、技能清单、工具说明之后），对所有场景生效。留空表示只用内置内容；保存后下一次对话生效。
-        </p>
-        <p className="px-1 text-xs text-muted-foreground">
-          提示：教学规则写在技能目录（textbook-tutor-and-quiz、diagnostic-assessment、quiz-authoring、lecture）的 markdown 里，不在这里；修改提示词可能改变助手行为，请自行确认内容安全。
-        </p>
       </div>
 
       <div className="space-y-0.5">
-        <span className="block px-1 text-xs text-muted-foreground">自定义系统提示词（可留空）</span>
+        <span className="block px-1 text-xs text-muted-foreground">自定义系统提示词</span>
         <Textarea
           value={text}
           onChange={(event) => setText(event.target.value)}
-          placeholder="例如：学生给出本地学习资料路径时，可以调用工具读取后用于讲解。"
           aria-label="自定义系统提示词"
           rows={10}
           className="max-h-[300px] min-h-[220px] resize-none text-[13px] leading-relaxed"

@@ -119,17 +119,9 @@ export default function SkillsPanel({ open }: Props): ReactElement {
     <section className="space-y-3">
       <div className="space-y-1">
         <h3 className="text-sm font-semibold">Skill 配置</h3>
-        <p className="px-1 text-xs text-muted-foreground">
-          填写本机技能目录（文件夹内必须有 SKILL.md）。保存后下一次对话自动加载；教学内置的 3 个技能始终可用。
-        </p>
       </div>
 
       <ul className="space-y-1.5">
-        {skills.length === 0 && (
-          <li className="rounded-xl border border-dashed border-border/60 px-3 py-3 text-[13px] text-muted-foreground">
-            还没有配置技能，在下方填写目录添加。
-          </li>
-        )}
         {skills.map((item) => (
           <li
             key={item.id}
@@ -182,7 +174,7 @@ export default function SkillsPanel({ open }: Props): ReactElement {
             size="sm"
             value={form.name}
             onValueChange={(next) => setForm((prev) => ({ ...prev, name: next }))}
-            placeholder="例如 pdf-tools（留空则取目录名）"
+            placeholder="例如 pdf-tools"
             aria-label="技能名称"
             clearable={false}
             className="w-full"
