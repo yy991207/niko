@@ -7,10 +7,24 @@ import type { CourseOutlineBlock, OutlineItem, OutlineItemKind } from '@shared/s
 // 教学提示词模板：规则文本一律放在技能目录（textbook-tutor-and-quiz / diagnostic-assessment / quiz-authoring / lecture），
 // 这里只保留本软件的 JSON 输出协议、动态数据拼接（章节、目录、学情档案、历史对话等）与少量条件片段。
 
-// 读取讲课技能（lecture/rules/*.md）里指定场景的规则文本，每次调用实时读文件
+import { isSkillEnabled } from '../services/skills'
+
+// 读取讲课技能（lecture/rules/*.md）里指定场景的规则文本，每次调用实时读文件；lecture 技能在设置页被关闭时返回空串
 function lectureRule(name: string): string {
+  if (!isSkillEnabled('lecture')) return ''
   return readFileSync(join(app.getAppPath(), 'lecture', 'rules', `${name}.md`), 'utf-8').trim()
 }
+
+// 拼接技能规则与代码内协议：技能被关闭时规则为空串，JSON 输出协议照常保留（协议属于代码，不随技能关闭丢失）
+function withProtocol(rule: string, protocol: string): string {
+  return rule ? `${rule}\n${protocol}` : protocol
+}
+
+// 开课意图与普通对话的 JSON 输出协议（行为规则在 lecture/rules/conversation.md）
+const CONVERSATION_PROTOCOL = `先判断学生这条消息的意图：
+1. 明确要求开始学习/讲解某个具体章节或知识点（如“七年级数学上册 1.2.4 绝对值”“讲讲一元二次方程”“学一下相反数”）：意图为 LESSON，只输出 {"intent":"LESSON"}。
+2. 其他情况（打招呼、闲聊、感谢、问你是谁、问使用方法、学习或情绪相关问题但没有指定要学的章节）：意图为 CHAT，输出 {"intent":"CHAT","reply":"回复内容"}。
+只输出一个 JSON 对象，不要任何解释或代码块标记。`
 
 const OUTLINE_SCHEMA_DESCRIPTION = `
 输出格式：只输出一个 COURSE_OUTLINE 卡片 JSON 对象：
@@ -82,7 +96,7 @@ export function buildConversationMessages(
     .map((item) => `${item.role === 'user' ? '学生' : '老师'}：${item.content}`)
     .join('\n')
   return [
-    { role: 'system', content: lectureRule('conversation') },
+    { role: 'system', content: withProtocol(lectureRule('conversation'), CONVERSATION_PROTOCOL) },
     {
       role: 'user',
       content: historyText
@@ -323,6 +337,11 @@ export function buildExplainMessages(
   ]
 }
 
+// 已有课程自由输入的 JSON 输出协议（行为规则在 lecture/rules/user-input.md）
+const USER_INPUT_PROTOCOL = `只输出一个 JSON 对象，不要任何解释或代码块标记：
+{"reply":"展示给学生的回答（口语化短句，150 字以内，数学用 $...$；若按技能出了题，这里写一句简短确认语）","questions":[]}
+规则：需要出题时，questions 为按 quiz-authoring 技能创建的 INTERACTIVE_QUIZ 卡片数组（字段结构见技能）；不需要出题时 questions 固定为空数组 []。`
+
 export function buildUserInputMessages(
   chapter: string,
   contextText: string,
@@ -330,7 +349,7 @@ export function buildUserInputMessages(
   artifactContent = ''
 ): { role: 'system' | 'user'; content: string }[] {
   return [
-    { role: 'system', content: lectureRule('user-input') },
+    { role: 'system', content: withProtocol(lectureRule('user-input'), USER_INPUT_PROTOCOL) },
     {
       role: 'user',
       content: `章节：${chapter}\n当前会话已绑定产物的全部卡片内容（如有，按《产物名》分组）：\n${artifactContent || '（无）'}\n当前卡片内容：\n${contextText}\n学生刚才说：${question}`,

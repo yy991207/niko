@@ -150,6 +150,30 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>未实际点击「导入压缩包」走系统文件选择框的完整 UI 流程（通过同一 IPC 传入 filePath 验证）。</li>
 <li>未实机验证导入的技能被模型实际加载调用（沿用既有 additionalSkillPaths 加载路径）。</li>
 </ul>
+<h2>第三十九轮：修复系统提示词配置不生效，内置技能纳入配置可开关，协议与规则分离</h2>
+<h3>改动背景</h3>
+<p>用户反馈设置页「提示词」配置不生效，且把 Skill 配置里 4 个技能全部关闭后模型仍以「学生」身份作答、思考过程里出现读日志等异常行为。排查根因：Pi SDK 在 <code>resourceLoader.reload()</code> 内部调用 <code>systemPromptOverride</code> 并固定返回值，而原代码是在 <code>reload()</code> 之后才拼接技能清单、工具说明与自定义系统提示词，这些内容全部没有进入模型；另外 lecture 技能关闭后对话规则为空，Pi 的 preamble 回退成自带的编码助手提示词（带 read/bash 工具，模型去翻了 logs/app.log），且此前把包含 JSON 协议的规则整段搬进了 skill，技能一关协议也丢了。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>agent/client.ts</code>：系统提示词（规则 + 技能清单 + 工具说明 + 自定义系统提示词）全部在 <code>resourceLoader.reload()</code> 之前拼好；技能清单改用 <code>listSkillSummaries(skillDirs)</code> 直接读 SKILL.md frontmatter；自定义系统提示词放在最前面并声明「最高优先级，与下文冲突时以本段为准」；规则为空时兜底应用基础角色说明，避免回退成编码助手；移除硬编码的内置技能目录名单，只取 <code>listEnabledSkillDirs()</code>。</li>
+<li><code>services/skills.ts</code>：新增 <code>BUILTIN_SKILL_NAMES</code> 与 <code>ensureBuiltinSkills()</code>（应用启动时登记 4 个内置技能到 <code>skill_configs</code>，已有同名记录保留用户开关状态）；DTO 增加 <code>builtin</code>；<code>deleteSkill</code> 拒绝删除内置技能；压缩包导入与内置技能同名时拒绝；新增 <code>isSkillEnabled(name)</code> 与 <code>listSkillSummaries(dirs)</code>。<code>main/index.ts</code> 启动时调用 <code>ensureBuiltinSkills()</code>。</li>
+<li><code>teaching/prompt.ts</code> 与 <code>lecture/rules/*.md</code>：JSON 输出协议保留在代码（新增 <code>CONVERSATION_PROTOCOL</code>、<code>USER_INPUT_PROTOCOL</code> 与 <code>withProtocol()</code>），<code>conversation.md</code>、<code>user-input.md</code> 只保留行为规则；<code>lectureRule()</code> 读取前先判断 <code>isSkillEnabled('lecture')</code>。</li>
+<li><code>SkillsPanel.tsx</code>：内置技能显示「内置」标记，删除按钮禁用（提示只能关闭）。</li>
+<li>文档：PRD 3.6、TDD 8.1、开发手册《关键机制速查》同步。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code>、<code>npm run build</code> 通过。</li>
+<li>根因定位：临时日志确认修复前 <code>session.systemPrompt</code> 是 Pi 默认编码助手提示词（head: You are a coding assistant running inside pi…，hasCustom:false）；修复后模型思考过程明确引用「用户自定义系统提示词（最高优先级…）」并按规则把回复写成以【CUSTOM-OK】开头。</li>
+<li>4 个技能全部关闭状态下发送「你好」：正常返回学习助手风格回复，无 JSON 解析失败，思考过程不再出现编码助手/读日志内容。</li>
+<li>重新启用全部技能后带自定义提示词测试：回复以【CUSTOM-OK】开头（首条消息模型偶发未加，第二条稳定生效，属模型输出波动）。</li>
+<li>测试用自定义提示词已清空、测试会话已删除、技能恢复全部启用、调试日志已移除。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>关闭单个教学技能（如 textbook-tutor-and-quiz）后课程生成、摸底等流程的降级表现未逐项实测。</li>
+<li>模型思考里出现的「被问及身份才说明是 Tencent Hunyuan Hy」不属于本项目任何提示词（仓库无此文案），判断来自模型服务侧，未做进一步确认。</li>
+</ul>
 
 </body>
 </html>

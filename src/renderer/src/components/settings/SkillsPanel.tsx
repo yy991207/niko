@@ -97,7 +97,12 @@ export default function SkillsPanel({ open }: Props): ReactElement {
             className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-card/60 px-3 py-2"
           >
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px] font-medium">{item.name}</div>
+              <div className="truncate text-[13px] font-medium">
+                {item.name}
+                {item.builtin && (
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">内置</span>
+                )}
+              </div>
               <div className="truncate text-xs text-muted-foreground" title={item.dirPath}>
                 {item.dirPath}
               </div>
@@ -117,7 +122,8 @@ export default function SkillsPanel({ open }: Props): ReactElement {
               material="clear"
               className="text-destructive"
               onClick={() => void handleDelete(item)}
-              disabled={busy}
+              disabled={busy || item.builtin}
+              title={item.builtin ? '内置技能不能删除，只能关闭' : `删除技能 ${item.name}`}
             >
               删除
             </GlassButton>

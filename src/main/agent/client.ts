@@ -5,7 +5,7 @@ import { app } from 'electron'
 import type { LessonErrorCode } from '@shared/schemas/ipc'
 import { JsonValueScanner } from '@shared/utils/jsonScan'
 import { logger } from '../logger'
-import { listEnabledSkillDirs } from '../services/skills'
+import { listEnabledSkillDirs, listSkillSummaries } from '../services/skills'
 import { getEnabledMcpEntries } from '../services/mcp'
 import { getSystemPrompt } from '../services/settings'
 
@@ -130,14 +130,32 @@ async function runPiAgent(
     compaction: { enabled: false },
     retry: { enabled: false },
   })
-  // 走 Pi 原生技能机制：内置技能（教学体例 / 开课摸底 / 统一出题规范 / 讲课答疑规则）+ 设置页配置的用户技能
-  const builtinSkillDirs = ['textbook-tutor-and-quiz', 'diagnostic-assessment', 'quiz-authoring', 'lecture']
-    .map((dir) => join(app.getAppPath(), dir))
-    .filter((dir) => existsSync(dir))
-  const skillDirs = [...builtinSkillDirs, ...listEnabledSkillDirs()]
+  // 技能目录全部来自技能配置表（内置技能启动时已登记，可在设置页开关；压缩包导入的也在这里），代码不写死内置技能
+  const skillDirs = listEnabledSkillDirs()
   // 设置页配置的 MCP 服务器：每次调用前从数据库读取，保存后下一次调用自动生效
   const mcpEntries = await getEnabledMcpEntries()
-  let finalSystemPrompt = systemPrompt
+
+  // 组装本次系统提示词。Pi 在 resourceLoader.reload() 时调用 systemPromptOverride 并把结果固定下来，
+  // 所以必须在 reload 之前拼好；技能清单直接从技能目录读 frontmatter，不依赖 reload 的结果。
+  // 规则为空时（例如对应技能被关闭）给一段应用基础角色说明，避免 Pi 回退成自带的编码助手提示词。
+  let finalSystemPrompt = systemPrompt.trim()
+    ? systemPrompt
+    : '你是「AI 同步教辅伴学」桌面端里的伴学助手，面向中小学生，用亲切、简洁的中文口语回答。'
+  const skillSummaries = listSkillSummaries(skillDirs)
+  if (skillSummaries.length > 0) {
+    const skillLines = skillSummaries.map(
+      (skill) => `- ${skill.name}：${skill.description}（路径：${skill.filePath}）`
+    )
+    finalSystemPrompt = `${systemPrompt}\n\n可用技能（已加载，可在请求开头用 /skill:技能名 强制展开）：\n${skillLines.join('\n')}`
+  }
+  finalSystemPrompt = `${finalSystemPrompt}\n\n可用工具：read（读文件）、bash（执行命令）、powershell（Windows 命令）、edit/write（改文件/写文件）、grep/find/ls（搜索与列目录），以及已配置的 MCP 工具（名称形如 mcp__服务器__工具）。需要读写文件、执行脚本或调用外部服务时直接调用工具，不需要时直接回答。`
+  // 设置页「提示词」里配置的系统提示词（留空则不加），每次调用实时读库；
+  // 放在系统提示词最前面并声明最高优先级，避免被后面的内置规则压过
+  const customSystemPrompt = getSystemPrompt().trim()
+  if (customSystemPrompt) {
+    finalSystemPrompt = `【用户自定义系统提示词（最高优先级，与下文规则冲突时以本段为准）】\n${customSystemPrompt}\n\n${finalSystemPrompt}`
+  }
+
   const resourceLoader = new pi.DefaultResourceLoader({
     cwd,
     agentDir,
@@ -157,20 +175,8 @@ async function runPiAgent(
     appendSystemPromptOverride: () => [],
   })
   await resourceLoader.reload()
-  // 系统提示被整体替换，这里把已加载的技能清单与已开放的工具说明补进系统提示
+  // 已加载的技能对象用于 options.skills 注入技能正文
   const loadedSkills = resourceLoader.getSkills().skills
-  if (loadedSkills.length > 0) {
-    const skillLines = loadedSkills.map(
-      (skill) => `- ${skill.name}：${skill.description}（路径：${skill.filePath}）`
-    )
-    finalSystemPrompt = `${systemPrompt}\n\n可用技能（已加载，可在请求开头用 /skill:技能名 强制展开）：\n${skillLines.join('\n')}`
-  }
-  finalSystemPrompt = `${finalSystemPrompt}\n\n可用工具：read（读文件）、bash（执行命令）、powershell（Windows 命令）、edit/write（改文件/写文件）、grep/find/ls（搜索与列目录），以及已配置的 MCP 工具（名称形如 mcp__服务器__工具）。需要读写文件、执行脚本或调用外部服务时直接调用工具，不需要时直接回答。`
-  // 设置页「提示词」里配置的系统提示词（留空则不加），每次调用实时读库
-  const customSystemPrompt = getSystemPrompt().trim()
-  if (customSystemPrompt) {
-    finalSystemPrompt = `${finalSystemPrompt}\n\n${customSystemPrompt}`
-  }
 
   const { session } = await pi.createAgentSession({
     cwd,

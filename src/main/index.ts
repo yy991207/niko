@@ -5,6 +5,7 @@ import { ensureDefaultAccount } from './services/auth'
 import { registerIpcHandlers } from './ipc'
 import { initLogger, logger } from './logger'
 import { startAgentWsServer, stopAgentWsServer } from './agent/wsServer'
+import { ensureBuiltinSkills } from './services/skills'
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -56,6 +57,8 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     initLogger()
     initDatabase()
+    // 内置技能登记到技能配置表（可在设置页开关，不再写死在调用代码里）
+    ensureBuiltinSkills()
     // 首次启动创建默认账号 root / 123456，并把历史数据回填给 root
     ensureDefaultAccount()
     registerIpcHandlers()

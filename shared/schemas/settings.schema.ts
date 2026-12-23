@@ -62,6 +62,8 @@ export const SkillConfigDTOSchema = z.object({
   name: z.string(),
   dirPath: z.string(),
   enabled: z.boolean(),
+  // 是否为随应用内置的技能（内置技能不能删除，只能关闭）
+  builtin: z.boolean(),
   createdAt: z.number(),
 })
 export type SkillConfigDTO = z.infer<typeof SkillConfigDTOSchema>
