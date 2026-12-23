@@ -5,6 +5,7 @@ import { getDb } from '../database'
 import { mcpServers } from '../database/schema'
 import { decryptKey, encryptKey } from './settings'
 import type {
+  McpImportResult,
   McpServerConfigDTO,
   McpServerInput,
   McpTestResult,
@@ -145,6 +146,72 @@ export async function getEnabledMcpEntries(): Promise<McpServerEntry[]> {
     }
   }
   return entries
+}
+
+// 解析 mcp.json 风格的 JSON（{"mcpServers":{"名称":{"command","args","env"} 或 {"url","headers"}}}），
+// 逐个按服务器名新增或覆盖；单条不合法时跳过并在 errors 里说明原因
+export async function importMcpServers(jsonText: string): Promise<McpImportResult> {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(jsonText)
+  } catch {
+    throw new Error('JSON 解析失败，请检查格式是否正确')
+  }
+  const servers = (parsed as { mcpServers?: unknown } | null)?.mcpServers
+  if (!servers || typeof servers !== 'object' || Array.isArray(servers)) {
+    throw new Error('JSON 里缺少 mcpServers 对象（格式：{"mcpServers":{"名称":{...}}}）')
+  }
+  const entries = Object.entries(servers as Record<string, unknown>)
+  if (entries.length === 0) throw new Error('mcpServers 里没有可导入的服务器')
+
+  const existingRows = getDb().select().from(mcpServers).all()
+  const imported: string[] = []
+  const errors: string[] = []
+  const asString = (value: unknown): string => (typeof value === 'string' ? value : '')
+  const asStringArray = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+  const asStringRecord = (value: unknown): Record<string, string> => {
+    const out: Record<string, string> = {}
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+        if (typeof val === 'string') out[key] = val
+      }
+    }
+    return out
+  }
+
+  for (const [name, rawConfig] of entries) {
+    try {
+      if (!/^[A-Za-z0-9_-]{1,40}$/.test(name)) throw new Error('名称只能包含字母、数字、下划线和连字符')
+      if (!rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
+        throw new Error('配置必须是对象')
+      }
+      const cfg = rawConfig as Record<string, unknown>
+      const command = asString(cfg.command).trim()
+      const url = asString(cfg.url).trim()
+      // 有 command 按 stdio 处理，否则按 url 走 http（与 mcp.json 约定一致）
+      const transport: 'stdio' | 'http' = command ? 'stdio' : 'http'
+      if (transport === 'http' && !/^https?:\/\//i.test(url)) {
+        throw new Error('缺少 command，或 url 不是以 http:// / https:// 开头')
+      }
+      const existingRow = existingRows.find((row) => row.name === name)
+      await saveMcpServer({
+        id: existingRow?.id,
+        name,
+        transport,
+        command: transport === 'stdio' ? command : '',
+        args: transport === 'stdio' ? asStringArray(cfg.args) : [],
+        env: transport === 'stdio' ? asStringRecord(cfg.env) : {},
+        url: transport === 'http' ? url : '',
+        headers: transport === 'http' ? asStringRecord(cfg.headers) : {},
+        enabled: cfg.enabled === false ? false : true,
+      })
+      imported.push(name)
+    } catch (err) {
+      errors.push(`${name}：${err instanceof Error ? err.message : '配置不合法'}`)
+    }
+  }
+  return { imported, errors }
 }
 
 // 测试连接：按表单当前值真实连一次，拿到工具清单后立即断开（stdio 子进程由这里拉起并回收）

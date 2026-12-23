@@ -13,6 +13,7 @@ import {
   SaveMcpInputSchema,
   McpTestInputSchema,
   SystemPromptSchema,
+  McpImportInputSchema,
 } from './settings.schema'
 import type {
   AppSettingsDTO,
@@ -25,6 +26,8 @@ import type {
   McpTestInput,
   McpTestResult,
   SystemPromptInput,
+  McpImportInput,
+  McpImportResult,
 } from './settings.schema'
 import { QuizAnswerSchema, SaveQuizUiInputSchema } from './progress.schema'
 import type { QuizAnswer, SaveQuizUiInput } from './progress.schema'
@@ -43,6 +46,8 @@ export type {
   McpTestInput,
   McpTestResult,
   SystemPromptInput,
+  McpImportInput,
+  McpImportResult,
 } from './settings.schema'
 export type { QuizAnswer, SaveQuizUiInput } from './progress.schema'
 
@@ -67,6 +72,7 @@ export const IpcInvoke = {
   mcpSave: 'mcp:save',
   mcpDelete: 'mcp:delete',
   mcpTest: 'mcp:test',
+  mcpImport: 'mcp:import',
   // 提示词配置（全局系统提示词）
   promptGet: 'prompt:get',
   promptSave: 'prompt:save',
@@ -300,6 +306,8 @@ export interface TutorBridgeApi {
   saveMcpServer: (input: SaveMcpInput) => Promise<McpServerConfigDTO>
   deleteMcpServer: (id: string) => Promise<{ success: boolean }>
   testMcpServer: (input: McpTestInput) => Promise<McpTestResult>
+  // MCP JSON 导入（mcp.json 的 mcpServers 格式，按服务器名新增或覆盖）
+  importMcpServers: (input: McpImportInput) => Promise<McpImportResult>
   // 提示词配置：读取/保存全局系统提示词（追加到每次模型调用的系统提示词末尾）
   getSystemPrompt: () => Promise<string>
   saveSystemPrompt: (input: SystemPromptInput) => Promise<{ success: boolean }>
@@ -375,6 +383,7 @@ export const IpcSchemas = {
   skillSave: SaveSkillInputSchema,
   mcpSave: SaveMcpInputSchema,
   mcpTest: McpTestInputSchema,
+  mcpImport: McpImportInputSchema,
   promptSave: SystemPromptSchema,
   artifactRename: RenameArtifactInputSchema,
   artifactAttach: AttachArtifactInputSchema,

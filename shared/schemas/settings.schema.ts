@@ -131,3 +131,15 @@ export const SystemPromptSchema = z.object({
   systemPrompt: z.string().max(20000),
 })
 export type SystemPromptInput = z.infer<typeof SystemPromptSchema>
+
+// MCP JSON 导入：粘贴 mcp.json 内容（mcpServers 对象），按名称新增或覆盖
+export const McpImportInputSchema = z.object({
+  json: z.string().trim().min(1).max(200000),
+})
+export type McpImportInput = z.infer<typeof McpImportInputSchema>
+
+export const McpImportResultSchema = z.object({
+  imported: z.array(z.string()),
+  errors: z.array(z.string()),
+})
+export type McpImportResult = z.infer<typeof McpImportResultSchema>

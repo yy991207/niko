@@ -34,7 +34,13 @@ import {
 import { disconnectAllClients } from '../agent/wsServer'
 import { getArtifactCourseAudio } from '../services/courseAudio'
 import { deleteSkill, listSkills, saveSkill } from '../services/skills'
-import { deleteMcpServer, listMcpServers, saveMcpServer, testMcpServer } from '../services/mcp'
+import {
+  deleteMcpServer,
+  importMcpServers,
+  listMcpServers,
+  saveMcpServer,
+  testMcpServer,
+} from '../services/mcp'
 import { logger } from '../logger'
 
 function authState(): AuthState {
@@ -156,6 +162,10 @@ export function registerIpcHandlers(): void {
     return { success: true }
   })
   handle(IpcInvoke.mcpTest, (_event, raw) => testMcpServer(IpcSchemas.mcpTest.parse(raw)))
+  handle(IpcInvoke.mcpImport, (_event, raw) => {
+    const input = IpcSchemas.mcpImport.parse(raw)
+    return importMcpServers(input.json)
+  })
 
   // 提示词配置：全局系统提示词（追加到每次模型调用的系统提示词末尾）
   handle(IpcInvoke.promptGet, () => getSystemPrompt())
