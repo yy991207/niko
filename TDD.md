@@ -129,6 +129,7 @@ ai-tutor/
 | `services/library.ts` | 会话/消息/产物/错题本的读写与 DTO 组装 | 调用大模型、音频 |
 | `services/speech*.ts` / `ttsLimiter.ts` | 语音合成、并发限制、限流重试、本地引擎、朗读文本拼装 | 播放队列（在渲染进程） |
 | `services/audioPrebuild.ts` | 逐字稿分段音频的本地缓存与预生成 | 何时播放、播放顺序 |
+| `services/skills.ts` / `services/mcp.ts` | 设置页 Skill 与 MCP 配置的增删改查、目录与表单校验、MCP 连通性测试、向 Agent 提供启用中的技能目录与 MCP 条目 | 启动子进程的常驻管理（连接跟随单次模型调用） |
 | `agent/client.ts` | Pi Agent 会话调用与错误映射、JSON 提取 | 业务规则、会话状态 |
 | `agent/wsServer.ts` | Agent WebSocket 服务：请求路由、流式广播、打断、human-in-loop 挂起与恢复、控制器管理 | 教学判定、模型调用细节 |
 | `renderer/agent/agentSocket.ts` | WS 连接管理、请求/响应配对、事件订阅、断线重连 | 业务状态（在 store） |
@@ -382,6 +383,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 ### 4.4 设置与 DTO（`settings.schema.ts` / `ipc.ts`）
 
 * `AppSettingsDTO`：`baseUrl`、`modelName`、`speechRate`（0.8~1.5，界面固定传 1.0）、`autoPlayAudio`、`ttsVoice`、`hasApiKey`、`apiKeyMasked`。
+* Skill / MCP 配置：`SkillConfigDTO { id, name, dirPath, enabled, createdAt }`、`SaveSkillInput`（id 可选，缺省新增）、`McpServerConfigDTO { id, name, transport:'stdio'|'http', command, args, env, url, headers, enabled, createdAt }`、`McpServerInput`（服务器名限 `[A-Za-z0-9_-]{1,40}`）、`SaveMcpInput`（id 可选）、`McpTestInput`、`McpTestResult { ok, message, tools }`。
 * `TTS_VOICES`：`zh-CN-XiaoxiaoNeural`（默认）、`zh-CN-XiaoyiNeural`、`zh-CN-YunxiNeural`、`zh-CN-YunyangNeural`、`huihui-local`。
 * `LearningSessionDTO`（含 `accuracy: number|null`，仅内存）、`LearningSessionDetailDTO`（+`blocks`、`narration`）、`ChatMessageDTO`、`ArtifactDTO`、`ArtifactDetailDTO`（+`blocks`、`narration`、`audio_ready`）、`MistakeRecordDTO`、`AnswerMistakeResult`、`TestTtsResult`。
 
@@ -459,7 +461,29 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `is_resolved` | INTEGER | 0 待巩固 / 1 已掌握 |
 | `created_at` | INTEGER | 收录时间 |
 
-### 5.6 数据关系与已知问题 `[已实现]`
+### 5.6 `skill_configs` 与 `mcp_servers`（设置页 Skill / MCP 配置）
+
+`skill_configs`：
+
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `id` | TEXT PK | UUID |
+| `name` | TEXT | 显示名称（表单填写，留空取目录名） |
+| `dir_path` | TEXT | 技能目录绝对路径（必须含 SKILL.md 与 frontmatter 的 name/description） |
+| `enabled` | INTEGER | 1 启用 / 0 停用 |
+| `created_at` | INTEGER | 创建时间 |
+
+`mcp_servers`：
+
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `id` | TEXT PK | UUID |
+| `name` | TEXT | 服务器名（字母数字下划线连字符，Pi 用它拼工具名 `mcp__<server>__<tool>`） |
+| `encrypted_config` | TEXT | `safeStorage` 加密的 JSON：`{ transport, command, args, env, url, headers }` |
+| `enabled` | INTEGER | 1 启用 / 0 停用 |
+| `created_at` | INTEGER | 创建时间 |
+
+### 5.7 数据关系与已知问题 `[已实现]`
 * 会话删除只删 `chat_messages` 与 `learning_sessions`，产物保留；此时产物 `session_id` 指向已不存在的会话。
 * 产物删除时同步清理 `session_artifacts` 关联、把绑定该产物的会话 `artifact_id` 置空并清除这些会话的内存运行时，同时删除 `userData/audio-cache/<产物id>` 音频缓存目录；删除后会话按产物 id 查询不到卡片与念白（`getSession` 返回空 `blocks`/`narration`、`artifacts` 列表不含它，`restoreRuntime` 也查不到卡片）；聊天里的产物消息与关联错题不处理。
 * 账户删除时连带清理该账户名下的会话、聊天记录、会话-产物关联、产物（含音频缓存）与错题本。
@@ -472,7 +496,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 
 > 课程生成、交互问答、流式推送与 human-in-loop 已全部迁移到 Agent WebSocket（见 6.2 / 6.4）；IPC 只保留非 Agent 能力。
 
-### 6.1 invoke 通道（Renderer → Main，25 个） `[已实现]`
+### 6.1 invoke 通道（Renderer → Main，35 个） `[已实现]`
 
 除 `auth:current`、`auth:login`、`auth:logout` 外，所有通道都要求已登录（`handle` 包装里先 `requireAccountId()`，未登录直接抛错）；数据读写按当前账户过滤。
 
@@ -489,6 +513,13 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `settings:test` | `TestConnectionInputSchema` | `{ ok, message }` |
 | `speech:test` | `TestTtsInputSchema` | `TestTtsResult` |
 | `speech:speak` | `SpeakInputSchema { text, blockId, section? }` | `AudioReadyPayload`（temp） |
+| `skills:list` | — | `SkillConfigDTO[]` |
+| `skills:save` | `SaveSkillInputSchema` | `SkillConfigDTO`（校验目录存在、含 SKILL.md 与 name/description、同目录去重） |
+| `skills:delete` | id | `{ success: true }` |
+| `mcp:list` | — | `McpServerConfigDTO[]`（配置解密后返回） |
+| `mcp:save` | `SaveMcpInputSchema` | `McpServerConfigDTO`（stdio 必须有命令，http 必须 http(s) 地址，同名去重，配置加密落库） |
+| `mcp:delete` | id | `{ success: true }` |
+| `mcp:test` | `McpTestInputSchema` | `McpTestResult`（主进程用 `@earendil-works/pi-mcp` 真实连接、列工具后关闭，超时 15 秒） |
 | `sessions:list` | — | `LearningSessionDTO[]` |
 | `sessions:get` | id | `LearningSessionDetailDTO \| null` |
 | `sessions:create-from-artifact` | artifactId | `{ sessionId: string }`（新建会话并绑定 `artifact_id`，卡片/念白按 id 读产物，不复制到会话） |
@@ -597,11 +628,14 @@ human-in-loop 流程（检查点）：
 
 ### 8.1 技能（Skill）加载方式 `[已实现]`
 * `src/main/agent/client.ts` 每次模型调用用 Pi 的 `DefaultResourceLoader`：`additionalSkillPaths` 指向 `app.getAppPath()/textbook-tutor-and-quiz`、`app.getAppPath()/diagnostic-assessment`、`app.getAppPath()/quiz-authoring`（存在时），`noExtensions/noPromptTemplates/noThemes/noContextFiles` 为 true，`systemPromptOverride` 返回本次调用的 system prompt。`loader.reload()` 后三个技能均已加载（`getSkills()` 可读到 `textbook-tutor-and-quiz`、`diagnostic-assessment`、`quiz-authoring`）。
-* 因本项目用 `noTools:'all'`（禁用 read/bash），Pi 原生的「技能列出到系统提示」条件（需声明 read/bash 工具）不满足；因此在 `reload()` 后用 `getSkills()` 把已加载技能的名称/描述/路径补进 system prompt。
+* 技能目录 = 上述 3 个内置目录 + 设置页启用的用户技能目录（`services/skills.ts` 的 `listEnabledSkillDirs()`，每次模型调用重新读库）。
+* 系统提示被 `systemPromptOverride` 整体替换，Pi 不会自动把技能清单写进提示；因此在 `reload()` 后用 `getSkills()` 把已加载技能的名称/描述/路径补进 system prompt（同时补一段工具说明）。
+* **工具开放**：创建会话传 `tools:['+grep','+find','+ls','+powershell']`（在默认 `read/bash/edit/write` 上追加，共 8 个内置工具），不再传 `noTools:'all'`。纯 `+name` 修饰符列表不会过滤 MCP 工具；传普通名字的 `tools` 白名单会把 MCP 工具挡在模型声明之外。工作目录仍为系统临时目录 `tmpdir()`。
+* **MCP 挂载**：`DefaultResourceLoader` 的 `extensionFactories` 放 `createMcpExtension({ loadConfig: () => ({ servers: getEnabledMcpEntries(), errors: [] }) })`，条目 `exposure:'direct'`（工具直接声明给模型）；保留 `noExtensions:true` 只加载内联工厂、不加载磁盘扩展。创建会话后 `await session.bindExtensions({})` 触发 `session_start` 连接服务器；stdio 子进程由主进程拉起，`session.dispose()` 时回收，即连接生命周期跟随单次模型调用。
 * 技能注入：`ChatOptions.skills?: string[]`（支持同时加载多个技能）。`client.ts` 从 `DefaultResourceLoader.getSkills()` 取到 Pi 加载的技能对象，读取 `SKILL.md` 正文（`stripFrontmatter`）拼成 `<skill name=... location=...>…</skill>` 块放在用户消息前；课程生成传 `skills: ['textbook-tutor-and-quiz', 'quiz-authoring']`（教辅体例 + 统一出题规范），变式题与 `USER_INPUT` 传 `skills: ['quiz-authoring']`，摸底传 `skills: ['diagnostic-assessment']`。技能中的 Markdown 输出格式由 `APP_RULES` 明确改为本软件 JSON 协议。
 * 开课摸底调用（`conversation.ts` 的 `runDiagnosticTurn`）传 `skills: ['diagnostic-assessment']`。
 * 其它调用（答疑、讲题、检查点重讲、普通对话意图识别）不注入技能全文，用各自的精简规则。`prompt.ts` 原 `TEACHING_RULES` 已拆为 `APP_RULES`（JSON 协议 + 补充要求）与 `VARIANT_RULES`。
-* 注意：`references/考点手册 数学人教版 7a.md` 未被自动注入（技能正文仅作说明，且工具已禁用）。
+* 注意：`references/考点手册 数学人教版 7a.md` 未被自动注入；工具已开放，模型可用 `read` 自行读取技能目录下的引用文件。
 
 | 构造函数 | 用途 | 规则要点 |
 | :--- | :--- | :--- |

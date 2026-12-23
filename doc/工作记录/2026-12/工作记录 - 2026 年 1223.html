@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>工作记录 - 2026 年 1223</title>
+<style>
+body{font-family:system-ui,"Microsoft YaHei",sans-serif;max-width:860px;margin:24px auto;padding:0 16px;line-height:1.7;color:#1f2937;background:#fff}
+h1{font-size:20px}h2{font-size:16px;margin-top:20px}h3{font-size:14px;margin-top:16px}li{margin:4px 0}
+code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
+</style>
+</head>
+<body>
+<h1>工作记录 - 2026 年 12 月 23 日</h1>
+
+<h2>第三十四轮：设置页新增 Skill 配置与 MCP 配置（两栏布局、主进程统一调度、开放工具）</h2>
+<h3>改动背景</h3>
+<p>用户要求在设置里扩充 Skill 配置与 MCP 配置，做成左侧菜单列表 + 右侧详情的两栏结构；页面上配置后自动加载生效；所有操作（读写配置、启动子进程、执行脚本、连接 MCP）都在主进程完成，渲染层只提交表单；同时确认把 Agent 的工具全部开放（此前 <code>noTools:'all'</code> 禁用全部工具，Agent 不能执行脚本也不能调用 MCP 工具）。追加要求：切换左侧分类时配置窗口高度保持不变。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>共享契约：<code>settings.schema.ts</code> 新增 <code>SkillConfigDTO/SaveSkillInput</code>、<code>McpServerConfigDTO/McpServerInput/SaveMcpInput/McpTestInput/McpTestResult</code>（服务器名限字母数字下划线连字符）；<code>ipc.ts</code> 新增 7 个通道 <code>skills:list/save/delete</code>、<code>mcp:list/save/delete/test</code> 及 <code>TutorBridgeApi</code> 对应方法与校验项。</li>
+<li>数据库：<code>schema.ts</code> 与 <code>database/index.ts</code> 新增两张最简表 <code>skill_configs</code>（id/name/dir_path/enabled/created_at）与 <code>mcp_servers</code>（id/name/encrypted_config/enabled/created_at）。MCP 的传输方式、命令、参数、环境变量、URL、请求头整体 JSON 后用系统加密存储（复用 <code>settings.ts</code> 导出的 <code>encryptKey/decryptKey</code>）。</li>
+<li>主进程服务：新增 <code>services/skills.ts</code>（列表、保存前校验目录存在且含 SKILL.md 与 frontmatter 的 name/description、同目录去重、删除、<code>listEnabledSkillDirs()</code>）；新增 <code>services/mcp.ts</code>（列表解密、保存前校验 stdio 命令 / http 地址、同名去重、删除、<code>getEnabledMcpEntries()</code> 转成 Pi MCP 扩展条目且 <code>exposure:'direct'</code>、<code>testMcpServer()</code> 用 <code>@earendil-works/pi-mcp</code> 的 <code>McpClient</code> + <code>StdioTransport/StreamableHttpTransport</code> 真实连接、列出工具后关闭）。</li>
+<li>IPC 与 preload：<code>ipc/index.ts</code> 注册 7 个处理器（沿用统一 <code>handle</code> 包装与 Zod 校验）；<code>preload/index.ts</code> 暴露 <code>listSkills/saveSkill/deleteSkill/listMcpServers/saveMcpServer/deleteMcpServer/testMcpServer</code>；<code>package.json</code> 显式声明 <code>@earendil-works/pi-mcp</code> 依赖（主进程动态导入）。</li>
+<li>Agent 接入（<code>agent/client.ts</code>）：技能目录 = 3 个内置教学技能 + <code>listEnabledSkillDirs()</code>；<code>DefaultResourceLoader</code> 增加 <code>extensionFactories:[createMcpExtension({loadConfig:()=&gt;({servers: mcpEntries, errors:[]})})]</code>，保留 <code>noExtensions:true</code>（内联工厂仍加载，磁盘扩展不加载）；创建会话改为 <code>tools:['+grep','+find','+ls','+powershell']</code>（默认 read/bash/edit/write 上追加，纯 + 列表不会过滤 MCP 工具），移除 <code>noTools:'all'</code>；创建后调用 <code>session.bindExtensions({})</code> 触发 <code>session_start</code> 连接 MCP 服务器，会话 <code>dispose</code> 时回收子进程；系统提示追加一段工具说明。每次模型调用都重新读库，所以设置页保存后下一次对话自动生效，无需重启。</li>
+<li>设置界面：<code>SettingsModal.tsx</code> 改为两栏（左侧 <code>GlassTabs</code> 竖向分类：大模型 / 语音 / Skill 配置 / MCP 配置 / 账户管理，右侧详情区独立滚动），弹窗固定 <code>880×600</code>（<code>!w-[min(880px,calc(100vw-2rem))] !h-[min(600px,calc(100vh-2rem))]</code>），切换分类高度不变；「保存」按钮只在 大模型 / 语音 两栏显示，底部始终有「关闭」。新增 <code>SkillsPanel.tsx</code>（列表、启用开关、编辑、删除、添加表单，名称留空取目录名）与 <code>McpPanel.tsx</code>（列表、启用开关、编辑、删除、表单：名称、传输方式、stdio 命令/参数/环境变量或 http 地址/请求头、启用、添加/保存修改、测试连接并展示工具清单）。</li>
+<li>文档：PRD 3.6、TDD 4.4/5/6.1/8.1、开发手册《关键机制速查》同步。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>技能目录不存在、缺少 SKILL.md、缺少 name/description、目录重复配置，均在主进程抛中文错误，页面原样提示。</li>
+<li>MCP 未填命令或地址不是 http(s) 开头直接拒绝；同名服务器拒绝；测试连接失败时返回「连接失败：原因」（优先附 stdio 子进程 stderr 尾部 200 字），连接超时 15 秒。</li>
+<li>启用的 MCP 条目缺命令或地址时跳过不加载；解密的配置 JSON 损坏时按空配置展示。</li>
+</ul>
+<h3>涉及模块</h3>
+<p><code>shared/schemas/settings.schema.ts</code>、<code>shared/schemas/ipc.ts</code>、<code>src/main/database/schema.ts</code>、<code>src/main/database/index.ts</code>、<code>src/main/services/settings.ts</code>（仅导出加密函数）、<code>src/main/services/skills.ts</code>（新增）、<code>src/main/services/mcp.ts</code>（新增）、<code>src/main/ipc/index.ts</code>、<code>src/preload/index.ts</code>、<code>src/main/agent/client.ts</code>、<code>src/renderer/src/components/settings/SettingsModal.tsx</code>、<code>SkillsPanel.tsx</code>（新增）、<code>McpPanel.tsx</code>（新增）、<code>package.json</code>、PRD.md、TDD.md、<code>doc/开发手册/关键机制速查.html</code>。</p>
+<h3>影响范围</h3>
+<ul>
+<li>所有模型调用现在都带 8 个内置工具（read/bash/edit/write/grep/find/ls/powershell）与已启用 MCP 工具，系统提示末尾多一段工具说明；工作目录仍为系统临时目录。模型输出若带工具调用会多轮执行，返回正文逻辑不变。</li>
+<li>设置弹窗布局变化，原有大模型 / 语音 / 账户管理功能与保存逻辑不变（大模型与语音共用一次保存）。</li>
+<li>数据库新增两张表，旧库启动时自动建表，不影响已有表。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code> 通过；<code>npm run build</code> 通过。</li>
+<li>重启开发模式应用（需去掉继承的 <code>ELECTRON_RUN_AS_NODE</code> 环境变量，否则 Electron 会以纯 Node 运行主进程并报 <code>requestSingleInstanceLock</code> 错误）后用 CDP 实测：设置弹窗两栏布局正常，逐个切换五个分类弹窗尺寸均为 880×600；Skill 配置页添加临时技能目录成功并显示在列表；MCP 配置页填写临时 stdio 服务器点「测试连接」返回「连接成功，发现 1 个工具」并列出工具名，保存后列表出现该服务器。</li>
+<li>端到端验证自动加载：用临时 MCP 服务器 + 新建会话发送「请调用 echo 工具…」，模型实际发起了 <code>mcp__test-mcp__echo</code> 工具调用并拿到服务器返回（测试服务器未实现 tools/call，返回 method not found，属预期），说明设置页配置的 MCP 在保存后的下一次对话已自动加载并开放给模型。测试用的技能、MCP 服务器与会话随后均已删除。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未用真实 MCP 服务器（如 filesystem / npx 拉取的服务器）实测工具调用成功的完整链路；HTTP 型 MCP 未实测。</li>
+<li>未实测模型使用内置 bash/read/write 工具读写文件、执行脚本的行为，也未回归开启工具后课程生成、摸底、答疑等原有 JSON 输出流程是否稳定。</li>
+<li>MCP 服务器连接生命周期跟随单次模型调用（每次调用重新拉起子进程、结束后回收），未做常驻连接；npx 类服务器每次启动的耗时会叠加到每次对话首字延迟上。</li>
+<li>未在真实中文输入法下验证各表单输入；窗口宽度小于约 900px 时弹窗宽度按 <code>calc(100vw-2rem)</code> 收缩的布局未截图确认。</li>
+</ul>
+
+</body>
+</html>

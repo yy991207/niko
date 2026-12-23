@@ -79,5 +79,16 @@ th{background:#f9fafb}
 <li>需要看界面时用开发模式（CDP 端口 9222）配合 <code>chrome-devtools</code> MCP 连接验证；不要用其他浏览器自动化手段。</li>
 <li>主要流程回归点：输入章节生成 → 3 秒倒计时开播 → 高亮与检查点 → 收束语自动进答题页 → 答错出变式 → 结果页点播 → 重载会话 → 错题本重练 → 产物重命名/删除。</li>
 </ul>
+
+<h2>四、Skill 与 MCP 配置（设置页）</h2>
+<ul>
+<li><strong>存储</strong>：<code>skill_configs</code>（id/name/dir_path/enabled/created_at）与 <code>mcp_servers</code>（id/name/encrypted_config/enabled/created_at）。MCP 配置整段 JSON 用 <code>safeStorage</code> 加密（复用 <code>settings.ts</code> 导出的 <code>encryptKey/decryptKey</code>）。</li>
+<li><strong>服务</strong>：<code>services/skills.ts</code>（保存前校验目录含 <code>SKILL.md</code> 且 frontmatter 有 name/description，同目录去重）；<code>services/mcp.ts</code>（<code>getEnabledMcpEntries()</code> 生成 Pi MCP 扩展条目并写死 <code>exposure:'direct'</code>；<code>testMcpServer()</code> 用 <code>@earendil-works/pi-mcp</code> 的 <code>McpClient</code> + <code>StdioTransport/StreamableHttpTransport</code> 真实连接后关闭）。</li>
+<li><strong>自动加载</strong>：<code>agent/client.ts</code> 每次模型调用都重新读库，所以设置页保存后下一次对话自动生效，不需要重启或热重载。技能目录 = 3 个内置教学技能 + <code>listEnabledSkillDirs()</code>。</li>
+<li><strong>MCP 挂载</strong>：<code>DefaultResourceLoader</code> 的 <code>extensionFactories</code> 里放 <code>createMcpExtension({ loadConfig: () =&gt; ({ servers, errors: [] }) })</code>；保留 <code>noExtensions:true</code> 只加载内联工厂、不加载磁盘扩展。创建会话后必须 <code>await session.bindExtensions({})</code> 触发 <code>session_start</code>，MCP 服务器才会连接；stdio 子进程由主进程拉起，<code>session.dispose()</code> 时回收（生命周期跟随单次模型调用）。</li>
+<li><strong>工具开放</strong>：创建会话传 <code>tools:['+grep','+find','+ls','+powershell']</code>（在默认 read/bash/edit/write 上追加）。<strong>不要</strong>传普通名字的 <code>tools</code> 白名单——那会把 MCP 工具过滤掉（只有 <code>+name</code>/<code>-name</code> 修饰符列表才保留 MCP 工具）。系统提示被 <code>systemPromptOverride</code> 整体替换，工具说明与技能清单都在 <code>client.ts</code> 里手工追加。</li>
+<li><strong>设置界面</strong>：<code>SettingsModal</code> 左侧竖向 <code>GlassTabs</code>（大模型 / 语音 / Skill 配置 / MCP 配置 / 账户管理），右侧详情区独立滚动；弹窗固定 <code>880×600</code>（<code>!w-</code> / <code>!h-</code> 覆盖默认 28rem），切换分类高度不变。「保存」只在 大模型 / 语音 两栏显示。</li>
+<li><strong>测试注意</strong>：本机 shell 若带 <code>ELECTRON_RUN_AS_NODE=1</code>，直接 <code>npm run dev</code> 会让 Electron 以纯 Node 运行主进程并报 <code>requestSingleInstanceLock</code> 错误，需 <code>env -u ELECTRON_RUN_AS_NODE npm run dev</code>；CDP 模拟点击要先发 <code>mouseMoved</code> 再按下抬起，否则 UI SDK 的分段控件不切换。</li>
+</ul>
 </body>
 </html>
