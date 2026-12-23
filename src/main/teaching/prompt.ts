@@ -91,18 +91,15 @@ export interface ConversationHistoryItem {
 export function buildConversationMessages(
   history: ConversationHistoryItem[],
   message: string
-): { role: 'system' | 'user'; content: string }[] {
-  const historyText = history
-    .map((item) => `${item.role === 'user' ? '学生' : '老师'}：${item.content}`)
-    .join('\n')
+): { role: 'system' | 'user' | 'assistant'; content: string }[] {
+  // 历史对话按真实角色（user / assistant）传入，学生消息原样作为 user 消息，不再拼「学生刚才说：」「此前的对话：学生：… 老师：…」等文字包装
   return [
     { role: 'system', content: withProtocol(lectureRule('conversation'), CONVERSATION_PROTOCOL) },
-    {
-      role: 'user',
-      content: historyText
-        ? `此前的对话：\n${historyText}\n\n学生刚才说：${message}`
-        : `学生刚才说：${message}`,
-    },
+    ...history.map((item) => ({
+      role: item.role === 'user' ? ('user' as const) : ('assistant' as const),
+      content: item.content,
+    })),
+    { role: 'user', content: message },
   ]
 }
 
