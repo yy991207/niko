@@ -125,3 +125,9 @@ export const McpTestResultSchema = z.object({
   tools: z.array(z.string()),
 })
 export type McpTestResult = z.infer<typeof McpTestResultSchema>
+
+// 设置页「提示词」：全局系统提示词，留空表示只用内置内容，保存后下一次模型调用生效
+export const SystemPromptSchema = z.object({
+  systemPrompt: z.string().max(20000),
+})
+export type SystemPromptInput = z.infer<typeof SystemPromptSchema>

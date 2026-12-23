@@ -1,6 +1,6 @@
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { IpcInvoke, IpcSchemas, type AuthState } from '@shared/schemas/ipc'
-import { getSettingsDTO, saveSettings } from '../services/settings'
+import { getSettingsDTO, getSystemPrompt, saveSettings, saveSystemPrompt } from '../services/settings'
 import { testConnection } from '../services/llm'
 import { synthesizeSpeech, testTts } from '../services/speech'
 import {
@@ -156,6 +156,14 @@ export function registerIpcHandlers(): void {
     return { success: true }
   })
   handle(IpcInvoke.mcpTest, (_event, raw) => testMcpServer(IpcSchemas.mcpTest.parse(raw)))
+
+  // 提示词配置：全局系统提示词（追加到每次模型调用的系统提示词末尾）
+  handle(IpcInvoke.promptGet, () => getSystemPrompt())
+  handle(IpcInvoke.promptSave, (_event, raw) => {
+    const input = IpcSchemas.promptSave.parse(raw)
+    saveSystemPrompt(input.systemPrompt)
+    return { success: true }
+  })
 
   // 课程生成、交互问答、流式推送均走 Agent WebSocket 服务（见 main/agent/wsServer.ts），不再使用 IPC
 

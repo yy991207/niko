@@ -98,6 +98,24 @@ export async function saveSettings(input: SaveSettingsInput): Promise<void> {
     .run()
 }
 
+// 设置页「提示词」：全局系统提示词（留空表示只用内置内容），每次模型调用时实时读取
+export function getSystemPrompt(): string {
+  return readRow()?.systemPrompt ?? ''
+}
+
+export function saveSystemPrompt(systemPrompt: string): void {
+  const existing = readRow()
+  if (existing) {
+    getDb()
+      .update(appSettings)
+      .set({ systemPrompt })
+      .where(eq(appSettings.id, SETTINGS_ROW_ID))
+      .run()
+    return
+  }
+  getDb().insert(appSettings).values({ id: SETTINGS_ROW_ID, systemPrompt }).run()
+}
+
 // 主进程内部使用：取当前保存的明文密钥（仅用于调用大模型，绝不回传渲染进程）
 export async function getPlainApiKey(): Promise<string> {
   const row = readRow()

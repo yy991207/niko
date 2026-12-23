@@ -20,6 +20,8 @@ export const appSettings = sqliteTable('app_settings', {
   ttsVoice: text('tts_voice').notNull().default('zh-CN-XiaoxiaoNeural'),
   // 上次登录的账户 id（本地记住登录状态），空串表示未登录
   currentAccountId: text('current_account_id').notNull().default(''),
+  // 设置页「提示词」配置的全局系统提示词（留空表示只用内置内容）
+  systemPrompt: text('system_prompt').notNull().default(''),
 })
 
 // 章节学习进度（会话）

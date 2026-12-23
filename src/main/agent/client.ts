@@ -7,6 +7,7 @@ import { JsonValueScanner } from '@shared/utils/jsonScan'
 import { logger } from '../logger'
 import { listEnabledSkillDirs } from '../services/skills'
 import { getEnabledMcpEntries } from '../services/mcp'
+import { getSystemPrompt } from '../services/settings'
 
 export class LessonError extends Error {
   code: LessonErrorCode
@@ -129,8 +130,8 @@ async function runPiAgent(
     compaction: { enabled: false },
     retry: { enabled: false },
   })
-  // 走 Pi 原生技能机制：内置教学技能（教学体例 / 开课摸底 / 统一出题规范）+ 设置页配置的用户技能
-  const builtinSkillDirs = ['textbook-tutor-and-quiz', 'diagnostic-assessment', 'quiz-authoring']
+  // 走 Pi 原生技能机制：内置技能（教学体例 / 开课摸底 / 统一出题规范 / 讲课答疑规则）+ 设置页配置的用户技能
+  const builtinSkillDirs = ['textbook-tutor-and-quiz', 'diagnostic-assessment', 'quiz-authoring', 'lecture']
     .map((dir) => join(app.getAppPath(), dir))
     .filter((dir) => existsSync(dir))
   const skillDirs = [...builtinSkillDirs, ...listEnabledSkillDirs()]
@@ -165,6 +166,11 @@ async function runPiAgent(
     finalSystemPrompt = `${systemPrompt}\n\n可用技能（已加载，可在请求开头用 /skill:技能名 强制展开）：\n${skillLines.join('\n')}`
   }
   finalSystemPrompt = `${finalSystemPrompt}\n\n可用工具：read（读文件）、bash（执行命令）、powershell（Windows 命令）、edit/write（改文件/写文件）、grep/find/ls（搜索与列目录），以及已配置的 MCP 工具（名称形如 mcp__服务器__工具）。需要读写文件、执行脚本或调用外部服务时直接调用工具，不需要时直接回答。`
+  // 设置页「提示词」里配置的系统提示词（留空则不加），每次调用实时读库
+  const customSystemPrompt = getSystemPrompt().trim()
+  if (customSystemPrompt) {
+    finalSystemPrompt = `${finalSystemPrompt}\n\n${customSystemPrompt}`
+  }
 
   const { session } = await pi.createAgentSession({
     cwd,

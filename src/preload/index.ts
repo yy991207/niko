@@ -33,6 +33,10 @@ const api: TutorBridgeApi = {
   deleteMcpServer: (id) => ipcRenderer.invoke(IpcInvoke.mcpDelete, id),
   testMcpServer: (input) => ipcRenderer.invoke(IpcInvoke.mcpTest, input),
 
+  // 1.2 提示词配置（全局系统提示词）
+  getSystemPrompt: () => ipcRenderer.invoke(IpcInvoke.promptGet),
+  saveSystemPrompt: (input) => ipcRenderer.invoke(IpcInvoke.promptSave, input),
+
   // 2. 本地学情与错题本
   listSessions: () => ipcRenderer.invoke(IpcInvoke.sessionsList),
   getSession: (id) => ipcRenderer.invoke(IpcInvoke.sessionGet, id),

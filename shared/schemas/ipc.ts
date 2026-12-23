@@ -12,6 +12,7 @@ import {
   SaveSkillInputSchema,
   SaveMcpInputSchema,
   McpTestInputSchema,
+  SystemPromptSchema,
 } from './settings.schema'
 import type {
   AppSettingsDTO,
@@ -23,6 +24,7 @@ import type {
   SaveMcpInput,
   McpTestInput,
   McpTestResult,
+  SystemPromptInput,
 } from './settings.schema'
 import { QuizAnswerSchema, SaveQuizUiInputSchema } from './progress.schema'
 import type { QuizAnswer, SaveQuizUiInput } from './progress.schema'
@@ -40,6 +42,7 @@ export type {
   SaveMcpInput,
   McpTestInput,
   McpTestResult,
+  SystemPromptInput,
 } from './settings.schema'
 export type { QuizAnswer, SaveQuizUiInput } from './progress.schema'
 
@@ -64,6 +67,9 @@ export const IpcInvoke = {
   mcpSave: 'mcp:save',
   mcpDelete: 'mcp:delete',
   mcpTest: 'mcp:test',
+  // 提示词配置（全局系统提示词）
+  promptGet: 'prompt:get',
+  promptSave: 'prompt:save',
   sessionsList: 'sessions:list',
   sessionGet: 'sessions:get',
   sessionCreateFromArtifact: 'sessions:create-from-artifact',
@@ -294,6 +300,9 @@ export interface TutorBridgeApi {
   saveMcpServer: (input: SaveMcpInput) => Promise<McpServerConfigDTO>
   deleteMcpServer: (id: string) => Promise<{ success: boolean }>
   testMcpServer: (input: McpTestInput) => Promise<McpTestResult>
+  // 提示词配置：读取/保存全局系统提示词（追加到每次模型调用的系统提示词末尾）
+  getSystemPrompt: () => Promise<string>
+  saveSystemPrompt: (input: SystemPromptInput) => Promise<{ success: boolean }>
 
   // 2. 本地学情与错题本
   listSessions: () => Promise<LearningSessionDTO[]>
@@ -366,6 +375,7 @@ export const IpcSchemas = {
   skillSave: SaveSkillInputSchema,
   mcpSave: SaveMcpInputSchema,
   mcpTest: McpTestInputSchema,
+  promptSave: SystemPromptSchema,
   artifactRename: RenameArtifactInputSchema,
   artifactAttach: AttachArtifactInputSchema,
   batchDelete: BatchDeleteInputSchema,

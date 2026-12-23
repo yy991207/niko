@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS app_settings (
   speech_rate REAL NOT NULL DEFAULT 1.0,
   auto_play_audio INTEGER NOT NULL DEFAULT 1,
   tts_voice TEXT NOT NULL DEFAULT 'zh-CN-XiaoxiaoNeural',
-  current_account_id TEXT NOT NULL DEFAULT ''
+  current_account_id TEXT NOT NULL DEFAULT '',
+  system_prompt TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS learning_sessions (
   id TEXT PRIMARY KEY,
@@ -126,6 +127,8 @@ export function initDatabase(): AppDb {
   ensureColumn(sqlite, 'artifacts', 'owner_id', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'mistake_records', 'owner_id', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'app_settings', 'current_account_id', "TEXT NOT NULL DEFAULT ''")
+  // 旧库补列：设置页「提示词」配置的全局系统提示词
+  ensureColumn(sqlite, 'app_settings', 'system_prompt', "TEXT NOT NULL DEFAULT ''")
   // 旧产物补列：逐字稿清单与音频完成标记
   ensureColumn(sqlite, 'artifacts', 'narration_json', "TEXT NOT NULL DEFAULT '[]'")
   ensureColumn(sqlite, 'artifacts', 'audio_ready', 'INTEGER NOT NULL DEFAULT 0')

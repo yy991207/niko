@@ -24,12 +24,14 @@ import { GlassTabs } from '../liquid-glass/glass-tabs'
 import { Switch as GlassSwitch } from '../liquid-glass/controls/Switch'
 import SkillsPanel from './SkillsPanel'
 import McpPanel from './McpPanel'
+import PromptPanel from './PromptPanel'
 
-type SettingsTab = 'llm' | 'tts' | 'skill' | 'mcp' | 'account'
+type SettingsTab = 'llm' | 'tts' | 'prompt' | 'skill' | 'mcp' | 'account'
 
 const SETTINGS_TABS: { value: SettingsTab; label: string }[] = [
   { value: 'llm', label: '大模型' },
   { value: 'tts', label: '语音' },
+  { value: 'prompt', label: '提示词' },
   { value: 'skill', label: 'Skill 配置' },
   { value: 'mcp', label: 'MCP 配置' },
   { value: 'account', label: '账户管理' },
@@ -232,7 +234,7 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
     >
       <GlassDialogContent className="!h-[min(600px,calc(100vh-2rem))] !w-[min(880px,calc(100vw-2rem))] overflow-hidden">
         <GlassDialogTitle>设置</GlassDialogTitle>
-        <GlassDialogDescription>配置大模型、语音、技能与 MCP 服务器，配置保存在本机。</GlassDialogDescription>
+        <GlassDialogDescription>配置大模型、语音、提示词、技能与 MCP 服务器，配置保存在本机。</GlassDialogDescription>
 
         <div className="flex min-h-0 flex-1 gap-4">
           <GlassTabs
@@ -442,6 +444,7 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
           </section>
           )}
 
+          {tab === 'prompt' && <PromptPanel open={open} />}
           {tab === 'skill' && <SkillsPanel open={open} />}
           {tab === 'mcp' && <McpPanel open={open} />}
 
