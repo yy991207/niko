@@ -1,10 +1,29 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, statSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { execFile } from 'node:child_process'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve, sep } from 'node:path'
+import { promisify } from 'node:util'
+import { app } from 'electron'
 import { asc, eq } from 'drizzle-orm'
 import { getDb } from '../database'
 import { skillConfigs } from '../database/schema'
 import type { SaveSkillInput, SkillConfigDTO } from '@shared/schemas/settings.schema'
+
+const execFileAsync = promisify(execFile)
+
+// Pi Agent 的用户技能目录：压缩包解压到这里（每个技能一个文件夹），主进程通过 additionalSkillPaths 交给 Pi 加载
+export function getPiSkillsDir(): string {
+  return join(app.getPath('userData'), 'pi-agent', 'skills')
+}
 
 // 解析 SKILL.md 开头的 frontmatter（只取 name/description 用于校验，不要求完整 YAML）
 function parseFrontmatter(raw: string): { name: string; description: string } {
@@ -22,7 +41,7 @@ function parseFrontmatter(raw: string): { name: string; description: string } {
 function assertValidSkillDir(dirPath: string): void {
   const abs = resolve(dirPath)
   if (!existsSync(abs) || !statSync(abs).isDirectory()) {
-    throw new Error('技能目录不存在，请填写本机上的文件夹路径')
+    throw new Error('技能目录不存在')
   }
   const skillFile = join(abs, 'SKILL.md')
   if (!existsSync(skillFile)) {
@@ -48,15 +67,13 @@ export function listSkills(): SkillConfigDTO[] {
   return getDb().select().from(skillConfigs).orderBy(asc(skillConfigs.createdAt)).all().map(toDTO)
 }
 
+// 仅用于切换启用状态（导入走 importSkillZip，不再支持手填目录）
 export function saveSkill(input: SaveSkillInput): SkillConfigDTO {
   const dirPath = resolve(input.dirPath.trim())
   assertValidSkillDir(dirPath)
   const db = getDb()
   const existing = db.select().from(skillConfigs).all()
-  // 同一目录只允许配置一次，避免重复加载同名技能
-  const duplicated = existing.find(
-    (row) => row.dirPath === dirPath && row.id !== input.id
-  )
+  const duplicated = existing.find((row) => row.dirPath === dirPath && row.id !== input.id)
   if (duplicated) {
     throw new Error(`该技能目录已配置过（${duplicated.name}）`)
   }
@@ -80,8 +97,17 @@ export function saveSkill(input: SaveSkillInput): SkillConfigDTO {
   return toDTO(row)
 }
 
+// 删除技能：移除配置；目录位于 Pi 技能目录下的（压缩包导入的）一并删除文件夹
 export function deleteSkill(id: string): void {
-  getDb().delete(skillConfigs).where(eq(skillConfigs.id, id)).run()
+  const db = getDb()
+  const row = db.select().from(skillConfigs).where(eq(skillConfigs.id, id)).get()
+  db.delete(skillConfigs).where(eq(skillConfigs.id, id)).run()
+  if (!row) return
+  const root = resolve(getPiSkillsDir())
+  const target = resolve(row.dirPath)
+  if (target !== root && target.startsWith(root + sep)) {
+    rmSync(target, { recursive: true, force: true })
+  }
 }
 
 // 供 Agent 调用：返回所有启用且目录仍有效的技能目录（配置后下一次模型调用即生效）
@@ -93,4 +119,93 @@ export function listEnabledSkillDirs(): string[] {
     .all()
     .map((row) => row.dirPath)
     .filter((dir) => existsSync(join(dir, 'SKILL.md')))
+}
+
+// 解压 zip 到指定目录：Windows 用系统自带 PowerShell Expand-Archive，其它平台用 unzip
+async function extractZip(zipPath: string, destDir: string): Promise<void> {
+  if (process.platform === 'win32') {
+    await execFileAsync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        'Expand-Archive -LiteralPath $env:AI_TUTOR_ZIP -DestinationPath $env:AI_TUTOR_DEST -Force',
+      ],
+      {
+        env: { ...process.env, AI_TUTOR_ZIP: zipPath, AI_TUTOR_DEST: destDir },
+        windowsHide: true,
+      }
+    )
+    return
+  }
+  await execFileAsync('unzip', ['-o', '-q', zipPath, '-d', destDir])
+}
+
+// 在解压结果里定位技能根目录（含 SKILL.md）：根目录或唯一的一级子目录
+function findSkillRoot(extractDir: string): string | null {
+  if (existsSync(join(extractDir, 'SKILL.md'))) return extractDir
+  const subDirs = readdirSync(extractDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name !== '__MACOSX')
+    .map((entry) => join(extractDir, entry.name))
+    .filter((dir) => existsSync(join(dir, 'SKILL.md')))
+  if (subDirs.length > 1) {
+    throw new Error('压缩包里包含多个技能，请一次导入一个技能')
+  }
+  return subDirs[0] ?? null
+}
+
+// 压缩包导入技能：解压到临时目录 → 校验 SKILL.md → 复制到 Pi 技能目录/<name> → 登记并启用
+export async function importSkillZip(zipPath: string): Promise<SkillConfigDTO> {
+  const zip = resolve(zipPath)
+  if (!existsSync(zip) || !statSync(zip).isFile()) throw new Error('压缩包不存在')
+  if (!/\.zip$/i.test(zip)) throw new Error('只支持 .zip 压缩包')
+
+  const tempDir = join(tmpdir(), `ai-tutor-skill-import-${randomUUID()}`)
+  mkdirSync(tempDir, { recursive: true })
+  let name = ''
+  let targetDir = ''
+  try {
+    try {
+      await extractZip(zip, tempDir)
+    } catch {
+      throw new Error('压缩包解压失败，请确认是有效的 zip 文件')
+    }
+    const skillRoot = findSkillRoot(tempDir)
+    if (!skillRoot) throw new Error('压缩包里没有找到 SKILL.md')
+    const meta = parseFrontmatter(readFileSync(join(skillRoot, 'SKILL.md'), 'utf-8'))
+    if (!meta.name || !meta.description) {
+      throw new Error('SKILL.md 开头缺少 name 或 description，无法加载为技能')
+    }
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(meta.name) || meta.name.length > 64) {
+      throw new Error('SKILL.md 的 name 只能由小写字母、数字和连字符组成（最长 64 位）')
+    }
+    name = meta.name
+    const skillsRoot = getPiSkillsDir()
+    mkdirSync(skillsRoot, { recursive: true })
+    targetDir = join(skillsRoot, name)
+    rmSync(targetDir, { recursive: true, force: true })
+    cpSync(skillRoot, targetDir, { recursive: true })
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true })
+  }
+
+  const db = getDb()
+  const existing = db.select().from(skillConfigs).all().find((row) => row.name === name)
+  if (existing) {
+    db.update(skillConfigs)
+      .set({ dirPath: targetDir, enabled: 1 })
+      .where(eq(skillConfigs.id, existing.id))
+      .run()
+    return toDTO({ ...existing, dirPath: targetDir, enabled: 1 })
+  }
+  const row = {
+    id: randomUUID(),
+    name,
+    dirPath: targetDir,
+    enabled: 1,
+    createdAt: Date.now(),
+  }
+  db.insert(skillConfigs).values(row).run()
+  return toDTO(row)
 }

@@ -127,6 +127,29 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>未在界面上实际点击「导入」按钮走完整 UI 导入（通过同一 IPC 接口验证）；未实测真实 HTTP MCP 服务连通性。</li>
 </ul>
+<h2>第三十八轮：Skill 配置改为压缩包导入到 Pi Agent 技能目录</h2>
+<h3>改动背景</h3>
+<p>用户要求 Skill 配置改为压缩包导入，导入后落到 Pi Agent 的 skill 目录，去掉原来手填名称与目录的表单。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>共享契约：<code>settings.schema.ts</code> 新增 <code>SkillImportInputSchema { filePath? }</code>、<code>SkillImportResult { canceled, skill }</code>；<code>ipc.ts</code> 新增通道 <code>skills:import</code> 与桥接方法 <code>importSkillZip(input?)</code>。</li>
+<li>主进程 <code>services/skills.ts</code>：新增 <code>getPiSkillsDir()</code>（<code>userData/pi-agent/skills</code>）与 <code>importSkillZip(zipPath)</code>：校验 .zip → 解压到系统临时目录（Windows 用 PowerShell <code>Expand-Archive</code>，路径经环境变量传入避免拼接注入；其它平台 <code>unzip</code>）→ 定位含 SKILL.md 的技能根目录（根目录或唯一一级子目录，多个则报错）→ 校验 frontmatter 的 name（小写字母、数字、连字符，≤64）与 description → 复制到 <code>userData/pi-agent/skills/&lt;name&gt;</code>（同名覆盖）→ 按 name 登记并启用；临时目录在 finally 中清理。<code>deleteSkill()</code> 删除配置时，位于该技能目录下的文件夹一并删除（先按路径前缀校验，避免误删外部目录）。</li>
+<li>IPC：<code>skills:import</code> 未传 <code>filePath</code> 时由主进程 <code>dialog.showOpenDialog</code> 弹出 zip 选择框，取消返回 <code>{canceled:true, skill:null}</code>；preload 暴露 <code>importSkillZip</code>。</li>
+<li>界面：<code>SkillsPanel.tsx</code> 重写，删除名称/目录输入框与「编辑」，只保留已导入技能列表（名称、目录、启用开关、删除）与「导入压缩包」按钮及结果提示。</li>
+<li>文档：PRD 3.6、TDD 4.4/5.6/6.1、开发手册《关键机制速查》同步。</li>
+</ul>
+<h3>涉及模块</h3>
+<p><code>shared/schemas/settings.schema.ts</code>、<code>shared/schemas/ipc.ts</code>、<code>src/main/services/skills.ts</code>、<code>src/main/ipc/index.ts</code>、<code>src/preload/index.ts</code>、<code>src/renderer/src/components/settings/SkillsPanel.tsx</code>、PRD.md、TDD.md、<code>doc/开发手册/关键机制速查.html</code>。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code> 通过。</li>
+<li>重启开发模式应用后 CDP 实测：制作含 <code>test-zip-skill/SKILL.md</code> 与 <code>references/note.md</code> 的 zip 通过 <code>importSkillZip({filePath})</code> 导入成功，返回目录 <code>C:\Users\75550\AppData\Roaming\ai-tutor\pi-agent\skills\test-zip-skill</code>，磁盘上 SKILL.md 与 references/note.md 均存在；无 SKILL.md 的 zip 被拒绝并提示「压缩包里没有找到 SKILL.md」；Skill 面板截图确认只剩列表与「导入压缩包」；删除技能后配置与技能目录下的文件夹均被清除。临时 zip 与脚本已清理。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未实际点击「导入压缩包」走系统文件选择框的完整 UI 流程（通过同一 IPC 传入 filePath 验证）。</li>
+<li>未实机验证导入的技能被模型实际加载调用（沿用既有 additionalSkillPaths 加载路径）。</li>
+</ul>
 
 </body>
 </html>

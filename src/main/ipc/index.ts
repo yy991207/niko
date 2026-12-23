@@ -1,4 +1,4 @@
-import { ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { IpcInvoke, IpcSchemas, type AuthState } from '@shared/schemas/ipc'
 import { getSettingsDTO, getSystemPrompt, saveSettings, saveSystemPrompt } from '../services/settings'
 import { testConnection } from '../services/llm'
@@ -33,7 +33,7 @@ import {
 } from '../services/auth'
 import { disconnectAllClients } from '../agent/wsServer'
 import { getArtifactCourseAudio } from '../services/courseAudio'
-import { deleteSkill, listSkills, saveSkill } from '../services/skills'
+import { deleteSkill, importSkillZip, listSkills, saveSkill } from '../services/skills'
 import {
   deleteMcpServer,
   importMcpServers,
@@ -152,6 +152,21 @@ export function registerIpcHandlers(): void {
   handle(IpcInvoke.skillDelete, (_event, id) => {
     deleteSkill(String(id))
     return { success: true }
+  })
+  // 导入技能压缩包：未指定路径时由主进程弹出文件选择框，解压到 Pi Agent 技能目录
+  handle(IpcInvoke.skillImport, async (_event, raw) => {
+    const input = IpcSchemas.skillImport.parse(raw ?? {})
+    let filePath = input.filePath
+    if (!filePath) {
+      const picked = await dialog.showOpenDialog({
+        properties: ['openFile'],
+        filters: [{ name: 'Skill 压缩包', extensions: ['zip'] }],
+      })
+      if (picked.canceled || picked.filePaths.length === 0) return { canceled: true, skill: null }
+      filePath = picked.filePaths[0]
+    }
+    const skill = await importSkillZip(filePath)
+    return { canceled: false, skill }
   })
 
   // MCP 配置（stdio 服务器由主进程拉起子进程，连接在模型调用会话内建立与回收）

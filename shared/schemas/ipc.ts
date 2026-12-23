@@ -10,6 +10,7 @@ import {
   TestTtsInput,
   TestTtsInputSchema,
   SaveSkillInputSchema,
+  SkillImportInputSchema,
   SaveMcpInputSchema,
   McpTestInputSchema,
   SystemPromptSchema,
@@ -21,6 +22,8 @@ import type {
   TestConnectionInput,
   SkillConfigDTO,
   SaveSkillInput,
+  SkillImportInput,
+  SkillImportResult,
   McpServerConfigDTO,
   SaveMcpInput,
   McpTestInput,
@@ -41,6 +44,8 @@ export type { AppSettingsDTO, SaveSettingsInput, TestConnectionInput, TestTtsInp
 export type {
   SkillConfigDTO,
   SaveSkillInput,
+  SkillImportInput,
+  SkillImportResult,
   McpServerConfigDTO,
   SaveMcpInput,
   McpTestInput,
@@ -68,6 +73,7 @@ export const IpcInvoke = {
   skillsList: 'skills:list',
   skillSave: 'skills:save',
   skillDelete: 'skills:delete',
+  skillImport: 'skills:import',
   mcpList: 'mcp:list',
   mcpSave: 'mcp:save',
   mcpDelete: 'mcp:delete',
@@ -301,6 +307,8 @@ export interface TutorBridgeApi {
   listSkills: () => Promise<SkillConfigDTO[]>
   saveSkill: (input: SaveSkillInput) => Promise<SkillConfigDTO>
   deleteSkill: (id: string) => Promise<{ success: boolean }>
+  // 导入技能压缩包（zip）；不传 filePath 时主进程弹出文件选择框
+  importSkillZip: (input?: SkillImportInput) => Promise<SkillImportResult>
   // MCP 配置（stdio 服务器由主进程拉起子进程并管理生命周期）
   listMcpServers: () => Promise<McpServerConfigDTO[]>
   saveMcpServer: (input: SaveMcpInput) => Promise<McpServerConfigDTO>
@@ -381,6 +389,7 @@ export const IpcSchemas = {
   speechTest: TestTtsInputSchema,
   speechSpeak: SpeakInputSchema,
   skillSave: SaveSkillInputSchema,
+  skillImport: SkillImportInputSchema,
   mcpSave: SaveMcpInputSchema,
   mcpTest: McpTestInputSchema,
   mcpImport: McpImportInputSchema,

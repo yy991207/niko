@@ -385,6 +385,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 * `AppSettingsDTO`：`baseUrl`、`modelName`、`speechRate`（0.8~1.5，界面固定传 1.0）、`autoPlayAudio`、`ttsVoice`、`hasApiKey`、`apiKeyMasked`。
 * `SystemPromptSchema { systemPrompt: string（≤20000） }`：设置页「提示词」保存/读取的全局系统提示词。
 * `McpImportInputSchema { json: string（≤200000） }`、`McpImportResult { imported: string[], errors: string[] }`：MCP JSON 导入的入参与结果。
+* `SkillImportInputSchema { filePath?: string }`、`SkillImportResult { canceled: boolean, skill: SkillConfigDTO | null }`：技能压缩包导入的入参与结果。
 * Skill / MCP 配置：`SkillConfigDTO { id, name, dirPath, enabled, createdAt }`、`SaveSkillInput`（id 可选，缺省新增）、`McpServerConfigDTO { id, name, transport:'stdio'|'http', command, args, env, url, headers, enabled, createdAt }`、`McpServerInput`（服务器名限 `[A-Za-z0-9_-]{1,40}`）、`SaveMcpInput`（id 可选）、`McpTestInput`、`McpTestResult { ok, message, tools }`。
 * `TTS_VOICES`：`zh-CN-XiaoxiaoNeural`（默认）、`zh-CN-XiaoyiNeural`、`zh-CN-YunxiNeural`、`zh-CN-YunyangNeural`、`huihui-local`。
 * `LearningSessionDTO`（含 `accuracy: number|null`，仅内存）、`LearningSessionDetailDTO`（+`blocks`、`narration`）、`ChatMessageDTO`、`ArtifactDTO`、`ArtifactDetailDTO`（+`blocks`、`narration`、`audio_ready`）、`MistakeRecordDTO`、`AnswerMistakeResult`、`TestTtsResult`。
@@ -473,7 +474,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | :--- | :--- | :--- |
 | `id` | TEXT PK | UUID |
 | `name` | TEXT | 显示名称（表单填写，留空取目录名） |
-| `dir_path` | TEXT | 技能目录绝对路径（必须含 SKILL.md 与 frontmatter 的 name/description） |
+| `dir_path` | TEXT | 技能目录绝对路径：压缩包导入后为 `userData/pi-agent/skills/<name>`（含 SKILL.md 与 frontmatter 的 name/description） |
 | `enabled` | INTEGER | 1 启用 / 0 停用 |
 | `created_at` | INTEGER | 创建时间 |
 
@@ -500,7 +501,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 
 > 课程生成、交互问答、流式推送与 human-in-loop 已全部迁移到 Agent WebSocket（见 6.2 / 6.4）；IPC 只保留非 Agent 能力。
 
-### 6.1 invoke 通道（Renderer → Main，38 个） `[已实现]`
+### 6.1 invoke 通道（Renderer → Main，39 个） `[已实现]`
 
 除 `auth:current`、`auth:login`、`auth:logout` 外，所有通道都要求已登录（`handle` 包装里先 `requireAccountId()`，未登录直接抛错）；数据读写按当前账户过滤。
 
@@ -519,7 +520,8 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `speech:speak` | `SpeakInputSchema { text, blockId, section? }` | `AudioReadyPayload`（temp） |
 | `skills:list` | — | `SkillConfigDTO[]` |
 | `skills:save` | `SaveSkillInputSchema` | `SkillConfigDTO`（校验目录存在、含 SKILL.md 与 name/description、同目录去重） |
-| `skills:delete` | id | `{ success: true }` |
+| `skills:delete` | id | `{ success: true }`（同时删除位于 Pi 技能目录下的导入文件夹） |
+| `skills:import` | `SkillImportInputSchema { filePath? }` | `SkillImportResult { canceled, skill }`（filePath 缺省时主进程弹文件选择框；zip 解压到 `userData/pi-agent/skills/<name>`，校验 SKILL.md 的 name/description，按 name 新增或覆盖登记并启用） |
 | `mcp:list` | — | `McpServerConfigDTO[]`（配置解密后返回） |
 | `mcp:save` | `SaveMcpInputSchema` | `McpServerConfigDTO`（stdio 必须有命令，http 必须 http(s) 地址，同名去重，配置加密落库） |
 | `mcp:delete` | id | `{ success: true }` |

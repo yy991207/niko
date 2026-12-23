@@ -28,6 +28,7 @@ const api: TutorBridgeApi = {
   listSkills: () => ipcRenderer.invoke(IpcInvoke.skillsList),
   saveSkill: (input) => ipcRenderer.invoke(IpcInvoke.skillSave, input),
   deleteSkill: (id) => ipcRenderer.invoke(IpcInvoke.skillDelete, id),
+  importSkillZip: (input) => ipcRenderer.invoke(IpcInvoke.skillImport, input ?? {}),
   listMcpServers: () => ipcRenderer.invoke(IpcInvoke.mcpList),
   saveMcpServer: (input) => ipcRenderer.invoke(IpcInvoke.mcpSave, input),
   deleteMcpServer: (id) => ipcRenderer.invoke(IpcInvoke.mcpDelete, id),

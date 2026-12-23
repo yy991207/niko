@@ -75,6 +75,18 @@ export const SaveSkillInputSchema = z.object({
 })
 export type SaveSkillInput = z.infer<typeof SaveSkillInputSchema>
 
+// Skill 压缩包导入：filePath 缺省时由主进程弹出文件选择框；导入到 Pi Agent 的技能目录
+export const SkillImportInputSchema = z.object({
+  filePath: z.string().trim().min(1).optional(),
+})
+export type SkillImportInput = z.infer<typeof SkillImportInputSchema>
+
+export const SkillImportResultSchema = z.object({
+  canceled: z.boolean(),
+  skill: SkillConfigDTOSchema.nullable(),
+})
+export type SkillImportResult = z.infer<typeof SkillImportResultSchema>
+
 // ========== MCP 配置（stdio 走命令 + 参数，http 走 URL + 请求头） ==========
 export const McpServerConfigDTOSchema = z.object({
   id: z.string(),
