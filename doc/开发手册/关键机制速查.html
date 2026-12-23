@@ -90,5 +90,15 @@ th{background:#f9fafb}
 <li><strong>设置界面</strong>：<code>SettingsModal</code> 左侧竖向 <code>GlassTabs</code>（大模型 / 语音 / Skill 配置 / MCP 配置 / 账户管理），右侧详情区独立滚动；弹窗固定 <code>880×600</code>（<code>!w-</code> / <code>!h-</code> 覆盖默认 28rem），切换分类高度不变。「保存」只在 大模型 / 语音 两栏显示。</li>
 <li><strong>测试注意</strong>：本机 shell 若带 <code>ELECTRON_RUN_AS_NODE=1</code>，直接 <code>npm run dev</code> 会让 Electron 以纯 Node 运行主进程并报 <code>requestSingleInstanceLock</code> 错误，需 <code>env -u ELECTRON_RUN_AS_NODE npm run dev</code>；CDP 模拟点击要先发 <code>mouseMoved</code> 再按下抬起，否则 UI SDK 的分段控件不切换。</li>
 </ul>
+
+<h2>五、提示词体系（规则在技能 markdown，代码只拼协议与数据）</h2>
+<ul>
+<li><strong>规则放哪</strong>：教学规则全部写在技能 markdown，改措辞不用改代码，下一次调用即生效。<code>textbook-tutor-and-quiz/SKILL.md</code>（体例 + 结构化输出补充要求 + 课程目录设计要求 + 各模块衔接与讲稿要求）；<code>diagnostic-assessment/SKILL.md</code>（摸底原则 + 结构化输出要求）；<code>quiz-authoring/SKILL.md</code>（统一出题规范，含变式题）；<code>lecture/SKILL.md</code> + <code>lecture/rules/*.md</code>（讲课答疑对话规则）。</li>
+<li><strong>讲课技能 lecture</strong>：<code>rules/conversation.md</code>（开课意图与普通对话）、<code>user-input.md</code>（已有课程答疑与自由输入）、<code>answer.md</code>（答疑通用：局部答疑 / 提问回答 / 检查点重讲 / 换通俗讲法）、<code>quiz-explain.md</code>（讲题与重听）、<code>feynman.md</code>（费曼点评）。<code>prompt.ts</code> 的 <code>lectureRule(name)</code> 用 <code>readFileSync(join(app.getAppPath(),'lecture','rules',name+'.md'))</code> 实时读取，读不到直接抛错。</li>
+<li><strong>prompt.ts 只留什么</strong>：各流程的 JSON 输出协议（Schema 描述）、动态数据拼接（章节、目录条目、学情档案、历史对话、卡片内容、学生问题）、<code>paceRule</code> 节奏片段等条件分支。<code>buildDiagnosticMessages</code> 不再返回 system 消息，规则随 <code>skills:['diagnostic-assessment']</code> 注入。</li>
+<li><strong>技能注入</strong>：<code>client.ts</code> 的 <code>options.skills</code> 把对应 SKILL.md 正文拼成 <code>&lt;skill&gt;</code> 块放在用户消息前；课程生成传 <code>textbook-tutor-and-quiz + quiz-authoring</code>，变式题与 <code>USER_INPUT</code> 传 <code>quiz-authoring</code>，摸底传 <code>diagnostic-assessment</code>；lecture 规则直接进 system，不走 skills 选项。</li>
+<li><strong>系统提示词配置</strong>：设置页「提示词」编辑的是 Pi SDK 的 systemPrompt（<code>systemPromptOverride</code> 返回的字符串），存在 <code>app_settings.system_prompt</code>，<code>client.ts</code> 每次调用把它追加在技能清单、工具说明之后；留空不加。SDK 的 <code>SYSTEM.md</code> / <code>APPEND_SYSTEM.md</code> 文件方式因 <code>noContextFiles:true</code> + override 不生效。IPC：<code>prompt:get</code> / <code>prompt:save</code>。</li>
+<li><strong>已知模型行为</strong>：当前本地模型 hy4flash-free 对追加在系统提示词末尾的强约束遵循度差（日志可证文本已进入系统提示词），调提示词时优先改技能 markdown 里靠前的规则，别只靠末尾追加。</li>
+</ul>
 </body>
 </html>

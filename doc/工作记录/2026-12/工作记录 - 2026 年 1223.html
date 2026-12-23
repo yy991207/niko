@@ -52,6 +52,45 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>MCP 服务器连接生命周期跟随单次模型调用（每次调用重新拉起子进程、结束后回收），未做常驻连接；npx 类服务器每次启动的耗时会叠加到每次对话首字延迟上。</li>
 <li>未在真实中文输入法下验证各表单输入；窗口宽度小于约 900px 时弹窗宽度按 <code>calc(100vw-2rem)</code> 收缩的布局未截图确认。</li>
 </ul>
+<h2>第三十五轮：教学规则从代码迁到技能体系（新增讲课技能 lecture），设置页开放系统提示词配置</h2>
+<h3>改动背景</h3>
+<p>上一轮实测发现普通对话中模型按提示词拒绝读写本机文件。用户指出规则文本不该硬编码在 <code>prompt.ts</code> 里，应放进技能体系（创建产物的规则进对应 SKILL.md，讲课答疑类规则包装进「讲课」技能），代码只负责 JSON 协议与动态数据拼接；同时在设置页开放「提示词」配置入口，编辑的是系统提示词（Pi SDK 的 systemPrompt），不是 SKILL.md 正文。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>新增讲课技能 <code>lecture/</code>：<code>SKILL.md</code>（name: lecture，描述为讲课与答疑的对话规则，正文是规则文件索引）+ <code>rules/</code> 下 5 个规则文件：<code>conversation.md</code>（开课意图与普通对话）、<code>user-input.md</code>（已有课程答疑与自由输入）、<code>answer.md</code>（答疑通用：局部答疑、提问回答、检查点重讲、换通俗讲法）、<code>quiz-explain.md</code>（讲题与重听）、<code>feynman.md</code>（费曼点评）。</li>
+<li>规则迁入 SKILL.md：<code>textbook-tutor-and-quiz/SKILL.md</code> 新增「软件结构化输出补充要求」「课程目录设计要求（第一步）」「各模块衔接与讲稿要求」三节（原 <code>APP_RULES</code>、<code>OUTLINE_RULES</code>、<code>MODULE_EXTRA</code>）；<code>diagnostic-assessment/SKILL.md</code> 新增「结构化输出要求」一节（原 <code>DIAGNOSTIC_RULES</code>）；<code>quiz-authoring/SKILL.md</code> 原第 4 条已覆盖变式题要求，<code>VARIANT_RULES</code> 属重复表述直接删除。</li>
+<li><code>prompt.ts</code>：删除 <code>OUTLINE_RULES/APP_RULES/MODULE_EXTRA/CONVERSATION_RULES/DIAGNOSTIC_RULES/VARIANT_RULES/ANSWER_RULES/QUIZ_EXPLAIN_RULES/FEYNMAN_RULES/USER_INPUT_RULES</code> 十个常量；新增 <code>lectureRule(name)</code> 实时读取 <code>lecture/rules/&lt;name&gt;.md</code> 作为对应场景的 system 内容；课程目录/模块/摸底/变式题的系统消息只保留 JSON 协议、学情档案块与本次任务说明，规则正文由各流程已有的 <code>skills</code> 注入提供；<code>buildDiagnosticMessages</code> 不再返回 system 消息。</li>
+<li><code>agent/client.ts</code>：内置技能目录加入 <code>lecture</code>；系统提示词在技能清单、工具说明之后追加设置页保存的自定义系统提示词（<code>getSystemPrompt()</code>，每次调用实时读库，留空不加）。</li>
+<li>系统提示词配置：<code>app_settings</code> 新增列 <code>system_prompt</code>（旧库启动时 <code>ensureColumn</code> 补列）；<code>settings.ts</code> 新增 <code>getSystemPrompt/saveSystemPrompt</code>；共享契约新增 <code>SystemPromptSchema</code>、IPC 通道 <code>prompt:get</code>/<code>prompt:save</code> 与 preload 桥接方法。</li>
+<li>设置界面：左侧新增「提示词」分类（位于 语音 与 Skill 配置 之间），新增 <code>PromptPanel.tsx</code>：说明文字（追加位置、生效时机、风险提示）、多行文本框（最高 300px 内部滚动）、保存、恢复默认；弹窗高度仍固定 600。</li>
+<li>文档：PRD 3.6、TDD 4.4/5.1/6.1/8.1、开发手册《关键机制速查》同步。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li><code>lecture/rules/*.md</code> 读取失败（文件缺失）会直接抛错让该次模型调用失败，不做静默兜底；保存系统提示词最大 20000 字，超出由 Zod 拒绝。</li>
+<li>系统提示词保存失败时页面提示「保存失败，请重试」。</li>
+</ul>
+<h3>涉及模块</h3>
+<p><code>lecture/SKILL.md</code>、<code>lecture/rules/*.md</code>（新增）、<code>textbook-tutor-and-quiz/SKILL.md</code>、<code>diagnostic-assessment/SKILL.md</code>、<code>src/main/teaching/prompt.ts</code>、<code>src/main/agent/client.ts</code>、<code>src/main/services/settings.ts</code>、<code>src/main/database/schema.ts</code>、<code>src/main/database/index.ts</code>、<code>src/main/ipc/index.ts</code>、<code>src/preload/index.ts</code>、<code>shared/schemas/settings.schema.ts</code>、<code>shared/schemas/ipc.ts</code>、<code>src/renderer/src/components/settings/SettingsModal.tsx</code>、<code>PromptPanel.tsx</code>（新增）、PRD.md、TDD.md、<code>doc/开发手册/关键机制速查.html</code>。</p>
+<h3>影响范围</h3>
+<ul>
+<li>所有教学流程的提示词来源改为技能 markdown，规则措辞与迁移前一致（仅去掉重复的「你已加载 xx 技能」引言）；修改 <code>lecture/rules/*.md</code> 或三个 SKILL.md 后下一次调用即生效，无需重启。</li>
+<li>系统提示词末尾新增一段可选的用户自定义内容，默认空，不影响原有行为。</li>
+<li>设置弹窗左侧菜单多一项「提示词」，其余分类与保存逻辑不变。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code> 通过；<code>npm run build</code> 通过。</li>
+<li>重启开发模式应用后 CDP 实测：<code>getSystemPrompt/saveSystemPrompt</code> 读写正常；设置弹窗新增「提示词」分类，页面渲染正常（截图确认说明文字、文本框、保存/恢复默认按钮）；普通对话发送「你好」模型正常按 <code>lecture/rules/conversation.md</code> 的规则回复（思考过程引用了该规则，说明规则文件读取生效）。</li>
+<li>系统提示词注入验证：临时写入带触发词的自定义提示词后，在主进程临时日志中确认最终系统提示词已包含该段（total=1210，hasCustom=true，末尾为自定义文本），验证后已删除调试日志。</li>
+<li>测试用的自定义提示词已清空，测试会话已删除。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>当前本地模型（hy4flash-free）对追加在系统提示词末尾的强约束未遵循（临时日志已证明文本确实在系统提示词里，模型仍按自己的方式回复），属模型指令遵循问题；未换其他模型对比，也未尝试把自定义内容前置。</li>
+<li>未实机回归课程目录/模块生成、学情摸底、变式题、讲题重讲、费曼点评等流程迁移后的完整输出（仅确认规则文本与迁移前一致、文件读取路径正确）。</li>
+<li>未在真实中文输入法下验证提示词文本框输入；<code>lecture/rules</code> 文件在打包后的路径未验证。</li>
+</ul>
 
 </body>
 </html>
