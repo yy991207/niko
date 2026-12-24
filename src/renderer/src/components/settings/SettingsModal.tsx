@@ -24,14 +24,16 @@ import { Switch as GlassSwitch } from '../liquid-glass/controls/Switch'
 import SkillsPanel from './SkillsPanel'
 import McpPanel from './McpPanel'
 import PromptPanel from './PromptPanel'
+import AgentPanel from './AgentPanel'
 import ToolsPanel from './ToolsPanel'
 
-type SettingsTab = 'llm' | 'tts' | 'prompt' | 'tools' | 'skill' | 'mcp' | 'account'
+type SettingsTab = 'llm' | 'tts' | 'prompt' | 'agent' | 'tools' | 'skill' | 'mcp' | 'account'
 
 const SETTINGS_TABS: { value: SettingsTab; label: string }[] = [
   { value: 'llm', label: '大模型' },
   { value: 'tts', label: '语音' },
   { value: 'prompt', label: '提示词' },
+  { value: 'agent', label: 'Agent' },
   { value: 'tools', label: '工具' },
   { value: 'skill', label: 'Skill 配置' },
   { value: 'mcp', label: 'MCP 配置' },
@@ -442,6 +444,7 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
           )}
 
           {tab === 'prompt' && <PromptPanel open={open} />}
+          {tab === 'agent' && <AgentPanel open={open} />}
           {tab === 'tools' && <ToolsPanel open={open} />}
           {tab === 'skill' && <SkillsPanel open={open} />}
           {tab === 'mcp' && <McpPanel open={open} />}

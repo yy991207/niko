@@ -1,9 +1,11 @@
 import { dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { IpcInvoke, IpcSchemas, type AuthState } from '@shared/schemas/ipc'
 import {
+  getAgentSettings,
   getEnabledTools,
   getSettingsDTO,
   getSystemPrompt,
+  saveAgentSettings,
   saveEnabledTools,
   saveSettings,
   saveSystemPrompt,
@@ -195,6 +197,13 @@ export function registerIpcHandlers(): void {
   handle(IpcInvoke.promptSave, (_event, raw) => {
     const input = IpcSchemas.promptSave.parse(raw)
     saveSystemPrompt(input.systemPrompt)
+    return { success: true }
+  })
+
+  // Agent 设置：AGENTS.md 上下文文件、思考强度、上下文压缩、失败重试
+  handle(IpcInvoke.agentSettingsGet, () => getAgentSettings())
+  handle(IpcInvoke.agentSettingsSave, (_event, raw) => {
+    saveAgentSettings(IpcSchemas.agentSettingsSave.parse(raw))
     return { success: true }
   })
 

@@ -24,6 +24,18 @@ export const appSettings = sqliteTable('app_settings', {
   systemPrompt: text('system_prompt').notNull().default(''),
   // 设置页「工具」开关：启用的内置工具名 JSON 数组，空串表示全部启用
   enabledTools: text('enabled_tools').notNull().default(''),
+  // 设置页「Agent」：AGENTS.md 内容（作为 Pi 上下文文件注入）、思考强度、上下文压缩与失败重试开关
+  agentsMd: text('agents_md').notNull().default(''),
+  thinkingLevel: text('thinking_level').notNull().default('medium'),
+  retryEnabled: integer('retry_enabled').notNull().default(1),
+  compactionEnabled: integer('compaction_enabled').notNull().default(1),
+})
+
+// Pi 会话持久化：每个聊天会话一份 JSONL 全文（Pi SessionManager 只写文件，库里存正文，运行时再写回文件恢复）
+export const piSessions = sqliteTable('pi_sessions', {
+  sessionId: text('session_id').primaryKey(),
+  content: text('content').notNull().default(''),
+  updatedAt: integer('updated_at').notNull().default(0),
 })
 
 // 章节学习进度（会话）

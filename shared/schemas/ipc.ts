@@ -14,6 +14,7 @@ import {
   SaveMcpInputSchema,
   McpTestInputSchema,
   SystemPromptSchema,
+  SaveAgentSettingsInputSchema,
   McpImportInputSchema,
   SaveToolsInputSchema,
 } from './settings.schema'
@@ -30,6 +31,8 @@ import type {
   McpTestInput,
   McpTestResult,
   SystemPromptInput,
+  AgentSettingsDTO,
+  SaveAgentSettingsInput,
   McpImportInput,
   McpImportResult,
   ToolConfigDTO,
@@ -54,6 +57,8 @@ export type {
   McpTestInput,
   McpTestResult,
   SystemPromptInput,
+  AgentSettingsDTO,
+  SaveAgentSettingsInput,
   McpImportInput,
   McpImportResult,
   ToolConfigDTO,
@@ -87,6 +92,8 @@ export const IpcInvoke = {
   // 提示词配置（全局系统提示词）
   promptGet: 'prompt:get',
   promptSave: 'prompt:save',
+  agentSettingsGet: 'agent:settings:get',
+  agentSettingsSave: 'agent:settings:save',
   // 工具开关（内置工具逐项开关）
   toolsGet: 'tools:get',
   toolsSave: 'tools:save',
@@ -327,6 +334,9 @@ export interface TutorBridgeApi {
   // 提示词配置：读取/保存全局系统提示词（追加到每次模型调用的系统提示词末尾）
   getSystemPrompt: () => Promise<string>
   saveSystemPrompt: (input: SystemPromptInput) => Promise<{ success: boolean }>
+  // Agent 设置：AGENTS.md、思考强度、上下文压缩、失败重试
+  getAgentSettings: () => Promise<AgentSettingsDTO>
+  saveAgentSettings: (input: SaveAgentSettingsInput) => Promise<{ success: boolean }>
   // 工具开关：读取/保存内置工具的启用状态
   getTools: () => Promise<ToolConfigDTO[]>
   saveTools: (input: SaveToolsInput) => Promise<{ success: boolean }>
@@ -405,6 +415,7 @@ export const IpcSchemas = {
   mcpTest: McpTestInputSchema,
   mcpImport: McpImportInputSchema,
   promptSave: SystemPromptSchema,
+  agentSettingsSave: SaveAgentSettingsInputSchema,
   toolsSave: SaveToolsInputSchema,
   artifactRename: RenameArtifactInputSchema,
   artifactAttach: AttachArtifactInputSchema,

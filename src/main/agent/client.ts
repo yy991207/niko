@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
@@ -7,8 +7,8 @@ import { JsonValueScanner } from '@shared/utils/jsonScan'
 import { logger } from '../logger'
 import { syncEnabledSkillsToPi } from '../services/skills'
 import { getEnabledMcpEntries } from '../services/mcp'
-import { getEnabledTools, getSystemPrompt } from '../services/settings'
-import { BUILTIN_TOOLS } from '@shared/schemas/settings.schema'
+import { getAgentSettings, getEnabledTools, getSystemPrompt } from '../services/settings'
+import { BUILTIN_TOOLS, type AgentSettingsDTO } from '@shared/schemas/settings.schema'
 
 export class LessonError extends Error {
   code: LessonErrorCode
@@ -77,7 +77,118 @@ function mapModelError(message: string): LessonError {
   return new LessonError('MODEL_ERROR', `模型接口返回错误${brief ? '：' + brief : ''}`)
 }
 
-// 单次模型调用的 Pi Agent 会话：内存会话、禁用工具、不加载用户全局配置，用完即销毁
+type PiSdk = typeof import('@earendil-works/pi-coding-agent')
+type PiSettingsManager = ReturnType<PiSdk['SettingsManager']['inMemory']>
+
+// Pi 的工作目录与 agent 目录：都放在应用用户数据目录下，避免临时目录向上扫描捡到无关的 AGENTS.md
+export function getPiDirs(): { agentDir: string; cwd: string } {
+  const agentDir = join(app.getPath('userData'), 'pi-agent')
+  const cwd = join(agentDir, 'workspace')
+  mkdirSync(cwd, { recursive: true })
+  return { agentDir, cwd }
+}
+
+// 注册自定义 provider 并取到模型对象（模型声明支持推理，实际思考强度由 thinkingLevel 决定）
+export async function createPiModel(
+  pi: PiSdk,
+  config: ChatConfig
+): Promise<{
+  runtime: Awaited<ReturnType<PiSdk['ModelRuntime']['create']>>
+  model: NonNullable<ReturnType<PiSdk['ModelRuntime']['prototype']['getModel']>>
+}> {
+  const baseUrl = resolveProviderBaseUrl(config.baseUrl)
+  const runtime = await pi.ModelRuntime.create({
+    modelsPath: null,
+    authPath: join(tmpdir(), 'ai-tutor-pi-agent-auth.json'),
+    allowModelNetwork: false,
+    refreshOnCreate: false,
+  })
+  runtime.registerProvider('ai-tutor', {
+    name: 'AI Tutor',
+    baseUrl,
+    apiKey: config.apiKey,
+    api: 'openai-completions',
+    models: [
+      {
+        id: config.model,
+        name: config.model,
+        reasoning: true,
+        input: ['text'],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 128000,
+        maxTokens: 16384,
+      },
+    ],
+  })
+  const model = runtime.getModel('ai-tutor', config.model)
+  if (!model) {
+    throw new LessonError('MODEL_ERROR', '模型配置无效，请检查模型名称')
+  }
+  return { runtime, model }
+}
+
+// Pi 的内存设置：上下文压缩与失败重试由设置页「Agent」控制
+export function createPiSettingsManager(
+  pi: PiSdk,
+  agentSettings: AgentSettingsDTO
+): PiSettingsManager {
+  return pi.SettingsManager.inMemory({
+    compaction: { enabled: agentSettings.compactionEnabled },
+    retry: { enabled: agentSettings.retryEnabled, maxRetries: 2 },
+  })
+}
+
+// 系统提示词：设置页自定义系统提示词在前，本次规则文本在后，非空用空行连接
+export function buildFinalSystemPrompt(systemPrompt: string): string {
+  const customSystemPrompt = getSystemPrompt().trim()
+  return [customSystemPrompt, systemPrompt.trim()].filter(Boolean).join('\n\n')
+}
+
+// 构造 Pi 资源加载器：技能来自数据库同步出的目录，AGENTS.md 来自数据库（agentsFilesOverride，不读磁盘、不向上扫描），
+// 只加载进程内联的 MCP 扩展，不加载磁盘上的第三方扩展
+export function buildPiResourceLoader(params: {
+  pi: PiSdk
+  cwd: string
+  agentDir: string
+  settingsManager: PiSettingsManager
+  skillDirs: string[]
+  mcpEntries: Awaited<ReturnType<typeof getEnabledMcpEntries>>
+  finalSystemPrompt: string
+  agentsMd: string
+}): InstanceType<PiSdk['DefaultResourceLoader']> {
+  const { pi } = params
+  return new pi.DefaultResourceLoader({
+    cwd: params.cwd,
+    agentDir: params.agentDir,
+    settingsManager: params.settingsManager,
+    additionalSkillPaths: params.skillDirs,
+    extensionFactories: [
+      pi.createMcpExtension({
+        loadConfig: () => ({ servers: params.mcpEntries, errors: [] }),
+      }),
+    ],
+    noExtensions: true,
+    noPromptTemplates: true,
+    noThemes: true,
+    // 不扫描磁盘上的 AGENTS.md / CLAUDE.md，上下文文件完全由下面的 agentsFilesOverride 提供
+    noContextFiles: true,
+    agentsFilesOverride: () => ({
+      agentsFiles: params.agentsMd.trim()
+        ? [{ path: 'AGENTS.md', content: params.agentsMd }]
+        : [],
+    }),
+    systemPromptOverride: () => params.finalSystemPrompt,
+    appendSystemPromptOverride: () => [],
+  })
+}
+
+// 设置页「工具」开关：默认全开（read/bash/edit/write + 追加 grep/find/ls/powershell），被关闭的内置工具用 excludeTools 排除
+export function getDisabledTools(): string[] {
+  const enabledToolSet = new Set(getEnabledTools())
+  return BUILTIN_TOOLS.map((tool) => tool.name).filter((name) => !enabledToolSet.has(name))
+}
+
+// 单次模型调用的 Pi Agent 会话：内存会话、用完即销毁（课程生成、摸底、出题等一次性流程用）
 async function runPiAgent(
   config: ChatConfig,
   messages: ChatMessage[],
@@ -96,90 +207,35 @@ async function runPiAgent(
     .map((m) => (m.role === 'user' ? m.content : `（此前回复）${m.content}`))
     .join('\n\n')
 
-  const baseUrl = resolveProviderBaseUrl(config.baseUrl)
-  const runtime = await pi.ModelRuntime.create({
-    modelsPath: null,
-    authPath: join(tmpdir(), 'ai-tutor-pi-agent-auth.json'),
-    allowModelNetwork: false,
-    refreshOnCreate: false,
-  })
-  runtime.registerProvider('ai-tutor', {
-    name: 'AI Tutor',
-    baseUrl,
-    apiKey: config.apiKey,
-    api: 'openai-completions',
-    models: [
-      {
-        id: config.model,
-        name: config.model,
-        reasoning: false,
-        input: ['text'],
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        contextWindow: 128000,
-        maxTokens: 16384,
-      },
-    ],
-  })
-  const model = runtime.getModel('ai-tutor', config.model)
-  if (!model) {
-    throw new LessonError('MODEL_ERROR', '模型配置无效，请检查模型名称')
-  }
-
-  const cwd = tmpdir()
-  // Pi 的 agent 目录放在应用用户数据目录下，技能同步到其中的 skills 子目录（Pi 原生技能目录约定）
-  const agentDir = join(app.getPath('userData'), 'pi-agent')
-  const settingsManager = pi.SettingsManager.inMemory({
-    compaction: { enabled: false },
-    retry: { enabled: false },
-  })
+  const { runtime, model } = await createPiModel(pi, config)
+  const { agentDir, cwd } = getPiDirs()
+  const agentSettings = getAgentSettings()
+  const settingsManager = createPiSettingsManager(pi, agentSettings)
   // 技能内容以数据库为唯一数据源：把启用的技能同步到 Pi 技能目录（内容没变不重写盘），再交给 Pi 原生技能加载
   const skillDirs = syncEnabledSkillsToPi(agentDir)
   // 设置页配置的 MCP 服务器：每次调用前从数据库读取，保存后下一次调用自动生效
   const mcpEntries = await getEnabledMcpEntries()
-
-  // 裸提示：系统提示词只由「设置页自定义系统提示词」和「规则文本（来自启用的技能与代码内协议）」组成，
-  // 不自动追加技能清单、工具说明或任何兜底文案；两者都为空时（如技能全关且未配置自定义提示词）系统提示词为空，模型只收到用户消息。
-  const customSystemPrompt = getSystemPrompt().trim()
-  const finalSystemPrompt = [customSystemPrompt, systemPrompt.trim()].filter(Boolean).join('\n\n')
-
-  const resourceLoader = new pi.DefaultResourceLoader({
+  const finalSystemPrompt = buildFinalSystemPrompt(systemPrompt)
+  const resourceLoader = buildPiResourceLoader({
+    pi,
     cwd,
     agentDir,
     settingsManager,
-    additionalSkillPaths: skillDirs,
-    // 只加载进程内联的扩展，不从磁盘加载任何第三方扩展
-    extensionFactories: [
-      pi.createMcpExtension({
-        loadConfig: () => ({ servers: mcpEntries, errors: [] }),
-      }),
-      // 用 before_agent_start 强制指定本次系统提示词，避免 Pi 再追加自带的 tools / skills / model / cwd 等段落
-      (piApi) => {
-        piApi.on('before_agent_start', (event) => {
-          event.systemPromptOptions.forceSystemPrompt = finalSystemPrompt
-        })
-      },
-    ],
-    noExtensions: true,
-    noPromptTemplates: true,
-    noThemes: true,
-    noContextFiles: true,
-    systemPromptOverride: () => finalSystemPrompt,
-    appendSystemPromptOverride: () => [],
+    skillDirs,
+    mcpEntries,
+    finalSystemPrompt,
+    agentsMd: agentSettings.agentsMd,
   })
   await resourceLoader.reload()
   // 已加载的技能对象用于 options.skills 注入技能正文
   const loadedSkills = resourceLoader.getSkills().skills
-
-  // 设置页「工具」开关：默认全开（read/bash/edit/write + 追加 grep/find/ls/powershell），被关闭的内置工具用 excludeTools 排除
-  // （不传普通名字的 tools 白名单，避免把 MCP 工具挡在模型声明之外）
-  const enabledToolSet = new Set(getEnabledTools())
-  const disabledTools = BUILTIN_TOOLS.map((tool) => tool.name).filter((name) => !enabledToolSet.has(name))
+  const disabledTools = getDisabledTools()
   const { session } = await pi.createAgentSession({
     cwd,
     agentDir,
     modelRuntime: runtime,
     model,
-    thinkingLevel: 'off',
+    thinkingLevel: agentSettings.thinkingLevel,
     sessionManager: pi.SessionManager.inMemory(cwd),
     settingsManager,
     resourceLoader,

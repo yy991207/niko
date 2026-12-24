@@ -290,18 +290,14 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         const untrack = trackController(input.session_id ?? '__new__', controller)
         let trackedSessionId = input.session_id ?? null
         if (trackedSessionId) incPendingConversation(trackedSessionId)
-        const loadHistory = (sid: string): { role: 'user' | 'assistant'; content: string }[] =>
-          listSessionMessages(sid)
-            .filter((m) => m.kind === 'text')
-            .map((m) => ({ role: m.role, content: m.content }))
         // 本轮 AI 回复的思考过程（步骤 / 思考内容），变化时实时推给页面
         let trace: TraceRecorder | null = null
         try {
           const sessionId = input.session_id ?? null
           // 只能继续自己账户下的会话
           if (sessionId) assertSessionOwned(sessionId)
-          // 已有会话：先取历史（不含本轮），再把本轮学生消息落库；新会话：先建会话并落库用户消息，立即通知页面刷新列表
-          const history = sessionId ? loadHistory(sessionId) : []
+          // 已有会话：把本轮学生消息落库；新会话：先建会话并落库用户消息，立即通知页面刷新列表
+          // 历史上下文由常驻 Pi 会话自己维护，这里不再拼接历史消息
           const sid = sessionId ?? createChatSession(input.message)
           if (sessionId) {
             appendChatMessage(sessionId, 'user', input.message)
@@ -314,7 +310,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           trace = createTrace(sid)
           trace.step('组织回复内容')
           const replyText = await chatReply(
-            history,
+            sid,
             input.message,
             controller.signal,
             (delta) => trace?.thinking(delta)

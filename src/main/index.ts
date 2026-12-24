@@ -6,6 +6,7 @@ import { registerIpcHandlers } from './ipc'
 import { initLogger, logger } from './logger'
 import { startAgentWsServer, stopAgentWsServer } from './agent/wsServer'
 import { ensureBuiltinSkills } from './services/skills'
+import { disposeAllChatSessions } from './agent/chatSession'
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -81,6 +82,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('before-quit', () => {
     stopAgentWsServer()
+    disposeAllChatSessions()
     closeDatabase()
   })
 }

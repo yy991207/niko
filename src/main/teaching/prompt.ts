@@ -79,19 +79,9 @@ export interface ConversationHistoryItem {
   content: string
 }
 
-export function buildConversationMessages(
-  history: ConversationHistoryItem[],
-  message: string
-): { role: 'system' | 'user' | 'assistant'; content: string }[] {
-  // 普通对话不做意图分类：行为规则来自 lecture/rules/conversation.md，历史按真实角色传入，学生消息原样作为 user 消息
-  return [
-    { role: 'system', content: lectureRule('conversation') },
-    ...history.map((item) => ({
-      role: item.role === 'user' ? ('user' as const) : ('assistant' as const),
-      content: item.content,
-    })),
-    { role: 'user', content: message },
-  ]
+// 普通对话的系统提示词：行为规则来自 lecture/rules/conversation.md；多轮上下文由 Pi 会话自己维护，不再拼历史消息
+export function chatSystemPrompt(): string {
+  return lectureRule('conversation')
 }
 
 // 开课前学情摸底：规则与输出格式由 diagnostic-assessment 技能提供（随 skills 选项注入），这里只拼动态数据

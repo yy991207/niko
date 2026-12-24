@@ -5,7 +5,10 @@ import { appSettings } from '../database/schema'
 import {
   BUILTIN_TOOLS,
   DEFAULT_TTS_VOICE,
+  ThinkingLevelSchema,
+  type AgentSettingsDTO,
   type AppSettingsDTO,
+  type SaveAgentSettingsInput,
   type SaveSettingsInput,
 } from '@shared/schemas/settings.schema'
 
@@ -147,4 +150,31 @@ export async function getPlainApiKey(): Promise<string> {
   const row = readRow()
   if (!row) return ''
   return decryptKey(row.encryptedApiKey)
+}
+
+// 设置页「Agent」：AGENTS.md 内容、思考强度、上下文压缩与失败重试开关
+export function getAgentSettings(): AgentSettingsDTO {
+  const row = readRow()
+  const level = ThinkingLevelSchema.safeParse(row?.thinkingLevel ?? 'medium')
+  return {
+    agentsMd: row?.agentsMd ?? '',
+    thinkingLevel: level.success ? level.data : 'medium',
+    compactionEnabled: (row?.compactionEnabled ?? 1) === 1,
+    retryEnabled: (row?.retryEnabled ?? 1) === 1,
+  }
+}
+
+export function saveAgentSettings(input: SaveAgentSettingsInput): void {
+  const patch = {
+    agentsMd: input.agentsMd,
+    thinkingLevel: input.thinkingLevel,
+    compactionEnabled: input.compactionEnabled ? 1 : 0,
+    retryEnabled: input.retryEnabled ? 1 : 0,
+  }
+  const existing = readRow()
+  if (existing) {
+    getDb().update(appSettings).set(patch).where(eq(appSettings.id, SETTINGS_ROW_ID)).run()
+    return
+  }
+  getDb().insert(appSettings).values({ id: SETTINGS_ROW_ID, ...patch }).run()
 }

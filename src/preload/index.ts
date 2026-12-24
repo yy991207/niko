@@ -39,6 +39,10 @@ const api: TutorBridgeApi = {
   getSystemPrompt: () => ipcRenderer.invoke(IpcInvoke.promptGet),
   saveSystemPrompt: (input) => ipcRenderer.invoke(IpcInvoke.promptSave, input),
 
+  // 1.2.1 Agent 设置（AGENTS.md、思考强度、上下文压缩、失败重试）
+  getAgentSettings: () => ipcRenderer.invoke(IpcInvoke.agentSettingsGet),
+  saveAgentSettings: (input) => ipcRenderer.invoke(IpcInvoke.agentSettingsSave, input),
+
   // 1.3 工具开关
   getTools: () => ipcRenderer.invoke(IpcInvoke.toolsGet),
   saveTools: (input) => ipcRenderer.invoke(IpcInvoke.toolsSave, input),

@@ -31,6 +31,7 @@ import { parseBlocks, parseNarration } from './lessonJson'
 import { TraceItemSchema } from '@shared/schemas/agent.schema'
 import type { TraceItem } from '@shared/schemas/agent.schema'
 import { deleteRuntime } from './lessonState'
+import { disposeChatSession } from '../agent/chatSession'
 
 const SessionStatusSchema = z.enum(['IN_PROGRESS', 'MASTERED'])
 
@@ -349,6 +350,8 @@ function deleteOwnedSessions(ids: string[]): string[] {
   db.delete(sessionArtifacts).where(inArray(sessionArtifacts.sessionId, owned)).run()
   db.delete(chatMessages).where(inArray(chatMessages.sessionId, owned)).run()
   db.delete(learningSessions).where(inArray(learningSessions.id, owned)).run()
+  // 一并销毁常驻 Pi 会话并清掉持久化的 Pi 会话 JSONL
+  for (const sid of owned) disposeChatSession(sid)
   return owned
 }
 

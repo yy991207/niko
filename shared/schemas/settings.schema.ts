@@ -180,3 +180,41 @@ export const SaveToolsInputSchema = z.object({
   enabled: z.array(z.string()),
 })
 export type SaveToolsInput = z.infer<typeof SaveToolsInputSchema>
+
+// ========== Agent 设置（AGENTS.md 上下文文件、思考强度、上下文压缩、失败重试） ==========
+export const THINKING_LEVELS = [
+  { value: 'off', label: '关闭' },
+  { value: 'minimal', label: '最小' },
+  { value: 'low', label: '低' },
+  { value: 'medium', label: '中' },
+  { value: 'high', label: '高' },
+  { value: 'xhigh', label: '极高' },
+  { value: 'max', label: '最大' },
+] as const
+
+export const ThinkingLevelSchema = z.enum([
+  'off',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+])
+export type ThinkingLevelValue = z.infer<typeof ThinkingLevelSchema>
+
+export const AgentSettingsDTOSchema = z.object({
+  // AGENTS.md 内容：每次模型调用作为 Pi 上下文文件注入系统提示词，空串表示不注入
+  agentsMd: z.string(),
+  thinkingLevel: ThinkingLevelSchema,
+  // 上下文压缩（Pi compaction）：多轮会话接近上下文上限时自动摘要
+  compactionEnabled: z.boolean(),
+  // 失败重试（Pi retry）：网络抖动或上游临时错误自动重试
+  retryEnabled: z.boolean(),
+})
+export type AgentSettingsDTO = z.infer<typeof AgentSettingsDTOSchema>
+
+export const SaveAgentSettingsInputSchema = AgentSettingsDTOSchema.extend({
+  agentsMd: z.string().max(50000),
+})
+export type SaveAgentSettingsInput = z.infer<typeof SaveAgentSettingsInputSchema>

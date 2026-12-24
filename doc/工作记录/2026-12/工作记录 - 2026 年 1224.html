@@ -57,5 +57,47 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>未在界面点「导入压缩包」走系统文件选择框（走的是同一 IPC 传文件路径）。</li>
 </ul>
 
+<h2>第三十九轮：删除 forceSystemPrompt 改用 AGENTS.md，普通对话改 Pi 原生多轮会话并持久化到 SQLite</h2>
+<h3>改动背景</h3>
+<p>此前每次模型调用都新建内存会话并把历史拼成一条 user 消息，不是 Pi 原生多轮，compaction 永远不触发；系统提示词靠内联扩展 <code>forceSystemPrompt</code> 强制覆盖，导致 AGENTS.md 等 Pi 机制全部失效。用户要求：删掉 <code>forceSystemPrompt</code>，改用 AGENTS.md；AGENTS.md 内容存 SQLite；普通对话走 Pi 原生多轮（每个聊天会话一个常驻 Pi 会话），打开 compaction、thinkingLevel、retry；会话持久化写入 SQLite；Prompt 模板与主题不开。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>数据库：<code>app_settings</code> 新增 <code>agents_md</code>、<code>thinking_level</code>（默认 medium）、<code>retry_enabled</code>、<code>compaction_enabled</code>（默认 1）；新增 <code>pi_sessions</code> 表（session_id / content / updated_at）存 Pi 会话 JSONL 全文；旧库自动补列。</li>
+<li>共享契约与 IPC：新增 <code>AgentSettingsDTO / SaveAgentSettingsInputSchema / THINKING_LEVELS</code>；新增通道 <code>agent:settings:get</code>、<code>agent:settings:save</code>；preload 暴露 <code>getAgentSettings / saveAgentSettings</code>。</li>
+<li><code>agent/client.ts</code> 重构：抽出 <code>getPiDirs()</code>（agentDir = userData/pi-agent，cwd = userData/pi-agent/workspace）、<code>createPiModel()</code>（模型 <code>reasoning: true</code>）、<code>createPiSettingsManager()</code>（compaction / retry 按设置）、<code>buildFinalSystemPrompt()</code>、<code>buildPiResourceLoader()</code>（AGENTS.md 走 <code>agentsFilesOverride</code>，<code>noContextFiles:true</code> 不扫磁盘）、<code>getDisabledTools()</code>；删除 <code>forceSystemPrompt</code> 内联扩展；一次性流程仍用内存会话，<code>thinkingLevel</code> 取设置值。</li>
+<li>新增 <code>agent/chatSession.ts</code>：每个聊天会话一个常驻 Pi <code>AgentSession</code>；签名（模型、提示词、技能清单、MCP、工具、Agent 设置 sha1）变化时销毁重建并从 <code>pi_sessions</code> 恢复（<code>SessionManager.open</code>），否则新建（<code>SessionManager.create</code>）；每轮只发新消息 <code>session.prompt()</code>；回复结束把 JSONL 同步进库（1 秒后补一次兜底），重建/销毁前先同步；<code>disposeChatSession</code> 删会话时清库与运行时文件，<code>disposeAllChatSessions</code> 在 <code>before-quit</code> 调用。</li>
+<li><code>services/piSessions.ts</code>：pi_sessions 表读写与批量删除。</li>
+<li><code>services/conversation.ts</code>：<code>chatReply(sessionId, message, signal, onThinking)</code> 改调 <code>promptChatSession()</code>；<code>wsServer.ts</code> 普通对话不再拼历史消息；<code>library.ts</code> 删除会话时调 <code>disposeChatSession()</code>。</li>
+<li><code>teaching/prompt.ts</code>：删除 <code>buildConversationMessages</code>，新增 <code>chatSystemPrompt()</code> 返回 <code>lecture/rules/conversation.md</code> 规则。</li>
+<li>设置页：新增「Agent」分类（<code>AgentPanel.tsx</code>）：AGENTS.md 文本框、思考强度下拉、上下文压缩开关、失败重试开关，保存后下一次对话重建会话生效。</li>
+<li>文档：PRD 3.6、TDD 4.4/5.6/6.1/8.1、开发手册《关键机制速查》同步。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>同一会话上一轮还在生成时又发消息：先 <code>session.abort()</code> 再开始本轮。</li>
+<li>每轮 180 秒超时 / 用户打断：<code>session.abort()</code> 并映射为 TIMEOUT / INTERRUPTED；会话保留可继续使用。</li>
+<li>Pi 会话文件尾部落盘晚于 prompt 返回：回复结束同步一次 + 1 秒后补同步一次 + 销毁前同步，避免丢最后几条。</li>
+</ul>
+<h3>涉及模块</h3>
+<ul>
+<li><code>src/main/agent/client.ts</code>、<code>src/main/agent/chatSession.ts</code>（新增）、<code>src/main/services/piSessions.ts</code>（新增）、<code>src/main/services/conversation.ts</code>、<code>src/main/agent/wsServer.ts</code>、<code>src/main/services/library.ts</code>、<code>src/main/teaching/prompt.ts</code>、<code>src/main/services/settings.ts</code>、<code>src/main/ipc/index.ts</code>、<code>src/preload/index.ts</code>、<code>src/main/database/schema.ts</code>、<code>src/main/database/index.ts</code>、<code>src/main/index.ts</code>、<code>shared/schemas/settings.schema.ts</code>、<code>shared/schemas/ipc.ts</code>、<code>src/renderer/src/components/settings/AgentPanel.tsx</code>（新增）、<code>SettingsModal.tsx</code></li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code>、<code>npm run build</code> 通过。</li>
+<li>多轮：同一会话先发「你好，我叫小明，记住我的名字」，再问「我叫什么名字？只回答名字」→ 回复「小明」；<code>pi_sessions</code> 出现该会话 JSONL 记录。</li>
+<li>重启恢复：结束应用重启后在同一会话问「重启前我说我叫什么名字？只回答名字」→ 回复「小明」，确认从 SQLite 恢复 Pi 会话上下文。</li>
+<li>AGENTS.md：设置 <code>agentsMd</code> 为「回复开头必须加【AGENTS-OK】」后发消息 → 回复以【AGENTS-OK】开头且仍记得名字（配置变化触发重建 + 从库恢复历史），证明经 <code>agentsFilesOverride</code> 注入生效。</li>
+<li>thinkingLevel 默认 medium、retry/compaction 开启状态下对话正常返回；<code>getAgentSettings</code> 默认值正确；Agent 面板渲染正常（截图确认）。</li>
+<li>删除会话：删掉测试会话后 <code>pi_sessions</code> 行与 <code>userData/pi-agent/sessions</code> 下运行时文件均被清理。</li>
+<li>测试用 AGENTS.md 已清空，测试消息与 Pi 会话数据已清理。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>compaction 自动触发未实测（需要把上下文推到接近 128k 窗口，成本高）；只确认已开启且不报错。</li>
+<li>retry 在真实上游错误下的重试次数与耗时未实测。</li>
+<li>本地模型（hy4flash-free）对 reasoning 参数的接受度仅验证了 medium 下正常返回，思考内容是否返回取决于上游。</li>
+</ul>
+
 </body>
 </html>

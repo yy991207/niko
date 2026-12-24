@@ -5,25 +5,19 @@ import { getDb } from '../database'
 import { learningSessions } from '../database/schema'
 import { completeText, extractJson, LessonError } from '../agent/client'
 import { loadChatConfig } from './teaching'
-import {
-  buildConversationMessages,
-  buildDiagnosticMessages,
-  type ConversationHistoryItem,
-} from '../teaching/prompt'
+import { buildDiagnosticMessages, type ConversationHistoryItem } from '../teaching/prompt'
+import { promptChatSession } from '../agent/chatSession'
 import { logger } from '../logger'
 
-// 普通对话：不做意图分类，直接把会话历史与学生消息交给模型，按讲课技能的对话规则自由回复
+// 普通对话：走 Pi 原生多轮会话（每个聊天会话一个常驻 Pi 会话，上下文与压缩由 Pi 自己维护）
 export async function chatReply(
-  history: ConversationHistoryItem[],
+  sessionId: string,
   message: string,
   signal?: AbortSignal,
   onThinking?: (delta: string) => void
 ): Promise<string> {
   const config = await loadChatConfig()
-  const raw = await completeText(config, buildConversationMessages(history, message), {
-    signal,
-    onThinking,
-  })
+  const raw = await promptChatSession(sessionId, message, config, { signal, onThinking })
   return raw.trim()
 }
 
