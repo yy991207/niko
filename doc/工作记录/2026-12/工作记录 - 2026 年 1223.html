@@ -210,6 +210,26 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>学情摸底、课程生成目前没有前端触发入口（<code>lesson:start</code> 路由仍在但页面未调用），后续若要恢复开课需另定入口。</li>
 </ul>
+<h2>第四十二轮：改为裸提示（只用启用的技能规则 + 设置页自定义提示词，不追加任何额外内容）</h2>
+<h3>改动背景</h3>
+<p>用户指出技能全关时模型仍回「我是你的伴学小助手」，要求读到的只有用户输入，即裸提示；系统提示词只由设置页自定义提示词和启用技能的规则组成，不再由代码追加任何东西。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>agent/client.ts</code>：系统提示词改为 <code>[自定义系统提示词, 规则文本]</code> 非空部分用空行连接，删除自动追加的技能清单（「可用技能（已加载…）」）、工具说明（「可用工具：read…」）与兜底角色文案（「你是『AI 同步教辅伴学』桌面端里的伴学助手…」）；自定义提示词不再加「【用户自定义系统提示词…】」标题包装。</li>
+<li>Pi SDK 默认还会在系统提示词里追加 <code>&lt;tools&gt;</code> / <code>&lt;skills&gt;</code> / <code>&lt;model&gt;</code> / <code>&lt;cwd&gt;</code> 等段落，因此在 <code>extensionFactories</code> 里加一个内联扩展，用 <code>before_agent_start</code> 设置 <code>event.systemPromptOptions.forceSystemPrompt = finalSystemPrompt</code>，让 provider 只收到这一份系统提示词（技能全关且未配置自定义提示词时为空串，模型只收到用户消息）。</li>
+<li>移除 <code>listSkillSummaries</code> 的使用（函数保留在 skills.ts 未被调用）；<code>tools</code> 仍全开。</li>
+<li>文档：TDD 8.1、开发手册《关键机制速查》同步。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code>、<code>npm run build</code> 通过。</li>
+<li>重启应用实测：4 个技能全部关闭且自定义提示词为空时发「hi」，模型思考为「The user just said "hi". I should respond friendly and briefly…」，回复为通用英文问候「Hi there! 👋 How can I help you today?」，没有任何伴学角色/技能/工具文案泄露，说明系统提示词为空、只收到用户消息。</li>
+<li>重新启用全部技能后发「你好」，回复按 <code>lecture/rules/conversation.md</code> 的规则（引导说出年级学科章节、80 字内、口语化）。测试会话已删除，技能恢复全部启用。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>forceSystemPrompt 为空串时 provider 是否发送空 system 消息未抓包确认（仅从回复表现判断）；工具（read/bash 等）仍开放给模型，技能全关下模型理论上仍可调用工具。</li>
+</ul>
 
 </body>
 </html>

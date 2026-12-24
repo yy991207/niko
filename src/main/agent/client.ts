@@ -5,7 +5,7 @@ import { app } from 'electron'
 import type { LessonErrorCode } from '@shared/schemas/ipc'
 import { JsonValueScanner } from '@shared/utils/jsonScan'
 import { logger } from '../logger'
-import { listEnabledSkillDirs, listSkillSummaries } from '../services/skills'
+import { listEnabledSkillDirs } from '../services/skills'
 import { getEnabledMcpEntries } from '../services/mcp'
 import { getSystemPrompt } from '../services/settings'
 
@@ -135,37 +135,27 @@ async function runPiAgent(
   // 设置页配置的 MCP 服务器：每次调用前从数据库读取，保存后下一次调用自动生效
   const mcpEntries = await getEnabledMcpEntries()
 
-  // 组装本次系统提示词。Pi 在 resourceLoader.reload() 时调用 systemPromptOverride 并把结果固定下来，
-  // 所以必须在 reload 之前拼好；技能清单直接从技能目录读 frontmatter，不依赖 reload 的结果。
-  // 规则为空时（例如对应技能被关闭）给一段应用基础角色说明，避免 Pi 回退成自带的编码助手提示词。
-  let finalSystemPrompt = systemPrompt.trim()
-    ? systemPrompt
-    : '你是「AI 同步教辅伴学」桌面端里的伴学助手，面向中小学生，用亲切、简洁的中文口语回答。'
-  const skillSummaries = listSkillSummaries(skillDirs)
-  if (skillSummaries.length > 0) {
-    const skillLines = skillSummaries.map(
-      (skill) => `- ${skill.name}：${skill.description}（路径：${skill.filePath}）`
-    )
-    finalSystemPrompt = `${systemPrompt}\n\n可用技能（已加载，可在请求开头用 /skill:技能名 强制展开）：\n${skillLines.join('\n')}`
-  }
-  finalSystemPrompt = `${finalSystemPrompt}\n\n可用工具：read（读文件）、bash（执行命令）、powershell（Windows 命令）、edit/write（改文件/写文件）、grep/find/ls（搜索与列目录），以及已配置的 MCP 工具（名称形如 mcp__服务器__工具）。需要读写文件、执行脚本或调用外部服务时直接调用工具，不需要时直接回答。`
-  // 设置页「提示词」里配置的系统提示词（留空则不加），每次调用实时读库；
-  // 放在系统提示词最前面并声明最高优先级，避免被后面的内置规则压过
+  // 裸提示：系统提示词只由「设置页自定义系统提示词」和「规则文本（来自启用的技能与代码内协议）」组成，
+  // 不自动追加技能清单、工具说明或任何兜底文案；两者都为空时（如技能全关且未配置自定义提示词）系统提示词为空，模型只收到用户消息。
   const customSystemPrompt = getSystemPrompt().trim()
-  if (customSystemPrompt) {
-    finalSystemPrompt = `【用户自定义系统提示词（最高优先级，与下文规则冲突时以本段为准）】\n${customSystemPrompt}\n\n${finalSystemPrompt}`
-  }
+  const finalSystemPrompt = [customSystemPrompt, systemPrompt.trim()].filter(Boolean).join('\n\n')
 
   const resourceLoader = new pi.DefaultResourceLoader({
     cwd,
     agentDir,
     settingsManager,
     additionalSkillPaths: skillDirs,
-    // 只加载进程内联的 MCP 扩展，不从磁盘加载任何第三方扩展
+    // 只加载进程内联的扩展，不从磁盘加载任何第三方扩展
     extensionFactories: [
       pi.createMcpExtension({
         loadConfig: () => ({ servers: mcpEntries, errors: [] }),
       }),
+      // 用 before_agent_start 强制指定本次系统提示词，避免 Pi 再追加自带的 tools / skills / model / cwd 等段落
+      (piApi) => {
+        piApi.on('before_agent_start', (event) => {
+          event.systemPromptOptions.forceSystemPrompt = finalSystemPrompt
+        })
+      },
     ],
     noExtensions: true,
     noPromptTemplates: true,
