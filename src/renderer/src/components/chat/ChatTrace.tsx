@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { BookOpen, Brain, ListChecks, Loader2 } from 'lucide-react'
 import type { TraceItem } from '@shared/schemas/agent.schema'
 import { cn } from '@renderer/lib/utils'
@@ -84,6 +84,7 @@ export default function ChatTrace({
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   // 展开/收起前记录标题相对视口的位置，内容变化后把滚动条补回差值，保证标题固定不动
   const pinRef = useRef<{ viewport: HTMLElement; top: number } | null>(null)
+  const pinCleanupRef = useRef<(() => void) | null>(null)
 
   const pinTrigger = useCallback((): void => {
     const pin = pinRef.current
@@ -93,6 +94,50 @@ export default function ChatTrace({
     if (Math.abs(delta) > 0.5) pin.viewport.scrollTop += delta
   }, [])
 
+  const stopPin = useCallback((): void => {
+    pinCleanupRef.current?.()
+    pinCleanupRef.current = null
+  }, [])
+
+  // 展开/收起后持续锚定一段时间：消息列表会在尺寸变化时自动贴底，逐帧 + 滚动事件纠正，避免时序竞态把标题顶走
+  const startPin = useCallback((): void => {
+    stopPin()
+    const pin = pinRef.current
+    if (!pin) return
+    const startedAt = performance.now()
+    const onScroll = (): void => {
+      pinTrigger()
+    }
+    // 用户主动滚轮/触控滚动时立即停止锚定，不干扰正常浏览
+    const onUserScroll = (): void => {
+      pinRef.current = null
+      stopPin()
+    }
+    pin.viewport.addEventListener('scroll', onScroll, { passive: true })
+    pin.viewport.addEventListener('wheel', onUserScroll, { passive: true, once: true })
+    pin.viewport.addEventListener('touchmove', onUserScroll, { passive: true, once: true })
+    let frame = 0
+    const step = (): void => {
+      pinTrigger()
+      if (performance.now() - startedAt < 600) {
+        frame = requestAnimationFrame(step)
+        return
+      }
+      pin.viewport.removeEventListener('scroll', onScroll)
+      pin.viewport.removeEventListener('wheel', onUserScroll)
+      pin.viewport.removeEventListener('touchmove', onUserScroll)
+      pinRef.current = null
+      pinCleanupRef.current = null
+    }
+    frame = requestAnimationFrame(step)
+    pinCleanupRef.current = () => {
+      cancelAnimationFrame(frame)
+      pin.viewport.removeEventListener('scroll', onScroll)
+      pin.viewport.removeEventListener('wheel', onUserScroll)
+      pin.viewport.removeEventListener('touchmove', onUserScroll)
+    }
+  }, [pinTrigger, stopPin])
+
   const handleOpenChange = (next: boolean): void => {
     const trigger = triggerRef.current
     const viewport = trigger?.closest('[data-slot="message-scroller-viewport"]') as HTMLElement | null
@@ -101,23 +146,13 @@ export default function ChatTrace({
     setOpen(next)
   }
 
-  // 列表贴底自动滚动会在下一帧把内容滚到底，连续两帧再校正一次
   useLayoutEffect(() => {
     if (!pinRef.current) return
     pinTrigger()
-    let second = 0
-    const first = requestAnimationFrame(() => {
-      pinTrigger()
-      second = requestAnimationFrame(() => {
-        pinTrigger()
-        pinRef.current = null
-      })
-    })
-    return () => {
-      cancelAnimationFrame(first)
-      if (second) cancelAnimationFrame(second)
-    }
-  }, [open, pinTrigger])
+    startPin()
+  }, [open, pinTrigger, startPin])
+
+  useEffect(() => stopPin, [stopPin])
 
   if (items.length === 0) return null
   const stepCount = items.filter((item) => item.kind !== 'thinking').length
