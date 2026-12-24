@@ -20,12 +20,6 @@ function withProtocol(rule: string, protocol: string): string {
   return rule ? `${rule}\n${protocol}` : protocol
 }
 
-// 开课意图与普通对话的 JSON 输出协议（行为规则在 lecture/rules/conversation.md）
-const CONVERSATION_PROTOCOL = `先判断学生这条消息的意图：
-1. 明确要求开始学习/讲解某个具体章节或知识点（如“七年级数学上册 1.2.4 绝对值”“讲讲一元二次方程”“学一下相反数”）：意图为 LESSON，只输出 {"intent":"LESSON"}。
-2. 其他情况（打招呼、闲聊、感谢、问你是谁、问使用方法、学习或情绪相关问题但没有指定要学的章节）：意图为 CHAT，输出 {"intent":"CHAT","reply":"回复内容"}。
-只输出一个 JSON 对象，不要任何解释或代码块标记。`
-
 const OUTLINE_SCHEMA_DESCRIPTION = `
 输出格式：只输出一个 COURSE_OUTLINE 卡片 JSON 对象：
 {"block_id":"outline","type":"COURSE_OUTLINE","title":"1.2.4 绝对值 同步精讲","content":{"intro":"2~3 句课程导语","objectives":["学习目标1","学习目标2","学习目标3"],"items":[{"id":"o1","kind":"KNOWLEDGE_POINT","block_id":"k1","title":"知识点一 绝对值的概念","summary":"数轴上表示数 a 的点与原点的距离"},{"id":"o2","kind":"EXAMPLE_PROBLEM","block_id":"e1","title":"例1 求一个数的绝对值","summary":"根据绝对值定义直接求值"},{"id":"o3","kind":"PITFALL_ANALYSIS","block_id":"p1","title":"易错点1 忽略绝对值符号内的正负","summary":"绝对值结果一定非负"},{"id":"o4","kind":"INTERACTIVE_QUIZ","block_id":"q1","title":"同步小测 1 基础题","summary":"绝对值的意义"}],"voice_script":[]}
@@ -92,9 +86,9 @@ export function buildConversationMessages(
   history: ConversationHistoryItem[],
   message: string
 ): { role: 'system' | 'user' | 'assistant'; content: string }[] {
-  // 历史对话按真实角色（user / assistant）传入，学生消息原样作为 user 消息，不再拼「学生刚才说：」「此前的对话：学生：… 老师：…」等文字包装
+  // 普通对话不做意图分类：行为规则来自 lecture/rules/conversation.md，历史按真实角色传入，学生消息原样作为 user 消息
   return [
-    { role: 'system', content: withProtocol(lectureRule('conversation'), CONVERSATION_PROTOCOL) },
+    { role: 'system', content: lectureRule('conversation') },
     ...history.map((item) => ({
       role: item.role === 'user' ? ('user' as const) : ('assistant' as const),
       content: item.content,

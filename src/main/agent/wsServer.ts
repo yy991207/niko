@@ -19,13 +19,7 @@ import { LessonError } from './client'
 import type { AgentSender } from './sender'
 import { startLesson } from '../services/lesson'
 import { handleInteraction } from '../services/teaching'
-import {
-  clearPendingDiagnostic,
-  getPendingDiagnostic,
-  judgeConversation,
-  runDiagnosticTurn,
-  setPendingDiagnostic,
-} from '../services/conversation'
+import { chatReply, getPendingDiagnostic } from '../services/conversation'
 import { appendChatMessage, assertSessionOwned, createChatSession, listSessionMessages } from '../services/library'
 import { verifyWsToken } from '../services/auth'
 import { clearSessionCheckpoint, getSessionCheckpoint, setSessionCheckpoint } from '../services/sessionProgress'
@@ -39,7 +33,7 @@ import {
   isGenerating,
 } from '../services/sessionActivity'
 import { logger } from '../logger'
-import { emitSkills, TraceRecorder } from '../services/trace'
+import { TraceRecorder } from '../services/trace'
 
 // Agent WebSocket 服务：页面与 Agent 服务的统一通信通道（流式输出、human-in-loop、打断）
 // 只监听本机回环地址，端口可用环境变量 AI_TUTOR_WS_PORT 覆盖
@@ -290,7 +284,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         reply(result)
         return
       }      case AgentClientMessage.conversationSend: {
-        // 普通对话入口：判定意图；是开课先走学情摸底（diagnostic-assessment 技能），摸底完成后再生成课程
+        // 普通对话入口：不做意图分类，学生消息直接交给模型按讲课技能的对话规则回复
         const input = ConversationSendPayloadSchema.parse(payload)
         const controller = new AbortController()
         const untrack = trackController(input.session_id ?? '__new__', controller)
@@ -300,149 +294,42 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           listSessionMessages(sid)
             .filter((m) => m.kind === 'text')
             .map((m) => ({ role: m.role, content: m.content }))
-        // 本轮 AI 回复的思考过程（步骤 / 技能调用 / 思考内容），变化时实时推给页面
+        // 本轮 AI 回复的思考过程（步骤 / 思考内容），变化时实时推给页面
         let trace: TraceRecorder | null = null
-        // 判定开课后交给课程生成流程收尾（runLessonGeneration 结束时 finish），这里不再重复结束
-        let traceHandedOff = false
         try {
           const sessionId = input.session_id ?? null
           // 只能继续自己账户下的会话
           if (sessionId) assertSessionOwned(sessionId)
-          // 新会话：先落库会话与用户消息并立即通知页面刷新列表（不等意图判定/回复，避免会话列表更新延迟）
+          // 已有会话：先取历史（不含本轮），再把本轮学生消息落库；新会话：先建会话并落库用户消息，立即通知页面刷新列表
+          const history = sessionId ? loadHistory(sessionId) : []
           const sid = sessionId ?? createChatSession(input.message)
-          if (!sessionId) {
+          if (sessionId) {
+            appendChatMessage(sessionId, 'user', input.message)
+          } else {
             appendChatMessage(sid, 'user', input.message)
             trackedSessionId = sid
             incPendingConversation(sid)
             broadcastSessionCreated(sid)
           }
           trace = createTrace(sid)
-          const pending = sessionId ? getPendingDiagnostic(sessionId) : undefined
-
-          // 阶段一：摸底进行中，本轮是学生对摸底问题的回答
-          if (pending && sessionId) {
-            appendChatMessage(sessionId, 'user', input.message)
-            trace.step('根据你的回答更新学情档案')
-            emitSkills(trace, ['diagnostic-assessment'])
-            const turn = await runDiagnosticTurn(
-              pending.topic,
-              loadHistory(sessionId),
-              pending.rounds,
-              controller.signal,
-              (delta) => trace?.thinking(delta)
-            )
-            if (turn.ready) {
-              clearPendingDiagnostic(sessionId)
-              if (turn.reply) {
-                appendChatMessage(sessionId, 'assistant', turn.reply, null, 'text', trace.snapshot())
-              }
-              trace.step('学情已了解，开始生成课程')
-              const result = await startLesson(
-                pending.topic,
-                createSender(),
-                controller.signal,
-                sessionId,
-                turn.profile,
-                trace
-              )
-              traceHandedOff = true
-              trackController(result.sessionId, controller)
-              const response: ConversationReply = {
-                intent: 'LESSON',
-                sessionId: result.sessionId,
-                artifactId: result.artifactId,
-                chapter: pending.topic,
-                ...(turn.reply ? { reply: turn.reply } : {}),
-              }
-              reply(response)
-              broadcastSessionUpdated(sessionId)
-            } else {
-              setPendingDiagnostic(sessionId, {
-                topic: pending.topic,
-                rounds: pending.rounds + 1,
-              })
-              appendChatMessage(sessionId, 'assistant', turn.reply, null, 'text', trace.snapshot())
-              trace.finish()
-              const response: ConversationReply = { intent: 'CHAT', sessionId, reply: turn.reply }
-              reply(response)
-              broadcastSessionUpdated(sessionId)
-            }
-            return
-          }
-
-          // 阶段二：无待摸底，先判断意图
-          const history = sessionId ? loadHistory(sessionId) : []
-          trace.step('理解你的问题，判断是否开课')
-          const judgement = await judgeConversation(
+          trace.step('组织回复内容')
+          const replyText = await chatReply(
             history,
             input.message,
             controller.signal,
             (delta) => trace?.thinking(delta)
           )
-
-          if (judgement.intent === 'LESSON') {
-            // 开课前先摸底：会话与用户消息已在入口处落库，直接提摸底问题（信息已足够时直接开课）
-            trace.step('开课前先了解你的学习情况')
-            emitSkills(trace, ['diagnostic-assessment'])
-            const turn = await runDiagnosticTurn(
-              input.message,
-              loadHistory(sid),
-              0,
-              controller.signal,
-              (delta) => trace?.thinking(delta)
-            )
-            if (turn.ready) {
-              if (turn.reply) {
-                appendChatMessage(sid, 'assistant', turn.reply, null, 'text', trace.snapshot())
-              }
-              trace.step('学情已了解，开始生成课程')
-              const result = await startLesson(
-                input.message,
-                createSender(),
-                controller.signal,
-                sid,
-                turn.profile,
-                trace
-              )
-              traceHandedOff = true
-              trackController(result.sessionId, controller)
-              const response: ConversationReply = {
-                intent: 'LESSON',
-                sessionId: result.sessionId,
-                artifactId: result.artifactId,
-                chapter: input.message,
-                ...(turn.reply ? { reply: turn.reply } : {}),
-              }
-              reply(response)
-              broadcastSessionUpdated(sid)
-            } else {
-              setPendingDiagnostic(sid, { topic: input.message, rounds: 1 })
-              appendChatMessage(sid, 'assistant', turn.reply, null, 'text', trace.snapshot())
-              trace.finish()
-              const response: ConversationReply = {
-                intent: 'CHAT',
-                sessionId: sid,
-                reply: turn.reply,
-              }
-              reply(response)
-            }
-            return
-          }
-
-          // 普通对话（会话与用户消息已在入口处落库）
-          trace.step('组织回复内容')
-          appendChatMessage(sid, 'assistant', judgement.reply, null, 'text', trace.snapshot())
+          appendChatMessage(sid, 'assistant', replyText, null, 'text', trace.snapshot())
           trace.finish()
           const response: ConversationReply = {
             intent: 'CHAT',
             sessionId: sid,
-            reply: judgement.reply,
+            reply: replyText,
           }
           reply(response)
           broadcastSessionUpdated(sid)
         } finally {
-          // 还没交接到课程生成（或中途出错/被打断）时在这里收尾，避免页面一直停在“思考中”
-          if (trace && !traceHandedOff) trace.finish()
+          if (trace) trace.finish()
           if (trackedSessionId) decPendingConversation(trackedSessionId)
           untrack()
         }

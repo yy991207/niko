@@ -190,6 +190,26 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>其它提示词里的「学生」字样（<code>buildDiagnosticMessages</code> 的「本次学生想学的章节/主题」「此前对话：学生：… 老师：…」、<code>buildUserInputMessages</code> 的「学生刚才说」、费曼/提问等）未改，仍保留原有措辞。</li>
 </ul>
+<h2>第四十一轮：删除普通对话的 LESSON / CHAT 意图分类，改为直接聊天回复</h2>
+<h3>改动背景</h3>
+<p>用户认为意图分类限制多余，要求删除，普通对话只要原生 Pi Agent SDK 行为：所有消息都当普通聊天回复，不再自动开课。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>teaching/prompt.ts</code>：删除 <code>CONVERSATION_PROTOCOL</code>；<code>buildConversationMessages</code> 的 system 内容只取 <code>lecture/rules/conversation.md</code>（行为规则）。</li>
+<li><code>lecture/rules/conversation.md</code>：去掉「CHAT 回复要求」分类措辞，改为普通「回复要求」。</li>
+<li><code>services/conversation.ts</code>：删除 <code>judgeConversation</code>、<code>JudgementSchema</code>、<code>ConversationJudgement</code>；新增 <code>chatReply(history, message, signal, onThinking)</code>，直接 <code>completeText</code> 返回模型正文。摸底相关函数保留未动。</li>
+<li><code>agent/wsServer.ts</code> 的 <code>conversation:send</code>：删除摸底进行中分支与意图判定分支，统一为：取历史（不含本轮）→ 落库本轮用户消息（新会话先建会话并通知列表）→ <code>chatReply</code> → 落库助手回复 → 返回 <code>{intent:'CHAT', sessionId, reply}</code>；移除 <code>judgeConversation/runDiagnosticTurn/setPendingDiagnostic/clearPendingDiagnostic/emitSkills</code> 导入。顺带修复已有会话普通聊天的用户消息此前未落库的问题。</li>
+<li>文档：PRD 4.1 变更说明、TDD 8.1、开发手册《关键机制速查》同步。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code>、<code>npm run build</code> 通过。</li>
+<li>重启应用后实测：新会话发「hi」得到纯文本回复；同一会话追问「你是谁」结合上文正确回答；发「七年级数学上册 1.2.3 相反数」只得到普通讲解回复，未进入摸底/开课，产物表无新增。测试会话已删除。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>学情摸底、课程生成目前没有前端触发入口（<code>lesson:start</code> 路由仍在但页面未调用），后续若要恢复开课需另定入口。</li>
+</ul>
 
 </body>
 </html>
