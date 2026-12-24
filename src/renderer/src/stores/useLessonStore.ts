@@ -973,9 +973,6 @@ export const useLessonStore = create<LessonState>((set, get) => {
           if (state.pendingConversations > 0 && !get().chatThinking) {
             set({ chatThinking: true })
           }
-          if (state.pendingDiagnostic) {
-            set({ chatOnly: true })
-          }
           // 刷新前停在了检查点：让服务端重新拉起检查点提问，避免页面没有下一步入口
           if (state.checkpoint_block_id && !get().checkpoint && !get().feynman) {
             agentSocket.notify(

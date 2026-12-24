@@ -74,31 +74,9 @@ export const MODULE_LABEL: Record<OutlineItemKind, string> = {
   INTERACTIVE_QUIZ: '同步小测',
 }
 
-export interface ConversationHistoryItem {
-  role: 'user' | 'assistant'
-  content: string
-}
-
 // 普通对话的系统提示词：行为规则来自 lecture/rules/conversation.md；多轮上下文由 Pi 会话自己维护，不再拼历史消息
 export function chatSystemPrompt(): string {
   return lectureRule('conversation')
-}
-
-// 开课前学情摸底：规则与输出格式由 diagnostic-assessment 技能提供（随 skills 选项注入），这里只拼动态数据
-export function buildDiagnosticMessages(
-  topic: string,
-  history: ConversationHistoryItem[],
-  round: number
-): { role: 'system' | 'user'; content: string }[] {
-  const historyText = history
-    .map((item) => `${item.role === 'user' ? '学生' : '老师'}：${item.content}`)
-    .join('\n')
-  return [
-    {
-      role: 'user',
-      content: `本次学生想学的章节/主题：${topic}\n此前对话：\n${historyText || '（无）'}\n已追问次数：${round}（达到 2 次必须直接产出 ready=true 的学情档案）\n请判断并只输出 JSON。`,
-    },
-  ]
 }
 
 // 学情档案适配：按学生熟悉程度与考试目标调整应试导向的难度与讲解粒度

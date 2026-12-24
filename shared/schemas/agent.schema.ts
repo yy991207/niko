@@ -172,7 +172,6 @@ export const SessionStateSchema = z.object({
   streaming: z.boolean(),
   pendingInteractions: z.number(),
   pendingConversations: z.number(),
-  pendingDiagnostic: z.boolean(),
   // 刷新前停住的检查点卡片，页面据此重新拉起检查点横幅
   checkpoint_block_id: z.string(),
 })

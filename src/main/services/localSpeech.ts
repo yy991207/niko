@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
-import { readFileSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
@@ -40,7 +41,7 @@ export async function synthesizeLocalSpeech(
       block_id: blockId,
       section,
       mime_type: 'audio/wav',
-      data_base64: readFileSync(wavPath).toString('base64'),
+      data_base64: (await readFile(wavPath)).toString('base64'),
       rate,
       source: 'temp',
     }

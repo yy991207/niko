@@ -19,7 +19,7 @@ import { LessonError } from './client'
 import type { AgentSender } from './sender'
 import { startLesson } from '../services/lesson'
 import { handleInteraction } from '../services/teaching'
-import { chatReply, getPendingDiagnostic } from '../services/conversation'
+import { chatReply } from '../services/conversation'
 import { appendChatMessage, assertSessionOwned, createChatSession, listSessionMessages } from '../services/library'
 import { verifyWsToken } from '../services/auth'
 import { clearSessionCheckpoint, getSessionCheckpoint, setSessionCheckpoint } from '../services/sessionProgress'
@@ -361,7 +361,6 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           streaming: isGenerating(input.session_id),
           pendingInteractions: getPendingInteractions(input.session_id),
           pendingConversations: getPendingConversations(input.session_id),
-          pendingDiagnostic: Boolean(getPendingDiagnostic(input.session_id)),
           checkpoint_block_id: getSessionCheckpoint(input.session_id),
         })
         return

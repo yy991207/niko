@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AgentSession } from '@earendil-works/pi-coding-agent'
 import {
@@ -44,16 +45,30 @@ interface ChatSessionEntry {
 const chatSessions = new Map<string, ChatSessionEntry>()
 
 // 读取技能同步清单（技能内容变化会导致清单变化，用于判断是否需要重建会话）
-function readSkillManifest(agentDir: string): string {
+async function readSkillManifest(agentDir: string): Promise<string> {
   try {
-    return readFileSync(join(agentDir, 'skills-manifest.json'), 'utf-8')
+    return await readFile(join(agentDir, 'skills-manifest.json'), 'utf-8')
   } catch {
     return ''
   }
 }
 
-// 把会话 JSONL 文件内容同步进数据库（库是唯一数据源，文件只是运行时缓存）
-function syncSessionFile(sessionId: string, entry: ChatSessionEntry): void {
+// 把会话 JSONL 文件内容同步进数据库（库是唯一数据源，文件只是运行时缓存）。
+// 会话文件可能几百 KB，用异步读避免阻塞主进程事件循环。
+async function syncSessionFile(sessionId: string, entry: ChatSessionEntry): Promise<void> {
+  const filePath = entry.session.sessionFile
+  if (!filePath) return
+  entry.filePath = filePath
+  try {
+    const content = await readFile(filePath, 'utf-8')
+    if (content.trim()) savePiSessionContent(sessionId, content)
+  } catch (err) {
+    logger.error('LLM', '同步 Pi 会话文件失败', err instanceof Error ? err.message : String(err))
+  }
+}
+
+// 销毁/退出路径上的同步版本（只在配置变化重建、删会话、应用退出时调用，可接受同步读）
+function syncSessionFileSync(sessionId: string, entry: ChatSessionEntry): void {
   const filePath = entry.session.sessionFile
   if (!filePath) return
   entry.filePath = filePath
@@ -61,14 +76,14 @@ function syncSessionFile(sessionId: string, entry: ChatSessionEntry): void {
   try {
     const content = readFileSync(filePath, 'utf-8')
     if (content.trim()) savePiSessionContent(sessionId, content)
-  } catch (err) {
-    logger.error('LLM', '同步 Pi 会话文件失败', err instanceof Error ? err.message : String(err))
+  } catch {
+    // 忽略
   }
 }
 
 function disposeEntry(sessionId: string, entry: ChatSessionEntry): void {
   // 销毁前先把最新会话内容同步进数据库，避免丢掉最后几条记录
-  syncSessionFile(sessionId, entry)
+  syncSessionFileSync(sessionId, entry)
   chatSessions.delete(sessionId)
   try {
     entry.unsubscribe()
@@ -108,7 +123,7 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
         apiKey: createHash('sha1').update(config.apiKey).digest('hex'),
         finalSystemPrompt,
         skillDirs,
-        skillManifest: readSkillManifest(agentDir),
+        skillManifest: await readSkillManifest(agentDir),
         mcpEntries,
         disabledTools,
         agentSettings,
@@ -136,12 +151,12 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
 
   // 会话持久化：数据库里有 JSONL 就写回运行时文件并恢复（压缩摘要一并恢复），否则新建
   const sessionsDir = join(agentDir, 'sessions')
-  mkdirSync(sessionsDir, { recursive: true })
+  await mkdir(sessionsDir, { recursive: true })
   const saved = getPiSessionContent(sessionId)
   let sessionManager
   if (saved.trim()) {
     const file = join(sessionsDir, `${sessionId}.jsonl`)
-    writeFileSync(file, saved, 'utf-8')
+    await writeFile(file, saved, 'utf-8')
     sessionManager = pi.SessionManager.open(file, sessionsDir, cwd)
   } else {
     sessionManager = pi.SessionManager.create(cwd, sessionsDir)
@@ -312,10 +327,10 @@ export async function promptChatSession(
     options.signal?.removeEventListener('abort', handleAbort)
     entry.turn = null
     entry.busy = false
-    syncSessionFile(sessionId, entry)
+    await syncSessionFile(sessionId, entry)
     // Pi 在 prompt 返回后可能还有尾部落盘，稍后再同步一次兜底
     const delayed = setTimeout(() => {
-      if (chatSessions.get(sessionId) === entry) syncSessionFile(sessionId, entry)
+      if (chatSessions.get(sessionId) === entry) void syncSessionFile(sessionId, entry)
     }, 1000)
     delayed.unref?.()
   }

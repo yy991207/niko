@@ -1,6 +1,7 @@
 import { EdgeTTS } from 'node-edge-tts'
 import { app } from 'electron'
-import { mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, rmSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AudioReadyPayload } from '@shared/schemas/ipc'
@@ -56,7 +57,7 @@ export async function synthesizeSpeech(
     for (let attempt = 1; attempt <= TTS_MAX_ATTEMPTS; attempt++) {
       try {
         await tts.ttsPromise(text, filePath)
-        const buffer = readFileSync(filePath)
+        const buffer = await readFile(filePath)
         return {
           audio_id: audioId,
           block_id: blockId,

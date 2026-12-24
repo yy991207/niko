@@ -53,7 +53,6 @@ CREATE TABLE IF NOT EXISTS learning_sessions (
   chapter TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'IN_PROGRESS',
   artifact_id TEXT NOT NULL DEFAULT '',
-  diagnostic_json TEXT NOT NULL DEFAULT '',
   quiz_state_json TEXT NOT NULL DEFAULT '',
   quiz_ui_json TEXT NOT NULL DEFAULT '',
   checkpoint_block_id TEXT NOT NULL DEFAULT '',
@@ -137,8 +136,6 @@ export function initDatabase(): AppDb {
   sqlite.pragma('journal_mode = WAL')
   sqlite.exec(CREATE_TABLES_SQL)
   ensureColumn(sqlite, 'learning_sessions', 'artifact_id', "TEXT NOT NULL DEFAULT ''")
-  // 旧库补列：待完成的学情摸底状态（落库后刷新/重启/切会话不丢）
-  ensureColumn(sqlite, 'learning_sessions', 'diagnostic_json', "TEXT NOT NULL DEFAULT ''")
   // 旧库补列：账户归属与答题/检查点进度
   ensureColumn(sqlite, 'learning_sessions', 'owner_id', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'learning_sessions', 'quiz_state_json', "TEXT NOT NULL DEFAULT ''")
