@@ -373,16 +373,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
             )}
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="text-muted-foreground hover:text-foreground"
-              aria-label="从产物中添加文档"
-              title={sessionId ? '把已有产物添加到当前对话' : '从产物中添加文档'}
-              onClick={() => void openAttachDialog()}
-            >
-              <Plus />
-            </Button>
             {(hasCourseAudio ||
               audioPlaying ||
               playbackRate !== 1 ||
@@ -838,6 +828,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
               maxLength={CHAT_MAX_LENGTH}
               textareaRef={inputRef}
               sessionId={sessionId}
+              onAttach={() => void openAttachDialog()}
             />
           </div>
         )}

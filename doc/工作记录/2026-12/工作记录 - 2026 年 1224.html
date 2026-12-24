@@ -294,5 +294,30 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li><code>npx tsc --noEmit</code> 通过；CDP 截图确认输入框灰底圆角与细边框清晰可见，内部按钮与附件标签正常。</li>
 </ul>
 
+
+
+<h2>第四十九轮：对话输入框增加内嵌边框层</h2>
+<h3>改动背景</h3>
+<p>用户参考 WorkBuddy 输入框截图，要求美化对话输入框并加一层边框，保持 shadcn 组件实现。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>ChatComposer.tsx</code>：在 <code>InputGroup</code> 内叠加一层 <code>pointer-events-none absolute inset-1 rounded-xl border border-border/60</code> 的内嵌细边框，与外框形成双层层次，聚焦时保持静态。仅作用于对话输入框，不影响其他 <code>InputGroup</code> 使用处。</li>
+<li><code>input-group.tsx</code>：移除聚焦时的 <code>focus-within:border-ring</code> 与 <code>ring-[3px] ring-ring/30</code> 阴影描边，并加 <code>shadow-none</code>，点击输入框不再出现多层边框。</li>
+<li>按用户反馈再次调整：删除 <code>ChatComposer.tsx</code> 中的内嵌细边框层，只保留单层外边框；<code>input-group.tsx</code> 背景由 <code>bg-input/50</code> 改为 <code>bg-transparent</code>，去掉灰色填充。</li>
+<li>加号按钮改为下拉菜单（参考 WorkBuddy）：<code>ChatComposer.tsx</code> 用 <code>DropdownMenu</code> 包住圆形 <code>Plus</code> 按钮，菜单项为「添加文件」与「从产物中添加文档」；移除原先独立的「从产物中添加文档」按钮，并去掉 <code>StudyPage.tsx</code> 标题栏的 <code>+</code> 按钮，对话态 <code>ChatComposer</code> 也传入 <code>onAttach</code>。</li>
+<li><li><li>模型配置支持一条配置挂多个模型：<code>models</code> 表新增 <code>model_names</code>（JSON 数组，旧 <code>model_name</code> 自动迁成一项），<code>app_settings</code> 新增 <code>current_model_name</code>，<code>learning_sessions</code> 新增 <code>model_name</code>；<code>services/models.ts</code> 按「配置 id + 模型名」解析选中项；<code>ModelPanel.tsx</code> 模型名称改为标签增删（上限 20），<code>ChatModelMenu.tsx</code> 按配置分组展示模型。</li>
+<li>思考过程展开内容限高滚动：<code>trace.tsx</code> 的 <code>TraceCollapsibleContent</code> 内层加 <code>max-h-[360px] overflow-y-auto overscroll-contain</code>，展开后不再无限撑高、标题保持可见。</li>
+<li>思考过程展开位置固定：<code>ChatTrace.tsx</code> 在展开/收起前记录标题相对视口的位置，内容变化后在布局阶段与连续两帧 rAF 中按差值调整 <code>message-scroller-viewport</code> 的 <code>scrollTop</code>，抵消列表贴底自动滚动，使标题固定不动。</li>
+<li>文档：关键机制速查补充内嵌边框说明。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未启动应用截图确认内嵌边框视觉效果。</li>
+</ul>
+
 </body>
 </html>

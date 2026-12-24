@@ -31,6 +31,8 @@ export const appSettings = sqliteTable('app_settings', {
   compactionThreshold: integer('compaction_threshold').notNull().default(80),
   // 当前选中的模型 id（新建会话默认使用，对话框切换模型时更新）
   currentModelId: text('current_model_id').notNull().default(''),
+  // 当前选中的模型名（与 currentModelId 共同定位配置下的某个模型）
+  currentModelName: text('current_model_name').notNull().default(''),
 })
 
 // 模型配置（设置页「大模型」：可配置多个模型，对话框里选择当前使用的模型）
@@ -39,7 +41,7 @@ export const models = sqliteTable('models', {
   name: text('name').notNull(),
   baseUrl: text('base_url').notNull().default(''),
   encryptedApiKey: text('encrypted_api_key').notNull().default(''),
-  modelName: text('model_name').notNull().default(''),
+  modelNames: text('model_names').notNull().default('[]'),
   contextWindow: integer('context_window').notNull().default(128000),
   createdAt: integer('created_at').notNull(),
 })
@@ -63,6 +65,8 @@ export const learningSessions = sqliteTable('learning_sessions', {
   // 会话只保存绑定的产物 id（session_artifacts + artifact_id），卡片与念白不复制到会话，按 id 查询产物表
   // 本会话在对话框里选中的模型 id，空串表示用全局当前模型
   modelId: text('model_id').notNull().default(''),
+  // 本会话选中的模型名，空串表示用全局当前模型
+  modelName: text('model_name').notNull().default(''),
   // 答题进度（服务端运行时状态，JSON），刷新/重启后恢复
   quizStateJson: text('quiz_state_json').notNull().default(''),
   // 答题页 UI 进度（题号/队列/是否完成，JSON）

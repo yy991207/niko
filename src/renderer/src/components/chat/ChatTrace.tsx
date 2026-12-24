@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { BookOpen, Brain, ListChecks, Loader2 } from 'lucide-react'
 import type { TraceItem } from '@shared/schemas/agent.schema'
 import { cn } from '@renderer/lib/utils'
@@ -81,6 +81,44 @@ export default function ChatTrace({
   className,
 }: ChatTraceProps): ReactElement | null {
   const [open, setOpen] = useState(false)
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  // 展开/收起前记录标题相对视口的位置，内容变化后把滚动条补回差值，保证标题固定不动
+  const pinRef = useRef<{ viewport: HTMLElement; top: number } | null>(null)
+
+  const pinTrigger = useCallback((): void => {
+    const pin = pinRef.current
+    const trigger = triggerRef.current
+    if (!pin || !trigger) return
+    const delta = trigger.getBoundingClientRect().top - pin.top
+    if (Math.abs(delta) > 0.5) pin.viewport.scrollTop += delta
+  }, [])
+
+  const handleOpenChange = (next: boolean): void => {
+    const trigger = triggerRef.current
+    const viewport = trigger?.closest('[data-slot="message-scroller-viewport"]') as HTMLElement | null
+    pinRef.current =
+      trigger && viewport ? { viewport, top: trigger.getBoundingClientRect().top } : null
+    setOpen(next)
+  }
+
+  // 列表贴底自动滚动会在下一帧把内容滚到底，连续两帧再校正一次
+  useLayoutEffect(() => {
+    if (!pinRef.current) return
+    pinTrigger()
+    let second = 0
+    const first = requestAnimationFrame(() => {
+      pinTrigger()
+      second = requestAnimationFrame(() => {
+        pinTrigger()
+        pinRef.current = null
+      })
+    })
+    return () => {
+      cancelAnimationFrame(first)
+      if (second) cancelAnimationFrame(second)
+    }
+  }, [open, pinTrigger])
+
   if (items.length === 0) return null
   const stepCount = items.filter((item) => item.kind !== 'thinking').length
   const title = running ? '正在思考…' : '思考过程'
@@ -92,8 +130,8 @@ export default function ChatTrace({
 
   return (
     <Trace className={className}>
-      <TraceCollapsible open={open} onOpenChange={setOpen}>
-        <TraceCollapsibleTrigger>
+      <TraceCollapsible open={open} onOpenChange={handleOpenChange}>
+        <TraceCollapsibleTrigger ref={triggerRef}>
           <TraceLine status={running ? 'running' : undefined}>
             <TraceTitle>{title}</TraceTitle>
             {meta && <TraceDescription>{meta}</TraceDescription>}

@@ -28,6 +28,7 @@ interface Props {
 export default function ChatModelMenu({ sessionId, className }: Props): ReactElement {
   const [models, setModels] = useState<ModelDTO[]>([])
   const [currentModelId, setCurrentModelId] = useState('')
+  const [currentModelName, setCurrentModelName] = useState('')
   const [agentSettings, setAgentSettings] = useState<AgentSettingsDTO | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -36,6 +37,7 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
       const res = await window.tutorApi.listModels()
       setModels(res.models)
       setCurrentModelId(res.currentModelId)
+      setCurrentModelName(res.currentModelName)
       const agent = await window.tutorApi.getAgentSettings()
       setAgentSettings(agent)
     } catch {
@@ -52,11 +54,17 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
     THINKING_LEVELS.find((item) => item.value === (agentSettings?.thinkingLevel ?? 'medium')) ??
     THINKING_LEVELS[3]
 
-  const handleSelectModel = async (item: ModelDTO): Promise<void> => {
+  // 选中项用「配置 id::模型名」唯一标识，同时更新全局与当前会话
+  const handleSelectModel = async (modelId: string, modelName: string): Promise<void> => {
     setBusy(true)
     try {
-      await window.tutorApi.selectModel({ sessionId: sessionId ?? null, modelId: item.id })
-      setCurrentModelId(item.id)
+      await window.tutorApi.selectModel({
+        sessionId: sessionId ?? null,
+        modelId,
+        modelName,
+      })
+      setCurrentModelId(modelId)
+      setCurrentModelName(modelName)
     } catch {
       // 切换失败保持原选择
     } finally {
@@ -92,26 +100,38 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
             title="选择模型"
           >
             <Sparkles />
-            <span className="truncate">{current ? current.name : '未配置模型'}</span>
+            <span className="truncate">{current ? currentModelName || current.name : '未配置模型'}</span>
             <ChevronDown className="opacity-60" />
           </InputGroupButton>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" side="top" className="w-60">
           <DropdownMenuLabel>模型</DropdownMenuLabel>
           <DropdownMenuRadioGroup
-            value={currentModelId}
+            value={current ? `${currentModelId}::${currentModelName}` : ''}
             onValueChange={(value) => {
-              const item = models.find((model) => model.id === value)
-              if (item) void handleSelectModel(item)
+              const idx = value.indexOf('::')
+              if (idx <= 0) return
+              void handleSelectModel(value.slice(0, idx), value.slice(idx + 2))
             }}
           >
             {models.length === 0 ? (
               <div className="px-2 py-1.5 text-xs text-muted-foreground">还没有配置模型</div>
             ) : (
               models.map((item) => (
-                <DropdownMenuRadioItem key={item.id} value={item.id} disabled={busy}>
-                  <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                </DropdownMenuRadioItem>
+                <div key={item.id}>
+                  <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
+                    {item.name}
+                  </DropdownMenuLabel>
+                  {item.modelNames.map((modelName) => (
+                    <DropdownMenuRadioItem
+                      key={`${item.id}::${modelName}`}
+                      value={`${item.id}::${modelName}`}
+                      disabled={busy}
+                    >
+                      <span className="min-w-0 flex-1 truncate">{modelName}</span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </div>
               ))
             )}
           </DropdownMenuRadioGroup>

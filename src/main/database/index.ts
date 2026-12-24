@@ -30,14 +30,15 @@ CREATE TABLE IF NOT EXISTS app_settings (
   retry_enabled INTEGER NOT NULL DEFAULT 1,
   compaction_enabled INTEGER NOT NULL DEFAULT 1,
   compaction_threshold INTEGER NOT NULL DEFAULT 80,
-  current_model_id TEXT NOT NULL DEFAULT ''
+  current_model_id TEXT NOT NULL DEFAULT '',
+  current_model_name TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS models (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   base_url TEXT NOT NULL DEFAULT '',
   encrypted_api_key TEXT NOT NULL DEFAULT '',
-  model_name TEXT NOT NULL DEFAULT '',
+  model_names TEXT NOT NULL DEFAULT '[]',
   context_window INTEGER NOT NULL DEFAULT 128000,
   created_at INTEGER NOT NULL
 );
@@ -59,7 +60,8 @@ CREATE TABLE IF NOT EXISTS learning_sessions (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 ,
-  model_id TEXT NOT NULL DEFAULT ''
+  model_id TEXT NOT NULL DEFAULT '',
+  model_name TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS artifacts (
   id TEXT PRIMARY KEY,
@@ -163,8 +165,17 @@ export function initDatabase(): AppDb {
   ensureColumn(sqlite, 'app_settings', 'compaction_enabled', 'INTEGER NOT NULL DEFAULT 1')
   ensureColumn(sqlite, 'app_settings', 'compaction_threshold', 'INTEGER NOT NULL DEFAULT 80')
   ensureColumn(sqlite, 'app_settings', 'current_model_id', "TEXT NOT NULL DEFAULT ''")
-  // 旧库补列：会话选中的模型 id
+  // 旧库补列：会话选中的模型 id 与模型名
   ensureColumn(sqlite, 'learning_sessions', 'model_id', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(sqlite, 'learning_sessions', 'model_name', "TEXT NOT NULL DEFAULT ''")
+  // 旧库补列：一条配置下的多个模型名（JSON 数组），旧数据把单个 model_name 迁成一项
+  const modelColumns = sqlite.prepare('PRAGMA table_info(models)').all() as { name: string }[]
+  ensureColumn(sqlite, 'models', 'model_names', "TEXT NOT NULL DEFAULT '[]'")
+  if (modelColumns.some((c) => c.name === 'model_name')) {
+    sqlite.exec(`UPDATE models SET model_names = '["' || replace(model_name, '"', '\\"') || '"]' WHERE (model_names = '' OR model_names = '[]') AND model_name <> ''`)
+  }
+  // 旧库补列：当前选中的模型名（与 current_model_id 一起表达选中项）
+  ensureColumn(sqlite, 'app_settings', 'current_model_name', "TEXT NOT NULL DEFAULT ''")
   // 回填历史会话-产物关联（幂等）：产物创建会话 + 会话默认产物
   sqlite.exec(`
 INSERT OR IGNORE INTO session_artifacts (session_id, artifact_id, created_at)

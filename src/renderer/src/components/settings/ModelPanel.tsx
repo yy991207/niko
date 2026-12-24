@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
-import type { ModelDTO } from '@shared/schemas/settings.schema'
+import { Pencil, Plus, Trash2, X } from 'lucide-react'
+import { MAX_MODEL_NAMES, type ModelDTO } from '@shared/schemas/settings.schema'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { Card } from '../ui/card'
@@ -11,15 +11,17 @@ interface Props {
   open: boolean
 }
 
-// 设置页「大模型」：多条模型配置，下方表单新增或编辑模型
+// 设置页「大模型」：每条接口配置可挂多个模型名，下方表单新增或编辑配置
 export default function ModelPanel({ open }: Props): ReactElement {
   const [models, setModels] = useState<ModelDTO[]>([])
   const [currentModelId, setCurrentModelId] = useState('')
+  const [currentModelName, setCurrentModelName] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [baseUrl, setBaseUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
-  const [modelName, setModelName] = useState('')
+  const [modelNames, setModelNames] = useState<string[]>([])
+  const [modelInput, setModelInput] = useState('')
   const [contextWindow, setContextWindow] = useState('128000')
   const [busy, setBusy] = useState(false)
   const [testing, setTesting] = useState(false)
@@ -30,9 +32,11 @@ export default function ModelPanel({ open }: Props): ReactElement {
       const res = await window.tutorApi.listModels()
       setModels(res.models)
       setCurrentModelId(res.currentModelId)
+      setCurrentModelName(res.currentModelName)
     } catch {
       setModels([])
       setCurrentModelId('')
+      setCurrentModelName('')
     }
   }, [])
 
@@ -48,7 +52,8 @@ export default function ModelPanel({ open }: Props): ReactElement {
     setName('')
     setBaseUrl('')
     setApiKey('')
-    setModelName('')
+    setModelNames([])
+    setModelInput('')
     setContextWindow('128000')
   }
 
@@ -58,14 +63,48 @@ export default function ModelPanel({ open }: Props): ReactElement {
     setName(item.name)
     setBaseUrl(item.baseUrl)
     setApiKey('')
-    setModelName(item.modelName)
+    setModelNames(item.modelNames)
+    setModelInput('')
     setContextWindow(String(item.contextWindow))
+  }
+
+  // 把输入框里的模型名加入列表：去空白、去重、限制数量上限
+  const appendModelName = (): string[] => {
+    const trimmed = modelInput.trim()
+    if (!trimmed) return modelNames
+    if (modelNames.includes(trimmed)) {
+      setModelInput('')
+      return modelNames
+    }
+    if (modelNames.length >= MAX_MODEL_NAMES) {
+      setMsg({ ok: false, text: `最多添加 ${MAX_MODEL_NAMES} 个模型名称` })
+      return modelNames
+    }
+    const next = [...modelNames, trimmed]
+    setModelNames(next)
+    setModelInput('')
+    return next
+  }
+
+  const removeModelName = (target: string): void => {
+    setModelNames(modelNames.filter((item) => item !== target))
   }
 
   const handleSave = async (): Promise<void> => {
     setMsg(null)
-    if (!name.trim() || !baseUrl.trim() || !modelName.trim()) {
-      setMsg({ ok: false, text: '请填写显示名、接口地址和模型名称' })
+    const names = modelInput.trim() && !modelNames.includes(modelInput.trim())
+      ? appendModelName()
+      : modelNames
+    if (!name.trim() || !baseUrl.trim()) {
+      setMsg({ ok: false, text: '请填写显示名和接口地址' })
+      return
+    }
+    if (names.length === 0) {
+      setMsg({ ok: false, text: '请至少填写一个模型名称' })
+      return
+    }
+    if (names.length > MAX_MODEL_NAMES) {
+      setMsg({ ok: false, text: `最多添加 ${MAX_MODEL_NAMES} 个模型名称` })
       return
     }
     const parsed = Number.parseInt(contextWindow, 10)
@@ -77,10 +116,10 @@ export default function ModelPanel({ open }: Props): ReactElement {
         name: name.trim(),
         baseUrl: baseUrl.trim(),
         apiKey: apiKey.trim() || undefined,
-        modelName: modelName.trim(),
+        modelNames: names,
         contextWindow: windowValue,
       })
-      setMsg({ ok: true, text: editingId ? '已更新模型' : '已添加模型' })
+      setMsg({ ok: true, text: editingId ? '已更新配置' : '已添加配置' })
       resetForm()
       await reload()
     } catch (err) {
@@ -98,7 +137,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
     try {
       await window.tutorApi.deleteModel(item.id)
       if (editingId === item.id) resetForm()
-      setMsg({ ok: true, text: `已删除模型 ${item.name}` })
+      setMsg({ ok: true, text: `已删除配置 ${item.name}` })
       await reload()
     } catch {
       setMsg({ ok: false, text: '删除失败，请重试' })
@@ -109,7 +148,8 @@ export default function ModelPanel({ open }: Props): ReactElement {
 
   const handleTest = async (): Promise<void> => {
     setMsg(null)
-    if (!baseUrl.trim() || !modelName.trim()) {
+    const testModelName = modelNames[0] ?? modelInput.trim()
+    if (!baseUrl.trim() || !testModelName) {
       setMsg({ ok: false, text: '请先填写接口地址和模型名称' })
       return
     }
@@ -118,7 +158,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
       const res = await window.tutorApi.testConnection({
         baseUrl: baseUrl.trim(),
         apiKey: apiKey.trim() || undefined,
-        modelName: modelName.trim(),
+        modelName: testModelName,
       })
       setMsg({ ok: res.ok, text: res.message })
     } catch {
@@ -135,7 +175,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
           <div className="min-w-0">
             <h3 className="text-[14px] font-medium">大模型</h3>
             <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
-              管理可用的大模型接口，编辑或删除已有模型配置。
+              管理可用的大模型接口，每条配置可添加多个模型，编辑或删除已有配置。
             </p>
           </div>
           <Button
@@ -159,56 +199,63 @@ export default function ModelPanel({ open }: Props): ReactElement {
             暂无模型，请在下方添加
           </div>
         ) : (
-          <ul className="divide-y divide-[#f0f0f0] border-t border-[#f0f0f0]">
-            {models.map((item) => (
-              <li key={item.id} className="flex items-center justify-between gap-3 px-5 py-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-[13px] font-medium">{item.name}</span>
-                    {item.id === currentModelId && <Badge variant="secondary">当前</Badge>}
+          <ul className="max-h-[320px] divide-y divide-[#f0f0f0] overflow-y-auto border-t border-[#f0f0f0]">
+            {models.map((item) => {
+              const isCurrent = item.id === currentModelId
+              return (
+                <li key={item.id} className="flex items-center justify-between gap-3 px-5 py-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-[13px] font-medium">{item.name}</span>
+                      {isCurrent && (
+                        <Badge variant="secondary" className="shrink-0">
+                          当前 · {currentModelName}
+                        </Badge>
+                      )}
+                    </div>
+                    <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                      {item.modelNames.join(' / ')} · {item.baseUrl} · {item.contextWindow} tokens
+                    </div>
                   </div>
-                  <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                    {item.modelName} · {item.baseUrl} · {item.contextWindow} tokens
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => startEdit(item)}
+                      disabled={busy}
+                      title={`编辑配置 ${item.name}`}
+                      aria-label={`编辑配置 ${item.name}`}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="text-destructive"
+                      onClick={() => void handleDelete(item)}
+                      disabled={busy}
+                      title={`删除配置 ${item.name}`}
+                      aria-label={`删除配置 ${item.name}`}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
                   </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => startEdit(item)}
-                    disabled={busy}
-                    title={`编辑模型 ${item.name}`}
-                    aria-label={`编辑模型 ${item.name}`}
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className="text-destructive"
-                    onClick={() => void handleDelete(item)}
-                    disabled={busy}
-                    title={`删除模型 ${item.name}`}
-                    aria-label={`删除模型 ${item.name}`}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </li>
-            ))}
+                </li>
+              )
+            })}
           </ul>
         )}
       </Card>
 
       <Card className="rounded-[14px] border-[#ececec]">
         <div className="p-5 pb-3">
-          <h3 className="text-[14px] font-medium">{editingId ? '编辑模型' : '添加模型'}</h3>
+          <h3 className="text-[14px] font-medium">{editingId ? '编辑配置' : '添加配置'}</h3>
           <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
             {editingId
               ? '修改后保存即可生效；API Key 留空表示不修改已保存的密钥。'
-              : '填写接口地址与密钥，保存后即可在对话中选择该模型。'}
+              : '填写接口地址与密钥，可添加多个模型名称，保存后即可在对话中选择。'}
           </p>
         </div>
         <div className="border-t border-[#f0f0f0] px-5 py-3">
@@ -224,59 +271,8 @@ export default function ModelPanel({ open }: Props): ReactElement {
                 id="model-display-name"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                aria-label="模型显示名"
-                className="h-9 text-[13px]"
-              />
-            </div>
-            <div className="min-w-0 space-y-1">
-              <Label
-                htmlFor="model-model-name"
-                className="text-[12px] font-normal text-muted-foreground"
-              >
-                模型名称
-              </Label>
-              <Input
-                id="model-model-name"
-                value={modelName}
-                onChange={(event) => setModelName(event.target.value)}
-                aria-label="模型名称"
-                className="h-9 text-[13px]"
-              />
-            </div>
-          </div>
-
-          <div className="mt-3 space-y-1">
-            <Label
-              htmlFor="model-base-url"
-              className="text-[12px] font-normal text-muted-foreground"
-            >
-              API Base URL
-            </Label>
-            <Input
-              id="model-base-url"
-              value={baseUrl}
-              onChange={(event) => setBaseUrl(event.target.value)}
-              placeholder="https://api.deepseek.com/v1"
-              aria-label="API Base URL"
-              className="h-9 text-[13px]"
-            />
-          </div>
-
-          <div className="mt-3 grid grid-cols-2 gap-3">
-            <div className="min-w-0 space-y-1">
-              <Label
-                htmlFor="model-api-key"
-                className="text-[12px] font-normal text-muted-foreground"
-              >
-                API Key
-              </Label>
-              <Input
-                id="model-api-key"
-                type="password"
-                value={apiKey}
-                onChange={(event) => setApiKey(event.target.value)}
-                placeholder={editingId ? '留空表示不修改' : '请输入 API Key'}
-                aria-label="API Key"
+                maxLength={60}
+                aria-label="配置显示名"
                 className="h-9 text-[13px]"
               />
             </div>
@@ -296,6 +292,98 @@ export default function ModelPanel({ open }: Props): ReactElement {
                 className="h-9 text-[13px]"
               />
             </div>
+          </div>
+
+          <div className="mt-3 space-y-1">
+            <Label
+              htmlFor="model-base-url"
+              className="text-[12px] font-normal text-muted-foreground"
+            >
+              API Base URL
+            </Label>
+            <Input
+              id="model-base-url"
+              value={baseUrl}
+              onChange={(event) => setBaseUrl(event.target.value)}
+              placeholder="https://api.deepseek.com/v1"
+              maxLength={500}
+              aria-label="API Base URL"
+              className="h-9 text-[13px]"
+            />
+          </div>
+
+          <div className="mt-3 space-y-1">
+            <Label
+              htmlFor="model-api-key"
+              className="text-[12px] font-normal text-muted-foreground"
+            >
+              API Key
+            </Label>
+            <Input
+              id="model-api-key"
+              type="password"
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+              placeholder={editingId ? '留空表示不修改' : '请输入 API Key'}
+              aria-label="API Key"
+              className="h-9 text-[13px]"
+            />
+          </div>
+
+          <div className="mt-3 space-y-1">
+            <Label
+              htmlFor="model-model-name"
+              className="text-[12px] font-normal text-muted-foreground"
+            >
+              模型名称（{modelNames.length}/{MAX_MODEL_NAMES}）
+            </Label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="model-model-name"
+                value={modelInput}
+                onChange={(event) => setModelInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    appendModelName()
+                  }
+                }}
+                placeholder="输入模型名称后点击添加，如 deepseek-chat"
+                maxLength={200}
+                disabled={modelNames.length >= MAX_MODEL_NAMES}
+                aria-label="模型名称"
+                className="h-9 text-[13px]"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="shrink-0"
+                onClick={() => appendModelName()}
+                disabled={busy || !modelInput.trim() || modelNames.length >= MAX_MODEL_NAMES}
+              >
+                <Plus className="h-4 w-4" />
+                添加
+              </Button>
+            </div>
+            {modelNames.length > 0 && (
+              <div className="mt-2 flex max-h-[120px] flex-wrap gap-1.5 overflow-y-auto">
+                {modelNames.map((item) => (
+                  <Badge key={item} variant="secondary" className="gap-1 pr-1 font-normal">
+                    <span className="max-w-[240px] truncate">{item}</span>
+                    <button
+                      type="button"
+                      className="rounded-full p-0.5 hover:bg-muted-foreground/20"
+                      onClick={() => removeModelName(item)}
+                      aria-label={`移除模型 ${item}`}
+                      title={`移除模型 ${item}`}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </Badge>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -326,9 +414,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
               {testing ? '测试中…' : '测试连通性'}
             </Button>
             {msg && (
-              <span
-                className={`text-[12px] ${msg.ok ? 'text-success' : 'text-destructive'}`}
-              >
+              <span className={`text-[12px] ${msg.ok ? 'text-success' : 'text-destructive'}`}>
                 {msg.text}
               </span>
             )}

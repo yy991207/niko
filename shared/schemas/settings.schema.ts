@@ -208,14 +208,15 @@ export const SaveAgentSettingsInputSchema = AgentSettingsDTOSchema.extend({
 })
 export type SaveAgentSettingsInput = z.infer<typeof SaveAgentSettingsInputSchema>
 
-// ========== 模型配置（设置页「大模型」多条模型，对话框里选择当前使用的模型） ==========
+// ========== 模型配置（设置页「大模型」：一条接口配置可挂多个模型名） ==========
 export const ModelDTOSchema = z.object({
   id: z.string(),
-  // 显示名（对话框模型列表里展示）
+  // 配置显示名
   name: z.string(),
   baseUrl: z.string(),
-  modelName: z.string(),
-  // 上下文窗口（tokens），用于模型注册与压缩阈值计算
+  // 该配置下的多个模型名
+  modelNames: z.array(z.string()),
+  // 上下文窗口（tokens），整条配置共用，用于模型注册与压缩阈值计算
   contextWindow: z.number(),
   hasApiKey: z.boolean(),
   apiKeyMasked: z.string(),
@@ -223,20 +224,28 @@ export const ModelDTOSchema = z.object({
 })
 export type ModelDTO = z.infer<typeof ModelDTOSchema>
 
+// 单条配置最多挂载的模型名数量
+export const MAX_MODEL_NAMES = 20
+
 export const SaveModelInputSchema = z.object({
   id: z.string().optional(),
   name: z.string().trim().min(1).max(60),
   baseUrl: z.string().trim().min(1).max(500),
   // 编辑时留空表示不修改已保存的密钥；新增时必填（由服务层校验）
   apiKey: z.string().optional(),
-  modelName: z.string().trim().min(1).max(200),
+  modelNames: z
+    .array(z.string().trim().min(1).max(200))
+    .min(1, '至少填写一个模型名称')
+    .max(MAX_MODEL_NAMES, `最多添加 ${MAX_MODEL_NAMES} 个模型名称`),
   contextWindow: z.number().int().min(4096).max(4000000),
 })
 export type SaveModelInput = z.infer<typeof SaveModelInputSchema>
 
 export const ModelListDTOSchema = z.object({
   models: z.array(ModelDTOSchema),
+  // 当前选中的配置 id + 模型名
   currentModelId: z.string(),
+  currentModelName: z.string(),
 })
 export type ModelListDTO = z.infer<typeof ModelListDTOSchema>
 
@@ -244,5 +253,6 @@ export type ModelListDTO = z.infer<typeof ModelListDTOSchema>
 export const SelectModelInputSchema = z.object({
   sessionId: z.string().nullable().optional(),
   modelId: z.string().trim().min(1),
+  modelName: z.string().trim().min(1).max(200),
 })
 export type SelectModelInput = z.infer<typeof SelectModelInputSchema>

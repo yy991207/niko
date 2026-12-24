@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactElement } from 'react'
-import { ArrowUp, FileText, Loader2, Plus, X } from 'lucide-react'
+import { ArrowUp, FileText, Loader2, Paperclip, Plus, X } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
 import {
   Attachment,
@@ -15,6 +15,12 @@ import {
   InputGroupButton,
   InputGroupTextarea,
 } from '../ui/input-group'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../ui/dropdown-menu'
 import ChatModelMenu from './ChatModelMenu'
 
 interface Props {
@@ -182,28 +188,32 @@ export default function ChatComposer({
             )}
           />
           <InputGroupAddon align="block-end">
-            <InputGroupButton
-              size="icon-sm"
-              variant="outline"
-              className="rounded-full"
-              aria-label="上传文件"
-              title="上传文件"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <Plus />
-            </InputGroupButton>
-            {onAttach && (
-              <InputGroupButton
-                size="icon-sm"
-                variant="outline"
-                className="rounded-full"
-                aria-label="从产物中添加文档"
-                title={sessionId ? '把已有产物添加到当前对话' : '从产物中添加文档'}
-                onClick={onAttach}
-              >
-                <FileText />
-              </InputGroupButton>
-            )}
+            {/* 加号菜单：上传文件与从产物添加文档统一收进一个下拉菜单 */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <InputGroupButton
+                  size="icon-sm"
+                  variant="outline"
+                  className="rounded-full"
+                  aria-label="添加"
+                  title="添加"
+                >
+                  <Plus />
+                </InputGroupButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" side="top" className="w-44">
+                <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
+                  <Paperclip />
+                  添加文件
+                </DropdownMenuItem>
+                {onAttach && (
+                  <DropdownMenuItem onSelect={onAttach}>
+                    <FileText />
+                    从产物中添加文档
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
             {/* 两个菜单靠右排列：ml-auto 放在第一个菜单（模型）上，与发送按钮相邻 */}
             <ChatModelMenu className="ml-auto" sessionId={sessionId} />
             <InputGroupButton

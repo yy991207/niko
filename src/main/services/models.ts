@@ -17,13 +17,34 @@ function maskKey(plain: string): string {
   return `••••••••${plain.slice(-4)}`
 }
 
+// 解析配置里的模型名 JSON 数组，非法内容按空数组处理
+function parseModelNames(raw: string): string[] {
+  try {
+    const value: unknown = JSON.parse(raw || '[]')
+    if (!Array.isArray(value)) return []
+    return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+  } catch {
+    return []
+  }
+}
+
+// 去空白并去重，保持用户输入顺序
+function normalizeModelNames(names: string[]): string[] {
+  const result: string[] = []
+  for (const name of names) {
+    const trimmed = name.trim()
+    if (trimmed && !result.includes(trimmed)) result.push(trimmed)
+  }
+  return result
+}
+
 async function toDTO(row: typeof models.$inferSelect): Promise<ModelDTO> {
   const plain = await decryptKey(row.encryptedApiKey)
   return {
     id: row.id,
     name: row.name,
     baseUrl: row.baseUrl,
-    modelName: row.modelName,
+    modelNames: parseModelNames(row.modelNames),
     contextWindow: row.contextWindow,
     hasApiKey: row.encryptedApiKey.length > 0,
     apiKeyMasked: maskKey(plain),
@@ -31,19 +52,46 @@ async function toDTO(row: typeof models.$inferSelect): Promise<ModelDTO> {
   }
 }
 
-function readCurrentModelId(): string {
-  return (
-    getDb().select().from(appSettings).where(eq(appSettings.id, SETTINGS_ROW_ID)).get()?.currentModelId ?? ''
-  )
+interface CurrentSelection {
+  id: string
+  name: string
 }
 
-function writeCurrentModelId(modelId: string): void {
+function readCurrentSelection(): CurrentSelection {
+  const row = getDb().select().from(appSettings).where(eq(appSettings.id, SETTINGS_ROW_ID)).get()
+  return { id: row?.currentModelId ?? '', name: row?.currentModelName ?? '' }
+}
+
+function writeCurrentSelection(modelId: string, modelName: string): void {
   const existing = getDb().select().from(appSettings).where(eq(appSettings.id, SETTINGS_ROW_ID)).get()
   if (existing) {
-    getDb().update(appSettings).set({ currentModelId: modelId }).where(eq(appSettings.id, SETTINGS_ROW_ID)).run()
+    getDb()
+      .update(appSettings)
+      .set({ currentModelId: modelId, currentModelName: modelName })
+      .where(eq(appSettings.id, SETTINGS_ROW_ID))
+      .run()
     return
   }
-  getDb().insert(appSettings).values({ id: SETTINGS_ROW_ID, currentModelId: modelId }).run()
+  getDb()
+    .insert(appSettings)
+    .values({ id: SETTINGS_ROW_ID, currentModelId: modelId, currentModelName: modelName })
+    .run()
+}
+
+// 校验「配置 id + 模型名」是否有效，无效时回落到第一条配置的第一个模型
+function pickValidSelection(rows: (typeof models.$inferSelect)[]): CurrentSelection {
+  const current = readCurrentSelection()
+  const matched = rows.find((row) => row.id === current.id)
+  const names = matched ? parseModelNames(matched.modelNames) : []
+  if (matched && names.includes(current.name)) {
+    return { id: matched.id, name: current.name }
+  }
+  const first = rows[0]
+  const firstName = first ? parseModelNames(first.modelNames)[0] : ''
+  if (!first || !firstName) return { id: '', name: '' }
+  const next = { id: first.id, name: firstName }
+  writeCurrentSelection(next.id, next.name)
+  return next
 }
 
 // 启动时把旧版单条大模型配置（app_settings.base_url / encrypted_api_key / model_name）迁移成 models 表的一条记录
@@ -63,7 +111,7 @@ export function ensureDefaultModels(): void {
             name: legacy.model_name,
             baseUrl: legacy.base_url,
             encryptedApiKey: legacy.encrypted_api_key,
-            modelName: legacy.model_name,
+            modelNames: JSON.stringify([legacy.model_name]),
             contextWindow: legacy.context_window && legacy.context_window >= 4096 ? legacy.context_window : 128000,
             createdAt: Date.now(),
           })
@@ -74,22 +122,31 @@ export function ensureDefaultModels(): void {
     }
   }
   const all = db.select().from(models).orderBy(asc(models.createdAt)).all()
-  if (all.length > 0 && !readCurrentModelId()) {
-    writeCurrentModelId(all[0].id)
+  if (all.length > 0) {
+    // 旧版只存了 current_model_id，补上该配置下的第一个模型名，避免重置到第一条配置
+    const current = readCurrentSelection()
+    if (current.id && !current.name) {
+      const matched = all.find((row) => row.id === current.id)
+      const firstName = matched ? parseModelNames(matched.modelNames)[0] : ''
+      if (firstName) writeCurrentSelection(current.id, firstName)
+    }
+    pickValidSelection(all)
   }
 }
 
 export async function listModels(): Promise<ModelListDTO> {
   const rows = getDb().select().from(models).orderBy(asc(models.createdAt)).all()
   const list = await Promise.all(rows.map((row) => toDTO(row)))
-  const current = readCurrentModelId()
-  const currentModelId = list.some((item) => item.id === current) ? current : (list[0]?.id ?? '')
-  return { models: list, currentModelId }
+  const current = pickValidSelection(rows)
+  return { models: list, currentModelId: current.id, currentModelName: current.name }
 }
 
 export async function saveModel(input: SaveModelInput): Promise<ModelDTO> {
   const db = getDb()
   const apiKey = input.apiKey?.trim() ?? ''
+  const modelNames = normalizeModelNames(input.modelNames)
+  if (modelNames.length === 0) throw new Error('至少填写一个模型名称')
+  const modelNamesJson = JSON.stringify(modelNames)
   if (input.id) {
     const row = db.select().from(models).where(eq(models.id, input.id)).get()
     if (!row) throw new Error('模型配置不存在')
@@ -98,13 +155,25 @@ export async function saveModel(input: SaveModelInput): Promise<ModelDTO> {
       .set({
         name: input.name,
         baseUrl: input.baseUrl,
-        modelName: input.modelName,
+        modelNames: modelNamesJson,
         contextWindow: input.contextWindow,
         encryptedApiKey,
       })
       .where(eq(models.id, input.id))
       .run()
-    return toDTO({ ...row, name: input.name, baseUrl: input.baseUrl, modelName: input.modelName, contextWindow: input.contextWindow, encryptedApiKey })
+    // 当前选中的模型名被删掉时，改选该配置下的第一个模型
+    const current = readCurrentSelection()
+    if (current.id === input.id && !modelNames.includes(current.name)) {
+      writeCurrentSelection(input.id, modelNames[0])
+    }
+    return toDTO({
+      ...row,
+      name: input.name,
+      baseUrl: input.baseUrl,
+      modelNames: modelNamesJson,
+      contextWindow: input.contextWindow,
+      encryptedApiKey,
+    })
   }
   if (!apiKey) throw new Error('请填写 API Key')
   const row = {
@@ -112,33 +181,44 @@ export async function saveModel(input: SaveModelInput): Promise<ModelDTO> {
     name: input.name,
     baseUrl: input.baseUrl,
     encryptedApiKey: await encryptKey(apiKey),
-    modelName: input.modelName,
+    modelNames: modelNamesJson,
     contextWindow: input.contextWindow,
     createdAt: Date.now(),
   }
   db.insert(models).values(row).run()
-  if (!readCurrentModelId()) writeCurrentModelId(row.id)
+  const current = readCurrentSelection()
+  if (!current.id) writeCurrentSelection(row.id, modelNames[0])
   return toDTO(row)
 }
 
 export function deleteModel(id: string): void {
   const db = getDb()
   db.delete(models).where(eq(models.id, id)).run()
-  if (readCurrentModelId() === id) {
+  if (readCurrentSelection().id === id) {
     const next = db.select().from(models).orderBy(asc(models.createdAt)).get()
-    writeCurrentModelId(next?.id ?? '')
+    const nextName = next ? (parseModelNames(next.modelNames)[0] ?? '') : ''
+    writeCurrentSelection(next?.id ?? '', nextName)
   }
-  // 该模型被删后，指向它的会话回落到全局当前模型
-  db.update(learningSessions).set({ modelId: '' }).where(eq(learningSessions.modelId, id)).run()
+  // 该配置被删后，指向它的会话回落到全局当前模型
+  db.update(learningSessions)
+    .set({ modelId: '', modelName: '' })
+    .where(eq(learningSessions.modelId, id))
+    .run()
 }
 
 // 对话框切换模型：记住到会话（可选）并更新全局当前模型
 export function selectModel(input: SelectModelInput): void {
   const row = getDb().select().from(models).where(eq(models.id, input.modelId)).get()
-  if (!row) throw new Error('模型不存在')
-  writeCurrentModelId(row.id)
+  if (!row || !parseModelNames(row.modelNames).includes(input.modelName)) {
+    throw new Error('模型不存在')
+  }
+  writeCurrentSelection(row.id, input.modelName)
   if (input.sessionId) {
-    getDb().update(learningSessions).set({ modelId: row.id }).where(eq(learningSessions.id, input.sessionId)).run()
+    getDb()
+      .update(learningSessions)
+      .set({ modelId: row.id, modelName: input.modelName })
+      .where(eq(learningSessions.id, input.sessionId))
+      .run()
   }
 }
 
@@ -151,43 +231,49 @@ export interface ResolvedModelConfig {
   contextWindow: number
 }
 
-async function resolveById(modelId: string): Promise<ResolvedModelConfig> {
+// 按「配置 id + 模型名」解析出实际调用参数
+async function resolveById(modelId: string, modelName: string): Promise<ResolvedModelConfig> {
   const row = getDb().select().from(models).where(eq(models.id, modelId)).get()
   if (!row) throw new Error('MODEL_NOT_CONFIGURED')
+  const names = parseModelNames(row.modelNames)
+  const target = modelName && names.includes(modelName) ? modelName : names[0]
   const apiKey = await decryptKey(row.encryptedApiKey)
-  if (!row.baseUrl || !row.modelName || !apiKey) throw new Error('MODEL_NOT_CONFIGURED')
+  if (!row.baseUrl || !target || !apiKey) throw new Error('MODEL_NOT_CONFIGURED')
   return {
     id: row.id,
     name: row.name,
     baseUrl: row.baseUrl,
     apiKey,
-    model: row.modelName,
+    model: target,
     contextWindow: row.contextWindow >= 4096 ? row.contextWindow : 128000,
   }
 }
 
-// 取全局当前模型（未选过则取第一条）
+// 取全局当前模型（未选过则取第一条配置的第一个模型）
 export async function getCurrentModelConfig(): Promise<ResolvedModelConfig> {
-  const current = readCurrentModelId()
-  if (current) {
+  const rows = getDb().select().from(models).orderBy(asc(models.createdAt)).all()
+  const current = pickValidSelection(rows)
+  if (current.id && current.name) {
     try {
-      return await resolveById(current)
+      return await resolveById(current.id, current.name)
     } catch {
       // 当前模型已删除或配置不全，回落到第一条
     }
   }
-  const first = getDb().select().from(models).orderBy(asc(models.createdAt)).get()
+  const first = rows[0]
   if (!first) throw new Error('MODEL_NOT_CONFIGURED')
-  return resolveById(first.id)
+  const firstName = parseModelNames(first.modelNames)[0] ?? ''
+  return resolveById(first.id, firstName)
 }
 
 // 取某个会话使用的模型：会话选了就用会话的，否则用全局当前模型
 export async function getSessionModelConfig(sessionId: string): Promise<ResolvedModelConfig> {
   const session = getDb().select().from(learningSessions).where(eq(learningSessions.id, sessionId)).get()
   const modelId = session?.modelId ?? ''
-  if (modelId) {
+  const modelName = session?.modelName ?? ''
+  if (modelId && modelName) {
     try {
-      return await resolveById(modelId)
+      return await resolveById(modelId, modelName)
     } catch {
       // 会话选的模型已不可用，回落全局当前模型
     }

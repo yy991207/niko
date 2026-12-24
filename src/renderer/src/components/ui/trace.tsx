@@ -118,7 +118,7 @@ function TraceCollapsibleContent({
       <div
         data-slot="trace-collapsible-content-inner"
         className={cn(
-          'mb-1 ml-[3px] mt-2 min-w-0 break-words border-l border-border pl-4 pr-1 text-xs leading-relaxed text-muted-foreground',
+          'mb-1 ml-[3px] mt-2 max-h-[360px] min-w-0 overflow-y-auto overscroll-contain break-words border-l border-border py-0.5 pl-4 pr-2 text-xs leading-relaxed text-muted-foreground',
           className
         )}
       >
