@@ -15,6 +15,7 @@ import {
   McpTestInputSchema,
   SystemPromptSchema,
   McpImportInputSchema,
+  SaveToolsInputSchema,
 } from './settings.schema'
 import type {
   AppSettingsDTO,
@@ -31,6 +32,8 @@ import type {
   SystemPromptInput,
   McpImportInput,
   McpImportResult,
+  ToolConfigDTO,
+  SaveToolsInput,
 } from './settings.schema'
 import { QuizAnswerSchema, SaveQuizUiInputSchema } from './progress.schema'
 import type { QuizAnswer, SaveQuizUiInput } from './progress.schema'
@@ -53,6 +56,8 @@ export type {
   SystemPromptInput,
   McpImportInput,
   McpImportResult,
+  ToolConfigDTO,
+  SaveToolsInput,
 } from './settings.schema'
 export type { QuizAnswer, SaveQuizUiInput } from './progress.schema'
 
@@ -82,6 +87,9 @@ export const IpcInvoke = {
   // 提示词配置（全局系统提示词）
   promptGet: 'prompt:get',
   promptSave: 'prompt:save',
+  // 工具开关（内置工具逐项开关）
+  toolsGet: 'tools:get',
+  toolsSave: 'tools:save',
   sessionsList: 'sessions:list',
   sessionGet: 'sessions:get',
   sessionCreateFromArtifact: 'sessions:create-from-artifact',
@@ -319,6 +327,9 @@ export interface TutorBridgeApi {
   // 提示词配置：读取/保存全局系统提示词（追加到每次模型调用的系统提示词末尾）
   getSystemPrompt: () => Promise<string>
   saveSystemPrompt: (input: SystemPromptInput) => Promise<{ success: boolean }>
+  // 工具开关：读取/保存内置工具的启用状态
+  getTools: () => Promise<ToolConfigDTO[]>
+  saveTools: (input: SaveToolsInput) => Promise<{ success: boolean }>
 
   // 2. 本地学情与错题本
   listSessions: () => Promise<LearningSessionDTO[]>
@@ -394,6 +405,7 @@ export const IpcSchemas = {
   mcpTest: McpTestInputSchema,
   mcpImport: McpImportInputSchema,
   promptSave: SystemPromptSchema,
+  toolsSave: SaveToolsInputSchema,
   artifactRename: RenameArtifactInputSchema,
   artifactAttach: AttachArtifactInputSchema,
   batchDelete: BatchDeleteInputSchema,

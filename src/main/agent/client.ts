@@ -7,7 +7,8 @@ import { JsonValueScanner } from '@shared/utils/jsonScan'
 import { logger } from '../logger'
 import { listEnabledSkillDirs } from '../services/skills'
 import { getEnabledMcpEntries } from '../services/mcp'
-import { getSystemPrompt } from '../services/settings'
+import { getEnabledTools, getSystemPrompt } from '../services/settings'
+import { BUILTIN_TOOLS } from '@shared/schemas/settings.schema'
 
 export class LessonError extends Error {
   code: LessonErrorCode
@@ -168,6 +169,10 @@ async function runPiAgent(
   // 已加载的技能对象用于 options.skills 注入技能正文
   const loadedSkills = resourceLoader.getSkills().skills
 
+  // 设置页「工具」开关：默认全开（read/bash/edit/write + 追加 grep/find/ls/powershell），被关闭的内置工具用 excludeTools 排除
+  // （不传普通名字的 tools 白名单，避免把 MCP 工具挡在模型声明之外）
+  const enabledToolSet = new Set(getEnabledTools())
+  const disabledTools = BUILTIN_TOOLS.map((tool) => tool.name).filter((name) => !enabledToolSet.has(name))
   const { session } = await pi.createAgentSession({
     cwd,
     agentDir,
@@ -177,8 +182,8 @@ async function runPiAgent(
     sessionManager: pi.SessionManager.inMemory(cwd),
     settingsManager,
     resourceLoader,
-    // 开放全部内置工具：默认 read/bash/edit/write，用 + 形式追加 grep/find/ls/powershell（纯 + 列表不会过滤 MCP 工具）
     tools: ['+grep', '+find', '+ls', '+powershell'],
+    excludeTools: disabledTools,
   })
   // 触发 session_start，让 MCP 扩展按配置连接服务器（stdio 子进程由主进程拉起，会话销毁时一并回收）
   await session.bindExtensions({})

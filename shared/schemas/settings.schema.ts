@@ -157,3 +157,27 @@ export const McpImportResultSchema = z.object({
   errors: z.array(z.string()),
 })
 export type McpImportResult = z.infer<typeof McpImportResultSchema>
+
+// ========== 工具开关（内置工具，设置页可逐项开关；关闭的工具不会声明给模型） ==========
+export const BUILTIN_TOOLS = [
+  { name: 'read', label: '读文件' },
+  { name: 'write', label: '写文件' },
+  { name: 'edit', label: '修改文件' },
+  { name: 'bash', label: '执行命令（bash）' },
+  { name: 'powershell', label: 'Windows 命令（PowerShell）' },
+  { name: 'grep', label: '搜索文件内容' },
+  { name: 'find', label: '查找文件' },
+  { name: 'ls', label: '列出目录' },
+] as const
+
+export const ToolConfigDTOSchema = z.object({
+  name: z.string(),
+  label: z.string(),
+  enabled: z.boolean(),
+})
+export type ToolConfigDTO = z.infer<typeof ToolConfigDTOSchema>
+
+export const SaveToolsInputSchema = z.object({
+  enabled: z.array(z.string()),
+})
+export type SaveToolsInput = z.infer<typeof SaveToolsInputSchema>

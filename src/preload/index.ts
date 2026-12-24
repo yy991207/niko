@@ -39,6 +39,10 @@ const api: TutorBridgeApi = {
   getSystemPrompt: () => ipcRenderer.invoke(IpcInvoke.promptGet),
   saveSystemPrompt: (input) => ipcRenderer.invoke(IpcInvoke.promptSave, input),
 
+  // 1.3 工具开关
+  getTools: () => ipcRenderer.invoke(IpcInvoke.toolsGet),
+  saveTools: (input) => ipcRenderer.invoke(IpcInvoke.toolsSave, input),
+
   // 2. 本地学情与错题本
   listSessions: () => ipcRenderer.invoke(IpcInvoke.sessionsList),
   getSession: (id) => ipcRenderer.invoke(IpcInvoke.sessionGet, id),

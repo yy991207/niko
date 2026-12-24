@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import { getDb } from '../database'
 import { appSettings } from '../database/schema'
 import {
+  BUILTIN_TOOLS,
   DEFAULT_TTS_VOICE,
   type AppSettingsDTO,
   type SaveSettingsInput,
@@ -114,6 +115,31 @@ export function saveSystemPrompt(systemPrompt: string): void {
     return
   }
   getDb().insert(appSettings).values({ id: SETTINGS_ROW_ID, systemPrompt }).run()
+}
+
+// 设置页「工具」开关：返回当前启用的内置工具名；数据库为空串表示全部启用
+export function getEnabledTools(): string[] {
+  const raw = readRow()?.enabledTools ?? ''
+  if (!raw) return BUILTIN_TOOLS.map((tool) => tool.name)
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return BUILTIN_TOOLS.map((tool) => tool.name)
+    const names = new Set(BUILTIN_TOOLS.map((tool) => tool.name))
+    return parsed.filter((item): item is string => typeof item === 'string' && names.has(item as never))
+  } catch {
+    return BUILTIN_TOOLS.map((tool) => tool.name)
+  }
+}
+
+export function saveEnabledTools(enabled: string[]): void {
+  const names = new Set(BUILTIN_TOOLS.map((tool) => tool.name))
+  const value = JSON.stringify(enabled.filter((name) => names.has(name as never)))
+  const existing = readRow()
+  if (existing) {
+    getDb().update(appSettings).set({ enabledTools: value }).where(eq(appSettings.id, SETTINGS_ROW_ID)).run()
+    return
+  }
+  getDb().insert(appSettings).values({ id: SETTINGS_ROW_ID, enabledTools: value }).run()
 }
 
 // 主进程内部使用：取当前保存的明文密钥（仅用于调用大模型，绝不回传渲染进程）

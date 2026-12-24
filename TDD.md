@@ -384,6 +384,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 
 * `AppSettingsDTO`：`baseUrl`、`modelName`、`speechRate`（0.8~1.5，界面固定传 1.0）、`autoPlayAudio`、`ttsVoice`、`hasApiKey`、`apiKeyMasked`。
 * `SystemPromptSchema { systemPrompt: string（≤20000） }`：设置页「提示词」保存/读取的全局系统提示词。
+* `ToolConfigDTO { name, label, enabled }`、`SaveToolsInputSchema { enabled: string[] }`：设置页「工具」开关的读取与保存。
 * `McpImportInputSchema { json: string（≤200000） }`、`McpImportResult { imported: string[], errors: string[] }`：MCP JSON 导入的入参与结果。
 * `SkillImportInputSchema { filePath?: string }`、`SkillImportResult { canceled: boolean, skill: SkillConfigDTO | null }`：技能压缩包导入的入参与结果。
 * Skill / MCP 配置：`SkillConfigDTO { id, name, dirPath, enabled, createdAt }`、`SaveSkillInput`（id 可选，缺省新增）、`McpServerConfigDTO { id, name, transport:'stdio'|'http', command, args, env, url, headers, enabled, createdAt }`、`McpServerInput`（服务器名限 `[A-Za-z0-9_-]{1,40}`）、`SaveMcpInput`（id 可选）、`McpTestInput`、`McpTestResult { ok, message, tools }`。
@@ -410,6 +411,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `tts_voice` | TEXT | `zh-CN-XiaoxiaoNeural` | 音色 |
 | `current_account_id` | TEXT | '' | 上次登录账户 id（本地记住登录态） |
 | `system_prompt` | TEXT | '' | 设置页「提示词」配置的全局系统提示词（留空只用内置内容） |
+| `enabled_tools` | TEXT | '' | 设置页「工具」开关：启用的内置工具名 JSON 数组，空串表示全部启用 |
 
 ### 5.2 `learning_sessions`（会话）
 
@@ -501,7 +503,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 
 > 课程生成、交互问答、流式推送与 human-in-loop 已全部迁移到 Agent WebSocket（见 6.2 / 6.4）；IPC 只保留非 Agent 能力。
 
-### 6.1 invoke 通道（Renderer → Main，39 个） `[已实现]`
+### 6.1 invoke 通道（Renderer → Main，41 个） `[已实现]`
 
 除 `auth:current`、`auth:login`、`auth:logout` 外，所有通道都要求已登录（`handle` 包装里先 `requireAccountId()`，未登录直接抛错）；数据读写按当前账户过滤。
 
@@ -529,6 +531,8 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `mcp:import` | `McpImportInputSchema { json }` | `McpImportResult { imported, errors }`（按 mcp.json 的 mcpServers 格式解析，按服务器名新增或覆盖，单条不合法跳过并记录原因） |
 | `prompt:get` | — | `string`（全局系统提示词，未配置为空串） |
 | `prompt:save` | `SystemPromptSchema` | `{ success: true }`（保存到 `app_settings.system_prompt`，下一次模型调用生效） |
+| `tools:get` | — | `ToolConfigDTO[]`（8 个内置工具及启用状态） |
+| `tools:save` | `SaveToolsInputSchema { enabled: string[] }` | `{ success: true }`（保存到 `app_settings.enabled_tools`，下一次模型调用生效） |
 | `sessions:list` | — | `LearningSessionDTO[]` |
 | `sessions:get` | id | `LearningSessionDetailDTO \| null` |
 | `sessions:create-from-artifact` | artifactId | `{ sessionId: string }`（新建会话并绑定 `artifact_id`，卡片/念白按 id 读产物，不复制到会话） |
@@ -643,7 +647,7 @@ human-in-loop 流程（检查点）：
 * **系统提示词组装（裸提示）**：本次系统提示词 = `[设置页自定义系统提示词, 规则文本（来自启用的技能与代码内协议）]` 非空部分用空行连接；**不再自动追加**技能清单、工具说明或任何兜底角色文案。两者都为空时（技能全关且未配置自定义提示词）系统提示词为空串，模型只收到用户消息。
 * **强制精确系统提示词**：Pi 在 `resourceLoader.reload()` 时固化 `systemPromptOverride` 结果，且默认还会在 preamble 后追加 `<tools>` / `<skills>` / `<model>` / `<cwd>` 等段落。因此 `client.ts` 在 `extensionFactories` 里加了一个内联扩展，用 `before_agent_start` 把 `event.systemPromptOptions.forceSystemPrompt` 设成本次最终系统提示词（可为空串），让 provider 只收到这一份系统提示词；`systemPromptOverride` 仍返回同一字符串供 loader 记录。
 * **自定义系统提示词**：`client.ts` 读取 `getSystemPrompt()`（`app_settings.system_prompt`，每次调用实时读库，留空不加），原样放在系统提示词最前面（不加任何标题包装），有规则时用空行接规则文本。设置页「提示词」分类（`PromptPanel.tsx`）可编辑、保存、恢复默认。
-* **工具开放**：创建会话传 `tools:['+grep','+find','+ls','+powershell']`（在默认 `read/bash/edit/write` 上追加，共 8 个内置工具），不再传 `noTools:'all'`。纯 `+name` 修饰符列表不会过滤 MCP 工具；传普通名字的 `tools` 白名单会把 MCP 工具挡在模型声明之外。工作目录仍为系统临时目录 `tmpdir()`。
+* **工具开关**：`tools:['+grep','+find','+ls','+powershell']`（在默认 `read/bash/edit/write` 上追加，共 8 个内置工具），再通过 `excludeTools` 排除设置页关闭的内置工具（`app_settings.enabled_tools` JSON 数组，空串表示全开；`getEnabledTools()` 读取）。纯 `+name` 修饰符列表不会过滤 MCP 工具；不要改传普通名字的 `tools` 白名单，那样会把 MCP 工具挡在模型声明之外。工作目录仍为系统临时目录 `tmpdir()`。
 * **MCP 挂载**：`DefaultResourceLoader` 的 `extensionFactories` 放 `createMcpExtension({ loadConfig: () => ({ servers: getEnabledMcpEntries(), errors: [] }) })`，条目 `exposure:'direct'`（工具直接声明给模型）；保留 `noExtensions:true` 只加载内联工厂、不加载磁盘扩展。创建会话后 `await session.bindExtensions({})` 触发 `session_start` 连接服务器；stdio 子进程由主进程拉起，`session.dispose()` 时回收，即连接生命周期跟随单次模型调用。
 * 技能注入：`ChatOptions.skills?: string[]`（支持同时加载多个技能）。`client.ts` 从 `DefaultResourceLoader.getSkills()` 取到 Pi 加载的技能对象，读取 `SKILL.md` 正文（`stripFrontmatter`）拼成 `<skill name=... location=...>…</skill>` 块放在用户消息前；课程生成（目录 + 各模块）传 `skills: ['textbook-tutor-and-quiz', 'quiz-authoring']`（教辅体例与课程规则 + 统一出题规范），变式题与 `USER_INPUT` 传 `skills: ['quiz-authoring']`，摸底传 `skills: ['diagnostic-assessment']`；lecture 规则由 `lectureRule()` 直接进 system，不经 `skills` 选项注入。技能中的 Markdown 输出格式由 SKILL.md 的「软件结构化输出补充要求」明确改为本软件 JSON 协议。
 * 开课摸底调用（`conversation.ts` 的 `runDiagnosticTurn`）传 `skills: ['diagnostic-assessment']`。

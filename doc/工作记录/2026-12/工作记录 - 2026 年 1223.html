@@ -230,6 +230,26 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>forceSystemPrompt 为空串时 provider 是否发送空 system 消息未抓包确认（仅从回复表现判断）；工具（read/bash 等）仍开放给模型，技能全关下模型理论上仍可调用工具。</li>
 </ul>
+<h2>第四十三轮：设置页新增「工具」开关</h2>
+<h3>改动背景</h3>
+<p>用户要求在设置页面控制 tools 开关。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>共享契约：<code>settings.schema.ts</code> 新增 <code>BUILTIN_TOOLS</code>（8 个内置工具名与中文标签）、<code>ToolConfigDTO</code>、<code>SaveToolsInputSchema</code>；<code>ipc.ts</code> 新增通道 <code>tools:get</code> / <code>tools:save</code> 与桥接方法 <code>getTools</code> / <code>saveTools</code>。</li>
+<li>数据库：<code>app_settings</code> 新增列 <code>enabled_tools</code>（启用工具名 JSON 数组，空串表示全部启用，旧库启动补列）；<code>settings.ts</code> 新增 <code>getEnabledTools()</code> / <code>saveEnabledTools()</code>。</li>
+<li>主进程：IPC 处理器返回 8 个内置工具及启用状态；<code>agent/client.ts</code> 仍传 <code>tools:['+grep','+find','+ls','+powershell']</code>，按设置用 <code>excludeTools</code> 排除关闭的内置工具（不改用普通名字白名单，避免挡掉 MCP 工具）。</li>
+<li>界面：设置左侧菜单在「提示词」后新增「工具」分类，新增 <code>ToolsPanel.tsx</code>：逐项列出 8 个工具（中文标签 + 工具名 + 开关），切换即保存。</li>
+<li>文档：PRD 3.6、TDD 4.4/5.1/6.1/8.1、开发手册《关键机制速查》同步。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code>、<code>npm run build</code> 通过。</li>
+<li>重启应用后用临时日志读取 <code>session.getActiveToolNames()</code>：默认全开时为 <code>[read,bash,edit,write,grep,find,ls,powershell]</code>；<code>saveTools({enabled:[]})</code> 后为 <code>[]</code>；恢复全部启用后又回到 8 个。工具面板渲染正常（8 项列表）。测试会话已删，临时日志已移除。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未在界面上实际点击开关走完整 UI 保存流程（通过同一 IPC 接口验证）。</li>
+</ul>
 
 </body>
 </html>

@@ -22,6 +22,8 @@ export const appSettings = sqliteTable('app_settings', {
   currentAccountId: text('current_account_id').notNull().default(''),
   // 设置页「提示词」配置的全局系统提示词（留空表示只用内置内容）
   systemPrompt: text('system_prompt').notNull().default(''),
+  // 设置页「工具」开关：启用的内置工具名 JSON 数组，空串表示全部启用
+  enabledTools: text('enabled_tools').notNull().default(''),
 })
 
 // 章节学习进度（会话）

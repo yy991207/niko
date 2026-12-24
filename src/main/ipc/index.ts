@@ -1,6 +1,14 @@
 import { dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { IpcInvoke, IpcSchemas, type AuthState } from '@shared/schemas/ipc'
-import { getSettingsDTO, getSystemPrompt, saveSettings, saveSystemPrompt } from '../services/settings'
+import {
+  getEnabledTools,
+  getSettingsDTO,
+  getSystemPrompt,
+  saveEnabledTools,
+  saveSettings,
+  saveSystemPrompt,
+} from '../services/settings'
+import { BUILTIN_TOOLS } from '@shared/schemas/settings.schema'
 import { testConnection } from '../services/llm'
 import { synthesizeSpeech, testTts } from '../services/speech'
 import {
@@ -187,6 +195,21 @@ export function registerIpcHandlers(): void {
   handle(IpcInvoke.promptSave, (_event, raw) => {
     const input = IpcSchemas.promptSave.parse(raw)
     saveSystemPrompt(input.systemPrompt)
+    return { success: true }
+  })
+
+  // 工具开关：内置工具逐项启用状态
+  handle(IpcInvoke.toolsGet, () => {
+    const enabled = new Set(getEnabledTools())
+    return BUILTIN_TOOLS.map((tool) => ({
+      name: tool.name,
+      label: tool.label,
+      enabled: enabled.has(tool.name),
+    }))
+  })
+  handle(IpcInvoke.toolsSave, (_event, raw) => {
+    const input = IpcSchemas.toolsSave.parse(raw)
+    saveEnabledTools(input.enabled)
     return { success: true }
   })
 
