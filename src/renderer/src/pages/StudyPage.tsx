@@ -52,7 +52,6 @@ import {
 import LessonPreview from '../components/textbook/LessonPreview'
 import QuizPage from '../components/textbook/QuizPage'
 import SelectionPopover from '../components/tracker/SelectionPopover'
-import Mascot from '../components/layout/Mascot'
 import { cn } from '@renderer/lib/utils'
 
 interface Props {
@@ -408,26 +407,24 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
         <div className="relative min-h-0 flex-1">
           {isDefaultPage ? (
             <div className="h-full overflow-y-auto">
-              {/* 默认会话页：居中大标题 + 示例胶囊 + 吉祥物 + 输入框 + 示例列表 + 底部提示 */}
+              {/* 默认会话页：居中大标题 + 示例胶囊 + 输入框 + 底部提示 */}
               <div className="mx-auto flex min-h-full w-full max-w-[820px] flex-col px-6 pb-6 pt-[11vh]">
                 <div className="flex flex-1 flex-col items-center">
                   <h1 className="text-center text-[32px] font-bold leading-tight tracking-tight text-foreground">
                     AI 同步教辅伴学，我帮你
                   </h1>
-                  <div className="mt-9 flex w-full items-center justify-between gap-4">
-                    <div className="flex flex-1 flex-wrap items-center justify-center gap-2">
+                  <div className="mt-9 flex w-full items-center justify-center gap-4">
+                    <div className="flex flex-wrap items-center justify-center gap-2">
                       {EXAMPLES.map((example) => (
                         <Suggestion
                           key={example}
                           disabled={streaming}
                           onClick={() => handleQuickStart(example)}
-                          
                         >
                           {example}
                         </Suggestion>
                       ))}
                     </div>
-                    <Mascot className="hidden h-14 sm:block" />
                   </div>
                   <div className="mt-5 w-full">
                     <ChatComposer
@@ -445,19 +442,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                       textareaRef={inputRef}
                       sessionId={sessionId}
                     />
-                  </div>
-                  <div className="mt-6 flex w-full max-w-[760px] flex-col items-start gap-2.5">
-                    {EXAMPLES.map((example) => (
-                      <Suggestion
-                        key={`suggest-${example}`}
-                        showArrow
-                        disabled={streaming}
-                        onClick={() => handleQuickStart(example)}
-                        
-                      >
-                        {example}
-                      </Suggestion>
-                    ))}
                   </div>
                   <p className="mt-auto pt-10 text-center text-[11px] text-muted-foreground/70">
                     内容由 AI 生成，请核实重要信息
