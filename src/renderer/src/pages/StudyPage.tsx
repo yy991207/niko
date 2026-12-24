@@ -7,66 +7,58 @@ import {
   type ReactElement,
 } from 'react'
 import {
-  ArrowDown,
   ChevronDown,
   CircleAlert,
   Clock,
-  EllipsisVertical,
   FileText,
-  GraduationCap,
-  ListChecks,
   Loader2,
   MessageCircleQuestion,
   PanelLeft,
   Pause,
   Play,
   Plus,
+  Settings,
   Sparkles,
-  Trash2,
   TriangleAlert,
   X,
 } from 'lucide-react'
-import type { ArtifactDTO, LearningSessionDTO } from '@shared/schemas/ipc'
+import type { ArtifactDTO } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
-import { useEduMode } from '../stores/useEduMode'
-import { SKIN_ACCENT_CLASS, SKIN_ACCENT_HEX } from '../lib/skins'
-import { formatMonthDayTime } from '../utils/time'
 import { Badge } from '../components/ui/badge'
-import ActionButton from '../components/common/ActionButton'
-import { GlassButton } from '../components/liquid-glass/glass-button'
-import { GlassCard } from '../components/liquid-glass/glass-card'
-import { Switch as GlassSwitch } from '../components/liquid-glass/controls/Switch'
-import { Checkbox as GlassCheckbox } from '../components/liquid-glass/controls/Checkbox'
+import { Button } from '../components/ui/button'
+import { Switch } from '../components/ui/switch'
 import {
-  GlassMenu,
-  GlassMenuContent,
-  GlassMenuItem,
-  GlassMenuSeparator,
-  GlassMenuTrigger,
-} from '../components/liquid-glass/glass-menu'
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../components/ui/dialog'
 import PanelHeader from '../components/common/PanelHeader'
-import ListItem from '../components/common/ListItem'
-import EmptyState from '../components/common/EmptyState'
-import ConfirmDialog from '../components/common/ConfirmDialog'
 import StatusBanner from '../components/chat/StatusBanner'
 import ChatMessage, { ChatTyping } from '../components/chat/ChatMessage'
 import ChatTrace from '../components/chat/ChatTrace'
 import ChatComposer from '../components/chat/ChatComposer'
+import Suggestion from '../components/chat/Suggestion'
 import {
-  GlassDialog,
-  GlassDialogClose,
-  GlassDialogContent,
-  GlassDialogDescription,
-  GlassDialogFooter,
-  GlassDialogTitle,
-} from '../components/liquid-glass/glass-dialog'
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from '../components/ui/message-scroller'
 import LessonPreview from '../components/textbook/LessonPreview'
 import QuizPage from '../components/textbook/QuizPage'
 import SelectionPopover from '../components/tracker/SelectionPopover'
+import Mascot from '../components/layout/Mascot'
 import { cn } from '@renderer/lib/utils'
 
 interface Props {
   onOpenSettings: () => void
+  onToggleSidebar: () => void
 }
 
 const EXAMPLES = [
@@ -78,10 +70,7 @@ const EXAMPLES = [
 const CHAT_MAX_LENGTH = 500
 
 
-export default function StudyPage({ onOpenSettings }: Props): ReactElement {
-  const eduMode = useEduMode((s) => s.mode)
-  const isFamily = eduMode === 'family'
-
+export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): ReactElement {
   const sessionId = useLessonStore((s) => s.sessionId)
   const artifactId = useLessonStore((s) => s.artifactId)
   const chapterInput = useLessonStore((s) => s.chapterInput)
@@ -94,7 +83,6 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const sessionArtifacts = useLessonStore((s) => s.sessionArtifacts)
   const previewArtifactDetail = useLessonStore((s) => s.previewArtifactDetail)
   const messages = useLessonStore((s) => s.messages)
-  const sessions = useLessonStore((s) => s.sessions)
   const streaming = useLessonStore((s) => s.streaming)
   const error = useLessonStore((s) => s.error)
   const errorCode = useLessonStore((s) => s.errorCode)
@@ -104,12 +92,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const courseAudioLoading = useLessonStore((s) => s.courseAudioLoading)
   const interactionStage = useLessonStore((s) => s.interactionStage)
 
-  const loadSessions = useLessonStore((s) => s.loadSessions)
   const restoreActiveSession = useLessonStore((s) => s.restoreActiveSession)
-  const loadSession = useLessonStore((s) => s.loadSession)
-  const deleteSession = useLessonStore((s) => s.deleteSession)
-  const deleteSessions = useLessonStore((s) => s.deleteSessions)
-  const newSession = useLessonStore((s) => s.newSession)
   const openArtifact = useLessonStore((s) => s.openArtifact)
   const attachArtifactToSession = useLessonStore((s) => s.attachArtifactToSession)
   const clearError = useLessonStore((s) => s.clearError)
@@ -150,12 +133,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   const [attachArtifacts, setAttachArtifacts] = useState<ArtifactDTO[]>([])
   const [attachLoading, setAttachLoading] = useState(false)
   const [attachError, setAttachError] = useState('')
-  const [sidebarOpen, setSidebarOpen] = useState(true)
-  // 左右分栏宽度：可拖动调整，并记住上次宽度
-  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
-    const saved = Number(localStorage.getItem('study.sidebarWidth'))
-    return Number.isFinite(saved) && saved >= 200 && saved <= 420 ? saved : 264
-  })
+  // 右侧产物面板宽度：可拖动调整，并记住上次宽度
   const [artifactWidth, setArtifactWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem('study.artifactWidth'))
     return Number.isFinite(saved) && saved >= 420 && saved <= 960 ? saved : 760
@@ -166,85 +144,38 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
   )
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
-  const [deleteTarget, setDeleteTarget] = useState<LearningSessionDTO | null>(null)
-  const [batchMode, setBatchMode] = useState(false)
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
-  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false)
-  const [showJumpToLatest, setShowJumpToLatest] = useState(false)
-  const chatEndRef = useRef<HTMLDivElement>(null)
-  const chatScrollRef = useRef<HTMLDivElement>(null)
-  const atBottomRef = useRef(true)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const cardPanelRef = useRef<HTMLDivElement>(null)
   const panelScrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    // 页面刷新/重开后先刷新会话列表，并恢复上次打开的会话与进行中状态
+    // 页面刷新/重开后恢复上次打开的会话与进行中状态
     void restoreActiveSession()
-    void loadSessions()
-  }, [restoreActiveSession, loadSessions])
+  }, [restoreActiveSession])
 
-  // 切换会话后重新允许跟随滚动到底部，并聚焦输入框
+  // 切换会话后聚焦输入框（消息滚动跟随由 MessageScroller 处理）
   useEffect(() => {
-    atBottomRef.current = true
-    setShowJumpToLatest(false)
     inputRef.current?.focus()
   }, [sessionId])
 
-  // 拖动分隔条调整左栏 / 右侧产物面板宽度
-  const beginResize =
-    (kind: 'sidebar' | 'artifact') =>
-    (event: ReactMouseEvent): void => {
-      event.preventDefault()
-      const onMove = (ev: MouseEvent): void => {
-        if (kind === 'sidebar') {
-          const next = Math.min(400, Math.max(220, ev.clientX))
-          setSidebarWidth(next)
-          localStorage.setItem('study.sidebarWidth', String(next))
-          return
-        }
-        const reserved = (sidebarOpen ? sidebarWidth : 0) + 380
-        const max = Math.max(420, Math.min(960, window.innerWidth - reserved))
-        const next = Math.min(max, Math.max(420, window.innerWidth - ev.clientX))
-        setArtifactWidth(next)
-        localStorage.setItem('study.artifactWidth', String(next))
-      }
-      const onUp = (): void => {
-        window.removeEventListener('mousemove', onMove)
-        window.removeEventListener('mouseup', onUp)
-        document.body.style.userSelect = ''
-      }
-      document.body.style.userSelect = 'none'
-      window.addEventListener('mousemove', onMove)
-      window.addEventListener('mouseup', onUp)
+  // 拖动分隔条调整右侧产物面板宽度
+  const beginResize = (event: ReactMouseEvent): void => {
+    event.preventDefault()
+    const onMove = (ev: MouseEvent): void => {
+      // 右侧面板最大宽度给对话区预留 380px，避免挤压主区
+      const max = Math.max(420, Math.min(960, window.innerWidth - 380))
+      const next = Math.min(max, Math.max(420, window.innerWidth - ev.clientX))
+      setArtifactWidth(next)
+      localStorage.setItem('study.artifactWidth', String(next))
     }
-
-  // 对话区滚动：只有用户本来就在底部时才跟随，避免打断向上翻历史
-  useEffect(() => {
-    if (messages.length === 0 && !streaming) return
-    if (atBottomRef.current) {
-      chatEndRef.current?.scrollIntoView({
-        behavior: streaming ? 'auto' : 'smooth',
-        block: 'end',
-      })
-      setShowJumpToLatest(false)
-      return
+    const onUp = (): void => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      document.body.style.userSelect = ''
     }
-    setShowJumpToLatest(true)
-  }, [messages.length, streaming, blocks.length, interactionStage])
-
-  const handleChatScroll = (): void => {
-    const el = chatScrollRef.current
-    if (!el) return
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 96
-    atBottomRef.current = nearBottom
-    if (nearBottom) setShowJumpToLatest(false)
-  }
-
-  const scrollToLatest = (): void => {
-    atBottomRef.current = true
-    setShowJumpToLatest(false)
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    document.body.style.userSelect = 'none'
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
   }
 
   // 右侧卡片面板打开/切换时回到顶部
@@ -294,11 +225,9 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
     (item) => !sessionArtifacts.some((linked) => linked.id === item.id)
   )
 
-  const handleSend = async (): Promise<void> => {
-    const value = input.trim()
-    if (!value || sending || streaming || chatThinking) return
-    setInput('')
-    // 空会话或纯聊天会话：交给 Agent 做意图识别，判定为开课才生成课程，否则按普通对话回复
+  // 统一发送入口：空会话 / 纯聊天会话走意图识别，已有课程会话走课堂答疑
+  const sendPromptText = async (value: string): Promise<void> => {
+    if (!value.trim() || sending || streaming || chatThinking) return
     if (!sessionId || chatOnly) {
       await sendConversation(value)
     } else {
@@ -311,39 +240,45 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
     }
   }
 
+  // 发送消息：把待发送附件以文件名与大小列表附在正文末尾，随后清空输入
+  const handleSend = async (files: File[] = []): Promise<void> => {
+    const raw = input.trim()
+    if ((!raw && files.length === 0) || sending || streaming || chatThinking) return
+    setInput('')
+    const attachmentText =
+      files.length === 0
+        ? ''
+        : `\n\n[附件]\n${files
+            .map((file) => `- ${file.name}（${Math.max(1, Math.round(file.size / 1024))} KB）`)
+            .join('\n')}`
+    const value = (raw || '请查看我上传的附件。') + attachmentText
+    await sendPromptText(value)
+  }
+
+  // 重试 AI 回复：重新发送该回复之前最近的一条用户消息
+  const handleRetryReply = (promptText: string): void => {
+    if (simplifyBusy) return
+    void sendPromptText(promptText)
+  }
+
+  // 编辑用户消息：把原文回填到输入框并聚焦，修改后按正常流程发送
+  const handleEditMessage = (text: string): void => {
+    setInput(text)
+    inputRef.current?.focus()
+  }
+
   const handleQuickStart = (text: string): void => {
     // 示例胶囊也走对话入口：意图识别后先摸底再开课
     if (streaming || chatThinking) return
     void sendConversation(text)
   }
 
-  // 仅当当前会话已绑定产物 id 时，AI 回复气泡下才展示“换个更通俗的方式讲讲”
+  // 仅当当前会话已绑定产物 id 时，AI 回复下才展示“换个更通俗的方式讲讲”
   const canSimplifyReply = Boolean(sessionId && artifactId)
   const simplifyBusy = interactionStage !== null || streaming || chatThinking || sending
   const handleSimplifyReply = (replyText: string): void => {
     if (simplifyBusy) return
     void simplifyReply(replyText)
-  }
-
-  const enterBatchMode = (): void => {
-    setSelectedIds(new Set())
-    setBatchMode(true)
-  }
-  const exitBatchMode = (): void => {
-    setBatchMode(false)
-    setSelectedIds(new Set())
-  }
-  const toggleSelectSession = (id: string): void => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
-  const allSessionsSelected = sessions.length > 0 && sessions.every((item) => selectedIds.has(item.id))
-  const toggleSelectAllSessions = (): void => {
-    setSelectedIds(allSessionsSelected ? new Set() : new Set(sessions.map((item) => item.id)))
   }
 
   const handleFollowPlaybackChange = (checked: boolean): void => {
@@ -373,369 +308,295 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
     : chatOnly
       ? '继续和老师聊聊，或输入想学的章节…'
       : sessionId
-        ? isFamily
-          ? '有没听懂的地方，直接问老师…'
-          : '输入你的问题，继续深入学习…'
-        : '和老师聊聊，或输入年级/学科和章节，例如：七年级数学上册 1.2.4 绝对值'
+        ? '有没听懂的地方，直接问老师…'
+        : '今天帮你做些什么？输入年级/学科和章节，例如：七年级数学上册 1.2.4 绝对值'
 
   const composerHint = feynman ? '费曼挑战 · 用自己的话讲一遍' : 'Enter 发送 · Shift+Enter 换行'
 
   const activeArtifactMessage = [...messages].reverse().find((m) => m.kind === 'artifact')
   const artifactBarId = activeArtifactMessage?.artifactId ?? null
+  // 会话标题取当前学习章节（chapterInput 已拼接「学科 章节」），无会话时显示“同步学习”
+  const sessionTitle = sessionId ? chapterInput || '同步学习' : '同步学习'
+  // 默认会话页：无会话、无消息且未在生成中，展示居中的引导首页（参考 WorkBuddy 默认页）
+  const isDefaultPage = !sessionId && messages.length === 0 && !streaming && !chatThinking
 
   return (
     <div className="flex min-h-0 flex-1">
-      {/* 左侧：会话记录面板（可收起） */}
-      <aside
-        className={cn(
-          'flex shrink-0 flex-col overflow-hidden border-r border-border/50 bg-card/60 backdrop-blur-xl transition-[width] duration-200',
-          !sidebarOpen && 'border-r-0'
-        )}
-        style={{ width: sidebarOpen ? sidebarWidth : 0 }}
-      >
-        <PanelHeader
-          title="学习记录"
-          bordered={false}
-          actions={
-            batchMode ? (
-              <ActionButton
-                variant="ghost"
-                size="sm"
-                className="!h-7 !px-2 text-xs"
-                onClick={exitBatchMode}
-              >
-                取消
-              </ActionButton>
-            ) : (
-              <span className="text-[11px] tabular-nums text-muted-foreground">
-                {sessions.length} 条
-              </span>
-            )
-          }
-        />
-        {batchMode ? (
-          <div className="flex items-center gap-2 px-2.5 pb-2 pt-0.5">
-            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-              已选 {selectedIds.size} 项
-            </span>
-            <ActionButton
-              variant="ghost"
-              size="sm"
-              className="!h-7 !px-2 text-xs"
-              onClick={toggleSelectAllSessions}
-            >
-              {allSessionsSelected ? '取消全选' : '全选'}
-            </ActionButton>
-            <ActionButton
-              variant="destructive"
-              size="sm"
-              icon={<Trash2 />}
-              className="!h-7 !px-2.5 text-xs"
-              disabled={selectedIds.size === 0}
-              onClick={() => setBatchDeleteOpen(true)}
-            >
-              删除
-            </ActionButton>
-          </div>
-        ) : (
-          <div className="px-2.5 pb-2 pt-0.5">
-            <GlassButton
-              size="md"
-              material="tinted"
-              className={`w-full justify-center ${SKIN_ACCENT_CLASS[eduMode]}`}
-              icon={<Plus />}
-              iconPosition="start"
-              onClick={() => newSession()}
-            >
-              新建会话
-            </GlassButton>
-          </div>
-        )}
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-          {sessions.length === 0 ? (
-            <EmptyState
-              compact
-              icon={<MessageCircleQuestion />}
-              title="还没有学习记录"
-              description="输入一个章节，开始第一课"
-            />
-          ) : (
-            <div className="space-y-0.5">
-              {sessions.map((session) => {
-                const isMastered = session.status === 'MASTERED'
-                const selected = selectedIds.has(session.id)
-                return (
-                  <ListItem
-                    key={session.id}
-                    active={batchMode ? selected : sessionId === session.id}
-                    selectable={batchMode}
-                    selection={
-                      batchMode ? (
-                        <GlassCheckbox
-                          label=""
-                          checked={selected}
-                          size="sm"
-                          color={SKIN_ACCENT_HEX[eduMode]}
-                        />
-                      ) : undefined
-                    }
-                    onSelect={
-                      batchMode
-                        ? () => toggleSelectSession(session.id)
-                        : () => void loadSession(session.id)
-                    }
-                    title={session.subject ? `${session.subject} ${session.chapter}` : session.chapter}
-                    meta={
-                      <>
-                        <span
-                          className={cn(
-                            'inline-flex items-center gap-1',
-                            isMastered ? 'text-success' : 'text-primary'
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              'h-1.5 w-1.5 rounded-full',
-                              isMastered ? 'bg-success' : 'bg-primary'
-                            )}
-                          />
-                          {isMastered ? '已掌握' : '学习中'}
-                        </span>
-                        <span className="tabular-nums">{formatMonthDayTime(session.updated_at)}</span>
-                      </>
-                    }
-                    actions={
-                      <GlassMenu>
-                        <GlassMenuTrigger
-                          aria-label="更多操作"
-                          title="更多操作"
-                          className="!h-8 !w-8 !px-0"
-                        >
-                          <EllipsisVertical />
-                        </GlassMenuTrigger>
-                        <GlassMenuContent align="end" side="bottom">
-                          <GlassMenuItem onSelect={enterBatchMode}>
-                            <ListChecks /> 批量操作
-                          </GlassMenuItem>
-                          <GlassMenuSeparator />
-                          <GlassMenuItem
-                            onSelect={() => setDeleteTarget(session)}
-                            className="text-destructive"
-                          >
-                            <Trash2 /> 删除
-                          </GlassMenuItem>
-                        </GlassMenuContent>
-                      </GlassMenu>
-                    }
-                  />
-                )
-              })}
-            </div>
-          )}
-        </div>
-      </aside>
-
-      {sidebarOpen && (
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          title="拖动调整会话列表宽度"
-          onMouseDown={beginResize('sidebar')}
-          className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-primary/25 active:bg-primary/35"
-        />
-      )}
-
       {/* 中间：对话与答疑 */}
-      <section className="flex min-w-0 flex-1 flex-col">
-        <PanelHeader
-          className="border-b border-border/70"
-          leading={
-            <ActionButton
+      <section className="flex min-w-0 flex-1 flex-col bg-white">
+        {/* 顶部标题栏：默认会话页只保留右上角设置按钮，其余状态显示会话标题与播放控制 */}
+        {isDefaultPage ? (
+          <header className="flex h-12 shrink-0 items-center justify-between px-4">
+            <Button
               variant="ghost"
-              size="iconSm"
-              icon={<PanelLeft />}
+              size="icon-sm"
               className="text-muted-foreground hover:text-foreground"
-              onClick={() => setSidebarOpen((v) => !v)}
-              aria-label={sidebarOpen ? '收起学习记录' : '展开学习记录'}
-              title={sidebarOpen ? '收起学习记录' : '展开学习记录'}
-            />
-          }
-          title={
-            <>
-              <span className="min-w-0 truncate">{chapterInput || '新的学习会话'}</span>
-              {mastered && <Badge variant="success">已掌握</Badge>}
-              {streaming && (
-                <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-normal text-muted-foreground">
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  {isFamily ? 'AI 老师备课中…' : '正在准备内容…'}
-                </span>
-              )}
-            </>
-          }
-          actions={
-            <>
-              <ActionButton
-                variant="ghost"
-                size="iconSm"
-                icon={<Plus />}
-                className="text-muted-foreground hover:text-foreground"
-                aria-label="从产物中添加文档"
-                title={sessionId ? '把已有产物添加到当前对话' : '从产物中添加文档'}
-                onClick={() => void openAttachDialog()}
-              />
-              {(hasCourseAudio || audioPlaying || playbackRate !== 1 || canResumeCourse || autoPlayCountdown !== null) && (
+              aria-label="收起或展开左边栏"
+              title="收起/展开左边栏"
+              onClick={onToggleSidebar}
+            >
+              <PanelLeft />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground hover:text-foreground"
+              aria-label="打开设置"
+              title="设置"
+              onClick={onOpenSettings}
+            >
+              <Settings />
+            </Button>
+          </header>
+        ) : (
+        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
+          <div className="flex min-w-0 items-center gap-2">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="-ml-1.5 text-muted-foreground hover:text-foreground"
+              aria-label="收起或展开左边栏"
+              title="收起/展开左边栏"
+              onClick={onToggleSidebar}
+            >
+              <PanelLeft />
+            </Button>
+            <span className="truncate text-[13px] font-semibold text-foreground">
+              {sessionTitle}
+            </span>
+            {mastered && <Badge variant="success">已掌握</Badge>}
+            {streaming && (
+              <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-normal text-muted-foreground">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                正在准备内容…
+              </span>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground hover:text-foreground"
+              aria-label="从产物中添加文档"
+              title={sessionId ? '把已有产物添加到当前对话' : '从产物中添加文档'}
+              onClick={() => void openAttachDialog()}
+            >
+              <Plus />
+            </Button>
+            {(hasCourseAudio ||
+              audioPlaying ||
+              playbackRate !== 1 ||
+              canResumeCourse ||
+              autoPlayCountdown !== null) && (
               <>
                 {canResumeCourse && autoPlayCountdown === null && !checkpoint && !feynman && (
-                  <GlassButton
-                    size="sm"
-                    material="tinted"
-                    className={SKIN_ACCENT_CLASS[eduMode]}
-                    onClick={resumeCourse}
-                  >
+                  <Button size="xs" onClick={resumeCourse}>
                     继续上课
-                  </GlassButton>
+                  </Button>
                 )}
                 {canStartCourse && (
-                  <GlassButton
-                    size="sm"
-                    icon={<Play />}
-                    iconPosition="start"
+                  <Button
+                    size="xs"
                     disabled={courseAudioLoading}
                     onClick={() => void playCourse()}
                   >
+                    <Play />
                     {courseAudioLoading ? '加载语音…' : '播放讲解'}
-                  </GlassButton>
+                  </Button>
                 )}
-                <GlassButton
-                  size="sm"
+                <Button
+                  variant="ghost"
+                  size="xs"
                   className="tabular-nums"
                   onClick={cyclePlaybackRate}
                   aria-label="切换播放倍速"
                   title="切换播放倍速"
                 >
                   {playbackRate}x
-                </GlassButton>
+                </Button>
                 {audioPlaying && (
-                  <GlassButton
-                    size="sm"
-                    icon={audioPaused ? <Play /> : <Pause />}
-                    iconPosition="start"
-                    onClick={toggleAudioPause}
-                  >
+                  <Button variant="outline" size="xs" onClick={toggleAudioPause}>
+                    {audioPaused ? <Play /> : <Pause />}
                     {audioPaused ? '继续播放' : '暂停讲解'}
-                  </GlassButton>
+                  </Button>
                 )}
               </>
-              )}
-            </>
-          }
-        />
+            )}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground hover:text-foreground"
+              aria-label="打开设置"
+              title="设置"
+              onClick={onOpenSettings}
+            >
+              <Settings />
+            </Button>
+          </div>
+        </header>
+        )}
 
-        {(autoPlayCountdown !== null || checkpoint || feynman || error || artifactBarId) && (
-          <div className="shrink-0 px-4 pt-3">
-            <div className="mx-auto w-full max-w-2xl space-y-2">
-              {autoPlayCountdown !== null && (
-                <StatusBanner
-                  tone="warning"
-                  role="status"
-                  icon={<Clock />}
-                  actions={
-                    <>
-                      <ActionButton size="sm" onClick={startPlaybackNow}>
-                        立即播放
-                      </ActionButton>
-                      <ActionButton size="sm" variant="outline" onClick={cancelAutoPlay}>
-                        暂不播放
-                      </ActionButton>
-                    </>
-                  }
-                >
-                  {autoPlayCountdown} 秒后开始播放讲解
-                </StatusBanner>
-              )}
-
-              {checkpoint && (
-                <StatusBanner
-                  tone="info"
-                  role="status"
-                  icon={<MessageCircleQuestion />}
-                  actions={
-                    <>
-                      <ActionButton
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void retryCheckpoint()}
-                      >
-                        没听懂，再讲讲
-                      </ActionButton>
-                      <ActionButton size="sm" onClick={continueAfterCheckpoint}>
-                        听懂了，继续
-                      </ActionButton>
-                    </>
-                  }
-                >
-                  这部分讲完了，听懂了吗？有哪里没懂，可以直接打字问我。
-                </StatusBanner>
-              )}
-
-              {feynman && (
-                <StatusBanner
-                  tone="info"
-                  role="status"
-                  icon={<Sparkles />}
-                  actions={
-                    <ActionButton size="sm" variant="outline" onClick={skipFeynman}>
-                      跳过，继续听课
-                    </ActionButton>
-                  }
-                >
-                  费曼挑战：用你自己的话把这个知识点讲一遍，发给我，我来看看有没有漏的。
-                </StatusBanner>
-              )}
-
-              {error && (
-                <StatusBanner
-                  tone={errorCode === 'TTS_FAILED' ? 'warning' : 'danger'}
-                  role="alert"
-                  icon={errorCode === 'TTS_FAILED' ? <TriangleAlert /> : <CircleAlert />}
-                  actions={
-                    <>
-                      {errorCode === 'TTS_FAILED' && (
-                        <ActionButton
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void retryError()}
+        <div className="relative min-h-0 flex-1">
+          {isDefaultPage ? (
+            <div className="h-full overflow-y-auto">
+              {/* 默认会话页：居中大标题 + 示例胶囊 + 吉祥物 + 输入框 + 示例列表 + 底部提示 */}
+              <div className="mx-auto flex min-h-full w-full max-w-[820px] flex-col px-6 pb-6 pt-[11vh]">
+                <div className="flex flex-1 flex-col items-center">
+                  <h1 className="text-center text-[32px] font-bold leading-tight tracking-tight text-foreground">
+                    AI 同步教辅伴学，我帮你
+                  </h1>
+                  <div className="mt-9 flex w-full items-center justify-between gap-4">
+                    <div className="flex flex-1 flex-wrap items-center justify-center gap-2">
+                      {EXAMPLES.map((example) => (
+                        <Suggestion
+                          key={example}
+                          disabled={streaming}
+                          onClick={() => handleQuickStart(example)}
+                          
                         >
-                          重试语音
-                        </ActionButton>
-                      )}
-                      {Boolean(errorCode) &&
-                        errorCode !== 'TTS_FAILED' &&
-                        errorCode !== 'NOT_CONFIGURED' &&
-                        chapterInput && (
-                          <ActionButton
-                            size="sm"
-                            variant="outline"
-                            onClick={() => void retryError()}
-                          >
-                            重试
-                          </ActionButton>
-                        )}
-                      {errorCode === 'NOT_CONFIGURED' && (
-                        <ActionButton size="sm" variant="outline" onClick={onOpenSettings}>
-                          去设置
-                        </ActionButton>
-                      )}
-                      <ActionButton size="sm" variant="ghost" onClick={clearError}>
-                        关闭
-                      </ActionButton>
-                    </>
-                  }
-                >
-                  {error}
-                </StatusBanner>
+                          {example}
+                        </Suggestion>
+                      ))}
+                    </div>
+                    <Mascot className="hidden h-14 sm:block" />
+                  </div>
+                  <div className="mt-5 w-full">
+                    <ChatComposer
+                      value={input}
+                      onChange={setInput}
+                      onSend={(files) => void handleSend(files)}
+                      sending={sending || chatThinking}
+                      streaming={streaming}
+                      placeholder={placeholder}
+                      hint={composerHint}
+                      hideHint
+                      variant="hero"
+                      onAttach={() => void openAttachDialog()}
+                      maxLength={CHAT_MAX_LENGTH}
+                      textareaRef={inputRef}
+                      sessionId={sessionId}
+                    />
+                  </div>
+                  <div className="mt-6 flex w-full max-w-[760px] flex-col items-start gap-2.5">
+                    {EXAMPLES.map((example) => (
+                      <Suggestion
+                        key={`suggest-${example}`}
+                        showArrow
+                        disabled={streaming}
+                        onClick={() => handleQuickStart(example)}
+                        
+                      >
+                        {example}
+                      </Suggestion>
+                    ))}
+                  </div>
+                  <p className="mt-auto pt-10 text-center text-[11px] text-muted-foreground/70">
+                    内容由 AI 生成，请核实重要信息
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <MessageScrollerProvider autoScroll defaultScrollPosition="end">
+              <MessageScroller>
+                <MessageScrollerViewport>
+                  <MessageScrollerContent className="mx-auto w-full max-w-[760px] gap-6 px-6 py-6">
+              {/* 学习流程提示条：倒计时 / 检查点 / 费曼挑战 / 错误 */}
+              {(autoPlayCountdown !== null || checkpoint || feynman || error) && (
+                <div className="space-y-2">
+                  {autoPlayCountdown !== null && (
+                    <StatusBanner
+                      tone="warning"
+                      role="status"
+                      icon={<Clock />}
+                      actions={
+                        <>
+                          <Button size="sm" onClick={startPlaybackNow}>
+                            立即播放
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={cancelAutoPlay}>
+                            暂不播放
+                          </Button>
+                        </>
+                      }
+                    >
+                      {autoPlayCountdown} 秒后开始播放讲解
+                    </StatusBanner>
+                  )}
+
+                  {checkpoint && (
+                    <StatusBanner
+                      tone="info"
+                      role="status"
+                      icon={<MessageCircleQuestion />}
+                      actions={
+                        <>
+                          <Button size="sm" variant="outline" onClick={() => void retryCheckpoint()}>
+                            没听懂，再讲讲
+                          </Button>
+                          <Button size="sm" onClick={continueAfterCheckpoint}>
+                            听懂了，继续
+                          </Button>
+                        </>
+                      }
+                    >
+                      这部分讲完了，听懂了吗？有哪里没懂，可以直接打字问我。
+                    </StatusBanner>
+                  )}
+
+                  {feynman && (
+                    <StatusBanner
+                      tone="info"
+                      role="status"
+                      icon={<Sparkles />}
+                      actions={
+                        <Button size="sm" variant="outline" onClick={skipFeynman}>
+                          跳过，继续听课
+                        </Button>
+                      }
+                    >
+                      费曼挑战：用你自己的话把这个知识点讲一遍，发给我，我来看看有没有漏的。
+                    </StatusBanner>
+                  )}
+
+                  {error && (
+                    <StatusBanner
+                      tone={errorCode === 'TTS_FAILED' ? 'warning' : 'danger'}
+                      role="alert"
+                      icon={errorCode === 'TTS_FAILED' ? <TriangleAlert /> : <CircleAlert />}
+                      actions={
+                        <>
+                          {errorCode === 'TTS_FAILED' && (
+                            <Button size="sm" variant="outline" onClick={() => void retryError()}>
+                              重试语音
+                            </Button>
+                          )}
+                          {Boolean(errorCode) &&
+                            errorCode !== 'TTS_FAILED' &&
+                            errorCode !== 'NOT_CONFIGURED' &&
+                            chapterInput && (
+                              <Button size="sm" variant="outline" onClick={() => void retryError()}>
+                                重试
+                              </Button>
+                            )}
+                          {errorCode === 'NOT_CONFIGURED' && (
+                            <Button size="sm" variant="outline" onClick={onOpenSettings}>
+                              去设置
+                            </Button>
+                          )}
+                          <Button size="sm" variant="ghost" onClick={clearError}>
+                            关闭
+                          </Button>
+                        </>
+                      }
+                    >
+                      {error}
+                    </StatusBanner>
+                  )}
+                </div>
               )}
 
+              {/* 本课产物消息条：单产物直接打开，多产物可展开列表逐项打开 */}
               {artifactBarId &&
                 (() => {
                   const only = sessionArtifacts[0]
@@ -744,51 +605,40 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                   // 单产物：产物名直接跟在「本课产物：」后一行显示，点击打开右侧预览
                   if (sessionArtifacts.length === 1) {
                     return (
-                      <GlassCard
-                        role="button"
-                        tabIndex={0}
-                        tint={0.72}
+                      <button
+                        type="button"
                         aria-label={`查看产物：${only.title || '未命名产物'}`}
                         onClick={() => openArtifact(only.id)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault()
-                            openArtifact(only.id)
-                          }
-                        }}
-                        className="flex w-full cursor-pointer items-center gap-3 rounded-2xl p-3 text-left transition-[filter] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 hover:brightness-[1.015]"
+                        className="flex w-full items-center gap-3 rounded-[12px] border border-border bg-white p-3 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
                       >
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary personal:rounded-lg">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-foreground">
                           <FileText className="h-4 w-4" />
                         </span>
-                        <span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-5 text-primary">
+                        <span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-5 text-foreground">
                           <span className="text-muted-foreground">本课产物：</span>
                           {only.title || '未命名产物'}
                         </span>
-                      </GlassCard>
+                      </button>
                     )
                   }
                   // 多产物：按钮控制列表展开/收起，点击列表项打开右侧预览
                   const expanded = artifactListOpen
                   const toggle = (): void => setArtifactListOpen((prev) => !prev)
                   return (
-                    <GlassCard
-                      tint={0.72}
-                      className="w-full rounded-2xl p-3 text-left"
-                    >
+                    <div className="w-full rounded-[12px] border border-border bg-white p-3 text-left">
                       <div className="flex items-center gap-3">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary personal:rounded-lg">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-foreground">
                           <FileText className="h-4 w-4" />
                         </span>
                         <span className="min-w-0 flex-1 text-[11px] leading-4 text-muted-foreground">
                           {`本课产物（${sessionArtifacts.length}）`}
                         </span>
-                        <ActionButton
+                        <Button
                           variant="ghost"
-                          size="sm"
+                          size="xs"
                           aria-expanded={expanded}
                           onClick={toggle}
-                          className="!h-7 shrink-0 px-2 text-xs font-medium"
+                          className="shrink-0"
                         >
                           {expanded ? '收起' : '展开'}
                           <ChevronDown
@@ -797,7 +647,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                               expanded && 'rotate-180'
                             )}
                           />
-                        </ActionButton>
+                        </Button>
                       </div>
                       {artifactListOpen && (
                         <div className="mt-2 max-h-[176px] space-y-1 overflow-y-auto pr-1">
@@ -810,11 +660,11 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                               className={cn(
                                 'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors',
                                 openArtifactId === art.id
-                                  ? 'bg-primary/10 font-medium text-primary'
-                                  : 'text-foreground/90 hover:bg-muted/70'
+                                  ? 'bg-accent font-medium text-foreground'
+                                  : 'text-foreground hover:bg-accent'
                               )}
                             >
-                              <FileText className="h-3.5 w-3.5 shrink-0" />
+                              <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                               <span className="min-w-0 flex-1 truncate">
                                 {art.title || '未命名产物'}
                               </span>
@@ -822,158 +672,175 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                           ))}
                         </div>
                       )}
-                    </GlassCard>
+                    </div>
                   )
                 })()}
-            </div>
-          </div>
-        )}
 
-        <div className="relative min-h-0 flex-1">
-          <div
-            ref={chatScrollRef}
-            onScroll={handleChatScroll}
-            className="canvas-bg h-full overflow-y-auto px-4 py-4"
-          >
-            {messages.length === 0 && !streaming ? (
-              <div className="flex h-full flex-col items-center justify-center gap-6 px-4">
-                <div className="flex flex-col items-center text-center">
-                  <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-inset ring-primary/15 personal:rounded-xl">
-                    <GraduationCap className="h-6 w-6" />
+              {messages.length === 0 && !streaming ? (
+                <MessageScrollerItem>
+                <div className="flex flex-col items-center gap-6 py-16">
+                  <div className="flex flex-col items-center text-center">
+                    <h2 className="text-xl font-semibold tracking-tight text-foreground">
+                      开始一次新的学习
+                    </h2>
+                    <p className="mt-2 max-w-sm text-[13px] leading-relaxed text-muted-foreground">
+                      输入想学的章节或知识点，生成结构化讲义，边听边问。
+                    </p>
                   </div>
-                  <h2 className="text-xl font-semibold tracking-tight personal:text-lg">
-                    {isFamily ? '今天想学哪一课？' : '开始一次新的学习'}
-                  </h2>
-                  <p className="mt-2 max-w-sm text-[13px] leading-relaxed text-muted-foreground">
-                    {isFamily
-                      ? '输入年级、学科和章节，AI 老师陪你同步学、随时问。'
-                      : '输入想学的章节或知识点，生成结构化讲义，边听边问。'}
-                  </p>
+                  <div className="flex w-full max-w-xl flex-wrap justify-center gap-2">
+                    {EXAMPLES.map((example) => (
+                      <button
+                        key={example}
+                        type="button"
+                        disabled={streaming}
+                        onClick={() => handleQuickStart(example)}
+                        className="rounded-full border border-border bg-white px-3 py-1.5 text-[13px] text-foreground transition-colors hover:bg-[#f7f7f7] disabled:pointer-events-none disabled:opacity-50"
+                      >
+                        {example}
+                      </button>
+                    ))}
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={streaming}
+                    onClick={() => void openAttachDialog()}
+                  >
+                    <FileText />
+                    从产物中添加文档
+                  </Button>
                 </div>
-                <div className="flex w-full max-w-xl flex-wrap justify-center gap-2">
-                  {EXAMPLES.map((example) => (
-                    <ActionButton
-                      key={example}
-                      variant="outline"
-                      size="sm"
-                      disabled={streaming}
-                      onClick={() => handleQuickStart(example)}
-                    >
-                      {example}
-                    </ActionButton>
-                  ))}
-                </div>
-                <ActionButton
-                  variant="outline"
-                  size="sm"
-                  icon={<FileText />}
-                  disabled={streaming}
-                  onClick={() => void openAttachDialog()}
-                >
-                  从产物中添加文档
-                </ActionButton>
-              </div>
-            ) : (
-              <div className="mx-auto w-full max-w-2xl space-y-4 personal:space-y-3">
-                {messages
-                  .filter((m) => m.kind !== 'artifact')
-                  .map((message) => {
-                    // 等待中的占位消息（“我来看看…”）实时挂上本轮思考过程
-                    const isPendingPlaceholder = message.role === 'assistant' && message.text === '我来看看…'
-                    const liveTrace =
-                      isPendingPlaceholder && chatTrace && chatTrace.items.length > 0
-                        ? {
-                            trace: chatTrace.items,
-                            traceMs: chatTrace.durationMs,
-                            traceRunning: chatTrace.running,
-                          }
-                        : {}
-                    return (
-                      <ChatMessage
-                        key={message.id}
-                        role={message.role}
-                        text={message.text}
-                        createdAt={message.createdAt}
-                        trace={message.trace}
-                        traceMs={message.traceMs}
-                        {...liveTrace}
-                        canSimplify={canSimplifyReply}
-                        simplifyBusy={simplifyBusy}
-                        onSimplify={handleSimplifyReply}
-                        speakPhase={chatSpeech?.messageId === message.id ? chatSpeech.phase : null}
-                        onSpeak={
-                          message.role === 'assistant'
-                            ? () => void speakChatMessage(message.id, message.text)
-                            : undefined
+                </MessageScrollerItem>
+              ) : (
+                <>
+                  {(() => {
+                    const visibleMessages = messages.filter((m) => m.kind !== 'artifact')
+                    return visibleMessages.map((message, index) => {
+                      // 等待中的占位消息（“我来看看…”）实时挂上本轮思考过程
+                      const isPendingPlaceholder =
+                        message.role === 'assistant' && message.text === '我来看看…'
+                      const liveTrace =
+                        isPendingPlaceholder && chatTrace && chatTrace.items.length > 0
+                          ? {
+                              trace: chatTrace.items,
+                              traceMs: chatTrace.durationMs,
+                              traceRunning: chatTrace.running,
+                            }
+                          : {}
+                      // 重试：找到该 AI 回复之前最近的一条用户消息并重新发送
+                      const previousUserText =
+                        message.role === 'assistant'
+                          ? [...visibleMessages.slice(0, index)]
+                              .reverse()
+                              .find(
+                                (item) =>
+                                  item.role === 'user' &&
+                                  item.text.trim() !== '' &&
+                                  item.text !== '我来看看…'
+                              )?.text
+                          : undefined
+                      return (
+                        <MessageScrollerItem
+                          key={message.id}
+                          messageId={message.id}
+                          scrollAnchor={message.role === 'user'}
+                        >
+                          <ChatMessage
+                            messageId={message.id}
+                            role={message.role}
+                            text={message.text}
+                            createdAt={message.createdAt}
+                            trace={message.trace}
+                            traceMs={message.traceMs}
+                            {...liveTrace}
+                            canSimplify={canSimplifyReply}
+                            simplifyBusy={simplifyBusy}
+                            onSimplify={handleSimplifyReply}
+                            actionsBusy={simplifyBusy}
+                            onEdit={message.role === 'user' ? handleEditMessage : undefined}
+                            onRetry={
+                              message.role === 'assistant' && previousUserText
+                                ? () => handleRetryReply(previousUserText)
+                                : undefined
+                            }
+                            speakPhase={
+                              chatSpeech?.messageId === message.id ? chatSpeech.phase : null
+                            }
+                            onSpeak={
+                              message.role === 'assistant'
+                                ? () => void speakChatMessage(message.id, message.text)
+                                : undefined
+                            }
+                          />
+                        </MessageScrollerItem>
+                      )
+                    })
+                  })()}
+
+                  {/* 进行中的思考过程（意图判定 / 学情摸底 / 课程生成）：默认收起，随步骤实时更新 */}
+                  {chatTrace && chatTrace.items.length > 0 && (chatThinking || streaming) && (
+                    <MessageScrollerItem>
+                      <ChatTrace
+                        items={chatTrace.items}
+                        durationMs={chatTrace.durationMs}
+                        running={chatTrace.running}
+                        className="min-w-0 flex-1"
+                      />
+                    </MessageScrollerItem>
+                  )}
+                  {streaming && (
+                    <MessageScrollerItem>
+                      <ChatTyping
+                        label={
+                          teachingBlockCount === 0
+                            ? '正在生成同步教辅内容，请稍候…'
+                            : `正在生成内容… 已生成 ${teachingBlockCount} 张卡片`
                         }
                       />
-                    )
-                  })}
-
-                {/* 进行中的思考过程（意图判定 / 学情摸底 / 课程生成）：默认收起，随步骤实时更新 */}
-                {chatTrace && chatTrace.items.length > 0 && (chatThinking || streaming) && (
-                  <div className="flex items-start gap-2.5">
-                    <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary ring-1 ring-inset ring-primary/15 personal:rounded-lg">
-                      <GraduationCap className="h-4 w-4" />
-                    </div>
-                    <ChatTrace
-                      items={chatTrace.items}
-                      durationMs={chatTrace.durationMs}
-                      running={chatTrace.running}
-                      className="max-w-[85%]"
-                    />
-                  </div>
-                )}
-                {streaming && (
-                  <ChatTyping
-                    label={
-                      teachingBlockCount === 0
-                        ? '正在生成同步教辅内容，请稍候…'
-                        : isFamily
-                          ? `AI 老师正在备课… 已生成 ${teachingBlockCount} 张卡片`
-                          : `正在生成内容… 已生成 ${teachingBlockCount} 张卡片`
-                    }
-                  />
-                )}
-                {chatThinking && <ChatTyping label="正在思考…" />}
-                {interactionStage === 'text' && <ChatTyping label="正在生成回答…" />}
-                {interactionStage === 'voice' && <ChatTyping label="回答已生成，正在生成语音…" />}
-                <div ref={chatEndRef} className="h-px" />
-              </div>
-            )}
-          </div>
-
-          {showJumpToLatest && (
-            <div className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2">
-              <GlassButton
-                size="sm"
-                material="clear"
-                className="text-primary"
-                icon={<ArrowDown />}
-                iconPosition="start"
-                onClick={scrollToLatest}
-              >
-                回到最新
-              </GlassButton>
-            </div>
+                    </MessageScrollerItem>
+                  )}
+                  {chatThinking && (
+                    <MessageScrollerItem>
+                      <ChatTyping label="正在思考…" />
+                    </MessageScrollerItem>
+                  )}
+                  {interactionStage === 'text' && (
+                    <MessageScrollerItem>
+                      <ChatTyping label="正在生成回答…" />
+                    </MessageScrollerItem>
+                  )}
+                  {interactionStage === 'voice' && (
+                    <MessageScrollerItem>
+                      <ChatTyping label="回答已生成，正在生成语音…" />
+                    </MessageScrollerItem>
+                  )}
+                </>
+              )}
+                  </MessageScrollerContent>
+                </MessageScrollerViewport>
+                <MessageScrollerButton />
+              </MessageScroller>
+            </MessageScrollerProvider>
           )}
         </div>
 
-        <div className="shrink-0 border-t border-border/50 bg-card/45 px-4 py-3 backdrop-blur-xl">
-          <ChatComposer
-            accentClassName={SKIN_ACCENT_CLASS[eduMode]}
-            value={input}
-            onChange={setInput}
-            onSend={() => void handleSend()}
-            sending={sending || chatThinking}
-            streaming={streaming}
-            placeholder={placeholder}
-            hint={composerHint}
-            maxLength={CHAT_MAX_LENGTH}
-            textareaRef={inputRef}
-            sessionId={sessionId}
-          />
-        </div>
+        {/* 底部输入区：默认会话页的输入框在引导区内，这里只在对话状态显示 */}
+        {!isDefaultPage && (
+          <div className="shrink-0 px-6 pb-4 pt-2">
+            <ChatComposer
+              value={input}
+              onChange={setInput}
+              onSend={(files) => void handleSend(files)}
+              sending={sending || chatThinking}
+              streaming={streaming}
+              placeholder={placeholder}
+              hint={composerHint}
+              maxLength={CHAT_MAX_LENGTH}
+              textareaRef={inputRef}
+              sessionId={sessionId}
+            />
+          </div>
+        )}
       </section>
 
       {/* 右侧：产物预览面板（可关闭、可拖动调宽） */}
@@ -983,11 +850,11 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
             role="separator"
             aria-orientation="vertical"
             title="拖动调整产物面板宽度"
-            onMouseDown={beginResize('artifact')}
-            className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-primary/25 active:bg-primary/35"
+            onMouseDown={beginResize}
+            className="w-px shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-[#d0d0d0] active:bg-[#d0d0d0]"
           />
           <section
-            className="flex min-w-0 shrink-0 flex-col border-l border-border/50 bg-card/55 backdrop-blur-xl"
+            className="flex min-h-0 min-w-0 shrink-0 flex-col border-l border-border bg-white"
             style={{ width: artifactWidth, maxWidth: 'calc(100vw - 420px)' }}
           >
             <PanelHeader
@@ -1003,22 +870,17 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
               actions={
                 <>
                   {!quizMode && (
-                    <div className="mr-1" title="播放时自动滚动到当前讲解区块">
-                      <GlassSwitch
-                        key={eduMode}
-                        size="sm"
-                        label="跟随滚动"
-                        labelSide="left"
-                        checked={followPlayback}
-                        onChange={handleFollowPlaybackChange}
-                        color={SKIN_ACCENT_HEX[eduMode]}
-                      />
-                    </div>
+                    <label
+                      className="flex items-center gap-1.5 text-[12px] text-muted-foreground"
+                      title="播放时自动滚动到当前讲解区块"
+                    >
+                      <span>跟随滚动</span>
+                      <Switch checked={followPlayback} onCheckedChange={handleFollowPlaybackChange} />
+                    </label>
                   )}
-                  <ActionButton
+                  <Button
                     variant="ghost"
-                    size="iconSm"
-                    icon={<X />}
+                    size="icon-sm"
                     className="text-muted-foreground hover:text-foreground"
                     onClick={() => {
                       exitQuiz()
@@ -1026,12 +888,14 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                     }}
                     aria-label="关闭产物面板"
                     title="关闭产物面板"
-                  />
+                  >
+                    <X />
+                  </Button>
                 </>
               }
             />
             {!quizMode && sessionId && (
-              <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden border-b border-border/60 px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden border-b border-border px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {sessionArtifacts.map((art) => (
                   <button
                     key={art.id}
@@ -1039,10 +903,10 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                     onClick={() => openArtifact(art.id)}
                     title={art.title || '未命名产物'}
                     className={cn(
-                      'max-w-[170px] shrink-0 truncate rounded-full px-2.5 py-1 text-xs transition-colors',
+                      'max-w-[170px] shrink-0 truncate rounded-full border px-2.5 py-1 text-[12px] transition-colors',
                       openArtifactId === art.id
-                        ? 'bg-primary/10 font-medium text-primary ring-1 ring-inset ring-primary/20'
-                        : 'text-muted-foreground hover:bg-muted'
+                        ? 'border-[#d0d0d0] bg-[#f2f2f2] font-medium text-foreground'
+                        : 'border-transparent text-muted-foreground hover:bg-[#f7f7f7] hover:text-foreground'
                     )}
                   >
                     {art.title || '未命名产物'}
@@ -1052,7 +916,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                   type="button"
                   onClick={() => void openAttachDialog()}
                   title="把已有产物添加到当前对话"
-                  className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-dashed border-border px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
+                  className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-dashed border-border px-2.5 py-1 text-[12px] text-muted-foreground transition-colors hover:border-[#c9c9c9] hover:text-foreground"
                 >
                   <Plus className="h-3 w-3" />
                   添加
@@ -1091,48 +955,17 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
         </>
       )}
 
-      <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null)
-        }}
-        title="删除这条学习记录？"
-        description={
-          deleteTarget
-            ? `「${deleteTarget.chapter}」的对话记录将被删除，已生成的产物内容会保留。`
-            : undefined
-        }
-        confirmText="删除"
-        onConfirm={async () => {
-          if (deleteTarget) await deleteSession(deleteTarget.id)
-        }}
-      />
-
-      <ConfirmDialog
-        open={batchDeleteOpen}
-        onOpenChange={(open) => {
-          if (!open) setBatchDeleteOpen(false)
-        }}
-        title={`删除选中的 ${selectedIds.size} 条学习记录？`}
-        description="这些会话的对话记录将被删除，已生成的产物内容会保留。"
-        confirmText="删除"
-        onConfirm={async () => {
-          const ids = [...selectedIds]
-          await deleteSessions(ids)
-          setBatchDeleteOpen(false)
-          exitBatchMode()
-        }}
-      />
-
-      <GlassDialog open={attachOpen} onOpenChange={(open) => setAttachOpen(open)}>
-        <GlassDialogContent className="overflow-hidden! [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <GlassDialogTitle>从产物中添加文档</GlassDialogTitle>
-          <GlassDialogDescription>
-            {sessionId
-              ? '把已有产物添加到当前对话，在右侧预览区切换查看。'
-              : '选择一份已有产物添加进来，会新建一条会话，可在右侧预览区查看并针对文档内容向老师提问。'}
-          </GlassDialogDescription>
-          <div className="mt-3 max-h-72 space-y-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <Dialog open={attachOpen} onOpenChange={(open) => setAttachOpen(open)}>
+        <DialogContent className="max-w-[520px] overflow-hidden">
+          <DialogHeader>
+            <DialogTitle>从产物中添加文档</DialogTitle>
+            <DialogDescription>
+              {sessionId
+                ? '把已有产物添加到当前对话，在右侧预览区切换查看。'
+                : '选择一份已有产物添加进来，会新建一条会话，可在右侧预览区查看并针对文档内容向老师提问。'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-72 space-y-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {attachLoading && (
               <p className="py-4 text-center text-xs text-muted-foreground">正在加载产物…</p>
             )}
@@ -1146,7 +979,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
                 key={art.id}
                 type="button"
                 onClick={() => void handleAttachArtifact(art.id)}
-                className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-muted"
+                className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[13px] transition-colors hover:bg-[#f2f2f2]"
               >
                 <span className="min-w-0 flex-1 truncate">{art.title || '未命名产物'}</span>
                 <span className="shrink-0 text-xs text-muted-foreground">
@@ -1156,11 +989,15 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
             ))}
             {attachError && <p className="text-xs text-destructive">{attachError}</p>}
           </div>
-          <GlassDialogFooter>
-            <GlassDialogClose>关闭</GlassDialogClose>
-          </GlassDialogFooter>
-        </GlassDialogContent>
-      </GlassDialog>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="outline" size="sm">
+                关闭
+              </Button>
+            </DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <SelectionPopover
         containerRef={cardPanelRef}

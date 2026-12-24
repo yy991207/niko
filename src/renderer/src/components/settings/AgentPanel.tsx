@@ -1,18 +1,18 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import type { ThinkingLevelValue } from '@shared/schemas/settings.schema'
-import { GlassButton } from '../liquid-glass/glass-button'
-import { GlassInput } from '../liquid-glass/glass-input'
-import { Switch as GlassSwitch } from '../liquid-glass/controls/Switch'
+import { Button } from '../ui/button'
+import { Card } from '../ui/card'
+import { Input } from '../ui/input'
+import { Label } from '../ui/label'
+import { Switch } from '../ui/switch'
 import { Textarea } from '../ui/textarea'
-import { useEduMode } from '../../stores/useEduMode'
-import { SKIN_ACCENT_HEX } from '../../lib/skins'
 
 interface Props {
   open: boolean
 }
 
+// 设置页「Agent」：编辑 AGENTS.md、压缩阈值与失败重试
 export default function AgentPanel({ open }: Props): ReactElement {
-  const eduMode = useEduMode((s) => s.mode)
   const [agentsMd, setAgentsMd] = useState('')
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevelValue>('medium')
   const [compactionEnabled, setCompactionEnabled] = useState(true)
@@ -65,67 +65,77 @@ export default function AgentPanel({ open }: Props): ReactElement {
   }
 
   return (
-    <section className="space-y-3">
-      <div className="space-y-1">
-        <h3 className="text-sm font-semibold">Agent</h3>
+    <Card className="rounded-[14px] border-[#ececec]">
+      <div className="p-5 pb-3">
+        <h3 className="text-[14px] font-medium">Agent</h3>
+        <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
+          配置对话上下文与压缩策略，保存后在下一次对话中生效。
+        </p>
       </div>
 
-      <div className="space-y-0.5">
-        <span className="block px-1 text-xs text-muted-foreground">AGENTS.md</span>
-        <Textarea
-          value={agentsMd}
-          onChange={(event) => setAgentsMd(event.target.value)}
-          aria-label="AGENTS.md"
-          rows={8}
-          className="max-h-[220px] min-h-[150px] resize-none text-[13px] leading-relaxed"
-        />
+      <div className="border-t border-[#f0f0f0] px-5 py-3">
+        <div className="space-y-1">
+          <Label
+            htmlFor="agent-agents-md"
+            className="text-[12px] font-normal text-muted-foreground"
+          >
+            AGENTS.md
+          </Label>
+          <Textarea
+            id="agent-agents-md"
+            value={agentsMd}
+            onChange={(event) => setAgentsMd(event.target.value)}
+            aria-label="AGENTS.md"
+            rows={8}
+            className="max-h-[220px] min-h-[150px] resize-none text-[13px] leading-relaxed"
+          />
+        </div>
+
+        <div className="mt-3 space-y-1">
+          <Label
+            htmlFor="agent-compaction-threshold"
+            className="text-[12px] font-normal text-muted-foreground"
+          >
+            压缩阈值（%）
+          </Label>
+          <Input
+            id="agent-compaction-threshold"
+            value={compactionThreshold}
+            onChange={(event) => setCompactionThreshold(event.target.value)}
+            aria-label="压缩阈值"
+            inputMode="numeric"
+            className="h-9 w-[160px] text-[13px]"
+          />
+        </div>
       </div>
 
-      <div className="space-y-0.5">
-        <span className="block px-1 text-xs text-muted-foreground">压缩阈值（%）</span>
-        <GlassInput
-          size="sm"
-          value={compactionThreshold}
-          onValueChange={(next) => setCompactionThreshold(next)}
-          aria-label="压缩阈值"
-          clearable={false}
-          inputMode="numeric"
-          className="w-full"
-        />
-      </div>
-
-      <div className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-card/60 px-3 py-2">
-        <span className="text-[13px]">失败重试</span>
-        <GlassSwitch
-          key={`retry-${eduMode}`}
-          size="sm"
-          label=""
+      <div className="flex items-center justify-between gap-4 border-t border-[#f0f0f0] px-5 py-3">
+        <div className="min-w-0">
+          <div className="text-[13px]">失败重试</div>
+          <div className="mt-0.5 text-[12px] text-muted-foreground">请求失败时自动重试</div>
+        </div>
+        <Switch
           checked={retryEnabled}
           disabled={busy}
-          onChange={() => {
+          onCheckedChange={() => {
             const next = !retryEnabled
             setRetryEnabled(next)
             void save({ retryEnabled: next })
           }}
-          color={SKIN_ACCENT_HEX[eduMode]}
+          aria-label="失败重试"
         />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <GlassButton
-          type="button"
-          size="sm"
-          material="tinted"
-          className="text-foreground"
-          onClick={() => void save({})}
-          disabled={busy}
-        >
+      <div className="flex items-center gap-3 border-t border-[#f0f0f0] px-5 py-3">
+        <Button type="button" size="sm" onClick={() => void save({})} disabled={busy}>
           {busy ? '保存中…' : '保存'}
-        </GlassButton>
+        </Button>
         {msg && (
-          <span className={`text-sm ${msg.ok ? 'text-success' : 'text-destructive'}`}>{msg.text}</span>
+          <span className={`text-[12px] ${msg.ok ? 'text-success' : 'text-destructive'}`}>
+            {msg.text}
+          </span>
         )}
       </div>
-    </section>
+    </Card>
   )
 }

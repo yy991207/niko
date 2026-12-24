@@ -10,7 +10,7 @@ interface Props {
   children: ReactNode
 }
 
-// 卡片内的页面区块：语音讲到对应 section 时整块高亮，不改变布局高度
+// 卡片内的页面区块：语音讲到对应 section 时以浅灰内描边高亮，不改变布局高度
 export default function Section({
   section,
   activeSection,
@@ -23,10 +23,10 @@ export default function Section({
     <div
       data-section={section}
       className={cn(
-        'rounded-md transition-colors',
+        'rounded-[8px] transition-colors',
         className,
         // 向内描边，不向盒子外溢出，避免视觉上压到上下相邻行
-        active && 'bg-highlight/[0.12] ring-1 ring-inset ring-highlight/40'
+        active && 'ring-1 ring-inset ring-[#d4d4d4]'
       )}
     >
       {children}

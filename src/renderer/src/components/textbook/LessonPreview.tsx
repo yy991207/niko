@@ -3,6 +3,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type ReactElement,
   type RefObject,
 } from 'react'
@@ -58,6 +59,30 @@ export default function LessonPreview({
   const innerScrollRef = useRef<HTMLDivElement | null>(null)
   const activeScrollRef = scrollRef ?? innerScrollRef
   const [activeId, setActiveId] = useState<string | null>(null)
+  // 左侧课程目录宽度：支持拖动分隔条调整（140~360），并记住上次宽度
+  const [navWidth, setNavWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('lesson.navWidth'))
+    return Number.isFinite(saved) && saved >= 140 && saved <= 360 ? saved : 188
+  })
+
+  const beginNavResize = (event: ReactMouseEvent): void => {
+    event.preventDefault()
+    const startX = event.clientX
+    const startWidth = navWidth
+    const onMove = (ev: MouseEvent): void => {
+      const next = Math.min(360, Math.max(140, startWidth + ev.clientX - startX))
+      setNavWidth(next)
+      localStorage.setItem('lesson.navWidth', String(next))
+    }
+    const onUp = (): void => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      document.body.style.userSelect = ''
+    }
+    document.body.style.userSelect = 'none'
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
 
   const outline = useMemo(
     () => blocks.find((block): block is CourseOutlineBlock => block.type === 'COURSE_OUTLINE') ?? null,
@@ -141,15 +166,30 @@ export default function LessonPreview({
   }
 
   return (
-    <div className="flex min-h-0 flex-1">
+    // 预览布局：左侧目录 + 右侧白底讲义内容区
+    <div className="flex min-h-0 flex-1 bg-white">
       {outline && navGroups.length > 0 && (
-        <CourseOutlineNav
-          title={outline.title}
-          groups={navGroups}
-          activeId={activeId}
-          onSelect={selectItem}
-          onOverview={() => scrollToBlock('outline')}
-        />
+        <>
+          <CourseOutlineNav
+            title={outline.title}
+            groups={navGroups}
+            activeId={activeId}
+            onSelect={selectItem}
+            onOverview={() => scrollToBlock('outline')}
+            width={navWidth}
+          />
+          {/* 目录与正文之间的拖动条：左右拖动改变目录宽度 */}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="拖动调整课程目录宽度"
+            title="拖动调整课程目录宽度"
+            onMouseDown={beginNavResize}
+            className="group relative w-[5px] shrink-0 cursor-col-resize"
+          >
+            <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-[#c9c9c9] group-active:bg-[#c9c9c9]" />
+          </div>
+        </>
       )}
       <div ref={activeScrollRef} className="min-h-0 flex-1 overflow-y-auto p-4">
         <div className="mx-auto w-full max-w-2xl">

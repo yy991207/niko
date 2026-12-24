@@ -1,112 +1,42 @@
-@import '@ui-sdk/core/web.css' layer(components);
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
-  /* 家庭教育模式：暖纸书本感（默认） */
+  /* 单一浅色主题：浅灰侧栏 + 纯白内容区 + 卡片细边框 */
   :root {
-    --background: 40 33% 96%;
-    --foreground: 30 20% 15%;
-    --card: 44 60% 99%;
-    --card-foreground: 30 20% 15%;
-    --popover: 44 60% 99%;
-    --popover-foreground: 30 20% 15%;
-    --primary: 167 50% 27%;
-    --primary-foreground: 42 45% 97%;
-    --secondary: 40 28% 92%;
-    --secondary-foreground: 30 20% 20%;
-    --muted: 40 24% 93%;
-    --muted-foreground: 32 10% 43%;
-    --accent: 40 30% 92%;
-    --accent-foreground: 167 42% 22%;
-    --destructive: 4 66% 48%;
-    --destructive-foreground: 0 0% 100%;
-    --success: 154 46% 32%;
-    --success-foreground: 0 0% 100%;
-    --warning: 30 84% 44%;
-    --warning-foreground: 36 90% 97%;
-    --highlight: 36 82% 42%;
-    --highlight-foreground: 30 60% 20%;
-    --border: 38 20% 86%;
-    --input: 38 18% 82%;
-    --ring: 167 50% 34%;
-    --radius: 0.75rem;
-    --radius-card: 0.95rem;
-    --radius-panel: 1.125rem;
-  }
-
-  /* 个人教育模式：冷静书桌感 */
-  [data-edu-mode='personal'] {
-    --background: 210 24% 96%;
-    --foreground: 215 30% 14%;
-    --card: 0 0% 100%;
-    --card-foreground: 215 30% 14%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 215 30% 14%;
-    --primary: 215 56% 27%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 213 20% 93%;
-    --secondary-foreground: 215 28% 18%;
-    --muted: 213 22% 94%;
-    --muted-foreground: 215 12% 44%;
-    --accent: 214 24% 93%;
-    --accent-foreground: 215 50% 24%;
-    --destructive: 4 64% 48%;
-    --destructive-foreground: 0 0% 100%;
-    --success: 154 44% 31%;
-    --warning: 30 82% 43%;
-    --highlight: 205 68% 36%;
-    --highlight-foreground: 210 40% 98%;
-    --border: 214 18% 87%;
-    --input: 214 18% 82%;
-    --ring: 215 56% 34%;
-    --radius: 0.5rem;
-    --radius-card: 0.625rem;
-    --radius-panel: 0.75rem;
-  }
-
-  :root {
-    color-scheme: light;
-  }
-
-
-  /* Apple 风格：只用黑、白、灰、蓝，主色为白 */
-  [data-edu-mode='apple'] {
     --background: 0 0% 100%;
-    --foreground: 220 10% 10%;
+    --foreground: 0 0% 12%;
     --card: 0 0% 100%;
-    --card-foreground: 220 10% 10%;
+    --card-foreground: 0 0% 12%;
     --popover: 0 0% 100%;
-    --popover-foreground: 220 10% 10%;
-    --primary: 211 100% 45%;
+    --popover-foreground: 0 0% 12%;
+    --primary: 0 0% 10%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 220 8% 94%;
-    --secondary-foreground: 220 10% 14%;
-    --muted: 220 8% 95%;
-    --muted-foreground: 220 5% 44%;
-    --accent: 211 60% 95%;
-    --accent-foreground: 211 95% 40%;
-    --destructive: 220 10% 16%;
+    --secondary: 0 0% 96%;
+    --secondary-foreground: 0 0% 15%;
+    --muted: 0 0% 96%;
+    --muted-foreground: 0 0% 45%;
+    --accent: 0 0% 94%;
+    --accent-foreground: 0 0% 12%;
+    --destructive: 0 72% 51%;
     --destructive-foreground: 0 0% 100%;
-    --success: 211 100% 42%;
+    --success: 142 71% 40%;
     --success-foreground: 0 0% 100%;
-    --warning: 220 6% 38%;
+    --warning: 32 95% 44%;
     --warning-foreground: 0 0% 100%;
-    --highlight: 211 100% 45%;
+    --highlight: 0 0% 10%;
     --highlight-foreground: 0 0% 100%;
-    --border: 220 8% 88%;
-    --input: 220 8% 80%;
-    --ring: 211 100% 48%;
-    --radius: 0.875rem;
-    --radius-card: 1.15rem;
-    --radius-panel: 1.35rem;
-  }
-
-  [data-edu-mode='apple'] body {
-    font-family: -apple-system, 'SF Pro Text', 'PingFang SC', 'Segoe UI', 'Microsoft YaHei', sans-serif;
-    letter-spacing: -0.005em;
+    --border: 0 0% 91%;
+    --input: 0 0% 87%;
+    --ring: 0 0% 20%;
+    --sidebar: 0 0% 97%;
+    --sidebar-foreground: 0 0% 20%;
+    --sidebar-border: 0 0% 91%;
+    --radius: 0.625rem;
+    --radius-card: 0.875rem;
+    --radius-panel: 1.125rem;
+    color-scheme: light;
   }
 
   * {
@@ -123,55 +53,36 @@
   body {
     @apply bg-background text-foreground antialiased;
     font-family:
-      system-ui,
       -apple-system,
       'Segoe UI',
+      'PingFang SC',
       'Microsoft YaHei',
+      system-ui,
       sans-serif;
-    font-feature-settings: 'tnum' 0;
+    font-size: 13px;
   }
 
   ::selection {
-    background: hsl(var(--primary) / 0.18);
-  }
-}
-
-@layer utilities {
-  /* 应用底层：纯色，不使用渐变与装饰图案 */
-  .app-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    background-color: hsl(var(--background));
-  }
-
-  .app-backdrop-neutral {
-    background-color: #ffffff;
-  }
-
-  /* 对话/产物区画布底：保持透明，仅显示底层纯色 */
-  .canvas-bg {
-    background-color: transparent;
+    background: rgba(0, 0, 0, 0.08);
   }
 }
 
 /* 细滚动条：列表、对话、讲义统一 */
 *::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
 }
 *::-webkit-scrollbar-track {
   background: transparent;
 }
 *::-webkit-scrollbar-thumb {
-  background-color: hsl(var(--muted-foreground) / 0.28);
+  background-color: rgba(0, 0, 0, 0.14);
   border-radius: 999px;
-  border: 3px solid transparent;
+  border: 2px solid transparent;
   background-clip: content-box;
 }
 *::-webkit-scrollbar-thumb:hover {
-  background-color: hsl(var(--muted-foreground) / 0.45);
+  background-color: rgba(0, 0, 0, 0.26);
 }
 *::-webkit-scrollbar-corner {
   background: transparent;
@@ -182,7 +93,7 @@
   width: 5px;
   height: 5px;
   border-radius: 999px;
-  background: hsl(var(--muted-foreground) / 0.65);
+  background: rgba(0, 0, 0, 0.35);
   animation: typing-bounce 1.2s infinite ease-in-out;
 }
 .typing-dot:nth-child(2) {
@@ -205,49 +116,10 @@
   }
 }
 
-/* 输入光标统一使用系统默认的深色，避免被玻璃组件的浅色文字继承成白色 */
+/* 输入光标跟随文字颜色，避免继承浅色文字后不可见 */
 input,
 textarea {
   caret-color: currentColor;
-}
-
-[data-edu-mode='apple'] input,
-[data-edu-mode='apple'] textarea {
-  caret-color: #1d1d1f;
-}
-
-
-/* Liquid Glass 组件源码按 Tailwind v4 写法使用少量工具类，这里在 v3 下补齐（不改组件源码） */
-.bg-black\/\(--glass-dialog-dim\) {
-  background-color: rgb(0 0 0 / var(--glass-dialog-dim));
-}
-.bg-white\/\(--glass-card-tint\) {
-  background-color: rgb(255 255 255 / var(--glass-card-tint));
-}
-.bg-current\/8 {
-  background-color: hsl(var(--foreground) / 0.08);
-}
-.bg-current\/10 {
-  background-color: hsl(var(--foreground) / 0.1);
-}
-.hover\:bg-current\/15:hover {
-  background-color: hsl(var(--foreground) / 0.15);
-}
-.bg-current\/15 {
-  background-color: hsl(var(--foreground) / 0.15);
-}
-.data-\[highlighted\]\:bg-current\/10[data-highlighted] {
-  background-color: hsl(var(--foreground) / 0.1);
-}
-.data-\[highlighted\]\:bg-black\/8[data-highlighted] {
-  background-color: rgb(0 0 0 / 0.08);
-}
-.origin-\(--transform-origin\) {
-  transform-origin: var(--transform-origin);
-}
-.backdrop-blur-\(--glass-card-blur\) {
-  -webkit-backdrop-filter: blur(var(--glass-card-blur)) saturate(1.5);
-  backdrop-filter: blur(var(--glass-card-blur)) saturate(1.5);
 }
 
 @media (prefers-reduced-motion: reduce) {

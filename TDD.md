@@ -19,8 +19,8 @@
 | 层级 | 实际选型 | 说明 |
 | :--- | :--- | :--- |
 | 桌面容器 | Electron 45 + electron-vite 6 | 主进程 / 预加载 / 渲染进程一体化构建；开发态开放 CDP 端口 9222 |
-| 前端 | React 19 + TypeScript 7 + Tailwind CSS 3 | 组件化界面；shadcn/ui 风格基础组件（Radix 基础组件）+ `bilalgursen/liquid-glass`（vendored 于 `components/liquid-glass/`，依赖 `@ui-sdk/core` / `@ui-sdk/react` 0.1.0-beta.13 与 WebGL2 玻璃引擎），Apple 风格控件全部使用该套件 |
-| 状态管理 | Zustand 5 | `useLessonStore`（学习状态机）、`useSettingsStore`、`useEduMode`（教育模式，localStorage 持久化） |
+| 前端 | React 19 + TypeScript 7 + Tailwind CSS 3 | 组件化界面；统一浅色主题（参考 WorkBuddy：浅灰侧栏 + 纯白内容区 + 细边框 + 小圆角）；全部交互控件基于 shadcn/ui 风格基础组件（Radix：dialog / select / switch / dropdown-menu / popover / checkbox / collapsible 等）；对话页按 shadcn AI Elements 模式组合（components/ui 下 message / bubble / message-scroller / trace / input-group / attachment，滚动容器用 `@shadcn/react/message-scroller`） |
+| 状态管理 | Zustand 5 | `useLessonStore`（学习状态机）、`useSettingsStore`；界面偏好（侧栏收起、分栏宽度）存 localStorage |
 | 公式与文本 | `@shared/utils/text`（自研） | 不再用 KaTeX 渲染，卡片与聊天统一转可读纯文本与口语文本 |
 | Markdown | `marked` 18 | 对话区消息渲染 |
 | 主进程运行时 | Node.js + TypeScript | 教学编排、音频调度、数据存储、IPC |
@@ -82,35 +82,27 @@ ai-tutor/
 │   │   ├── index.ts                    # contextBridge 暴露 window.tutorApi；渲染错误转发
 │   │   └── global.d.ts                 # window.tutorApi 类型声明
 │   └── renderer/src/
-│       ├── App.tsx                     # 顶部导航、皮肤切换入口与首次风格选择、页面切换、Agent WS 事件订阅、音频队列联动
-│       ├── index.css                   # 三套皮肤（family / personal / apple）CSS 变量、纯色底、细滚动条、等待三点动效、Tailwind v3 对 liquid-glass 的兼容类
+│       ├── App.tsx                     # 应用外壳：登录门禁 + 全局侧栏（可收起）+ 内容区页面切换 + 设置弹窗、Agent WS 事件订阅、音频队列联动
+│       ├── index.css                   # 单一浅色主题 CSS 变量、细滚动条、等待三点动效、输入光标与减弱动效规则
 │       ├── agent/agentSocket.ts        # 页面侧 WebSocket 客户端（请求/响应配对、事件订阅、断线重连）
 │       ├── audio/audioQueue.ts         # 课程/临时双队列播放、冻结续播、倍速、检查点回调
-│       ├── lib/skins.ts                # 三套皮肤的配置（名称、说明、配色圆点、强调色）
 │       ├── stores/
 │       │   ├── useLessonStore.ts       # 学习页全部状态与动作
-│       │   ├── useSettingsStore.ts     # 设置状态
-│       │   └── useEduMode.ts           # 皮肤状态（family / personal / apple），localStorage edu.mode，写 html[data-edu-mode]
+│       │   └── useSettingsStore.ts     # 设置状态
 │       ├── pages/
-│       │   ├── StudyPage.tsx           # 三栏学习页
-│       │   ├── ArtifactsPage.tsx       # 产物列表与预览、重命名、删除
-│       │   └── MistakeBookPage.tsx     # 错题本与学习记录
+│       │   ├── StudyPage.tsx           # 学习页：默认会话页（大标题 + 示例 + 输入框）/ 对话流 + 右侧产物面板
+│       │   ├── LibraryPage.tsx         # 资料库页：标题行 + 二级页签「产物 / 错题本」切换
+│       │   ├── ArtifactsPage.tsx       # 资料库「产物」页签：产物列表（宽度可拖动）与预览、重命名、删除
+│       │   └── MistakeBookPage.tsx     # 资料库「错题本」页签：错题记录 / 学习记录与重练
 │       └── components/
-│           ├── ModePicker.tsx          # 首次进入的风格选择页（三张玻璃卡片）
-│           ├── SkinPicker.tsx          # 顶栏调色盘图标，玻璃菜单切换三套皮肤
-│           ├── chat/                   # ChatComposer（GlassCard 表面 + GlassButton 发送）、ChatMessage（含 ChatTyping）、StatusBanner
+│           ├── layout/                 # AppSidebar（全局侧栏：导航 + 最近会话 + 账户菜单）、Mascot（默认页机器吉祥物）
+│           ├── chat/                   # ChatComposer（Prompt Input 模式 + 附件上传）、ChatMessage（Message/Bubble + 复制/编辑/朗读/换讲法/赞踩/重试）、ChatModelMenu（模型 + 思考强度两个原生下拉 + 上下文压缩）、ChatTrace（Trace 折叠）、Suggestion、StatusBanner
 │           ├── common/                 # PanelHeader、ListItem、EmptyState、ConfirmDialog、ActionButton、SurfaceCard
-│           ├── liquid-glass/           # bilalgursen/liquid-glass 组件源码（原样 duplicated，不改源码）：
-│           │                           # glass-button、glass-tabs、glass-dialog、glass-card、glass-input、
-│           │                           # glass-select、glass-menu、glass-badge、glass-button-group、
-│           │                           # controls/Switch 与 glass engine/popup 等
-│           ├── settings/SettingsModal.tsx  # GlassDialog + GlassInput + GlassSelect + GlassSwitch
-│           ├── textbook/               # LessonPreview、CourseOutlineNav、CourseOverviewCard、ArtifactPreview、四类卡片、QuizPage、QuizEntryCard、
-│           │                           # Section、NarrationLine、PlainMath
+│           ├── settings/               # SettingsModal（搜索 + 分组导航 / 右侧卡片）、ModelPanel、AgentPanel、ToolsPanel、SkillsPanel、McpPanel
+│           ├── textbook/               # LessonPreview（目录可拖动调宽 + 正文）、CourseOutlineNav、CourseOverviewCard、ArtifactPreview、四类卡片、QuizPage、QuizEntryCard、Section、NarrationLine、PlainMath
 │           ├── tracker/SelectionPopover.tsx  # 划词追问气泡
 │           ├── Markdown.tsx
-│           └── ui/                     # shadcn 风格基础组件（button、badge、card、dialog、input、
-│                                       # textarea、switch、tooltip 等）；Apple 风格下由 ActionButton/SurfaceCard 切换到 Liquid Glass
+│           └── ui/                     # shadcn 风格基础组件（button、badge、card、dialog、input、textarea、label、select、switch、slider、separator、tooltip、checkbox、dropdown-menu、popover、collapsible，以及 AI Elements 基础件 message、bubble、message-scroller、trace、input-group、attachment）
 ```
 
 ### 1.4 窗口与进程安全 `[已实现]`
@@ -135,8 +127,8 @@ ai-tutor/
 | `renderer/agent/agentSocket.ts` | WS 连接管理、请求/响应配对、事件订阅、断线重连 | 业务状态（在 store） |
 | `renderer/audio/audioQueue.ts` | 双队列播放、抢占/冻结/续播、停顿、高亮回调、倍速 | 状态持久化、业务判定 |
 | `renderer/stores/useLessonStore.ts` | 学习页状态机（生成、讲课、检查点、费曼、答题、产物、错误） | DOM 渲染与音频元素操作 |
-| `renderer/stores/useEduMode.ts`、`lib/skins.ts` | 皮肤状态（family / personal / apple）、localStorage 持久化、同步 `html[data-edu-mode]`，以及三套皮肤的名称/说明/配色/强调色配置 | 教学口径、课程内容与 Prompt |
-| `renderer/components/liquid-glass/*` | vendored Liquid Glass 组件源码（按钮、Tabs、菜单、Dialog、Input、Select、Switch、Card、Badge 等，原样复制不改源码；含玻璃引擎与 @ui-sdk 行为） | 业务状态与判定 |
+| `renderer/components/ui/*` | shadcn/ui 风格基础组件（Radix 封装，统一浅色主题样式）；页面、弹窗与表单只使用这一套控件 | 业务状态与判定 |
+| `renderer/components/layout/AppSidebar.tsx` | 全局左侧栏：品牌、导航（新建会话 / 同步学习 / 产物 / 错题本）、最近会话列表（含批量删除）、底部账户弹出菜单 | 业务状态机与模型调用 |
 | `renderer/components/common/*`、`chat/*` | 面板标题栏、列表项、空状态、确认弹窗、`ActionButton` / `SurfaceCard` 风格适配器、提示条、消息气泡、输入框等公共界面组件 | 业务状态与判定 |
 | `renderer/components/textbook/*` | 卡片与区块展示、高亮、答题页交互展示 | 业务判定 |
 
@@ -843,13 +835,18 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 
 ---
 
-### 11.13 界面组件化、三套皮肤与 Liquid Glass 接入 `[已实现]`
-* **主题机制**：`index.css` 的 `:root` 为家庭教育皮肤（暖纸纯色底、松墨绿主色、暖黄高亮，大圆角）；`[data-edu-mode='personal']` 为个人教育皮肤（冷灰纯色底、墨蓝主色、钢青高亮，小圆角与紧凑密度）；`[data-edu-mode='apple']` 为 Apple 风格（纯白底、只用黑/白/灰/蓝，主色白，系统蓝 `211 100% 45%`，大圆角，success/warning/destructive 全部映射到蓝/深灰/近黑）。三套皮肤均无渐变、无点阵/网格/彩色装饰背景，底层 `.app-backdrop` 仅为纯色。`tailwind.config.js` 提供 `success` / `warning` / `highlight` 语义色、圆角令牌（`xl/2xl` 读 CSS 变量）与 `personal:` / `family:` 密度变体。
-* **皮肤状态**：`stores/useEduMode.ts` 维护 `mode`（`'family' | 'personal' | 'apple'`）与 `chosen`；localStorage `edu.mode` 无值时 `chosen=false`，`App.tsx` 渲染 `ModePicker`（三张玻璃卡片：家庭教育 / 个人教育 / Apple 风格，点卡片底部玻璃按钮进入并记住）。主界面顶栏用调色盘图标 `SkinPicker`（`GlassMenu` + `GlassMenuRadioGroup`）随时切换；选中后写 localStorage、更新 `html[data-edu-mode]`。皮肤只影响界面风格与界面文案，不改 `useLessonStore` 业务逻辑与主进程。
-* **Liquid Glass 组件**：通过 `npx skills add bilalgursen/liquid-glass` 安装技能，组件源码按官方 registry JSON 原样复制到 `src/renderer/src/components/liquid-glass/`（未改源码，仅通过 props / `className` / `--glass-tint` 定制）；新增依赖 `@ui-sdk/core@0.1.0-beta.13`、`@ui-sdk/react@0.1.0-beta.13`；在 `index.css` 首行以 `@import '@ui-sdk/core/web.css' layer(components)` 引入 UI SDK 基础样式，并为组件中少量 Tailwind v4 写法在 v3 下补齐兼容类（`bg-black/(--glass-dialog-dim)`、`bg-white/(--glass-card-tint)`、`bg-current/8|10|15`、`data-[highlighted]:bg-current/10|black/8`、`origin-(--transform-origin)`、`backdrop-blur-(--glass-card-blur)`）。`Switch` 颜色等需要具体色值的场景由 `lib/skins.ts` 的 `SKIN_ACCENT_HEX` / `SKIN_ACCENT_CLASS` 提供。
-* **Apple 风格全套组件**：`ActionButton` 适配器在 Apple 模式下将 `default → 蓝色 tinted 玻璃按钮`、`destructive → 黑色 tinted 玻璃按钮`、其余变体 → 透明玻璃 `GlassButton`（其他皮肤回退项目 shadcn `Button`）；`SurfaceCard` 在 Apple 模式下渲染 `GlassCard`（其他皮肤渲染普通卡片）。顶栏导航 `GlassTabs`、皮肤菜单 `GlassMenu`、`SettingsModal` 改为 `GlassDialog + GlassInput + GlassSelect + GlassSwitch + GlassButton`，确认删除 / 重命名产物 / 错题重练弹窗使用 `GlassDialog`（外层面板不滚动，内容超高只滚动内部容器），`ChatComposer` 表面为 `GlassCard` 且发送键为 `GlassButton`，`TextbookCard` / `QuizEntryCard` / 错题卡片走 `SurfaceCard`，示例胶囊、猜你想问、答题选项、错题重练选项均通过 `ActionButton` 在 Apple 下变为玻璃按钮；Demo 徽标在 Apple 下用 `GlassBadge`。
-* **滚动与光标修复**：`html, body, #root` 设置 `height:100%; overflow:hidden`，消除玻璃 canvas 溢出导致的整页外层滚动条（`ModePicker` 自身 `h-screen overflow-y-auto` 作为兜底）；`GlassDialogContent` 统一加 `overflow-hidden`，设置弹窗内部字段区用 `max-h-[calc(88vh-190px)] overflow-y-auto overflow-x-hidden`（表单输入用 `GlassInput` `size="sm"` 且 `clearable={false}`）；输入框与文本域的 `caret-color` 显式设为 `currentColor`（Apple 风格固定 `#1d1d1f`），避免继承浅色。
-* **其他**：右侧面板跟随滚动改用 `Switch`（kit），历史确认弹窗、输入框从原生 `window.confirm` / shadcn Dialog 统一升级；`StatusBanner` 按钮间距 ≥8px 以符合玻璃按钮不粘连规则；`TextbookCard` 继续保留「太快了 / 太简单」语义并改用图标按钮。
+### 11.13 界面组件化与统一浅色风格（WorkBuddy 风格） `[已实现]`
+* **主题机制**：`index.css` 只保留单一浅色主题 `:root` 变量（白底 #ffffff、前景 #1f1f1f、细边框 #ebebeb、近黑主按钮 #1a1a1a、绿色开关 #22c55e、浅灰侧栏 #f7f7f7、圆角 10/14/18px），删除三套皮肤（family / personal / apple）、data-edu-mode 选择器、旧液态玻璃兼容类与 `.app-backdrop` / `.canvas-bg`；`tailwind.config.js` 提供 `sidebar` 色与圆角令牌（`xl/2xl` 读 CSS 变量），删除 `personal:` / `family:` 变体插件。
+* **组件底座**：`components/ui/` 全部重写为统一浅色 shadcn 风格（button / card / badge / dialog / input / textarea / label / select / switch / slider / separator / tooltip），并新增 checkbox、dropdown-menu、popover（Radix 依赖 `@radix-ui/react-checkbox`、`@radix-ui/react-dropdown-menu`、`@radix-ui/react-popover`）；三套皮肤配置（`lib/skins.ts`、`stores/useEduMode.ts`）、`ModePicker`、`SkinPicker` 与整个 `components/liquid-glass/` 目录已删除，`@ui-sdk/core`、`@ui-sdk/react` 依赖已卸载。所有页面与设置面板只使用 `components/ui/*` 与 `lucide-react` 图标。
+* **布局重构**：删除原顶部导航栏，改为全局左侧栏 `components/layout/AppSidebar.tsx`（240px、浅灰底、右侧细边框）：产品名、导航（新建会话 / 同步学习 / 产物 / 错题本）、最近会话列表（原 StudyPage 左侧会话栏迁入，保留批量删除与删除确认）、底部账户入口（Popover 显示当前账号 + 设置 / 退出登录）。`App.tsx` 维护 `sidebarOpen`（localStorage `app.sidebarCollapsed`），各页面标题栏左上角提供收起/展开按钮（`PanelLeft` 图标）；收起后内容区占满剩余宽度。
+* **默认会话页**：`StudyPage` 在无会话、无消息且未生成时渲染居中引导页（参考 WorkBuddy）：大标题「AI 同步教辅伴学，我帮你」、一行示例章节胶囊、右侧机器人吉祥物（`components/layout/Mascot.tsx`，纯色扁平 SVG）、大号圆角输入框（`ChatComposer variant="hero"`，左下角「+」调用从产物添加文档，右下角模型选择与圆形发送按钮，隐藏底部提示文案）、下方纵向示例建议胶囊（带 ArrowUpRight，点击走 `handleQuickStart`）、底部「内容由 AI 生成，请核实重要信息」；该状态下顶部仅保留左侧栏收起按钮与设置按钮。进入对话后恢复会话标题栏 + 底部固定输入框布局。
+* **对话与产物**：`ChatMessage` 用户为靠右浅灰气泡（#f5f5f5），AI 回复为无头像、无气泡正文（提示条状态由 `ChatTyping` 显示三点 + 文案）；`ChatTrace` 为浅灰卡片 + 黑色进度条；`ChatModelMenu` 改为 Popover（模型列表 + 思考强度 Select + 上下文压缩 Switch）；头像、品牌图标与「Demo」徽标按需求删除。
+* **分栏宽度拖动**：`ArtifactsPage` 产物列表宽度可拖动（220~460，默认 300，localStorage `artifacts.listWidth`）；`LessonPreview` 内课程目录宽度可拖动（140~360，默认 188，localStorage `lesson.navWidth`），拖动条为 5px 命中区 + 1px 视觉细线；学习页右侧产物面板保留原 `study.artifactWidth` 拖动。
+* **设置弹窗**：`SettingsModal` 改为 shadcn Dialog（最大 900×620），左栏 220px 灰底含「搜索设置项」过滤框与分组导航（设置：大模型 / 语音 / 账户管理；功能：Agent / 工具 / Skill 配置 / MCP 配置），右侧白色滚动区以圆角 14px 卡片承载各面板；语音保存按钮移入语音卡片；`ModelPanel` 改为列表卡片 + 表单卡片；`ToolsPanel` / `SkillsPanel` / `McpPanel` / `AgentPanel` 统一为卡片 + 细分割行 + 绿色 Switch。
+* **资料库合并**：侧栏导航把原「产物」「错题本」合并为一个「资料库」入口（`AppView = 'study' | 'library'`）；新增 `pages/LibraryPage.tsx`，页头为左侧栏收起按钮 + 标题「资料库」，下方二级页签「产物 / 错题本」（`role="tablist"`，激活项浅灰底）切换 `ArtifactsPage` 与 `MistakeBookPage`（两页去掉各自的页面标题行与左栏收起按钮，外层改为 `div` 以复用资料库页头）。
+* **产物页与错题本布局**：两页均改为「左侧浅灰二级侧栏（`#fafafa`，标题行 + 轻量导航/列表项）+ 右侧白色内容区（顶部标题行：左栏收起按钮 + 标题 + 右侧操作/条数）」；`ArtifactsPage` 左栏条目为 `ListItem`（绿色 Package 图标 + 标题 + 卡片数与时间），右侧标题行保留黑底主按钮「去上课」；`MistakeBookPage` 左栏为「错题记录 / 学习记录」分类切换（含条数），右侧为无卡片的平铺表格列表（列头 + 细线分隔行，错题行的解析/注意块占满整行宽度），重练弹窗不变。
+* **讲义与错题**：`components/textbook/*` 去旧皮肤类，卡片统一 `rounded-[14px] border-[#ececec] bg-white`，去重投影/半透/渐变与标题装饰竖条；`QuizOptionButton` 使用中性描边与绿/红浅底状态色；`MistakeBookPage` / `ArtifactsPage` 弹窗改 shadcn Dialog，错题重练与删除确认保留原逻辑。
+* **滚动与光标**：`html, body, #root` 保持 `height:100%; overflow:hidden`（滚动只发生在内部容器）；弹窗最外层不滚动；输入框与文本域 `caret-color: currentColor`；保留 `.typing-dot` 动效与 `prefers-reduced-motion` 降级。
 
 ### 11.14 普通对话与开课意图识别 `[已实现]`
 * 移除前端写死逻辑：`StudyPage.handleSend` 不再 `if (!sessionId) startLesson(value)`；改为空会话或纯聊天会话（store `chatOnly`）发 `conversation:send`（`sendConversation`）。
@@ -899,7 +896,7 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * **Agent 查看（沿用已有逻辑）**：新会话添加产物后 `chatOnly=false` 且 `artifactId` 非空，学习页输入走 `USER_INPUT` 交互；`restoreRuntime` 按会话 `artifact_id` 读取产物卡片构建运行时，`artifactContext(runtime)` 通过 `listSessionArtifacts(runtime.sessionId)` 汇总会话关联的全部产物卡片内容，注入 `buildUserInputMessages`（答疑）与 `buildSimplerReplyMessages`（换通俗讲法），未新增任何 Agent 侧分支。
 
 ### 11.20 产物页「去上课」下拉（新对话 / 选择已有对话） `[已实现]`
-* **界面**：`ArtifactsPage` 产物详情标题旁移除原「去学习」图标按钮与「从产物中添加文档（+）」图标按钮，改为 `GlassMenu` 触发的「去上课」下拉按钮（`GraduationCap` + 文案「去上课」+ `ChevronDown`，`aria-label`/`title` 为「去上课」，创建/关联中显示 `Loader2` 加载态）。
+* **界面**：`ArtifactsPage` 产物详情标题旁移除原「去学习」图标按钮与「从产物中添加文档（+）」图标按钮，改为 `DropdownMenu` 触发的「去上课」下拉按钮（`GraduationCap` + 文案「去上课」+ `ChevronDown`，`aria-label`/`title` 为「去上课」，创建/关联中显示 `Loader2` 加载态）。
 * **菜单内容**：第一组「去上课」下为「新的对话」项（`Plus` 图标），点击调用 `goStudyInNewSession`：`createSessionFromArtifact` → `loadSession` → `sendUserInput(产物标题)` → 切到学习页（沿用原「去学习」逻辑）；分隔线后「已有对话」组在每次展开菜单时调用 `listSessions()` 刷新，最多显示最近 10 条（超过时标题显示「已有对话（最近 10 条）」），每项显示会话标题（有 `subject` 时为 `subject chapter`）与 `updated_at`（`formatDateTime`）；加载中/无对话时给出对应提示文本。选择某条已有对话调用 `goStudyInExistingSession`：`window.tutorApi.attachArtifactToSession(artifactId, sessionId)` → `loadSession(sessionId)` → `useLessonStore.getState().openArtifact(artifactId)`（让右侧预览定位到这份产物，若它已是该会话的默认产物则直接进入可互动视图）→ 切到学习页；失败在标题下方显示 `studyError`。
 * **与 Agent 查看的关系**：复用 `artifacts:attach-to-session` 的关联逻辑（`session_artifacts` / `artifact_id` / 产物消息），Agent 答疑与换通俗讲法通过 `artifactContext(runtime)` 同样可看到新加入的产物内容。
 
@@ -918,6 +915,14 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * **采集（主进程）**：`agent/client.ts` 的 `ChatOptions` 增加 `onThinking?: (delta) => void`，`runPiAgent` 订阅 Pi 会话事件 `assistantMessageEvent.type === 'thinking_delta'`（上游以 `reasoning/reasoning_content` 返回时 Pi 会转成该事件，不改变请求参数）。新增 `services/trace.ts` 的 `TraceRecorder`：`step(text)` / `skill(name,label)`（连续同名去重）/ `thinking(delta)`（合并进同一段思考文本，120ms 节流推送）即时通过 `onEmit(snapshot, running)` 广播快照，`snapshot()` 给出落库快照，`finish()` 幂等补发 `running=false` 最终快照并返回结果；`emitSkills(trace, skills)` 按 `SKILL_LABELS`（`diagnostic-assessment` 开课学情摸底、`textbook-tutor-and-quiz` 同步教辅内容生成、`quiz-authoring` 统一出题规范）记录注入的技能。
 * **接线**：`wsServer.ts` 新增 `createTrace(sessionId)`（广播 `chat:trace` 信封，`session_id = sid`）。`conversationSend` 在新会话建立后创建 trace：`judgeConversation` / `runDiagnosticTurn` 透传 `onThinking`；阶段一/阶段二与普通对话分支在 `appendChatMessage(..., trace.snapshot())` 落库、`finish()` 后 `reply()`；判定开课且摸底完成时把 trace 交给 `startLesson(..., trace)`，由 `runLessonGeneration` 在结束/报错时 `finish()`（`traceHandedOff` 标记避免路由层提前收尾）。`lesson.ts` 在目录与各模块生成前记录步骤与技能并透传思考增量；`teaching.ts` 的 `handleInteraction` 接收 trace，`generateVariant` / `askLlm` / `USER_INPUT` 答疑透传思考增量并记录 `quiz-authoring` 技能，回复消息落库时带上 trace 快照；`wsServer.ts` 的 `interaction` 与 `handleCheckpoint`（RETRY）创建 trace 并在返回前 `finish()`。
 * **渲染（渲染进程）**：`App.tsx` 订阅 `chat:trace` → `useLessonStore.onChatTrace`（`session_id` 必须等于当前会话），维护 `chatTrace: { items, durationMs, running } | null`；`sendConversation` / `sendEvent` 开始时清空，普通对话与交互回复到达时把实时 trace 挂到生成的 AI 消息上（`trace` / `traceMs`）并清空实时态；课程生成 `new_artifact` 场景实时态延续到 `onStreamEnd` / `onLessonError` 清空。`loadSession` / `onSessionUpdated` / `attachArtifactToSession` 从 DTO 的 `trace` / `trace_ms` 还原到消息。新增 `components/chat/ChatTrace.tsx`：标题按钮（`aria-expanded`）显示「正在思考… · N 步」或「思考过程 · 共用时 X 秒 · N 步」，`useState(false)` 默认收起，展开后按顺序渲染步骤（ListChecks 图标）、技能调用（BookOpen 图标 + 中文名 + 技能目录名）、思考文本（Brain 图标，`max-h-48` 可滚动、`whitespace-pre-wrap`）。`ChatMessage` 增加 `trace` / `traceMs` / `traceRunning` 并在 AI 气泡上方渲染；`StudyPage` 对等待中的占位消息（「我来看看…」）实时挂上 `chatTrace`，并在 `chatThinking || streaming` 时以 AI 头像行渲染实时 `ChatTrace`。
+
+### 11.25 对话页 AI Elements 重构与消息操作 `[已实现]`
+* **新增 shadcn/AI Elements 基础件**（`components/ui/`）：`message.tsx`（MessageGroup/Message/MessageAvatar/MessageContent/MessageHeader/MessageFooter）、`bubble.tsx`（BubbleGroup/Bubble/BubbleContent/BubbleReactions，shadcn 灰阶语义色变体 default/secondary/muted/outline/ghost/destructive）、`message-scroller.tsx`（封装 `@shadcn/react/message-scroller`：Provider/Root/Viewport/Content/Item/Button，自动贴底、上翻保持位置、回到最新圆形按钮）、`trace.tsx` + `collapsible.tsx`（Radix Collapsible，Trace/TraceLine/TraceIcon/TraceTitle/TraceDescription/TraceCollapsible*）、`input-group.tsx`（InputGroup/InputGroupAddon/InputGroupButton/InputGroupTextarea）、`attachment.tsx`（Attachment/AttachmentMedia/AttachmentContent/AttachmentTitle/AttachmentActions/AttachmentAction/AttachmentGroup）；`dropdown-menu.tsx` 新增 DropdownMenuRadioGroup/RadioItem/CheckboxItem，并改为 shadcn 默认灰阶样式；新增依赖 `@shadcn/react@0.3.1`、`@radix-ui/react-collapsible`。
+* **对话组件重构**：`ChatTrace` 改用 Trace 折叠（保留进度条与 `data-testid="chat-trace-progress"`，折叠态也显示最近进度）；`ChatMessage` 改用 Message + Bubble + MessageFooter，用户为靠右 muted 气泡，AI 为无头像无气泡正文；底部操作按钮：复制（剪贴板 + 1.6 秒勾选态）、编辑（用户消息回填输入框并聚焦）、朗读、换通俗讲法（仅会话绑定产物时显示）、赞 / 踩（再次点击取消，localStorage `chat.feedback.<messageId>` 持久化）、重试（AI 回复重发其之前最近一条用户消息）；`ChatComposer` 改为 Prompt Input（InputGroup + block-start 附件标签 + block-end 上传文件/从产物添加文档按钮、提示/计数、模型与思考强度菜单、圆形发送键；文件选择最多 5 个、单个 ≤10MB，超限在输入区下方提示；保留自动增高、输入法回车保护与 500 字上限）；`ChatModelMenu` 改为两个原生 DropdownMenu（模型单选 + 上下文压缩 Switch；思考强度单选），移除 Popover；新增 `Suggestion` 组件用于默认会话页的示例胶囊与纵向建议列表。
+* **Prompt Input 对齐文档**：`InputGroup` 采用 `rounded-2xl bg-input/50` + `focus-within:border-ring ring-[3px] ring-ring/30`；`InputGroupTextarea` 使用 `p-3`；`block-start` 放 `Attachment size="sm"` 附件标签（`AttachmentMedia/Content/Title/Actions/Action`）；`block-end` 左侧为 `InputGroupButton size="icon-sm" variant="outline" rounded-full` 的 `Plus` 上传按钮与从产物添加按钮，`ml-auto` 放在模型菜单根节点（两个 `InputGroupButton size="sm" variant="outline"` 菜单紧邻 `InputGroupButton type="submit" size="icon-sm" variant="default" rounded-full` 发送键）；提示文案与字数计数移到输入框下方一行；隐藏 file input 选择文件，最多 5 个/单个 ≤10MB；`Suggestion` 直接使用 `Button variant="outline" size="sm"` 原生样式；`ChatMessage` 底部操作栏使用 `MessageFooter` + `Button ghost icon-sm` + `Tooltip`。
+* **AI Elements 列表覆盖范围**：对话区已按文档模式应用 Chat（MessageScroller）、Message（Message/Bubble/MessageFooter）、Model Selector（两个 DropdownMenuRadioGroup）、Prompt Input（InputGroup/Attachment/DropdownMenu）、Reasoning 与 Chain of Thought（Trace/TraceCollapsible）、Suggestion；列表中其余元素（Checkpoint/Confirmation/Context/File Tree/Inline Citation/Plan/Queue/Sources/Stack Trace/Subagent/Task/Terminal/Test Results/Tool）当前应用没有对应数据或功能（无工具审批、无 token 用量、无文件树/引用/子 Agent 等），按最小改动原则未引入假 UI。
+* **StudyPage 对话区**：消息列表外包 `MessageScrollerProvider(autoScroll) + MessageScroller + Viewport + Content + Item`，移除旧的手写滚动/回到最新逻辑（`chatScrollRef`/`atBottomRef`/`showJumpToLatest`）；`handleSend(files)` 把附件以「`[附件]` + 文件名（大小）」追加在正文末尾后发送；`handleRetryReply` 重发最近用户消息，`handleEditMessage` 回填输入框；默认会话页示例改用 `Suggestion`；`StatusBanner` 改为灰阶语义色。保留全部既有能力：朗读、换通俗讲法、从产物添加文档、模型切换、思考强度、上下文压缩、检查点/费曼/错误提示条、产物消息条与右侧产物面板。
+* **其他页面调整**：资料库删除顶部「产物 / 错题本」页签行与「资料库」标题行（`LibraryPage` 只负责在两个子页之间切换），仅保留左栏标题旁的 `ArrowLeftRight` 切换按钮；侧栏导航删除「同步学习」入口（`AppView = study | library`，保留 `study` 为默认视图）。
 
 ### 11.24 思考过程展示技能与产物生成进度 `[已实现]`
 * **契约**：`shared/schemas/agent.schema.ts` 新增 `TraceProgressSchema { current, total }`；`TraceItemSchema` 的 `skill` 项增加可选 `progress`，并新增 `progress` 项（`{ kind:'progress', text, current, total }`，表示带进度的执行项）。旧库中已落库的 trace 无 `progress` 字段仍可解析。
@@ -969,7 +974,7 @@ export const UserEventSchema = z.discriminatedUnion('event_type', [
 * **IPC 鉴权**：`src/main/ipc/index.ts` 的 `handle()` 包装统一先 `requireAccountId()`，仅 `auth:current` / `auth:login` / `auth:logout` 为公开通道；新增账户管理通道与 `sessions:save-quiz-ui`。
 * **WS 鉴权**：`wsServer.ts` 连接时校验 URL 上的 `token`，失败直接关闭；每条消息再校验一次；退出登录调用 `disconnectAllClients()`；涉及 `session_id` 的请求用 `assertSessionOwned` 校验归属。
 * **数据隔离**：`library.ts` 的会话、产物、错题读写都按 `requireAccountId()` 过滤（列表过滤、单条查询带 owner 条件、删除先筛出归属当前账户的 id）；设置（模型与语音配置）全局共用。
-* **前端**：`LoginPage`（账号/密码，默认账号提示）；`App.tsx` 启动时查 `auth:current`，未登录只渲染登录页，登录后带令牌重连 WS；顶栏显示账号名与「退出登录」；`SettingsModal` 新增「账户管理」（列表、新增、删除，root 与当前登录账号删除按钮禁用）；`agentSocket.setUrl()` 在登录/退出时切换带令牌地址并在未登录时禁止连接。
+* **前端**：`LoginPage`（账号/密码，默认账号提示）；`App.tsx` 启动时查 `auth:current`，未登录只渲染登录页，登录后带令牌重连 WS；侧栏底部账户入口点开浮层含「设置」与「退出登录」；`SettingsModal` 新增「账户管理」（列表、新增、删除，root 与当前登录账号删除按钮禁用）；`agentSocket.setUrl()` 在登录/退出时切换带令牌地址并在未登录时禁止连接。
 
 ## 14. 本轮其它修复 `[已实现]`
 

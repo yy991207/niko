@@ -1,12 +1,14 @@
 import type { ReactElement } from 'react'
+import { Button } from '../ui/button'
 import {
-  GlassDialog,
-  GlassDialogClose,
-  GlassDialogContent,
-  GlassDialogDescription,
-  GlassDialogFooter,
-  GlassDialogTitle,
-} from '../liquid-glass/glass-dialog'
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog'
 
 interface Props {
   open: boolean
@@ -19,8 +21,7 @@ interface Props {
   onConfirm: () => void | Promise<void>
 }
 
-// 应用内确认弹窗：使用 Liquid Glass 的 Apple 风格警告面板
-// 删除是本轮用户主动选择的动作，按组件规范确认键使用主操作样式（solid）
+// 应用内确认弹窗：取消走描边按钮，确认按危险级别选择主按钮或危险按钮
 export default function ConfirmDialog({
   open,
   onOpenChange,
@@ -28,26 +29,33 @@ export default function ConfirmDialog({
   description,
   confirmText = '确定',
   cancelText = '取消',
+  destructive = false,
   onConfirm,
 }: Props): ReactElement {
+  const handleConfirm = async (): Promise<void> => {
+    await Promise.resolve(onConfirm())
+    onOpenChange(false)
+  }
+
   return (
-    <GlassDialog alert open={open} onOpenChange={onOpenChange}>
-      <GlassDialogContent className="overflow-hidden">
-        <GlassDialogTitle>{title}</GlassDialogTitle>
-        {description && <GlassDialogDescription>{description}</GlassDialogDescription>}
-        <GlassDialogFooter>
-          <GlassDialogClose>{cancelText}</GlassDialogClose>
-          <GlassDialogClose
-            variant="solid"
-            className="!bg-primary text-primary-foreground hover:!brightness-95"
-            onClick={() => {
-              void onConfirm()
-            }}
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="rounded-[16px] p-5">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          {description && <DialogDescription>{description}</DialogDescription>}
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" asChild>
+            <DialogClose>{cancelText}</DialogClose>
+          </Button>
+          <Button
+            variant={destructive ? 'destructive' : 'default'}
+            onClick={() => void handleConfirm()}
           >
             {confirmText}
-          </GlassDialogClose>
-        </GlassDialogFooter>
-      </GlassDialogContent>
-    </GlassDialog>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

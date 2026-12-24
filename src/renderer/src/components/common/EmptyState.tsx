@@ -30,22 +30,23 @@ export default function EmptyState({
       {icon && (
         <div
           className={cn(
-            'mb-1 flex items-center justify-center bg-primary/[0.08] text-primary ring-1 ring-inset ring-primary/15',
-            compact ? 'h-9 w-9 rounded-xl personal:rounded-lg' : 'h-11 w-11 rounded-2xl personal:rounded-xl',
-            '[&_svg]:h-[18px] [&_svg]:w-[18px]'
+            'mb-1 flex items-center justify-center bg-[#f2f2f2] text-[#737373] [&_svg]:shrink-0',
+            compact
+              ? 'h-9 w-9 rounded-[10px] [&_svg]:h-4 [&_svg]:w-4'
+              : 'h-11 w-11 rounded-[12px] [&_svg]:h-[18px] [&_svg]:w-[18px]'
           )}
         >
           {icon}
         </div>
       )}
-      <p className={cn('font-medium text-foreground', compact ? 'text-[13px]' : 'text-sm')}>
+      <p className={cn('font-medium text-foreground', compact ? 'text-[13px]' : 'text-[14px]')}>
         {title}
       </p>
       {description && (
         <p
           className={cn(
             'max-w-xs leading-relaxed text-muted-foreground',
-            compact ? 'text-[11px]' : 'text-xs'
+            compact ? 'text-[11px]' : 'text-[12px]'
           )}
         >
           {description}

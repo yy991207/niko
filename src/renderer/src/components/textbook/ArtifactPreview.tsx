@@ -37,8 +37,8 @@ export default function ArtifactPreview({
 }: Props): ReactElement {
   if (blocks.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-2.5 rounded-2xl border border-dashed border-border/80 bg-card/60 px-6 py-10 text-center text-sm text-muted-foreground personal:rounded-xl">
-        <BookOpen className="h-5 w-5 text-muted-foreground/70" />
+      <div className="flex flex-col items-center gap-2.5 rounded-[14px] border border-dashed border-border bg-[#fafafa] px-6 py-10 text-center text-[13px] text-muted-foreground">
+        <BookOpen className="h-5 w-5 text-muted-foreground" />
         {emptyText}
       </div>
     )
@@ -74,7 +74,7 @@ export default function ArtifactPreview({
   )
 
   return (
-    <div ref={containerRef} className="space-y-4 personal:space-y-3">
+    <div ref={containerRef} className="space-y-4">
       {outline && <CourseOverviewCard block={outline} />}
       {opening.map((line, i) => renderNarration(line, `opening-${i}`))}
       {displayBlocks.map((block) => {

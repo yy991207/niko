@@ -41,8 +41,8 @@ export default function QuizCard({
       onReplay={onReplay}
       onPace={onPace}
     >
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] personal:rounded-md">
+      <div className="flex items-center gap-2 text-[12px] text-muted-foreground">
+        <span className="inline-flex items-center rounded-md bg-[#f2f2f2] px-2 py-0.5 text-[11px] text-muted-foreground">
           {DIFFICULTY_LABEL[block.difficulty]}
         </span>
       </div>
@@ -59,7 +59,7 @@ export default function QuizCard({
         {block.content.options.map((option) => (
           <div
             key={option.key}
-            className="flex w-full items-start gap-2 rounded-xl border border-border/80 bg-card px-3.5 py-2.5 text-left text-sm personal:rounded-lg"
+            className="flex w-full items-start gap-2 rounded-[10px] border border-border bg-white px-3.5 py-2.5 text-left text-[13px] leading-6"
           >
             <span className="font-semibold">{option.key}.</span>
             <PlainMath text={option.text} className="flex-1" />

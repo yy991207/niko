@@ -70,7 +70,7 @@ export default function SelectionPopover({ containerRef, onAsk }: Props): ReactE
       type="button"
       data-selection-popover
       style={{ position: 'fixed', left: popover.x, top: popover.y }}
-      className="z-50 -translate-x-1/2 -translate-y-full rounded-full border border-primary bg-primary px-3 py-1 text-xs text-primary-foreground shadow-md hover:bg-primary/90"
+      className="z-50 -translate-x-1/2 -translate-y-full rounded-lg border border-border bg-white px-3 py-1.5 text-[12px] text-foreground shadow-[0_4px_16px_rgba(0,0,0,0.1)] hover:bg-[#f7f7f7]"
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {
         const text = popover.text
@@ -79,7 +79,7 @@ export default function SelectionPopover({ containerRef, onAsk }: Props): ReactE
         onAsk(text)
       }}
     >
-      🤔 没看懂这步
+      没看懂这步
     </button>
   )
 }

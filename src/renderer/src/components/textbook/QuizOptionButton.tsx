@@ -1,5 +1,4 @@
 import type { ReactElement } from 'react'
-import ActionButton from '../common/ActionButton'
 import PlainMath from './PlainMath'
 import { cn } from '@renderer/lib/utils'
 
@@ -15,7 +14,7 @@ interface Props {
   onSelect: (key: OptionKey) => void
 }
 
-// 答题选项按钮：答题页与错题重练共用，作答后按对错高亮
+// 答题选项按钮：答题页与错题重练共用，作答后按对错以浅绿/浅红底细边框高亮
 export default function QuizOptionButton({
   optionKey,
   text,
@@ -28,21 +27,21 @@ export default function QuizOptionButton({
   const showCorrect = answered && correct
   const showWrong = answered && selected && !correct
   return (
-    <ActionButton
-      variant="outline"
-      size="sm"
+    <button
+      type="button"
       disabled={disabled}
       onClick={() => onSelect(optionKey)}
       className={cn(
-        '!h-auto w-full !justify-start gap-2 !whitespace-normal px-3.5 py-2.5 text-left text-sm',
-        !answered && '!border-primary/40 hover:!bg-primary/[0.04]',
-        showCorrect && '!border-success/50 !bg-success/[0.08]',
-        showWrong && '!border-destructive/50 !bg-destructive/[0.06]',
+        'flex w-full items-start gap-2 rounded-[12px] border border-border bg-white px-4 py-3 text-left text-[13px] leading-6 transition-colors',
+        !answered &&
+          'hover:border-[#d4d4d4] hover:bg-[#f7f7f7] disabled:pointer-events-none disabled:opacity-60',
+        showCorrect && 'border-green-300 bg-green-50 text-green-800',
+        showWrong && 'border-red-300 bg-red-50 text-red-700',
         answered && !showCorrect && !showWrong && 'opacity-60'
       )}
     >
       <span className="font-semibold">{optionKey}.</span>
       <PlainMath text={text} className="flex-1" />
-    </ActionButton>
+    </button>
   )
 }

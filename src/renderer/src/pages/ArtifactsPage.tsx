@@ -5,6 +5,7 @@ import {
   EllipsisVertical,
   GraduationCap,
   ListChecks,
+  ArrowLeftRight,
   Loader2,
   Package,
   Pencil,
@@ -14,28 +15,27 @@ import {
 } from 'lucide-react'
 import type { ArtifactDTO, ArtifactDetailDTO, LearningSessionDTO } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
-import { useEduMode } from '../stores/useEduMode'
-import { SKIN_ACCENT_HEX } from '../lib/skins'
+import { Button } from '../components/ui/button'
+import { Input } from '../components/ui/input'
+import { Checkbox } from '../components/ui/checkbox'
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+} from '../components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../components/ui/dropdown-menu'
 import ActionButton from '../components/common/ActionButton'
-import { Checkbox as GlassCheckbox } from '../components/liquid-glass/controls/Checkbox'
-import {
-  GlassMenu,
-  GlassMenuContent,
-  GlassMenuGroup,
-  GlassMenuItem,
-  GlassMenuLabel,
-  GlassMenuSeparator,
-  GlassMenuTrigger,
-} from '../components/liquid-glass/glass-menu'
-import {
-  GlassDialog,
-  GlassDialogClose,
-  GlassDialogContent,
-  GlassDialogDescription,
-  GlassDialogFooter,
-  GlassDialogTitle,
-} from '../components/liquid-glass/glass-dialog'
-import PanelHeader from '../components/common/PanelHeader'
 import ListItem from '../components/common/ListItem'
 import EmptyState from '../components/common/EmptyState'
 import ConfirmDialog from '../components/common/ConfirmDialog'
@@ -44,9 +44,12 @@ import { formatDateTime } from '../utils/time'
 
 interface Props {
   onGoStudy?: () => void
+  // 切换到资料库「错题本」页签
+  onSwitchTab: () => void
 }
 
-export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
+// 资料库「产物」页签内容：左侧产物列表（可拖动宽度）+ 右侧只读预览
+export default function ArtifactsPage({ onGoStudy, onSwitchTab }: Props): ReactElement {
   const [artifacts, setArtifacts] = useState<ArtifactDTO[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [detail, setDetail] = useState<ArtifactDetailDTO | null>(null)
@@ -64,7 +67,11 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
   const [batchMode, setBatchMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false)
-  const eduMode = useEduMode((s) => s.mode)
+  // 左侧产物列表宽度：可拖动分隔条调整，并记住上次宽度（220~460）
+  const [listWidth, setListWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('artifacts.listWidth'))
+    return Number.isFinite(saved) && saved >= 220 && saved <= 460 ? saved : 300
+  })
   const initialOpenedRef = useRef(false)
 
   const load = useCallback(async (): Promise<void> => {
@@ -210,6 +217,26 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
       return next
     })
   }
+  // 拖动左侧列表与右侧预览之间的分隔条，实时改变列表宽度
+  const beginResizeList = (event: React.MouseEvent): void => {
+    event.preventDefault()
+    const startX = event.clientX
+    const startWidth = listWidth
+    const onMove = (ev: MouseEvent): void => {
+      const next = Math.min(460, Math.max(220, startWidth + ev.clientX - startX))
+      setListWidth(next)
+      localStorage.setItem('artifacts.listWidth', String(next))
+    }
+    const onUp = (): void => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      document.body.style.userSelect = ''
+    }
+    document.body.style.userSelect = 'none'
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
+
   const allArtifactsSelected =
     artifacts.length > 0 && artifacts.every((item) => selectedIds.has(item.id))
   const toggleSelectAllArtifacts = (): void => {
@@ -217,62 +244,62 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
   }
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <aside className="flex w-[288px] shrink-0 flex-col border-r border-border/50 bg-card/60 backdrop-blur-xl personal:w-[272px]">
-        <PanelHeader
-          title="全部产物"
-          actions={
-            batchMode ? (
-              <ActionButton
-                variant="ghost"
-                size="sm"
-                className="!h-7 !px-2 text-xs"
-                onClick={exitBatchMode}
-              >
-                取消
-              </ActionButton>
-            ) : (
-              <span className="text-[11px] tabular-nums text-muted-foreground">
-                {artifacts.length} 份
-              </span>
-            )
-          }
-        />
+    <div className="flex min-h-0 min-w-0 flex-1 bg-white">
+      <aside
+        className="flex shrink-0 flex-col border-r border-sidebar-border bg-[#fafafa]"
+        style={{ width: listWidth }}
+      >
+        {/* 左栏标题：参考 WorkBuddy 资料库二级侧栏的轻量标题行，标题旁提供切换页签按钮 */}
+        <div className="flex h-12 shrink-0 items-center justify-between px-4">
+          <div className="flex items-center gap-1">
+            <span className="text-[15px] font-semibold text-foreground">产物</span>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground hover:text-foreground"
+              aria-label="切换到错题本"
+              title="切换到错题本"
+              onClick={onSwitchTab}
+            >
+              <ArrowLeftRight />
+            </Button>
+          </div>
+          {batchMode ? (
+            <Button variant="ghost" size="xs" onClick={exitBatchMode}>
+              取消
+            </Button>
+          ) : (
+            <span className="text-[11px] tabular-nums text-muted-foreground">
+              {artifacts.length} 份
+            </span>
+          )}
+        </div>
         {batchMode && (
-          <div className="flex items-center gap-2 px-2.5 pb-2 pt-0.5">
+          <div className="flex items-center gap-2 px-3 pb-2">
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
               已选 {selectedIds.size} 项
             </span>
-            <ActionButton
-              variant="ghost"
-              size="sm"
-              className="!h-7 !px-2 text-xs"
-              onClick={toggleSelectAllArtifacts}
-            >
+            <Button variant="ghost" size="xs" onClick={toggleSelectAllArtifacts}>
               {allArtifactsSelected ? '取消全选' : '全选'}
-            </ActionButton>
-            <ActionButton
+            </Button>
+            <Button
               variant="destructive"
-              size="sm"
-              icon={<Trash2 />}
-              className="!h-7 !px-2.5 text-xs"
+              size="xs"
               disabled={selectedIds.size === 0}
               onClick={() => setBatchDeleteOpen(true)}
             >
+              <Trash2 />
               删除
-            </ActionButton>
+            </Button>
           </div>
         )}
-        <div className="min-h-0 flex-1 overflow-y-auto p-2">
+        <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2 pt-1">
           {loading ? (
-            <div className="space-y-2 p-1">
+            <div className="space-y-0.5">
               {[0, 1, 2].map((index) => (
-                <div
-                  key={index}
-                  className="animate-pulse rounded-xl border border-border/60 bg-card p-3 personal:rounded-lg"
-                >
-                  <div className="h-3.5 w-2/3 rounded bg-muted" />
-                  <div className="mt-2 h-3 w-1/2 rounded bg-muted/70" />
+                <div key={index} className="animate-pulse rounded-lg px-2.5 py-3">
+                  <div className="h-3.5 w-2/3 rounded bg-[#ededed]" />
+                  <div className="mt-2 h-3 w-1/2 rounded bg-[#f2f2f2]" />
                 </div>
               ))}
             </div>
@@ -296,56 +323,61 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
               {artifacts.map((artifact) => {
                 const selected = selectedIds.has(artifact.id)
                 return (
-                <ListItem
-                  key={artifact.id}
-                  active={batchMode ? selected : activeId === artifact.id}
-                  selectable={batchMode}
-                  selection={
-                    batchMode ? (
-                      <GlassCheckbox label="" checked={selected} size="sm" color={SKIN_ACCENT_HEX[eduMode]} />
-                    ) : undefined
-                  }
-                  onSelect={
-                    batchMode ? () => toggleSelectArtifact(artifact.id) : () => void open(artifact.id)
-                  }
-                  icon={
-                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/[0.08] text-primary ring-1 ring-inset ring-primary/10 personal:rounded-md">
-                      <Package className="h-3.5 w-3.5" />
-                    </span>
-                  }
-                  title={artifact.title}
-                  meta={
-                    <span className="tabular-nums">
-                      {artifact.block_count} 张卡片 · {formatDateTime(artifact.updated_at)}
-                    </span>
-                  }
-                  actions={
-                    <GlassMenu>
-                      <GlassMenuTrigger
-                        aria-label="更多操作"
-                        title="更多操作"
-                        className="!h-8 !w-8 !px-0"
-                      >
-                        <EllipsisVertical />
-                      </GlassMenuTrigger>
-                      <GlassMenuContent align="end" side="bottom">
-                        <GlassMenuItem onSelect={() => openRename(artifact)}>
-                          <Pencil /> 重命名
-                        </GlassMenuItem>
-                        <GlassMenuItem onSelect={enterBatchMode}>
-                          <ListChecks /> 批量操作
-                        </GlassMenuItem>
-                        <GlassMenuSeparator />
-                        <GlassMenuItem
-                          onSelect={() => setDeleteTarget(artifact)}
-                          className="text-destructive"
-                        >
-                          <Trash2 /> 删除
-                        </GlassMenuItem>
-                      </GlassMenuContent>
-                    </GlassMenu>
-                  }
-                />
+                  <ListItem
+                    key={artifact.id}
+                    active={activeId === artifact.id}
+                    selectable={batchMode}
+                    selection={
+                      batchMode ? (
+                        <Checkbox
+                          checked={selected}
+                          onCheckedChange={() => toggleSelectArtifact(artifact.id)}
+                          aria-label={`选择 ${artifact.title}`}
+                        />
+                      ) : undefined
+                    }
+                    onSelect={
+                      batchMode
+                        ? () => toggleSelectArtifact(artifact.id)
+                        : () => void open(artifact.id)
+                    }
+                    icon={<Package className="h-4 w-4 text-[#15803d]" />}
+                    title={artifact.title}
+                    meta={
+                      <span className="tabular-nums">
+                        {artifact.block_count} 张卡片 · {formatDateTime(artifact.updated_at)}
+                      </span>
+                    }
+                    actions={
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label="更多操作"
+                            title="更多操作"
+                          >
+                            <EllipsisVertical />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" side="bottom">
+                          <DropdownMenuItem onSelect={() => openRename(artifact)}>
+                            <Pencil /> 重命名
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={enterBatchMode}>
+                            <ListChecks /> 批量操作
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            onSelect={() => setDeleteTarget(artifact)}
+                            className="text-destructive"
+                          >
+                            <Trash2 /> 删除
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    }
+                  />
                 )
               })}
             </div>
@@ -353,87 +385,120 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
         </div>
       </aside>
 
+      {/* 左右分栏拖动条：拖动改变产物列表宽度 */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="拖动调整产物列表宽度"
+        title="拖动调整产物列表宽度"
+        onMouseDown={beginResizeList}
+        className="group relative w-[5px] shrink-0 cursor-col-resize"
+      >
+        <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-[#c9c9c9] group-active:bg-[#c9c9c9]" />
+      </div>
+
       <section className="flex min-w-0 flex-1 flex-col">
         {detail ? (
           <>
-            <PanelHeader
-              title={
-                <>
-                  <span className="min-w-0 truncate">{detail.title}</span>
-                  <GlassMenu open={studyMenuOpen} onOpenChange={handleStudyMenuOpenChange}>
-                    <GlassMenuTrigger
-                      className="!h-8 shrink-0 !gap-1.5 !px-3 !text-xs"
-                      aria-label="去上课"
-                      title="去上课"
-                    >
+            {/* 预览操作栏：去上课 / 更多 / 关闭（页面标题与页签在资料库页头） */}
+            <div className="flex h-11 shrink-0 items-center justify-end gap-1.5 px-4">
+              <div className="flex shrink-0 items-center gap-1.5">
+                {/* 去上课菜单：保持已有的刷新会话列表、新建会话与选择已有对话逻辑 */}
+                <DropdownMenu open={studyMenuOpen} onOpenChange={handleStudyMenuOpenChange}>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="sm" aria-label="去上课" title="去上课">
                       {creatingSession || attaching ? (
                         <Loader2 className="animate-spin" />
                       ) : (
                         <GraduationCap />
                       )}
                       去上课
-                      <ChevronDown className="opacity-60" />
-                    </GlassMenuTrigger>
-                    <GlassMenuContent align="start" side="bottom" className="w-72">
-                      <GlassMenuGroup>
-                        <GlassMenuLabel>去上课</GlassMenuLabel>
-                        <GlassMenuItem onSelect={() => void goStudyInNewSession(detail)}>
-                          <Plus /> 新的对话
-                        </GlassMenuItem>
-                      </GlassMenuGroup>
-                      <GlassMenuSeparator />
-                      <GlassMenuGroup>
-                        <GlassMenuLabel>
-                          {sessions.length > 10 ? '已有对话（最近 10 条）' : '已有对话'}
-                        </GlassMenuLabel>
-                        {sessionListLoading ? (
-                          <div className="px-3.5 py-2 text-xs opacity-60">正在加载对话…</div>
-                        ) : sessions.length === 0 ? (
-                          <div className="px-3.5 py-2 text-xs opacity-60">暂无已有对话</div>
-                        ) : (
-                          sessions.slice(0, 10).map((item) => (
-                            <GlassMenuItem
-                              key={item.id}
-                              onSelect={() => void goStudyInExistingSession(detail, item.id)}
-                              className="!h-auto min-h-10 py-2"
-                            >
-                              <span className="min-w-0 flex-1 truncate">
-                                {item.subject ? `${item.subject} ${item.chapter}` : item.chapter}
-                              </span>
-                              <span className="shrink-0 text-[11px] font-normal tabular-nums opacity-55">
-                                {formatDateTime(item.updated_at)}
-                              </span>
-                            </GlassMenuItem>
-                          ))
-                        )}
-                      </GlassMenuGroup>
-                    </GlassMenuContent>
-                  </GlassMenu>
-                </>
-              }
-              subtitle={`${detail.block_count} 张卡片 · 更新于 ${formatDateTime(detail.updated_at)}`}
-              actions={
-                <ActionButton
+                      <ChevronDown />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" side="bottom" className="w-72">
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel>去上课</DropdownMenuLabel>
+                      <DropdownMenuItem onSelect={() => void goStudyInNewSession(detail)}>
+                        <Plus /> 新的对话
+                      </DropdownMenuItem>
+                    </DropdownMenuGroup>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel>
+                        {sessions.length > 10 ? '已有对话（最近 10 条）' : '已有对话'}
+                      </DropdownMenuLabel>
+                      {sessionListLoading ? (
+                        <div className="px-2.5 py-2 text-[13px] text-muted-foreground">
+                          正在加载对话…
+                        </div>
+                      ) : sessions.length === 0 ? (
+                        <div className="px-2.5 py-2 text-[13px] text-muted-foreground">
+                          暂无已有对话
+                        </div>
+                      ) : (
+                        sessions.slice(0, 10).map((item) => (
+                          <DropdownMenuItem
+                            key={item.id}
+                            onSelect={() => void goStudyInExistingSession(detail, item.id)}
+                            className="!h-auto min-h-10 py-2"
+                          >
+                            <span className="min-w-0 flex-1 truncate">
+                              {item.subject ? `${item.subject} ${item.chapter}` : item.chapter}
+                            </span>
+                            <span className="shrink-0 text-[11px] font-normal tabular-nums text-muted-foreground">
+                              {formatDateTime(item.updated_at)}
+                            </span>
+                          </DropdownMenuItem>
+                        ))
+                      )}
+                    </DropdownMenuGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon-sm" aria-label="更多操作" title="更多操作">
+                      <EllipsisVertical />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" side="bottom">
+                    <DropdownMenuItem onSelect={() => openRename(detail)}>
+                      <Pencil /> 重命名
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onSelect={() => setDeleteTarget(detail)}
+                      className="text-destructive"
+                    >
+                      <Trash2 /> 删除
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <Button
                   variant="ghost"
-                  size="iconSm"
-                  icon={<X />}
-                  className="text-muted-foreground hover:text-foreground"
+                  size="icon-sm"
                   aria-label="关闭产物预览"
                   title="关闭产物预览"
                   onClick={close}
-                />
-              }
-            />
-            {studyError && <p className="px-4 pt-2 text-xs text-destructive">{studyError}</p>}
-            <LessonPreview
-              blocks={detail.blocks}
-              narration={detail.narration}
-              interactive={false}
-              emptyText="该产物暂无内容"
-            />
+                >
+                  <X />
+                </Button>
+              </div>
+            </div>
+            {studyError && (
+              <p className="shrink-0 px-4 pt-2 text-[12px] text-destructive">{studyError}</p>
+            )}
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <LessonPreview
+                blocks={detail.blocks}
+                narration={detail.narration}
+                interactive={false}
+                emptyText="该产物暂无内容"
+              />
+            </div>
           </>
         ) : (
-          <div className="canvas-bg flex flex-1 items-center justify-center p-6">
+          <div className="flex flex-1 items-center justify-center p-6">
             <EmptyState
               icon={<BookOpen />}
               title={loading ? '正在加载产物…' : '选择一份产物开始查看'}
@@ -454,7 +519,8 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
         )}
       </section>
 
-      <GlassDialog
+      {/* 重命名弹窗：回车提交，保留名称非空校验 */}
+      <Dialog
         open={Boolean(renameTarget)}
         onOpenChange={(open) => {
           if (!open) {
@@ -463,9 +529,9 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
           }
         }}
       >
-        <GlassDialogContent className="overflow-hidden">
-          <GlassDialogTitle>重命名产物</GlassDialogTitle>
-          <GlassDialogDescription>给这份教辅产物起一个容易记住的名字。</GlassDialogDescription>
+        <DialogContent className="max-w-[400px] overflow-hidden">
+          <DialogTitle>重命名产物</DialogTitle>
+          <DialogDescription>给这份教辅产物起一个容易记住的名字。</DialogDescription>
           <form
             className="flex flex-col gap-4"
             onSubmit={(event) => {
@@ -473,7 +539,7 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
               void submitRename()
             }}
           >
-            <input
+            <Input
               name="artifactTitle"
               aria-label="产物名称"
               value={renameTitle}
@@ -487,29 +553,29 @@ export default function ArtifactsPage({ onGoStudy }: Props): ReactElement {
               }}
               onFocus={(e) => e.currentTarget.select()}
               placeholder="例如：相反数 同步教辅"
-              className="-mx-2 h-12 rounded-full bg-current/8 px-5 text-[15px] text-foreground outline-none placeholder:text-muted-foreground/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--primary))]"
+              className="h-10"
             />
             {error && <p className="text-[13px] text-destructive">{error}</p>}
-            <GlassDialogFooter>
-              <GlassDialogClose
-                onClick={() => {
-                  setRenameTarget(null)
-                  setError('')
-                }}
-              >
-                取消
-              </GlassDialogClose>
-              <GlassDialogClose
-                type="submit"
-                variant="solid"
-                className="!bg-primary text-primary-foreground hover:!brightness-95"
-              >
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setRenameTarget(null)
+                    setError('')
+                  }}
+                >
+                  取消
+                </Button>
+              </DialogClose>
+              <Button type="submit" size="sm">
                 保存
-              </GlassDialogClose>
-            </GlassDialogFooter>
+              </Button>
+            </DialogFooter>
           </form>
-        </GlassDialogContent>
-      </GlassDialog>
+        </DialogContent>
+      </Dialog>
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

@@ -1,16 +1,12 @@
 import { useEffect, useState, type ReactElement } from 'react'
-import { BookOpen, GraduationCap, LogOut, NotebookPen, Package, Settings } from 'lucide-react'
 import SettingsModal from './components/settings/SettingsModal'
-import ModePicker from './components/ModePicker'
-import SkinPicker from './components/SkinPicker'
+import AppSidebar, { type AppView } from './components/layout/AppSidebar'
 import LoginPage from './components/LoginPage'
 import StudyPage from './pages/StudyPage'
-import MistakeBookPage from './pages/MistakeBookPage'
-import ArtifactsPage from './pages/ArtifactsPage'
+import LibraryPage from './pages/LibraryPage'
 import type { AuthState } from '@shared/schemas/ipc'
 import { useSettingsStore } from './stores/useSettingsStore'
 import { useLessonStore } from './stores/useLessonStore'
-import { useEduMode } from './stores/useEduMode'
 import { audioQueue } from './audio/audioQueue'
 import { agentSocket } from './agent/agentSocket'
 import { AgentServerEvent } from '@shared/schemas/agent.schema'
@@ -21,26 +17,24 @@ import type {
   LessonErrorPayload,
 } from '@shared/schemas/ipc'
 import type { LessonBlock } from '@shared/schemas/lesson.schema'
-import { Badge } from './components/ui/badge'
-import { GlassBadge } from './components/liquid-glass/glass-badge'
 import { TooltipProvider } from './components/ui/tooltip'
-import { GlassButton } from './components/liquid-glass/glass-button'
-import { GlassTabs } from './components/liquid-glass/glass-tabs'
 
-type View = 'study' | 'artifacts' | 'mistakes'
-
-const NAV_ITEMS: { value: View; label: string; icon: ReactElement }[] = [
-  { value: 'study', label: '同步学习', icon: <BookOpen /> },
-  { value: 'artifacts', label: '产物', icon: <Package /> },
-  { value: 'mistakes', label: '错题本', icon: <NotebookPen /> },
-]
-
+// 应用外壳：登录门禁 + 侧栏导航 + 主工作区 + 设置弹窗
 export default function App(): ReactElement {
   const loadSettings = useSettingsStore((s) => s.loadSettings)
   const [modalOpen, setModalOpen] = useState(false)
-  const [view, setView] = useState<View>('study')
-  const eduMode = useEduMode((s) => s.mode)
-  const chosen = useEduMode((s) => s.chosen)
+  const [view, setView] = useState<AppView>('study')
+  // 左侧栏收起/展开状态，持久化到本地；收起后主内容区自动占满剩余宽度
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(
+    () => localStorage.getItem('app.sidebarCollapsed') !== '1'
+  )
+  const toggleSidebar = (): void => {
+    setSidebarOpen((prev) => {
+      const next = !prev
+      localStorage.setItem('app.sidebarCollapsed', next ? '0' : '1')
+      return next
+    })
+  }
   // undefined 表示正在检查本地登录状态
   const [auth, setAuth] = useState<AuthState | undefined>(undefined)
   const account = auth?.account ?? null
@@ -78,11 +72,6 @@ export default function App(): ReactElement {
     setModalOpen(false)
     setAuth({ account: null, ws_token: '' })
   }
-
-  // 教育模式写到 html 上，驱动 CSS 变量与样式变体切换
-  useEffect(() => {
-    document.documentElement.dataset.eduMode = eduMode
-  }, [eduMode])
 
   // 配置 Agent WebSocket 地址，注册流式事件监听与音频队列联动
   useEffect(() => {
@@ -186,87 +175,47 @@ export default function App(): ReactElement {
     }
   }, [])
 
-  if (auth === undefined) return <TooltipProvider delayDuration={350}><div /></TooltipProvider>
+  if (auth === undefined) {
+    return (
+      <TooltipProvider delayDuration={350}>
+        <div />
+      </TooltipProvider>
+    )
+  }
+
   if (!account) {
     return (
       <TooltipProvider delayDuration={350}>
-        <div className="app-backdrop app-backdrop-neutral" aria-hidden />
-        <LoginPage onLoggedIn={setAuth} />
+        <div className="h-screen w-screen bg-[#f7f7f7]">
+          <LoginPage onLoggedIn={setAuth} />
+        </div>
       </TooltipProvider>
     )
   }
 
   return (
     <TooltipProvider delayDuration={350}>
-      <div className={chosen ? 'app-backdrop' : 'app-backdrop app-backdrop-neutral'} aria-hidden />
-      {!chosen ? (
-        <ModePicker />
-      ) : (
-        <div className="relative z-10 flex h-screen flex-col">
-          <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-border/50 bg-card/55 px-4 backdrop-blur-xl">
-            <div className="flex min-w-0 items-center gap-4">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-inset ring-primary/15 personal:rounded-lg">
-                  <GraduationCap className="h-[18px] w-[18px]" />
-                </span>
-                <span className="text-[15px] font-semibold tracking-tight">AI 同步教辅伴学</span>
-                {eduMode === 'apple' ? (
-                  <GlassBadge className="bg-[#0071e3]">Demo</GlassBadge>
-                ) : (
-                  <Badge variant="secondary" className="hidden sm:inline-flex">
-                    Demo
-                  </Badge>
-                )}
-              </div>
-              <GlassTabs<View>
-                aria-label="主页面"
-                value={view}
-                onValueChange={setView}
-                options={NAV_ITEMS}
-                size="md"
-                highlightClassName="bg-white/85"
-              />
-            </div>
-
-            <div className="flex shrink-0 items-center gap-2">
-              <span className="hidden text-[13px] text-muted-foreground sm:inline">
-                {account.username}
-              </span>
-              <SkinPicker />
-              <GlassButton
-                size="md"
-                material="clear"
-                className="text-foreground"
-                icon={<Settings />}
-                iconPosition="start"
-                onClick={() => setModalOpen(true)}
-              >
-                设置
-              </GlassButton>
-              <GlassButton
-                size="md"
-                material="clear"
-                className="text-foreground"
-                icon={<LogOut />}
-                iconPosition="start"
-                onClick={() => void handleLogout()}
-              >
-                退出登录
-              </GlassButton>
-            </div>
-          </header>
-
-          {view === 'study' && <StudyPage onOpenSettings={() => setModalOpen(true)} />}
-          {view === 'artifacts' && <ArtifactsPage onGoStudy={() => setView('study')} />}
-          {view === 'mistakes' && <MistakeBookPage />}
-
-          <SettingsModal
-            open={modalOpen}
-            onClose={() => setModalOpen(false)}
+      <div className="flex h-screen w-screen overflow-hidden bg-white text-foreground">
+        {sidebarOpen && (
+          <AppSidebar
+            view={view}
+            onNavigate={setView}
+            onOpenSettings={() => setModalOpen(true)}
             account={account}
+            onLogout={handleLogout}
           />
-        </div>
-      )}
+        )}
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-white">
+          {view === 'study' && (
+            <StudyPage
+              onOpenSettings={() => setModalOpen(true)}
+              onToggleSidebar={toggleSidebar}
+            />
+          )}
+          {view === 'library' && <LibraryPage onGoStudy={() => setView('study')} />}
+        </main>
+      </div>
+      <SettingsModal open={modalOpen} onClose={() => setModalOpen(false)} account={account} />
     </TooltipProvider>
   )
 }

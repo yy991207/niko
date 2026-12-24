@@ -25,33 +25,36 @@ interface Props {
   activeId: string | null
   onSelect: (item: OutlineNavItem) => void
   onOverview?: () => void
+  // 目录宽度可由父级传入并拖动调整；不传时用默认 188px
+  width?: number
 }
 
-// 预览区左侧课程目录：按四大模块分组展示，点击条目快捷跳转到对应卡片
+// 预览区左侧课程目录：白底细边框，按四大模块分组展示，点击条目快捷跳转到对应卡片
 export default function CourseOutlineNav({
   title,
   groups,
   activeId,
   onSelect,
   onOverview,
+  width = 188,
 }: Props): ReactElement {
   const overviewActive = activeId === 'outline'
   return (
-    <aside className="flex w-[188px] shrink-0 flex-col border-r border-border/50 bg-card/35 personal:w-[168px]">
+    <aside className="flex shrink-0 flex-col bg-white" style={{ width }}>
       <button
         type="button"
         onClick={onOverview}
         title="回到课程导学"
         className={cn(
-          'shrink-0 border-b border-border/40 px-3 py-3 text-left transition-colors hover:bg-muted/50',
-          overviewActive && 'bg-primary/[0.06]'
+          'shrink-0 border-b border-border px-3 py-3 text-left transition-colors hover:bg-[#f7f7f7]',
+          overviewActive && 'bg-[#f5f5f5]'
         )}
       >
-        <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground">
+        <span className="flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-muted-foreground">
           <ListTree className="h-3.5 w-3.5" />
           本课目录
         </span>
-        <span className="mt-1 block line-clamp-2 text-[12px] font-medium leading-snug text-foreground/85">
+        <span className="mt-1 block line-clamp-2 text-[12px] font-medium leading-snug text-foreground">
           {title}
         </span>
       </button>
@@ -61,7 +64,7 @@ export default function CourseOutlineNav({
       >
         {groups.map((group) => (
           <div key={group.kind}>
-            <p className="px-1.5 pb-1 text-[10.5px] font-medium tracking-wide text-muted-foreground/75">
+            <p className="px-1.5 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground">
               {group.label}
             </p>
             <ul className="space-y-0.5">
@@ -76,17 +79,17 @@ export default function CourseOutlineNav({
                       title={item.summary ? `${item.title}：${item.summary}` : item.title}
                       aria-current={active ? 'location' : undefined}
                       className={cn(
-                        'flex w-full items-start gap-1.5 rounded-lg px-1.5 py-1.5 text-left text-[12px] leading-[1.45] transition-colors personal:rounded-md',
+                        'flex w-full items-start gap-1.5 rounded-[8px] px-1.5 py-1.5 text-left text-[12px] leading-[1.45] transition-colors',
                         active
-                          ? 'bg-primary/10 font-medium text-primary'
+                          ? 'bg-[#f2f2f2] font-medium text-foreground'
                           : 'text-foreground/80',
-                        item.ready ? 'hover:bg-muted/70' : 'cursor-default opacity-45'
+                        item.ready ? 'hover:bg-[#f7f7f7]' : 'cursor-default opacity-45'
                       )}
                     >
                       <span
                         className={cn(
                           'mt-[6px] h-1.5 w-1.5 shrink-0 rounded-full',
-                          active ? 'bg-primary' : 'bg-muted-foreground/40'
+                          active ? 'bg-primary' : 'bg-[#c9c9c9]'
                         )}
                       />
                       <span className="min-w-0 flex-1 break-words">{item.title}</span>

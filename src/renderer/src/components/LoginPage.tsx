@@ -1,11 +1,10 @@
 import { useState, type FormEvent, type ReactElement } from 'react'
 import { GraduationCap, LogIn } from 'lucide-react'
-import { useEduMode } from '../stores/useEduMode'
-import { GlassButton } from './liquid-glass/glass-button'
-import { GlassCard } from './liquid-glass/glass-card'
-import { GlassInput } from './liquid-glass/glass-input'
-import { useLessonStore } from '../stores/useLessonStore'
 import type { AuthState } from '@shared/schemas/ipc'
+import { useLessonStore } from '../stores/useLessonStore'
+import { Button } from './ui/button'
+import { Input } from './ui/input'
+import { Label } from './ui/label'
 
 interface Props {
   onLoggedIn: (state: AuthState) => void
@@ -21,7 +20,6 @@ function extractErrorMessage(err: unknown): string {
 
 // 登录页：未登录时先显示，登录成功后才进入主界面
 export default function LoginPage({ onLoggedIn }: Props): ReactElement {
-  const eduMode = useEduMode((s) => s.mode)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -49,76 +47,67 @@ export default function LoginPage({ onLoggedIn }: Props): ReactElement {
   }
 
   return (
-    <div
-      data-edu-mode={eduMode === 'family' || eduMode === 'personal' ? eduMode : 'apple'}
-      className="relative z-10 flex h-screen items-center justify-center overflow-y-auto px-6 py-10"
-    >
-      <form onSubmit={handleSubmit} className="w-full max-w-[380px]">
-        <GlassCard tint={0.88} blur={3} className="flex flex-col gap-4 rounded-[28px] p-7">
-          <div className="flex flex-col items-center text-center">
-            <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-inset ring-primary/15">
-              <GraduationCap className="h-6 w-6" />
-            </span>
-            <h1 className="text-xl font-semibold tracking-tight">登录 AI 同步教辅伴学</h1>
-            <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
-              登录后查看你自己的学习记录、产物与错题本
-            </p>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium">账号</span>
-            <GlassInput
-              size="md"
-              value={username}
-              onValueChange={(next) => setUsername(next)}
-              placeholder="请输入账号"
-              aria-label="账号"
-              autoComplete="username"
-              clearable={false}
-              className="w-full"
-            />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium">密码</span>
-            <GlassInput
-              size="md"
-              type="password"
-              value={password}
-              onValueChange={(next) => setPassword(next)}
-              placeholder="请输入密码"
-              aria-label="密码"
-              autoComplete="current-password"
-              clearable={false}
-              className="w-full"
-            />
-          </div>
-
-          {error && (
-            <div
-              role="alert"
-              className="rounded-xl border border-destructive/25 bg-destructive/[0.055] px-3 py-2 text-[13px] leading-relaxed text-destructive"
-            >
-              {error}
-            </div>
-          )}
-
-          <GlassButton
-            type="submit"
-            size="md"
-            material="tinted"
-            className="w-full bg-primary text-primary-foreground"
-            icon={<LogIn />}
-            iconPosition="start"
-            pull={false}
-          >
-            {submitting ? '正在登录…' : '登录'}
-          </GlassButton>
-
-          <p className="text-center text-[12px] text-muted-foreground">
-            首次使用默认账号：root，密码：123456
+    <div className="flex min-h-screen items-center justify-center bg-[#f7f7f7] px-6 py-10">
+      <form
+        onSubmit={handleSubmit}
+        className="w-full max-w-[380px] rounded-[16px] border border-border bg-white p-7 shadow-[0_2px_12px_rgba(0,0,0,0.04)]"
+      >
+        <div className="flex flex-col items-center text-center">
+          <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-[12px] bg-[#1a1a1a] text-white">
+            <GraduationCap className="h-5 w-5" />
+          </span>
+          <h1 className="text-[18px] font-semibold tracking-tight">登录 AI 同步教辅伴学</h1>
+          <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
+            登录后查看你自己的学习记录、产物与错题本
           </p>
-        </GlassCard>
+        </div>
+
+        <div className="mt-5 flex flex-col gap-1.5">
+          <Label htmlFor="login-username" className="text-[13px]">
+            账号
+          </Label>
+          <Input
+            id="login-username"
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
+            placeholder="请输入账号"
+            autoComplete="username"
+            className="h-10 rounded-[10px]"
+          />
+        </div>
+
+        <div className="mt-3.5 flex flex-col gap-1.5">
+          <Label htmlFor="login-password" className="text-[13px]">
+            密码
+          </Label>
+          <Input
+            id="login-password"
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            placeholder="请输入密码"
+            autoComplete="current-password"
+            className="h-10 rounded-[10px]"
+          />
+        </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="mt-3.5 rounded-[10px] border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-destructive"
+          >
+            {error}
+          </div>
+        )}
+
+        <Button type="submit" disabled={submitting} className="mt-5 h-10 w-full">
+          <LogIn className="h-4 w-4" />
+          {submitting ? '正在登录…' : '登录'}
+        </Button>
+
+        <p className="mt-4 text-center text-[12px] text-muted-foreground">
+          首次使用默认账号：root，密码：123456
+        </p>
       </form>
     </div>
   )

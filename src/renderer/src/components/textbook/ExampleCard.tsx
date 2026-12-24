@@ -33,20 +33,20 @@ export default function ExampleCard({
       onPace={onPace}
     >
       <Section section="question" activeSection={activeSection} cardActive={active}>
-        <p className="mb-1 text-[13px] font-semibold">题目</p>
+        <p className="mb-1 text-[13px] font-medium">题目</p>
         <PlainMath text={block.content.question} />
       </Section>
       <Section
         section="analysis"
         activeSection={activeSection}
         cardActive={active}
-        className="rounded-xl bg-muted/60 p-3.5 ring-1 ring-inset ring-border/50 personal:rounded-lg"
+        className="rounded-[10px] bg-[#f7f7f7] p-3.5"
       >
-        <p className="mb-1 text-[13px] font-semibold">解析</p>
+        <p className="mb-1 text-[13px] font-medium">解析</p>
         <PlainMath text={block.content.analysis} />
       </Section>
       <Section section="solution" activeSection={activeSection} cardActive={active}>
-        <p className="mb-1 text-[13px] font-semibold">解</p>
+        <p className="mb-1 text-[13px] font-medium">解</p>
         <PlainMath text={block.content.solution} />
       </Section>
     </TextbookCard>

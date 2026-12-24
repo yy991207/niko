@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import type { McpServerConfigDTO } from '@shared/schemas/settings.schema'
-import { useEduMode } from '../../stores/useEduMode'
-import { SKIN_ACCENT_HEX } from '../../lib/skins'
-import { GlassButton } from '../liquid-glass/glass-button'
-import { Switch as GlassSwitch } from '../liquid-glass/controls/Switch'
+import { Button } from '../ui/button'
+import { Card } from '../ui/card'
+import { Switch } from '../ui/switch'
 import { Textarea } from '../ui/textarea'
 
 interface Props {
@@ -26,8 +25,8 @@ function errorText(err: unknown, fallback: string): string {
   return idx >= 0 ? message.slice(idx + 7) : message
 }
 
+// 设置页「MCP 配置」：列出已导入的服务器，支持启停、测试、删除与 JSON 导入
 export default function McpPanel({ open }: Props): ReactElement {
-  const eduMode = useEduMode((s) => s.mode)
   const [servers, setServers] = useState<McpServerConfigDTO[]>([])
   const [jsonText, setJsonText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -135,90 +134,91 @@ export default function McpPanel({ open }: Props): ReactElement {
   }
 
   return (
-    <section className="space-y-3">
-      <div className="space-y-1">
-        <h3 className="text-sm font-semibold">MCP 配置</h3>
+    <Card className="rounded-[14px] border-[#ececec]">
+      <div className="p-5 pb-3">
+        <h3 className="text-[14px] font-medium">MCP 配置</h3>
+        <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
+          管理 MCP 服务器，可逐个启用、测试连通性，或粘贴 mcp.json 批量导入。
+        </p>
       </div>
 
-      <ul className="space-y-1.5">
+      <ul className="divide-y divide-[#f0f0f0] border-t border-[#f0f0f0]">
         {servers.map((item) => (
-          <li
-            key={item.id}
-            className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-card/60 px-3 py-2"
-          >
+          <li key={item.id} className="flex items-center justify-between gap-3 px-5 py-3">
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px] font-medium">
-                {item.name}
-                <span className="ml-2 text-xs font-normal text-muted-foreground">
+              <div className="flex items-center gap-2">
+                <span className="truncate text-[13px] font-medium">{item.name}</span>
+                <span className="shrink-0 text-[11px] text-muted-foreground">
                   {item.transport === 'stdio' ? 'stdio' : 'http'}
                 </span>
               </div>
               <div
-                className="truncate text-xs text-muted-foreground"
+                className="mt-0.5 truncate text-[11px] text-muted-foreground"
                 title={item.transport === 'stdio' ? item.command : item.url}
               >
                 {item.transport === 'stdio' ? [item.command, ...item.args].join(' ') : item.url}
               </div>
             </div>
-            <GlassSwitch
-              key={`${item.id}-${eduMode}`}
-              size="sm"
-              label=""
-              checked={item.enabled}
-              disabled={busy}
-              onChange={() => void handleToggle(item)}
-              color={SKIN_ACCENT_HEX[eduMode]}
-            />
-            <GlassButton
-              type="button"
-              size="sm"
-              material="clear"
-              className="text-foreground"
-              onClick={() => void handleTest(item)}
-              disabled={busy || testingId === item.id}
-            >
-              {testingId === item.id ? '测试中…' : '测试'}
-            </GlassButton>
-            <GlassButton
-              type="button"
-              size="sm"
-              material="clear"
-              className="text-destructive"
-              onClick={() => void handleDelete(item)}
-              disabled={busy}
-            >
-              删除
-            </GlassButton>
+            <div className="flex shrink-0 items-center gap-2">
+              <Switch
+                checked={item.enabled}
+                disabled={busy}
+                onCheckedChange={() => void handleToggle(item)}
+                aria-label={`启用 MCP 服务器 ${item.name}`}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => void handleTest(item)}
+                disabled={busy || testingId === item.id}
+              >
+                {testingId === item.id ? '测试中…' : '测试'}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="text-destructive"
+                onClick={() => void handleDelete(item)}
+                disabled={busy}
+              >
+                删除
+              </Button>
+            </div>
           </li>
         ))}
+        {servers.length === 0 && (
+          <li className="px-5 py-3 text-[12px] text-muted-foreground">
+            暂无 MCP 服务器，可在下方粘贴 JSON 导入
+          </li>
+        )}
       </ul>
 
-      <div className="space-y-2 rounded-xl border border-border/60 bg-card/40 p-3">
+      <div className="border-t border-[#f0f0f0] px-5 py-3">
         <div className="text-[13px] font-medium">JSON 导入</div>
+        <p className="mt-0.5 text-[12px] text-muted-foreground">
+          粘贴 mcp.json 内容，导入成功后自动加入上方列表。
+        </p>
         <Textarea
           value={jsonText}
           onChange={(event) => setJsonText(event.target.value)}
           placeholder={JSON_PLACEHOLDER}
           aria-label="MCP JSON"
           rows={8}
-          className="max-h-[220px] min-h-[160px] resize-none font-mono text-[12px] leading-relaxed"
+          className="mt-2 max-h-[220px] min-h-[160px] resize-none font-mono text-[12px] leading-relaxed"
         />
-        <div className="flex flex-wrap items-center gap-2">
-          <GlassButton
-            type="button"
-            size="sm"
-            material="tinted"
-            className="text-foreground"
-            onClick={() => void handleImport()}
-            disabled={busy}
-          >
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" onClick={() => void handleImport()} disabled={busy}>
             {busy ? '导入中…' : '导入'}
-          </GlassButton>
+          </Button>
           {msg && (
-            <span className={`text-sm ${msg.ok ? 'text-success' : 'text-destructive'}`}>{msg.text}</span>
+            <span className={`text-[12px] ${msg.ok ? 'text-success' : 'text-destructive'}`}>
+              {msg.text}
+            </span>
           )}
         </div>
       </div>
-    </section>
+    </Card>
   )
 }

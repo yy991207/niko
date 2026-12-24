@@ -50,6 +50,10 @@ module.exports = {
           DEFAULT: 'hsl(var(--card))',
           foreground: 'hsl(var(--card-foreground))',
         },
+        sidebar: {
+          DEFAULT: 'hsl(var(--sidebar))',
+          foreground: 'hsl(var(--sidebar-foreground))',
+        },
       },
       borderRadius: {
         lg: 'var(--radius)',
@@ -60,12 +64,5 @@ module.exports = {
       },
     },
   },
-  plugins: [
-    require('tailwindcss-animate'),
-    // 教育模式变体：personal:xxx / family:xxx 按 html[data-edu-mode] 生效
-    function ({ addVariant }) {
-      addVariant('family', '[data-edu-mode="family"] &')
-      addVariant('personal', '[data-edu-mode="personal"] &')
-    },
-  ],
+  plugins: [require('tailwindcss-animate')],
 }

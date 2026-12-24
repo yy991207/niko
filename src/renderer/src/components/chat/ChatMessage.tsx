@@ -1,30 +1,91 @@
-import type { ReactElement } from 'react'
-import { GraduationCap, Loader2, Volume2 } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactElement } from 'react'
+import {
+  Check,
+  CircleHelp,
+  Copy,
+  Loader2,
+  Pencil,
+  RefreshCw,
+  ThumbsDown,
+  ThumbsUp,
+  Volume2,
+} from 'lucide-react'
 import Markdown from '../Markdown'
 import ChatTrace from './ChatTrace'
 import { cn } from '@renderer/lib/utils'
 import { formatClock } from '@renderer/utils/time'
 import type { TraceItem } from '@shared/schemas/agent.schema'
+import { Message, MessageContent, MessageFooter } from '../ui/message'
+import { Bubble, BubbleContent } from '../ui/bubble'
+import { Button } from '../ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
+
+type FeedbackValue = 'like' | 'dislike' | null
 
 interface ChatMessageProps {
+  messageId: string
   role: 'user' | 'assistant'
   text: string
   createdAt?: number
-  // 会话已绑定产物时，在每条 AI 回复气泡下显示“换个更通俗的方式讲讲”
+  // 会话已绑定产物时，在每条 AI 回复下显示“换个更通俗的方式讲讲”
   canSimplify?: boolean
   simplifyBusy?: boolean
   onSimplify?: (replyText: string) => void
   // AI 回复点读语音状态：loading=正在合成，playing=正在播放，空=未播放
   speakPhase?: 'loading' | 'playing' | null
   onSpeak?: () => void
-  // 这条 AI 回复的思考过程（步骤 / 技能调用 / 思考内容），在气泡上方默认收起展示
+  // 这条 AI 回复的思考过程（步骤 / 技能调用 / 思考内容），在正文上方默认收起展示
   trace?: TraceItem[]
   traceMs?: number
   traceRunning?: boolean
+  // 消息操作：编辑用户消息 / 重试 AI 回复 / 生成中禁用操作
+  actionsBusy?: boolean
+  onEdit?: (text: string) => void
+  onRetry?: () => void
 }
 
-// 单条对话消息：用户靠右浅色气泡，AI 老师带头像与白色纸片气泡
+// AI Elements MessageAction：消息底部的小图标操作按钮 + Tooltip
+function MessageAction({
+  label,
+  active = false,
+  className,
+  children,
+  ...props
+}: React.ComponentProps<typeof Button> & { label: string; active?: boolean }): ReactElement {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={label}
+          title={label}
+          className={cn(
+            'h-7 w-7 rounded-md text-muted-foreground hover:text-foreground',
+            active && 'bg-accent text-foreground',
+            className
+          )}
+          {...props}
+        >
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>
+        <p>{label}</p>
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+// 读取本地保存的点赞/点踩状态（按消息 id 持久化）
+function readFeedback(messageId: string): FeedbackValue {
+  const saved = localStorage.getItem(`chat.feedback.${messageId}`)
+  return saved === 'like' || saved === 'dislike' ? saved : null
+}
+
+// 单条对话消息（AI Elements Message + Bubble 模式）：用户靠右浅灰气泡，AI 为无气泡正文 + 底部操作栏
 export default function ChatMessage({
+  messageId,
   role,
   text,
   createdAt,
@@ -36,22 +97,69 @@ export default function ChatMessage({
   trace,
   traceMs,
   traceRunning = false,
+  actionsBusy = false,
+  onEdit,
+  onRetry,
 }: ChatMessageProps): ReactElement {
+  const [copied, setCopied] = useState(false)
+  const [feedback, setFeedback] = useState<FeedbackValue>(() => readFeedback(messageId))
+  const copiedTimer = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimer.current) window.clearTimeout(copiedTimer.current)
+    }
+  }, [])
+
+  // 复制消息正文到剪贴板，图标短暂变为勾选态
+  const handleCopy = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+      if (copiedTimer.current) window.clearTimeout(copiedTimer.current)
+      copiedTimer.current = window.setTimeout(() => setCopied(false), 1600)
+    } catch {
+      // 剪贴板不可用时忽略
+    }
+  }
+
+  // 点赞 / 点踩：再次点击同一项取消，状态记入 localStorage
+  const toggleFeedback = (next: 'like' | 'dislike'): void => {
+    const value: FeedbackValue = feedback === next ? null : next
+    setFeedback(value)
+    if (value) localStorage.setItem(`chat.feedback.${messageId}`, value)
+    else localStorage.removeItem(`chat.feedback.${messageId}`)
+  }
+
   if (role === 'user') {
     return (
-      <div className="group flex flex-col items-end gap-1">
-        <div className="max-w-[85%] rounded-2xl rounded-tr-md border border-primary/15 bg-primary/[0.085] px-3.5 py-2.5 text-foreground">
-          <Markdown
-            text={text}
-            className="[&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_blockquote]:my-1.5 [&_blockquote]:max-h-40 [&_blockquote]:overflow-y-auto [&_blockquote]:rounded-md [&_blockquote]:bg-foreground/[0.05] [&_blockquote]:px-2.5 [&_blockquote]:py-1.5 [&_blockquote]:text-xs [&_blockquote]:text-muted-foreground"
-          />
-        </div>
-        {createdAt && (
-          <span className="px-1 text-[11px] leading-4 tabular-nums text-muted-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100">
-            {formatClock(createdAt)}
-          </span>
-        )}
-      </div>
+      <Message align="end">
+        <MessageContent className="items-end gap-1.5">
+          <Bubble align="end" variant="muted">
+            <BubbleContent>
+              <Markdown
+                text={text}
+                className="[&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_blockquote]:my-1.5 [&_blockquote]:max-h-40 [&_blockquote]:overflow-y-auto [&_blockquote]:rounded-md [&_blockquote]:bg-background/60 [&_blockquote]:px-2.5 [&_blockquote]:py-1.5 [&_blockquote]:text-xs [&_blockquote]:text-muted-foreground"
+              />
+            </BubbleContent>
+          </Bubble>
+          <MessageFooter className="justify-end">
+            {createdAt && (
+              <span className="px-1 text-xs tabular-nums text-muted-foreground">
+                {formatClock(createdAt)}
+              </span>
+            )}
+            <MessageAction label="复制" onClick={() => void handleCopy()}>
+              {copied ? <Check /> : <Copy />}
+            </MessageAction>
+            {onEdit && (
+              <MessageAction label="编辑" onClick={() => onEdit(text)}>
+                <Pencil />
+              </MessageAction>
+            )}
+          </MessageFooter>
+        </MessageContent>
+      </Message>
     )
   }
 
@@ -62,76 +170,82 @@ export default function ChatMessage({
     speakPhase === 'loading' ? '正在生成语音…' : speakPhase === 'playing' ? '停止播放' : '播放语音'
 
   return (
-    <div className="flex items-start gap-2.5">
-      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary ring-1 ring-inset ring-primary/15 personal:rounded-lg">
-        <GraduationCap className="h-4 w-4" />
-      </div>
-      <div className="group flex min-w-0 max-w-[85%] flex-col items-start gap-1">
+    <Message>
+      <MessageContent className="gap-2">
         {trace && trace.length > 0 && (
-          <ChatTrace items={trace} durationMs={traceMs} running={traceRunning} className="mb-0.5" />
+          <ChatTrace items={trace} durationMs={traceMs} running={traceRunning} className="mb-1" />
         )}
-        <div className="rounded-2xl rounded-tl-md border border-border/80 bg-card px-3.5 py-2.5 text-foreground shadow-[0_1px_2px_hsl(var(--foreground)/0.04)]">
+        <div className="min-w-0 text-sm leading-relaxed text-foreground">
           <Markdown text={text} className="[&_p:first-child]:mt-0 [&_p:last-child]:mb-0" />
         </div>
-        <div
-          className={cn(
-            'pointer-events-none flex flex-wrap items-center gap-1.5 opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100',
-            showSimplify && 'min-h-7'
-          )}
-        >
+        <MessageFooter>
           {createdAt && (
-            <span className="px-1 text-xs leading-4 tabular-nums text-muted-foreground">
+            <span className="px-1 text-xs tabular-nums text-muted-foreground">
               {formatClock(createdAt)}
             </span>
           )}
+          <MessageAction label="复制" onClick={() => void handleCopy()}>
+            {copied ? <Check /> : <Copy />}
+          </MessageAction>
           {canSpeak && (
-            <button
-              type="button"
-              onClick={onSpeak}
-              title={speakTitle}
-              aria-label={speakTitle}
-              className="inline-flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-            >
+            <MessageAction label={speakTitle} onClick={onSpeak}>
               {speakPhase === 'loading' ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="animate-spin" />
               ) : (
-                <Volume2 className={cn('h-3.5 w-3.5', speakPhase === 'playing' && 'animate-pulse')} />
+                <Volume2 className={cn(speakPhase === 'playing' && 'animate-pulse')} />
               )}
-            </button>
+            </MessageAction>
           )}
           {showSimplify && (
-            <button
-              type="button"
+            <MessageAction
+              label="没听懂，换个更通俗的方式讲讲"
               disabled={simplifyBusy}
               onClick={() => onSimplify?.(text)}
-              title="没听懂，换个更通俗的方式讲讲"
-              aria-label="没听懂，换个更通俗的方式讲讲"
-              className="inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-45"
             >
-              ？
-            </button>
+              <CircleHelp />
+            </MessageAction>
           )}
-        </div>
-      </div>
-    </div>
+          <MessageAction
+            label="赞"
+            active={feedback === 'like'}
+            aria-pressed={feedback === 'like'}
+            onClick={() => toggleFeedback('like')}
+          >
+            <ThumbsUp className={feedback === 'like' ? 'fill-current' : undefined} />
+          </MessageAction>
+          <MessageAction
+            label="踩"
+            active={feedback === 'dislike'}
+            aria-pressed={feedback === 'dislike'}
+            onClick={() => toggleFeedback('dislike')}
+          >
+            <ThumbsDown className={feedback === 'dislike' ? 'fill-current' : undefined} />
+          </MessageAction>
+          {onRetry && (
+            <MessageAction label="重试" disabled={actionsBusy} onClick={onRetry}>
+              <RefreshCw />
+            </MessageAction>
+          )}
+        </MessageFooter>
+      </MessageContent>
+    </Message>
   )
 }
 
-// AI 思考/生成中的等待态：头像 + 三点动效 + 状态文字
+// AI 思考/生成中的等待态：三点动效 + 状态文字（AI Elements Message 结构，无头像、无气泡）
 export function ChatTyping({ label }: { label: string }): ReactElement {
   return (
-    <div className="flex items-start gap-2.5">
-      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary ring-1 ring-inset ring-primary/15 personal:rounded-lg">
-        <GraduationCap className="h-4 w-4" />
-      </div>
-      <div className="flex items-center gap-2.5 rounded-2xl rounded-tl-md border border-border/80 bg-card px-3.5 py-2.5 shadow-[0_1px_2px_hsl(var(--foreground)/0.04)]">
-        <span className="flex items-center gap-1">
-          <span className="typing-dot" />
-          <span className="typing-dot" />
-          <span className="typing-dot" />
-        </span>
-        <span className="text-xs leading-5 text-muted-foreground">{label}</span>
-      </div>
-    </div>
+    <Message>
+      <MessageContent>
+        <div className="flex items-center gap-2.5 text-sm text-muted-foreground">
+          <span className="flex items-center gap-1">
+            <span className="typing-dot" />
+            <span className="typing-dot" />
+            <span className="typing-dot" />
+          </span>
+          <span className="text-xs leading-5">{label}</span>
+        </div>
+      </MessageContent>
+    </Message>
   )
 }

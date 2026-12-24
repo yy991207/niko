@@ -129,5 +129,170 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>compaction 自动触发仍未实测成功（此前小窗口压测被上游截断输出）。</li>
 </ul>
 
+
+<h2>第四十一轮：整体界面改为 WorkBuddy 风格浅色布局，删除三套皮肤与 Liquid Glass，全部改用 shadcn 组件</h2>
+<h3>改动背景</h3>
+<p>用户要求参照 WorkBuddy 桌面端截图整体重做前端样式：删掉三套皮肤变量与全部 Glass 工具类/玻璃组件，全部控件基于 shadcn/ui 重写；布局也照参考图重排（左侧全局栏 + 右侧白色内容区）；默认会话页按参考图复刻；无关功能不引入。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>设计令牌与基础层：重写 <code>src/renderer/src/index.css</code>（单一浅色主题变量：白底、细边框 #ebebeb、近黑主按钮 #1a1a1a、绿色开关 #22c55e、浅灰侧栏 #f7f7f7、圆角 10/14/18px；删掉 @ui-sdk 引入、三套皮肤、旧玻璃补齐类）与 <code>tailwind.config.js</code>（新增 sidebar 色、圆角令牌；删掉 personal:/family: 变体）；重写 <code>components/ui/*</code>（button/card/badge/dialog/input/textarea/label/select/switch/slider/separator/tooltip）并新增 checkbox、dropdown-menu、popover；安装 <code>@radix-ui/react-checkbox</code>、<code>@radix-ui/react-dropdown-menu</code>、<code>@radix-ui/react-popover</code>，卸载 <code>@ui-sdk/core</code>、<code>@ui-sdk/react</code>。</li>
+<li>删除旧体系：删除 <code>components/liquid-glass/</code> 整个目录、<code>ModePicker.tsx</code>、<code>SkinPicker.tsx</code>、<code>lib/skins.ts</code>、<code>stores/useEduMode.ts</code>；全项目清除 liquid-glass / useEduMode / personal: / family: / data-edu-mode 引用。</li>
+<li>布局重构：新增 <code>components/layout/AppSidebar.tsx</code>（240px 浅灰侧栏：产品名、导航「新建会话 / 同步学习 / 产物 / 错题本」、最近会话列表含批量删除与确认弹窗、底部账户 Popover：设置 / 退出登录）；<code>App.tsx</code> 改为侧栏 + 白底内容区，删除原顶部导航栏；各页面标题栏左上角新增左栏收起/展开按钮，状态存 localStorage <code>app.sidebarCollapsed</code>。</li>
+<li>默认会话页：<code>StudyPage.tsx</code> 在无会话无消息时渲染居中引导页（大标题「AI 同步教辅伴学，我帮你」+ 示例章节胶囊 + 机器人吉祥物 <code>components/layout/Mascot.tsx</code> + hero 输入框（+ 从产物添加 / 模型选择 / 圆形发送）+ 纵向示例建议胶囊 + 底部 AI 提示），顶部仅留左栏收起与设置；<code>ChatComposer</code> 新增 <code>variant</code>、<code>onAttach</code>、<code>hideHint</code> 属性。</li>
+<li>按截图要求删除图标：侧栏品牌图标与 Demo 徽标、AI 消息与等待态的头像、默认页大图标全部移除。</li>
+<li>分栏宽度拖动：<code>ArtifactsPage.tsx</code> 产物列表宽度可拖动（220~460，localStorage <code>artifacts.listWidth</code>）；<code>LessonPreview.tsx</code> + <code>CourseOutlineNav.tsx</code> 课程目录宽度可拖动（140~360，localStorage <code>lesson.navWidth</code>）。</li>
+<li>对话与教学组件改版：<code>ChatMessage</code> 用户浅灰气泡 / AI 无气泡正文；<code>ChatModelMenu</code> 改 Popover + Select + Switch；<code>ChatTrace</code>/<code>StatusBanner</code>/<code>SelectionPopover</code> 扁平化（去掉 emoji 文案）；<code>components/textbook/*</code> 去旧皮肤类与标题装饰竖条，统一白底细边框卡片与绿/红浅底答题状态；<code>ArtifactsPage</code>、<code>MistakeBookPage</code> 弹窗改 shadcn Dialog 并保留全部原逻辑。</li>
+<li>设置弹窗：<code>SettingsModal</code> 改为最大 900×620 的 Dialog，左栏加「搜索设置项」与分组导航（设置 / 功能），右侧卡片式面板；保存移入语音卡片；<code>ModelPanel</code> 改为列表 + 表单两张卡片；<code>AgentPanel</code>/<code>ToolsPanel</code>/<code>SkillsPanel</code>/<code>McpPanel</code> 全部改用 shadcn 控件与卡片行。</li>
+<li>文档：同步更新 <code>PRD.md</code>（2、3.1、3.2、3.4、3.6、3.7、验收与 O13）、<code>TDD.md</code>（1.2、1.3、2、11.13 等）与 <code>doc/开发手册/关键机制速查.html</code>。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>基础层子 agent 只落盘了部分 ui 组件，复核发现 button/card/dialog/input/select/switch/badge 等仍是旧样式，主 agent 逐个补齐重写后才继续验证。</li>
+<li>长时间运行的 Vite 开发服务在依赖变更后返回空模块（ChatComposer 无 default 导出、页面白屏），重启 <code>npm run dev</code> 后恢复，非代码问题。</li>
+<li>产物页列表与课程目录拖动经过 CDP 派发鼠标事件验证宽度变化及 localStorage 持久化；验证后已清掉本地宽度偏好恢复默认值。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>渲染进程整体：<code>App.tsx</code>、<code>index.css</code>、<code>tailwind.config.js</code>、<code>components/ui/*</code>、<code>components/layout/*</code>、<code>components/common/*</code>、<code>components/chat/*</code>、<code>components/settings/*</code>、<code>components/textbook/*</code>、<code>components/tracker/*</code>、<code>pages/*</code>、<code>components/LoginPage.tsx</code>；依赖 <code>package.json</code>/<code>package-lock.json</code>。主进程、IPC、数据库、store 业务逻辑未改。</p>
+<h3>影响范围</h3>
+<p>纯前端样式与布局；课程生成、答题、音频、IPC、数据存储逻辑不变。设置分类顺序与标题不变；侧栏会话列表操作位置从学习页左栏迁至全局侧栏；默认会话页与登录页样式整体替换。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code>、<code>npm run build</code> 通过；全项目 grep 无 liquid-glass / useEduMode / skins / personal: / family: / data-edu-mode 残留。</li>
+<li>重启开发服务后通过 CDP 截图检查：默认会话页、对话页、设置弹窗（大模型 / 语音 / 工具 / 账户管理）、产物页（含去上课下拉）、错题本、账户弹层、模型弹层、侧栏收起/展开；控制台只剩 Electron 开发态 CSP 提示，无渲染异常。</li>
+<li>拖动验证：产物列表宽度、课程目录宽度均可改变并写入 localStorage；验证后恢复默认。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>登录页与退出登录流程未在界面上逐项点击验证（仅代码检查与类型检查；验证过程中未执行真实退出登录）。</li>
+<li>Agent 配置、Skill 导入、MCP 导入表单只做了渲染检查，未重新走导入/保存流程。</li>
+<li>正式打包（<code>npm run build</code> 之外的安装包产物）未实测。</li>
+</ul>
+
+
+<h2>第四十二轮：错题本与产物页改为「二级侧栏 + 平铺表格列表」布局</h2>
+<h3>改动背景</h3>
+<p>用户给出 WorkBuddy 资料库页面截图，要求错题本与产物页参考该布局：左侧二级分类栏 + 右侧白色标题行与平铺列头列表，减少卡片堆叠感。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>MistakeBookPage.tsx</code>：重写布局为左栏（#fafafa 二级侧栏：「错题本」标题 + 「错题记录 / 学习记录」分类切换与条数）加右栏（标题行：左栏收起按钮 + 分类标题 + 条数）；错题与学习记录改为表头 + 细线分隔行（错题列：题目 / 状态 / 收录时间 / 操作，解析与注意块占满整行宽度），保留重练弹窗与全部数据逻辑。</li>
+<li><code>ArtifactsPage.tsx</code>：左栏改为 #fafafa 二级侧栏（「产物」标题 + 份数 + 轻量列表项：绿色 Package 图标 + 标题 + 卡片数与时间），左栏收起按钮移到右栏标题行；右栏标题改为 15px 并去掉底部描边，保留黑底「去上课」主按钮、更多操作与关闭；保留左栏宽度拖动（<code>artifacts.listWidth</code>）。</li>
+<li>文档：同步更新 PRD 3.4 / 3.5、TDD 11.13 与开发手册《关键机制速查》。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；CDP 截图检查产物页与错题本页布局、分类切换与行样式正常。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>错题「一键重练」弹窗交互未在本轮重新点击验证（逻辑未改动）。</li>
+</ul>
+
+
+<h2>第四十三轮：错题本与产物合并为「资料库」，二级页签切换</h2>
+<h3>改动背景</h3>
+<p>用户要求把侧栏的「产物」「错题本」合并为一个「资料库」入口，点进去后通过二级页签切换显示。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>新增 <code>pages/LibraryPage.tsx</code>：页头（左栏收起按钮 + 标题「资料库」）+ 二级页签「产物 / 错题本」（激活浅灰底），默认显示产物。</li>
+<li><code>AppSidebar.tsx</code>：导航去掉「产物」「错题本」，合并为「资料库」（Library 图标）；<code>AppView</code> 改为 <code>study | library</code>。</li>
+<li><code>App.tsx</code>：资料库视图渲染 <code>LibraryPage</code>（透传去学习页与左栏收起回调）。</li>
+<li><code>ArtifactsPage.tsx</code> / <code>MistakeBookPage.tsx</code>：去掉各自的页面标题行与左栏收起按钮（避免与资料库页头重复），外层由 <code>main</code> 改为 <code>div</code>；产物预览操作栏保留在右上角；错题本右侧直接展示表头与列表。</li>
+<li>文档：同步更新 PRD 3.1 / 3.4 / 3.5、TDD 目录结构 / 11.13 与开发手册《关键机制速查》。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code>、<code>npm run build</code> 通过；CDP 截图验证侧栏「资料库」入口、产物页签与错题本页签切换正常。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>资料库内「一键重练」「去上课」等弹窗交互本轮未重新点击（逻辑未改）。</li>
+</ul>
+
+
+<h2>第四十四轮：资料库删除顶部页签行，侧栏删除「同步学习」入口</h2>
+<h3>改动背景</h3>
+<p>用户标注截图：删除资料库页面顶部的「产物 / 错题本」页签整行（改用左栏标题旁的切换图标），并删除侧栏无实际用途的「同步学习」入口。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>LibraryPage.tsx</code>：删除 <code>role="tablist"</code> 页签行与相关按钮/样式代码，切换入口仅保留子页左栏标题旁的 <code>ArrowLeftRight</code> 图标按钮。</li>
+<li><code>AppSidebar.tsx</code>：<code>NAV_ITEMS</code> 删除「同步学习」，导航仅保留「资料库」；移除未使用的 BookOpen 图标导入；登录默认仍进入同步学习页（study）。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；CDP 截图确认侧栏无「同步学习」、资料库无顶部页签行，左栏标题旁切换按钮可在产物与错题本之间来回切换。</li>
+</ul>
+
+<h2>第四十五轮：对话页按 shadcn AI Elements 模式重构，新增消息操作与文件上传</h2>
+<h3>改动背景</h3>
+<p>用户要求对话区（默认会话页、消息列表、思考过程、输入区、模型菜单、示例建议）按 shadcn AI Elements 模式重构，使用 shadcn 原生组件与默认灰阶风格；同步实现复制、点赞、点踩、编辑、重试、文件上传；保留朗读、换通俗讲法、从产物添加文档、模型切换、思考强度、上下文压缩、检查点/费曼/错误提示条等现有能力。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>新增 shadcn/AI Elements 基础件（<code>components/ui/</code>）：<code>message.tsx</code>、<code>bubble.tsx</code>、<code>message-scroller.tsx</code>（封装 <code>@shadcn/react/message-scroller</code>）、<code>trace.tsx</code>、<code>collapsible.tsx</code>（Radix Collapsible）、<code>input-group.tsx</code>、<code>attachment.tsx</code>；<code>dropdown-menu.tsx</code> 新增 RadioGroup / RadioItem / CheckboxItem 并改为 shadcn 默认灰阶样式；安装 <code>@shadcn/react@0.3.1</code>、<code>@radix-ui/react-collapsible</code>。</li>
+<li><code>ChatTrace.tsx</code> 改用 Trace 折叠结构（保留进度条与 data-testid）；<code>ChatMessage.tsx</code> 改用 Message + Bubble + MessageFooter，新增复制、编辑（回填输入框）、赞/踩（localStorage 持久化）、重试（重发上一条用户消息）；保留朗读与换通俗讲法；<code>ChatComposer.tsx</code> 改为 Prompt Input（InputGroup + 附件标签 + 文件上传 + 从产物添加 + 提示/计数 + 模型/思考强度菜单 + 圆形发送键，文件最多 5 个/单个 ≤10MB）；<code>ChatModelMenu.tsx</code> 改为模型、思考强度两个原生 DropdownMenu，上下文压缩开关放在模型菜单底部；新增 <code>Suggestion.tsx</code>。</li>
+<li><code>StudyPage.tsx</code>：消息区改用 MessageScrollerProvider/MessageScroller/Viewport/Content/Item，删除旧的手写滚动与回到最新逻辑；<code>handleSend(files)</code> 把附件以文件名与大小追加到正文末尾；接入编辑回填与重试重发；默认会话页示例改用 Suggestion；<code>StatusBanner.tsx</code> 改为灰阶语义色。</li>
+<li>文档：同步更新 PRD 3.1/3.2/3.7/验收、TDD 1.2/1.3/11.25 与开发手册《关键机制速查》。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code>、<code>npm run build</code> 通过；CDP 控制台无渲染异常（仅 Electron 开发态 CSP 提示）。</li>
+<li>CDP 截图与脚本验证：默认会话页（Suggestion + InputGroup + 双菜单 + 圆形发送）、对话消息（Bubble/Trace/MessageFooter）、上翻出现「回到最新」按钮、选择文件出现 Attachment 标签、模型菜单可展开并含模型单选项与上下文压缩开关、思考过程展开、点赞状态写入 localStorage <code>chat.feedback.*</code>、点击编辑把原文回填输入框。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>重试与带附件发送未实际调用大模型验证（避免真实调用；代码路径与发送逻辑共用 <code>sendPromptText</code>）。</li>
+<li>文件上传仅把文件名与大小附加到消息正文，未做文件内容解析或服务端上传（无后端上传接口）。</li>
+</ul>
+
+
+<h2>第四十六轮：删除资料库顶部「资料库」标题行</h2>
+<h3>改动背景</h3>
+<p>用户标注截图，要求删除资料库页顶部的「资料库」标题行（含左侧栏收起按钮），让左栏产物列表 / 错题分类与右侧内容直接顶到顶部。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>LibraryPage.tsx</code>：删除页头 <code>&lt;header&gt;</code> 整行与 <code>onToggleSidebar</code> 参数，外层简化为 <code>main</code> 直接渲染当前子页。</li>
+<li><code>App.tsx</code>：资料库视图不再向 <code>LibraryPage</code> 传递左栏收起回调（同步学习页标题栏仍保留左侧栏收起按钮）。</li>
+<li>文档：同步更新 PRD 3.1 / 3.4、TDD 11.25 与关键机制速查。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；CDP 截图确认资料库页顶部标题行已移除，产物列表与预览正常显示。</li>
+</ul>
+
+
+<h2>第四十七轮：输入框对齐 Prompt Input 文档，核对 AI Elements 列表覆盖范围</h2>
+<h3>改动背景</h3>
+<p>用户贴出 shadcn AI Elements 的 Prompt Input 文档要求修改输入框，并贴出 AI Elements 目录截图要求「这里面的要求都替换一遍」（全部按文档原生组件与默认样式实现）。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>components/ui/input-group.tsx</code>：对齐文档样式——<code>rounded-2xl border-transparent bg-input/50</code>、聚焦 <code>focus-within:border-ring ring-[3px] ring-ring/30</code>；<code>InputGroupButton</code> 改为 <code>rounded-2xl</code> 与文档尺寸（xs/sm/icon-xs/icon-sm）；<code>InputGroupTextarea</code> 保持 <code>Textarea</code> 基础件。<code>input-group-input</code> 导出不变。</li>
+<li><code>ChatComposer.tsx</code>：按 Prompt Input 文档调整——<code>InputGroupTextarea className="p-3"</code>；<code>block-end</code> 左侧上传按钮改为 <code>Plus</code> + <code>variant="outline" rounded-full</code>（保留从产物添加按钮，同为 outline 圆形），移除 <code>ml-auto</code> 外层容器并把 <code>ml-auto</code> 交给模型菜单根节点，模型/思考强度菜单与圆形发送键紧邻；提示文案与字数计数移到输入框下方一行。</li>
+<li><code>ChatModelMenu.tsx</code>：触发按钮改用 <code>InputGroupButton size="sm" variant="outline"</code>，模型菜单与思考强度菜单沿用原生 <code>DropdownMenuRadioGroup</code>/<code>RadioItem</code>。</li>
+<li><code>Suggestion.tsx</code>：去掉自定义胶囊圆角，直接使用原生 <code>Button variant="outline" size="sm"</code>；对话列中产物消息条的硬编码灰色改为 <code>bg-muted</code>/<code>hover:bg-accent</code> 语义色。</li>
+<li>核对 AI Elements 目录：对话区已应用 Chat、Message、Model Selector、Prompt Input、Reasoning/Chain of Thought、Suggestion；目录中其余项（Checkpoint、Confirmation、Context、File Tree、Inline Citation、Plan、Queue、Sources、Stack Trace、Subagent、Task、Terminal、Test Results、Tool）当前应用无对应数据/功能，未引入假 UI。</li>
+<li>文档：同步更新 PRD 3.2、TDD 11.25 与关键机制速查。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code>、<code>npm run build</code> 通过；重启开发服务后 CDP 截图确认默认会话页与对话页输入框为新 Prompt Input 样式（灰底圆角输入组、上方附件标签、左下 Plus 上传按钮、右侧模型/思考强度菜单与圆形发送键、下方提示文案），文件选择后显示 Attachment 标签。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未实际点击发送带附件消息与重试（避免真实调用大模型，发送逻辑与普通消息共用 <code>sendPromptText</code>）。</li>
+</ul>
+
+
+<h2>第四十八轮：修复对话输入框背景不可见</h2>
+<h3>改动背景</h3>
+<p>用户截图反馈对话输入框容器看不清（ChatComposer 给 InputGroup 传了 bg-background 覆盖了文档的灰底，边框又是透明的，导致输入框与白色背景几乎融为一体）。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>ChatComposer.tsx</code>：移除 <code>InputGroup</code> 上的 <code>bg-background</code> 覆盖。</li>
+<li><code>input-group.tsx</code>：InputGroup 底改为 <code>border border-input bg-input/50</code>（保留 <code>rounded-2xl</code> 与聚焦 <code>border-ring ring-[3px] ring-ring/30</code>），确保浅灰填充与边框清晰可见。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；CDP 截图确认输入框灰底圆角与细边框清晰可见，内部按钮与附件标签正常。</li>
+</ul>
+
 </body>
 </html>

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
+import { Upload } from 'lucide-react'
 import type { SkillConfigDTO } from '@shared/schemas/settings.schema'
-import { useEduMode } from '../../stores/useEduMode'
-import { SKIN_ACCENT_HEX } from '../../lib/skins'
-import { GlassButton } from '../liquid-glass/glass-button'
-import { Switch as GlassSwitch } from '../liquid-glass/controls/Switch'
+import { Button } from '../ui/button'
+import { Card } from '../ui/card'
+import { Switch } from '../ui/switch'
 
 interface Props {
   open: boolean
@@ -16,8 +16,8 @@ function errorText(err: unknown, fallback: string): string {
   return idx >= 0 ? message.slice(idx + 7) : message
 }
 
+// 设置页「Skill 配置」：导入压缩包、启停与删除技能
 export default function SkillsPanel({ open }: Props): ReactElement {
-  const eduMode = useEduMode((s) => s.mode)
   const [skills, setSkills] = useState<SkillConfigDTO[]>([])
   const [busy, setBusy] = useState(false)
   const [importing, setImporting] = useState(false)
@@ -80,65 +80,76 @@ export default function SkillsPanel({ open }: Props): ReactElement {
   }
 
   return (
-    <section className="space-y-3">
-      <div className="space-y-1">
-        <h3 className="text-sm font-semibold">Skill 配置</h3>
-      </div>
-
-      <ul className="space-y-1.5">
-        {skills.map((item) => (
-          <li
-            key={item.id}
-            className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-card/60 px-3 py-2"
-          >
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px] font-medium">
-                {item.name}
-                {item.builtin && (
-                  <span className="ml-2 text-xs font-normal text-muted-foreground">内置</span>
-                )}
-              </div>
-              <div className="truncate text-xs text-muted-foreground">{item.fileCount} 个文件</div>
-            </div>
-            <GlassSwitch
-              key={`${item.id}-${eduMode}`}
-              size="sm"
-              label=""
-              checked={item.enabled}
-              disabled={busy}
-              onChange={() => void handleToggle(item)}
-              color={SKIN_ACCENT_HEX[eduMode]}
-            />
-            <GlassButton
-              type="button"
-              size="sm"
-              material="clear"
-              className="text-destructive"
-              onClick={() => void handleDelete(item)}
-              disabled={busy || item.builtin}
-              title={item.builtin ? '内置技能不能删除，只能关闭' : `删除技能 ${item.name}`}
-            >
-              删除
-            </GlassButton>
-          </li>
-        ))}
-      </ul>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <GlassButton
+    <Card className="rounded-[14px] border-[#ececec]">
+      <div className="flex items-start justify-between gap-4 p-5 pb-3">
+        <div className="min-w-0">
+          <h3 className="text-[14px] font-medium">Skill 配置</h3>
+          <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
+            管理已安装的技能包，启用后在下一次对话中生效。
+          </p>
+        </div>
+        <Button
           type="button"
+          variant="outline"
           size="sm"
-          material="tinted"
-          className="text-foreground"
+          className="shrink-0"
           onClick={() => void handleImport()}
           disabled={importing}
         >
+          <Upload className="h-4 w-4" />
           {importing ? '导入中…' : '导入压缩包'}
-        </GlassButton>
-        {msg && (
-          <span className={`text-sm ${msg.ok ? 'text-success' : 'text-destructive'}`}>{msg.text}</span>
-        )}
+        </Button>
       </div>
-    </section>
+
+      <ul className="divide-y divide-[#f0f0f0] border-t border-[#f0f0f0]">
+        {skills.map((item) => (
+          <li key={item.id} className="flex items-center justify-between gap-3 px-5 py-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className="truncate text-[13px] font-medium">{item.name}</span>
+                {item.builtin && (
+                  <span className="shrink-0 text-[11px] text-muted-foreground">内置</span>
+                )}
+              </div>
+              <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                {item.fileCount} 个文件
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <Switch
+                checked={item.enabled}
+                disabled={busy}
+                onCheckedChange={() => void handleToggle(item)}
+                aria-label={`启用技能 ${item.name}`}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="text-destructive"
+                onClick={() => void handleDelete(item)}
+                disabled={busy || item.builtin}
+                title={item.builtin ? '内置技能不能删除，只能关闭' : `删除技能 ${item.name}`}
+              >
+                删除
+              </Button>
+            </div>
+          </li>
+        ))}
+        {skills.length === 0 && (
+          <li className="px-5 py-3 text-[12px] text-muted-foreground">
+            暂无技能，点击右上角导入压缩包
+          </li>
+        )}
+      </ul>
+
+      {msg && (
+        <div className="border-t border-[#f0f0f0] px-5 py-3">
+          <p className={`text-[12px] ${msg.ok ? 'text-success' : 'text-destructive'}`}>
+            {msg.text}
+          </p>
+        </div>
+      )}
+    </Card>
   )
 }

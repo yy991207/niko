@@ -3,11 +3,15 @@ import { cn } from '@renderer/lib/utils'
 
 type Tone = 'info' | 'warning' | 'danger' | 'success'
 
+// shadcn 默认灰阶风格：提示条统一中性灰，危险态使用 destructive 语义色
 const TONE_STYLES: Record<Tone, { box: string; icon: string }> = {
-  info: { box: 'border-primary/20 bg-primary/[0.055]', icon: 'text-primary' },
-  warning: { box: 'border-warning/30 bg-warning/[0.08]', icon: 'text-warning' },
-  danger: { box: 'border-destructive/25 bg-destructive/[0.055]', icon: 'text-destructive' },
-  success: { box: 'border-success/25 bg-success/[0.06]', icon: 'text-success' },
+  info: { box: 'border-border bg-muted/50 text-foreground', icon: 'text-muted-foreground' },
+  warning: { box: 'border-border bg-muted/50 text-foreground', icon: 'text-foreground' },
+  danger: {
+    box: 'border-destructive/30 bg-destructive/5 text-destructive',
+    icon: 'text-destructive',
+  },
+  success: { box: 'border-border bg-muted/50 text-foreground', icon: 'text-muted-foreground' },
 }
 
 interface Props {
@@ -33,7 +37,7 @@ export default function StatusBanner({
     <div
       role={role}
       className={cn(
-        'flex flex-wrap items-center gap-x-2.5 gap-y-2 rounded-xl border px-3 py-2 text-[13px] leading-relaxed shadow-[0_1px_2px_hsl(var(--foreground)/0.02)] personal:rounded-lg',
+        'flex flex-wrap items-center gap-x-2.5 gap-y-2 rounded-lg border px-3 py-2 text-[13px] leading-relaxed',
         styles.box,
         className
       )}

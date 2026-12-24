@@ -26,10 +26,8 @@ export default function ListItem({
   return (
     <div
       className={cn(
-        'group relative flex items-center rounded-xl transition-colors personal:rounded-lg',
-        active
-          ? 'bg-primary/[0.08] ring-1 ring-inset ring-primary/15'
-          : 'hover:bg-muted/70'
+        'group relative flex items-center rounded-lg transition-colors',
+        active ? 'bg-[#e8e8e8]' : 'hover:bg-[#efefef]'
       )}
     >
       {selection && (
@@ -41,13 +39,13 @@ export default function ListItem({
         type="button"
         onClick={onSelect}
         aria-pressed={selectable ? active : undefined}
-        className="flex min-w-0 flex-1 items-start gap-2.5 rounded-xl px-2.5 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/40 personal:rounded-lg personal:py-2"
+        className="flex min-w-0 flex-1 items-start gap-2.5 rounded-lg px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-black/10"
       >
         {icon && (
           <span
             className={cn(
               'mt-0.5 shrink-0 transition-colors',
-              active ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground'
+              active ? 'text-foreground' : 'text-muted-foreground group-hover:text-foreground'
             )}
           >
             {icon}
@@ -56,21 +54,21 @@ export default function ListItem({
         <span className="min-w-0 flex-1">
           <span
             className={cn(
-              'block truncate text-[13px] font-medium leading-5',
-              active ? 'text-foreground' : 'text-foreground/90'
+              'block truncate text-[13px] leading-5',
+              active ? 'font-medium text-foreground' : 'text-foreground'
             )}
           >
             {title}
           </span>
           {meta && (
-            <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-4 text-muted-foreground">
+            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-4 text-[#999]">
               {meta}
             </span>
           )}
         </span>
       </button>
       {!selectable && actions && (
-        <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-2 rounded-xl border border-border/60 bg-card/95 p-1 shadow-sm backdrop-blur-sm transition-opacity duration-150 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
+        <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-1 rounded-lg bg-[#e8e8e8] p-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
           {actions}
         </div>
       )}
