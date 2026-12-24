@@ -22,6 +22,8 @@ import { logger } from '../logger'
 // 本轮回复的实时状态（事件回调写、promptChatSession 读）
 interface TurnState {
   text: string
+  // 本轮助手消息的完整文本（流式增量没收到时兜底，不能取上一轮的 getLastAssistantText）
+  lastAssistantText: string
   lastAssistantError: string
   lastStopReason: string
   onDelta?: (delta: string) => void
@@ -118,7 +120,7 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
   if (cached) disposeEntry(sessionId, cached)
 
   const settingsManager = createPiSettingsManager(pi, agentSettings)
-  const { runtime, model } = await createPiModel(pi, config)
+  const { runtime, model } = await createPiModel(pi, config, agentSettings.contextWindow)
   const resourceLoader = buildPiResourceLoader({
     pi,
     cwd,
@@ -182,11 +184,23 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
       if (delta) turn.onThinking?.(delta)
     }
     if (event.type === 'message_end' && event.message.role === 'assistant') {
-      const assistant = event.message as { stopReason?: string; errorMessage?: string }
+      const assistant = event.message as { stopReason?: string; errorMessage?: string; content?: unknown }
       turn.lastStopReason = assistant.stopReason ?? ''
       if (assistant.stopReason === 'error' && assistant.errorMessage) {
         turn.lastAssistantError = assistant.errorMessage
       }
+      const blocks = Array.isArray(assistant.content) ? assistant.content : []
+      const text = blocks
+        .filter(
+          (block): block is { type: 'text'; text: string } =>
+            !!block &&
+            typeof block === 'object' &&
+            (block as { type?: string }).type === 'text' &&
+            typeof (block as { text?: unknown }).text === 'string'
+        )
+        .map((block) => block.text)
+        .join('')
+      if (text) turn.lastAssistantText = text
     }
   })
   chatSessions.set(sessionId, entry)
@@ -245,6 +259,7 @@ export async function promptChatSession(
   }
   const turn: TurnState = {
     text: '',
+    lastAssistantText: '',
     lastAssistantError: '',
     lastStopReason: '',
     onDelta: options.onDelta,
@@ -270,7 +285,7 @@ export async function promptChatSession(
     await entry.session.prompt(message, { expandPromptTemplates: false })
     if (abortedByUser) throw new LessonError('INTERRUPTED', '已打断当前回答')
     if (timedOut) throw new LessonError('TIMEOUT', '模型接口请求超时，请检查网络后重试')
-    const finalText = turn.text.trim() ? turn.text : (entry.session.getLastAssistantText() ?? '')
+    const finalText = turn.text.trim() ? turn.text : turn.lastAssistantText
     if (turn.lastAssistantError) {
       // 部分兼容接口不返回 finish_reason 但正文完整，这种情况以正文为准
       const recoverable =

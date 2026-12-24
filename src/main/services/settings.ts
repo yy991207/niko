@@ -161,6 +161,11 @@ export function getAgentSettings(): AgentSettingsDTO {
     thinkingLevel: level.success ? level.data : 'medium',
     compactionEnabled: (row?.compactionEnabled ?? 1) === 1,
     retryEnabled: (row?.retryEnabled ?? 1) === 1,
+    contextWindow: row?.contextWindow && row.contextWindow >= 4096 ? row.contextWindow : 128000,
+    compactionThreshold:
+      row?.compactionThreshold && row.compactionThreshold >= 10 && row.compactionThreshold <= 95
+        ? row.compactionThreshold
+        : 80,
   }
 }
 
@@ -170,6 +175,8 @@ export function saveAgentSettings(input: SaveAgentSettingsInput): void {
     thinkingLevel: input.thinkingLevel,
     compactionEnabled: input.compactionEnabled ? 1 : 0,
     retryEnabled: input.retryEnabled ? 1 : 0,
+    contextWindow: input.contextWindow,
+    compactionThreshold: input.compactionThreshold,
   }
   const existing = readRow()
   if (existing) {

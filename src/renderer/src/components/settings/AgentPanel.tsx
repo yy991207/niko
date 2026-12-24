@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { THINKING_LEVELS, type ThinkingLevelValue } from '@shared/schemas/settings.schema'
 import { GlassButton } from '../liquid-glass/glass-button'
+import { GlassInput } from '../liquid-glass/glass-input'
 import { GlassSelect } from '../liquid-glass/glass-select'
 import { Switch as GlassSwitch } from '../liquid-glass/controls/Switch'
 import { Textarea } from '../ui/textarea'
@@ -17,6 +18,8 @@ export default function AgentPanel({ open }: Props): ReactElement {
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevelValue>('medium')
   const [compactionEnabled, setCompactionEnabled] = useState(true)
   const [retryEnabled, setRetryEnabled] = useState(true)
+  const [contextWindow, setContextWindow] = useState('128000')
+  const [compactionThreshold, setCompactionThreshold] = useState('80')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -30,12 +33,16 @@ export default function AgentPanel({ open }: Props): ReactElement {
         setThinkingLevel(value.thinkingLevel)
         setCompactionEnabled(value.compactionEnabled)
         setRetryEnabled(value.retryEnabled)
+        setContextWindow(String(value.contextWindow))
+        setCompactionThreshold(String(value.compactionThreshold))
       })
       .catch(() => {
         setAgentsMd('')
         setThinkingLevel('medium')
         setCompactionEnabled(true)
         setRetryEnabled(true)
+        setContextWindow('128000')
+        setCompactionThreshold('80')
       })
   }, [open])
 
@@ -44,15 +51,25 @@ export default function AgentPanel({ open }: Props): ReactElement {
     thinkingLevel?: ThinkingLevelValue
     compactionEnabled?: boolean
     retryEnabled?: boolean
+    contextWindow?: number
+    compactionThreshold?: number
   }): Promise<void> => {
     setMsg(null)
     setBusy(true)
     try {
+      const parsedWindow = Number.parseInt(contextWindow, 10)
+      const parsedThreshold = Number.parseInt(compactionThreshold, 10)
+      const windowValue = Math.min(4000000, Math.max(4096, Number.isFinite(parsedWindow) ? parsedWindow : 128000))
+      const thresholdValue = Math.min(95, Math.max(10, Number.isFinite(parsedThreshold) ? parsedThreshold : 80))
+      setContextWindow(String(windowValue))
+      setCompactionThreshold(String(thresholdValue))
       await window.tutorApi.saveAgentSettings({
         agentsMd: next.agentsMd ?? agentsMd,
         thinkingLevel: next.thinkingLevel ?? thinkingLevel,
         compactionEnabled: next.compactionEnabled ?? compactionEnabled,
         retryEnabled: next.retryEnabled ?? retryEnabled,
+        contextWindow: next.contextWindow ?? windowValue,
+        compactionThreshold: next.compactionThreshold ?? thresholdValue,
       })
       setMsg({ ok: true, text: '已保存，下一次对话生效' })
     } catch {
@@ -89,6 +106,31 @@ export default function AgentPanel({ open }: Props): ReactElement {
           options={THINKING_LEVELS.map((item) => ({ value: item.value, label: item.label }))}
           className="w-full"
         />
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-0.5">
+          <span className="block px-1 text-xs text-muted-foreground">上下文窗口（tokens）</span>
+          <GlassInput
+            size="sm"
+            value={contextWindow}
+            onValueChange={(next) => setContextWindow(next)}
+            aria-label="上下文窗口"
+            clearable={false}
+            inputMode="numeric"
+          />
+        </div>
+        <div className="space-y-0.5">
+          <span className="block px-1 text-xs text-muted-foreground">压缩阈值（%）</span>
+          <GlassInput
+            size="sm"
+            value={compactionThreshold}
+            onValueChange={(next) => setCompactionThreshold(next)}
+            aria-label="压缩阈值"
+            clearable={false}
+            inputMode="numeric"
+          />
+        </div>
       </div>
 
       <div className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-card/60 px-3 py-2">

@@ -211,6 +211,10 @@ export const AgentSettingsDTOSchema = z.object({
   compactionEnabled: z.boolean(),
   // 失败重试（Pi retry）：网络抖动或上游临时错误自动重试
   retryEnabled: z.boolean(),
+  // 模型上下文窗口（tokens），用于注册模型与计算压缩阈值
+  contextWindow: z.number().int().min(4096).max(4000000),
+  // 压缩触发阈值（百分比）：上下文用量超过该比例时自动压缩，默认 80
+  compactionThreshold: z.number().int().min(10).max(95),
 })
 export type AgentSettingsDTO = z.infer<typeof AgentSettingsDTOSchema>
 

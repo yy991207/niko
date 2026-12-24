@@ -32,7 +32,9 @@ CREATE TABLE IF NOT EXISTS app_settings (
   agents_md TEXT NOT NULL DEFAULT '',
   thinking_level TEXT NOT NULL DEFAULT 'medium',
   retry_enabled INTEGER NOT NULL DEFAULT 1,
-  compaction_enabled INTEGER NOT NULL DEFAULT 1
+  compaction_enabled INTEGER NOT NULL DEFAULT 1,
+  context_window INTEGER NOT NULL DEFAULT 128000,
+  compaction_threshold INTEGER NOT NULL DEFAULT 80
 );
 CREATE TABLE IF NOT EXISTS pi_sessions (
   session_id TEXT PRIMARY KEY,
@@ -155,6 +157,8 @@ export function initDatabase(): AppDb {
   ensureColumn(sqlite, 'app_settings', 'thinking_level', "TEXT NOT NULL DEFAULT 'medium'")
   ensureColumn(sqlite, 'app_settings', 'retry_enabled', 'INTEGER NOT NULL DEFAULT 1')
   ensureColumn(sqlite, 'app_settings', 'compaction_enabled', 'INTEGER NOT NULL DEFAULT 1')
+  ensureColumn(sqlite, 'app_settings', 'context_window', 'INTEGER NOT NULL DEFAULT 128000')
+  ensureColumn(sqlite, 'app_settings', 'compaction_threshold', 'INTEGER NOT NULL DEFAULT 80')
   // 回填历史会话-产物关联（幂等）：产物创建会话 + 会话默认产物
   sqlite.exec(`
 INSERT OR IGNORE INTO session_artifacts (session_id, artifact_id, created_at)

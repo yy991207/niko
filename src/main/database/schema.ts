@@ -29,6 +29,9 @@ export const appSettings = sqliteTable('app_settings', {
   thinkingLevel: text('thinking_level').notNull().default('medium'),
   retryEnabled: integer('retry_enabled').notNull().default(1),
   compactionEnabled: integer('compaction_enabled').notNull().default(1),
+  // 模型上下文窗口（tokens）与压缩触发阈值（占上下文窗口的百分比，默认 80 表示用到 80% 时触发压缩）
+  contextWindow: integer('context_window').notNull().default(128000),
+  compactionThreshold: integer('compaction_threshold').notNull().default(80),
 })
 
 // Pi 会话持久化：每个聊天会话一份 JSONL 全文（Pi SessionManager 只写文件，库里存正文，运行时再写回文件恢复）

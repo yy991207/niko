@@ -91,7 +91,8 @@ export function getPiDirs(): { agentDir: string; cwd: string } {
 // 注册自定义 provider 并取到模型对象（模型声明支持推理，实际思考强度由 thinkingLevel 决定）
 export async function createPiModel(
   pi: PiSdk,
-  config: ChatConfig
+  config: ChatConfig,
+  contextWindow: number
 ): Promise<{
   runtime: Awaited<ReturnType<PiSdk['ModelRuntime']['create']>>
   model: NonNullable<ReturnType<PiSdk['ModelRuntime']['prototype']['getModel']>>
@@ -115,8 +116,9 @@ export async function createPiModel(
         reasoning: true,
         input: ['text'],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        contextWindow: 128000,
-        maxTokens: 16384,
+        contextWindow,
+        // 输出上限不超过上下文窗口的四分之一，避免小窗口下输入+输出超出上限被上游截断
+        maxTokens: Math.min(16384, Math.max(512, Math.floor(contextWindow / 4))),
       },
     ],
   })
@@ -127,13 +129,25 @@ export async function createPiModel(
   return { runtime, model }
 }
 
-// Pi 的内存设置：上下文压缩与失败重试由设置页「Agent」控制
+// Pi 的内存设置：上下文压缩与失败重试由设置页「Agent」控制。
+// 压缩触发条件为 contextTokens > contextWindow - reserveTokens，这里按阈值百分比反推 reserveTokens：
+// 阈值 80 表示上下文用到 80% 时触发压缩（reserveTokens = 上下文窗口的 20%）
 export function createPiSettingsManager(
   pi: PiSdk,
   agentSettings: AgentSettingsDTO
 ): PiSettingsManager {
+  const contextWindow = agentSettings.contextWindow
+  const reserveTokens = Math.max(
+    1000,
+    Math.round((contextWindow * (100 - agentSettings.compactionThreshold)) / 100)
+  )
+  const keepRecentTokens = Math.min(20000, Math.round(contextWindow * 0.25))
   return pi.SettingsManager.inMemory({
-    compaction: { enabled: agentSettings.compactionEnabled },
+    compaction: {
+      enabled: agentSettings.compactionEnabled,
+      reserveTokens,
+      keepRecentTokens,
+    },
     retry: { enabled: agentSettings.retryEnabled, maxRetries: 2 },
   })
 }
@@ -207,9 +221,9 @@ async function runPiAgent(
     .map((m) => (m.role === 'user' ? m.content : `（此前回复）${m.content}`))
     .join('\n\n')
 
-  const { runtime, model } = await createPiModel(pi, config)
   const { agentDir, cwd } = getPiDirs()
   const agentSettings = getAgentSettings()
+  const { runtime, model } = await createPiModel(pi, config, agentSettings.contextWindow)
   const settingsManager = createPiSettingsManager(pi, agentSettings)
   // 技能内容以数据库为唯一数据源：把启用的技能同步到 Pi 技能目录（内容没变不重写盘），再交给 Pi 原生技能加载
   const skillDirs = syncEnabledSkillsToPi(agentDir)
