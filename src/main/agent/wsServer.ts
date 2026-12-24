@@ -73,12 +73,21 @@ function broadcast(message: unknown): void {
 
 // 通知页面刷新会话消息（刷新后等待中的回复已完成，前端据此从数据库同步消息与状态）
 function broadcastSessionUpdated(sessionId: string): void {
-  broadcast({ type: AgentServerEvent.sessionUpdated, session_id: sessionId, payload: {} })
+  // payload 里也要带 session_id：前端按 payload.session_id 判断是否当前会话
+  broadcast({
+    type: AgentServerEvent.sessionUpdated,
+    session_id: sessionId,
+    payload: { session_id: sessionId },
+  })
 }
 
 // 新会话首条消息：会话与用户消息已落库，立即通知页面刷新会话列表并切换到该会话
 function broadcastSessionCreated(sessionId: string): void {
-  broadcast({ type: AgentServerEvent.sessionCreated, session_id: sessionId, payload: {} })
+  broadcast({
+    type: AgentServerEvent.sessionCreated,
+    session_id: sessionId,
+    payload: { session_id: sessionId },
+  })
 }
 
 // 为一次 AI 回复创建“思考过程”记录器：步骤/技能/思考内容变化时把快照推给页面（chat:trace）
