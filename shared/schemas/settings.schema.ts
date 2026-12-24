@@ -60,19 +60,18 @@ export type TestTtsInput = z.infer<typeof TestTtsInputSchema>
 export const SkillConfigDTOSchema = z.object({
   id: z.string(),
   name: z.string(),
-  dirPath: z.string(),
   enabled: z.boolean(),
   // 是否为随应用内置的技能（内置技能不能删除，只能关闭）
   builtin: z.boolean(),
+  // 技能包含的文件数量（文件内容存数据库）
+  fileCount: z.number(),
   createdAt: z.number(),
 })
 export type SkillConfigDTO = z.infer<typeof SkillConfigDTOSchema>
 
-// 保存技能：id 缺省表示新增；目录由主进程校验必须存在 SKILL.md
+// 切换技能启用状态（技能内容只通过压缩包导入写入数据库，不再手填目录）
 export const SaveSkillInputSchema = z.object({
-  id: z.string().optional(),
-  name: z.string().trim().min(1).max(60),
-  dirPath: z.string().trim().min(1).max(500),
+  id: z.string().trim().min(1),
   enabled: z.boolean(),
 })
 export type SaveSkillInput = z.infer<typeof SaveSkillInputSchema>

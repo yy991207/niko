@@ -5,7 +5,7 @@ import { app } from 'electron'
 import type { LessonErrorCode } from '@shared/schemas/ipc'
 import { JsonValueScanner } from '@shared/utils/jsonScan'
 import { logger } from '../logger'
-import { listEnabledSkillDirs } from '../services/skills'
+import { syncEnabledSkillsToPi } from '../services/skills'
 import { getEnabledMcpEntries } from '../services/mcp'
 import { getEnabledTools, getSystemPrompt } from '../services/settings'
 import { BUILTIN_TOOLS } from '@shared/schemas/settings.schema'
@@ -126,13 +126,14 @@ async function runPiAgent(
   }
 
   const cwd = tmpdir()
-  const agentDir = join(tmpdir(), 'ai-tutor-pi-agent')
+  // Pi 的 agent 目录放在应用用户数据目录下，技能同步到其中的 skills 子目录（Pi 原生技能目录约定）
+  const agentDir = join(app.getPath('userData'), 'pi-agent')
   const settingsManager = pi.SettingsManager.inMemory({
     compaction: { enabled: false },
     retry: { enabled: false },
   })
-  // 技能目录全部来自技能配置表（内置技能启动时已登记，可在设置页开关；压缩包导入的也在这里），代码不写死内置技能
-  const skillDirs = listEnabledSkillDirs()
+  // 技能内容以数据库为唯一数据源：把启用的技能同步到 Pi 技能目录（内容没变不重写盘），再交给 Pi 原生技能加载
+  const skillDirs = syncEnabledSkillsToPi(agentDir)
   // 设置页配置的 MCP 服务器：每次调用前从数据库读取，保存后下一次调用自动生效
   const mcpEntries = await getEnabledMcpEntries()
 

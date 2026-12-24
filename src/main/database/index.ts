@@ -75,8 +75,9 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 CREATE TABLE IF NOT EXISTS skill_configs (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  dir_path TEXT NOT NULL,
+  dir_path TEXT NOT NULL DEFAULT '',
   enabled INTEGER NOT NULL DEFAULT 1,
+  files TEXT NOT NULL DEFAULT '{}',
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS mcp_servers (
@@ -138,6 +139,8 @@ export function initDatabase(): AppDb {
   // 旧库补列：AI 回复的思考过程（步骤 / 技能调用 / 思考内容）与耗时
   ensureColumn(sqlite, 'chat_messages', 'trace_json', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'chat_messages', 'trace_ms', 'INTEGER NOT NULL DEFAULT 0')
+  // 旧库补列：技能文件内容（相对路径 -> 文本内容的 JSON），数据源从磁盘目录改为数据库
+  ensureColumn(sqlite, 'skill_configs', 'files', "TEXT NOT NULL DEFAULT '{}'")
   // 回填历史会话-产物关联（幂等）：产物创建会话 + 会话默认产物
   sqlite.exec(`
 INSERT OR IGNORE INTO session_artifacts (session_id, artifact_id, created_at)

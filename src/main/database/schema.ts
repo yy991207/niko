@@ -84,12 +84,13 @@ export const chatMessages = sqliteTable('chat_messages', {
   createdAt: integer('created_at').notNull(),
 })
 
-// 用户自定义 Skill 配置（目录必须包含 SKILL.md，保存后下一次模型调用自动加载）
+// 技能配置（技能文件内容存 files：相对路径 -> 文本内容；dir_path 仅为兼容旧库保留，不再使用）
 export const skillConfigs = sqliteTable('skill_configs', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
-  dirPath: text('dir_path').notNull(),
+  dirPath: text('dir_path').notNull().default(''),
   enabled: integer('enabled').notNull().default(1),
+  files: text('files').notNull().default('{}'),
   createdAt: integer('created_at').notNull(),
 })
 

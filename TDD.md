@@ -129,7 +129,7 @@ ai-tutor/
 | `services/library.ts` | 会话/消息/产物/错题本的读写与 DTO 组装 | 调用大模型、音频 |
 | `services/speech*.ts` / `ttsLimiter.ts` | 语音合成、并发限制、限流重试、本地引擎、朗读文本拼装 | 播放队列（在渲染进程） |
 | `services/audioPrebuild.ts` | 逐字稿分段音频的本地缓存与预生成 | 何时播放、播放顺序 |
-| `services/skills.ts` / `services/mcp.ts` | 设置页 Skill 与 MCP 配置的增删改查、目录与表单校验、MCP 连通性测试、向 Agent 提供启用中的技能目录与 MCP 条目 | 启动子进程的常驻管理（连接跟随单次模型调用） |
+| `services/skills.ts` / `services/mcp.ts` | 设置页 Skill 与 MCP 配置的增删改查、压缩包导入与文件入库、把启用技能同步到 Pi 技能目录、MCP 连通性测试、向 Agent 提供 MCP 条目 | 启动子进程的常驻管理（连接跟随单次模型调用） |
 | `agent/client.ts` | Pi Agent 会话调用与错误映射、JSON 提取 | 业务规则、会话状态 |
 | `agent/wsServer.ts` | Agent WebSocket 服务：请求路由、流式广播、打断、human-in-loop 挂起与恢复、控制器管理 | 教学判定、模型调用细节 |
 | `renderer/agent/agentSocket.ts` | WS 连接管理、请求/响应配对、事件订阅、断线重连 | 业务状态（在 store） |
@@ -475,9 +475,10 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
 | `id` | TEXT PK | UUID |
-| `name` | TEXT | 显示名称（表单填写，留空取目录名） |
-| `dir_path` | TEXT | 技能目录绝对路径：压缩包导入后为 `userData/pi-agent/skills/<name>`（含 SKILL.md 与 frontmatter 的 name/description） |
+| `name` | TEXT | 技能名（取 SKILL.md frontmatter 的 name；内置技能为固定名单） |
+| `dir_path` | TEXT | 仅兼容旧库保留，不再使用（恒为空串） |
 | `enabled` | INTEGER | 1 启用 / 0 停用 |
+| `files` | TEXT | 技能全部文件的文本内容，JSON：相对路径（`/` 分隔）→ 文本；只支持文本文件 |
 | `created_at` | INTEGER | 创建时间 |
 
 `mcp_servers`：
@@ -522,8 +523,8 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `speech:speak` | `SpeakInputSchema { text, blockId, section? }` | `AudioReadyPayload`（temp） |
 | `skills:list` | — | `SkillConfigDTO[]` |
 | `skills:save` | `SaveSkillInputSchema` | `SkillConfigDTO`（校验目录存在、含 SKILL.md 与 name/description、同目录去重） |
-| `skills:delete` | id | `{ success: true }`（同时删除位于 Pi 技能目录下的导入文件夹） |
-| `skills:import` | `SkillImportInputSchema { filePath? }` | `SkillImportResult { canceled, skill }`（filePath 缺省时主进程弹文件选择框；zip 解压到 `userData/pi-agent/skills/<name>`，校验 SKILL.md 的 name/description，按 name 新增或覆盖登记并启用） |
+| `skills:delete` | id | `{ success: true }`（内置技能不可删除；删除数据库记录，磁盘缓存由下次同步清理） |
+| `skills:import` | `SkillImportInputSchema { filePath? }` | `SkillImportResult { canceled, skill }`（filePath 缺省时主进程弹文件选择框；zip 解压到临时目录，校验 SKILL.md 的 name/description 与文本文件限制，全部文件内容写入 `skill_configs.files`，按 name 新增或覆盖并启用；与内置技能同名拒绝） |
 | `mcp:list` | — | `McpServerConfigDTO[]`（配置解密后返回） |
 | `mcp:save` | `SaveMcpInputSchema` | `McpServerConfigDTO`（stdio 必须有命令，http 必须 http(s) 地址，同名去重，配置加密落库） |
 | `mcp:delete` | id | `{ success: true }` |
@@ -640,10 +641,10 @@ human-in-loop 流程（检查点）：
 ## 8. 教学 Prompt 体系（`src/main/teaching/prompt.ts`） `[已实现]`
 
 ### 8.1 技能（Skill）加载方式 `[已实现]`
-* `src/main/agent/client.ts` 每次模型调用用 Pi 的 `DefaultResourceLoader`：`additionalSkillPaths` 指向 `app.getAppPath()/textbook-tutor-and-quiz`、`app.getAppPath()/diagnostic-assessment`、`app.getAppPath()/quiz-authoring`、`app.getAppPath()/lecture`（存在时），`noExtensions/noPromptTemplates/noThemes/noContextFiles` 为 true，`systemPromptOverride` 返回本次调用的 system prompt。
-* 技能目录全部来自技能配置表：`services/skills.ts` 的 `ensureBuiltinSkills()` 在应用启动时把 4 个内置技能（textbook-tutor-and-quiz / diagnostic-assessment / quiz-authoring / lecture）登记进 `skill_configs`（`builtin` 由目录是否位于 `app.getAppPath()` 判断），设置页可开关、不可删除；`client.ts` 每次模型调用只取 `listEnabledSkillDirs()`，代码里不再写死内置技能名单。`lectureRule()` 读取 lecture 规则前先判断 `isSkillEnabled('lecture')`。
+* `src/main/agent/client.ts` 每次模型调用用 Pi 的 `DefaultResourceLoader`：`agentDir` = `userData/pi-agent`，`additionalSkillPaths` 为 `syncEnabledSkillsToPi(agentDir)` 返回的目录（即 `userData/pi-agent/skills/<name>`），`noExtensions/noPromptTemplates/noThemes/noContextFiles` 为 true，`systemPromptOverride` 返回本次调用的 system prompt。
+* 技能内容存数据库（SQLite 为唯一数据源）：`skill_configs.files` 存技能全部文件（相对路径 → 文本）。内置 4 个技能（textbook-tutor-and-quiz / diagnostic-assessment / quiz-authoring / lecture）由 `ensureBuiltinSkills()` 在启动时从应用资源目录读取并种进库（源目录解析：打包后优先 `process.resourcesPath/skills/<name>`，否则 `app.getAppPath()/<name>`；已有记录只补文件内容，不覆盖开关状态）；`builtin` 由 `BUILTIN_SKILL_NAMES` 名单判断，内置可开关、不可删除。`client.ts` 每次模型调用调用 `syncEnabledSkillsToPi(agentDir)`：按文件内容 sha1 前 16 位与 `agentDir/skills-manifest.json` 比对，内容没变且目录存在则跳过写盘，变了才重写 `userData/pi-agent/skills/<name>`；关闭或删除的技能目录在同一轮清理。同步后的目录通过 `additionalSkillPaths` 交给 Pi 原生技能加载（Pi 只认磁盘上的 SKILL.md 目录，没有内存技能源）。`lectureRule()` 从数据库读 `lecture` 技能的 `rules/<name>.md`，技能关闭时返回空串。
 * **规则文本与代码解耦**：教学规则写在技能 markdown 里，`prompt.ts` 只保留 JSON 输出协议、动态数据拼接（章节/目录/学情档案/历史对话/卡片内容）与 `paceRule` 等条件片段。`lecture/rules/conversation.md` 只放行为规则，普通对话已不做意图分类、不要求 JSON 输出（原 `CONVERSATION_PROTOCOL` 已删除）；`user-input.md` 的协议仍由 `USER_INPUT_PROTOCOL` 经 `withProtocol()` 拼在规则后，技能被关闭时协议仍在。规则分布：`textbook-tutor-and-quiz/SKILL.md`（教学体例 + 软件结构化输出补充要求 + 课程目录设计要求 + 各模块衔接与讲稿要求）、`diagnostic-assessment/SKILL.md`（摸底原则 + 结构化输出要求）、`quiz-authoring/SKILL.md`（统一出题规范，含变式题）、`lecture/SKILL.md` + `lecture/rules/*.md`（讲课答疑对话规则）。
-* **讲课技能 lecture**：`lecture/rules/conversation.md`（普通对话行为规则，`buildConversationMessages` 的 system 内容；普通对话不做意图分类，模型自由回复纯文本，`conversation.ts` 的 `chatReply()` 直接返回正文）、`user-input.md`（已有课程答疑与自由输入，`buildUserInputMessages` 的 system 内容）、`answer.md`（答疑通用：局部答疑、提问回答、检查点重讲、换通俗讲法）、`quiz-explain.md`（讲题与重听）、`feynman.md`（费曼点评）。`prompt.ts` 的 `lectureRule(name)` 每次调用用 `readFileSync(join(app.getAppPath(),'lecture','rules',name+'.md'))` 实时读取，读不到直接抛错。
+* **讲课技能 lecture**：`lecture/rules/conversation.md`（普通对话行为规则，`buildConversationMessages` 的 system 内容；普通对话不做意图分类，模型自由回复纯文本，`conversation.ts` 的 `chatReply()` 直接返回正文）、`user-input.md`（已有课程答疑与自由输入，`buildUserInputMessages` 的 system 内容）、`answer.md`（答疑通用：局部答疑、提问回答、检查点重讲、换通俗讲法）、`quiz-explain.md`（讲题与重听）、`feynman.md`（费曼点评）。`prompt.ts` 的 `lectureRule(name)` 每次调用用 `getSkillFile('lecture', 'rules/'+name+'.md')` 从数据库实时读取（先判断 `isSkillEnabled('lecture')`，关闭时返回空串）。
 * **系统提示词组装（裸提示）**：本次系统提示词 = `[设置页自定义系统提示词, 规则文本（来自启用的技能与代码内协议）]` 非空部分用空行连接；**不再自动追加**技能清单、工具说明或任何兜底角色文案。两者都为空时（技能全关且未配置自定义提示词）系统提示词为空串，模型只收到用户消息。
 * **强制精确系统提示词**：Pi 在 `resourceLoader.reload()` 时固化 `systemPromptOverride` 结果，且默认还会在 preamble 后追加 `<tools>` / `<skills>` / `<model>` / `<cwd>` 等段落。因此 `client.ts` 在 `extensionFactories` 里加了一个内联扩展，用 `before_agent_start` 把 `event.systemPromptOptions.forceSystemPrompt` 设成本次最终系统提示词（可为空串），让 provider 只收到这一份系统提示词；`systemPromptOverride` 仍返回同一字符串供 loader 记录。
 * **自定义系统提示词**：`client.ts` 读取 `getSystemPrompt()`（`app_settings.system_prompt`，每次调用实时读库，留空不加），原样放在系统提示词最前面（不加任何标题包装），有规则时用空行接规则文本。设置页「提示词」分类（`PromptPanel.tsx`）可编辑、保存、恢复默认。
@@ -652,7 +653,7 @@ human-in-loop 流程（检查点）：
 * 技能注入：`ChatOptions.skills?: string[]`（支持同时加载多个技能）。`client.ts` 从 `DefaultResourceLoader.getSkills()` 取到 Pi 加载的技能对象，读取 `SKILL.md` 正文（`stripFrontmatter`）拼成 `<skill name=... location=...>…</skill>` 块放在用户消息前；课程生成（目录 + 各模块）传 `skills: ['textbook-tutor-and-quiz', 'quiz-authoring']`（教辅体例与课程规则 + 统一出题规范），变式题与 `USER_INPUT` 传 `skills: ['quiz-authoring']`，摸底传 `skills: ['diagnostic-assessment']`；lecture 规则由 `lectureRule()` 直接进 system，不经 `skills` 选项注入。技能中的 Markdown 输出格式由 SKILL.md 的「软件结构化输出补充要求」明确改为本软件 JSON 协议。
 * 开课摸底调用（`conversation.ts` 的 `runDiagnosticTurn`）传 `skills: ['diagnostic-assessment']`。
 * 其它调用（答疑、讲题、检查点重讲、普通对话意图识别）不注入技能全文，用各自的精简规则。`prompt.ts` 原 `TEACHING_RULES` 已拆为 `APP_RULES`（JSON 协议 + 补充要求）与 `VARIANT_RULES`。
-* 注意：`references/考点手册 数学人教版 7a.md` 未被自动注入；工具已开放，模型可用 `read` 自行读取技能目录下的引用文件。
+* 注意：`references/考点手册 数学人教版 7a.md` 未被自动注入；工具已开放，模型可用 `read` 自行读取同步目录（`userData/pi-agent/skills/<name>`）下的引用文件。
 
 | 构造函数 | 用途 | 规则要点 |
 | :--- | :--- | :--- |

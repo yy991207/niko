@@ -1,18 +1,15 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { app } from 'electron'
 import type { StudentProfile } from '@shared/schemas/agent.schema'
 import type { CourseOutlineBlock, OutlineItem, OutlineItemKind } from '@shared/schemas/lesson.schema'
 
 // 教学提示词模板：规则文本一律放在技能目录（textbook-tutor-and-quiz / diagnostic-assessment / quiz-authoring / lecture），
 // 这里只保留本软件的 JSON 输出协议、动态数据拼接（章节、目录、学情档案、历史对话等）与少量条件片段。
 
-import { isSkillEnabled } from '../services/skills'
+import { getSkillFile, isSkillEnabled } from '../services/skills'
 
-// 读取讲课技能（lecture/rules/*.md）里指定场景的规则文本，每次调用实时读文件；lecture 技能在设置页被关闭时返回空串
+// 读取讲课技能（lecture 技能的 rules/*.md）里指定场景的规则文本，实时从数据库读；lecture 技能被关闭时返回空串
 function lectureRule(name: string): string {
   if (!isSkillEnabled('lecture')) return ''
-  return readFileSync(join(app.getAppPath(), 'lecture', 'rules', `${name}.md`), 'utf-8').trim()
+  return getSkillFile('lecture', `rules/${name}.md`).trim()
 }
 
 // 拼接技能规则与代码内协议：技能被关闭时规则为空串，JSON 输出协议照常保留（协议属于代码，不随技能关闭丢失）

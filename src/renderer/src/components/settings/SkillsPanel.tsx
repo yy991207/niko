@@ -56,12 +56,7 @@ export default function SkillsPanel({ open }: Props): ReactElement {
     setMsg(null)
     setBusy(true)
     try {
-      await window.tutorApi.saveSkill({
-        id: item.id,
-        name: item.name,
-        dirPath: item.dirPath,
-        enabled: !item.enabled,
-      })
+      await window.tutorApi.saveSkill({ id: item.id, enabled: !item.enabled })
       await reload()
     } catch (err) {
       setMsg({ ok: false, text: errorText(err, '切换启用状态失败') })
@@ -103,9 +98,7 @@ export default function SkillsPanel({ open }: Props): ReactElement {
                   <span className="ml-2 text-xs font-normal text-muted-foreground">内置</span>
                 )}
               </div>
-              <div className="truncate text-xs text-muted-foreground" title={item.dirPath}>
-                {item.dirPath}
-              </div>
+              <div className="truncate text-xs text-muted-foreground">{item.fileCount} 个文件</div>
             </div>
             <GlassSwitch
               key={`${item.id}-${eduMode}`}
