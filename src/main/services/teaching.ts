@@ -28,7 +28,7 @@ import {
   buildUserInputMessages,
   buildVariantQuizMessages,
 } from '../teaching/prompt'
-import { getPlainApiKey, getSettingsDTO } from './settings'
+import { getSettingsDTO } from './settings'
 import { buildSpeechText, isNarrationSection } from './speechScript'
 import { synthesizeSpeech } from './speech'
 import { cachePrebuiltAudio, readPrebuiltAudio } from './audioPrebuild'
@@ -39,6 +39,7 @@ import { applyQuizStateToRuntime, loadQuizState, persistRuntimeQuiz } from './se
 import { startLesson } from './lesson'
 import { emitSkills, type TraceRecorder } from './trace'
 import { logger } from '../logger'
+import { getCurrentModelConfig, getSessionModelConfig } from './models'
 
 const ReplySchema = z.object({
   text: z.string(),
@@ -52,12 +53,32 @@ type Reply = z.infer<typeof ReplySchema>
 
 // 答疑/提示等对话区 AI 回复不再自动合成与播放语音，由学生在消息下方的喇叭按钮按需点读
 export async function loadChatConfig(): Promise<ChatConfig> {
-  const settings = await getSettingsDTO()
-  const apiKey = await getPlainApiKey()
-  if (!settings.baseUrl || !settings.modelName || !apiKey) {
-    throw new LessonError('NOT_CONFIGURED', '请先在设置中配置大模型接口地址、API Key 与模型名称')
+  try {
+    const model = await getCurrentModelConfig()
+    return {
+      baseUrl: model.baseUrl,
+      apiKey: model.apiKey,
+      model: model.model,
+      contextWindow: model.contextWindow,
+    }
+  } catch {
+    throw new LessonError('NOT_CONFIGURED', '请先在设置中配置模型（接口地址、API Key 与模型名称）')
   }
-  return { baseUrl: settings.baseUrl, apiKey, model: settings.modelName }
+}
+
+// 普通对话按会话选中的模型取配置（会话没选则用全局当前模型）
+export async function loadChatConfigForSession(sessionId: string): Promise<ChatConfig> {
+  try {
+    const model = await getSessionModelConfig(sessionId)
+    return {
+      baseUrl: model.baseUrl,
+      apiKey: model.apiKey,
+      model: model.model,
+      contextWindow: model.contextWindow,
+    }
+  } catch {
+    throw new LessonError('NOT_CONFIGURED', '请先在设置中配置模型（接口地址、API Key 与模型名称）')
+  }
 }
 
 // 重听整张卡片：优先读取产物预生成的音频，播放时逐段高亮

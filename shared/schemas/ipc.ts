@@ -13,7 +13,8 @@ import {
   SkillImportInputSchema,
   SaveMcpInputSchema,
   McpTestInputSchema,
-  SystemPromptSchema,
+  SaveModelInputSchema,
+  SelectModelInputSchema,
   SaveAgentSettingsInputSchema,
   McpImportInputSchema,
   SaveToolsInputSchema,
@@ -30,9 +31,12 @@ import type {
   SaveMcpInput,
   McpTestInput,
   McpTestResult,
-  SystemPromptInput,
   AgentSettingsDTO,
   SaveAgentSettingsInput,
+  ModelDTO,
+  SaveModelInput,
+  ModelListDTO,
+  SelectModelInput,
   McpImportInput,
   McpImportResult,
   ToolConfigDTO,
@@ -56,9 +60,12 @@ export type {
   SaveMcpInput,
   McpTestInput,
   McpTestResult,
-  SystemPromptInput,
   AgentSettingsDTO,
   SaveAgentSettingsInput,
+  ModelDTO,
+  SaveModelInput,
+  ModelListDTO,
+  SelectModelInput,
   McpImportInput,
   McpImportResult,
   ToolConfigDTO,
@@ -89,9 +96,11 @@ export const IpcInvoke = {
   mcpDelete: 'mcp:delete',
   mcpTest: 'mcp:test',
   mcpImport: 'mcp:import',
-  // 提示词配置（全局系统提示词）
-  promptGet: 'prompt:get',
-  promptSave: 'prompt:save',
+  // 模型配置（多条模型，对话框选择当前模型）
+  modelsList: 'models:list',
+  modelSave: 'models:save',
+  modelDelete: 'models:delete',
+  modelSelect: 'models:select',
   agentSettingsGet: 'agent:settings:get',
   agentSettingsSave: 'agent:settings:save',
   // 工具开关（内置工具逐项开关）
@@ -182,6 +191,7 @@ export const LearningSessionDTOSchema = z.object({
   created_at: z.number(),
   updated_at: z.number(),
   accuracy: z.number().nullable(), // 本节正确率（0~1），无答题记录时为 null
+  modelId: z.string(), // 本会话选中的模型 id，空串表示跟随全局当前模型
 })
 export type LearningSessionDTO = z.infer<typeof LearningSessionDTOSchema>
 
@@ -331,10 +341,12 @@ export interface TutorBridgeApi {
   testMcpServer: (input: McpTestInput) => Promise<McpTestResult>
   // MCP JSON 导入（mcp.json 的 mcpServers 格式，按服务器名新增或覆盖）
   importMcpServers: (input: McpImportInput) => Promise<McpImportResult>
-  // 提示词配置：读取/保存全局系统提示词（追加到每次模型调用的系统提示词末尾）
-  getSystemPrompt: () => Promise<string>
-  saveSystemPrompt: (input: SystemPromptInput) => Promise<{ success: boolean }>
-  // Agent 设置：AGENTS.md、思考强度、上下文压缩、失败重试
+  // 模型配置：多条模型，对话框里选择当前使用的模型
+  listModels: () => Promise<ModelListDTO>
+  saveModel: (input: SaveModelInput) => Promise<ModelDTO>
+  deleteModel: (id: string) => Promise<{ success: boolean }>
+  selectModel: (input: SelectModelInput) => Promise<{ success: boolean }>
+  // Agent 设置：AGENTS.md、压缩阈值、失败重试
   getAgentSettings: () => Promise<AgentSettingsDTO>
   saveAgentSettings: (input: SaveAgentSettingsInput) => Promise<{ success: boolean }>
   // 工具开关：读取/保存内置工具的启用状态
@@ -414,7 +426,8 @@ export const IpcSchemas = {
   mcpSave: SaveMcpInputSchema,
   mcpTest: McpTestInputSchema,
   mcpImport: McpImportInputSchema,
-  promptSave: SystemPromptSchema,
+  modelSave: SaveModelInputSchema,
+  modelSelect: SelectModelInputSchema,
   agentSettingsSave: SaveAgentSettingsInputSchema,
   toolsSave: SaveToolsInputSchema,
   artifactRename: RenameArtifactInputSchema,

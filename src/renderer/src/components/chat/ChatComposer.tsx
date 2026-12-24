@@ -10,6 +10,7 @@ import { Textarea } from '../ui/textarea'
 import { GlassButton } from '../liquid-glass/glass-button'
 import { GlassCard } from '../liquid-glass/glass-card'
 import { cn } from '@renderer/lib/utils'
+import ChatModelMenu from './ChatModelMenu'
 
 interface Props {
   value: string
@@ -22,6 +23,8 @@ interface Props {
   maxLength?: number
   accentClassName?: string
   textareaRef?: RefObject<HTMLTextAreaElement | null>
+  // 当前聊天会话 id：模型选择器按会话记住选中的模型；没有会话时只改全局当前模型
+  sessionId?: string | null
 }
 
 const DEFAULT_MAX_LENGTH = 500
@@ -39,6 +42,7 @@ export default function ChatComposer({
   maxLength = DEFAULT_MAX_LENGTH,
   accentClassName = 'bg-[#226758] text-white',
   textareaRef,
+  sessionId = null,
 }: Props): ReactElement {
   const innerRef = useRef<HTMLTextAreaElement | null>(null)
 
@@ -110,19 +114,22 @@ export default function ChatComposer({
               </span>
             )}
           </div>
-          <GlassButton
-            type="button"
-            size="sm"
-            material="tinted"
-            onClick={triggerSend}
-            disabled={!canSend}
-            aria-label="发送"
-            icon={sending ? <Loader2 className="animate-spin" /> : <Send />}
-            iconPosition="start"
-            className={`shrink-0 ${accentClassName}`}
-          >
-            发送
-          </GlassButton>
+          <div className="flex shrink-0 items-center gap-2">
+            <ChatModelMenu sessionId={sessionId} />
+            <GlassButton
+              type="button"
+              size="sm"
+              material="tinted"
+              onClick={triggerSend}
+              disabled={!canSend}
+              aria-label="发送"
+              icon={sending ? <Loader2 className="animate-spin" /> : <Send />}
+              iconPosition="start"
+              className={`shrink-0 ${accentClassName}`}
+            >
+              发送
+            </GlassButton>
+          </div>
         </div>
       </GlassCard>
     </div>

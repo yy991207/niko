@@ -383,7 +383,6 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 ### 4.4 设置与 DTO（`settings.schema.ts` / `ipc.ts`）
 
 * `AppSettingsDTO`：`baseUrl`、`modelName`、`speechRate`（0.8~1.5，界面固定传 1.0）、`autoPlayAudio`、`ttsVoice`、`hasApiKey`、`apiKeyMasked`。
-* `SystemPromptSchema { systemPrompt: string（≤20000） }`：设置页「提示词」保存/读取的全局系统提示词。
 * `ToolConfigDTO { name, label, enabled }`、`SaveToolsInputSchema { enabled: string[] }`：设置页「工具」开关的读取与保存。
 * `McpImportInputSchema { json: string（≤200000） }`、`McpImportResult { imported: string[], errors: string[] }`：MCP JSON 导入的入参与结果。
 * `SkillImportInputSchema { filePath?: string }`、`SkillImportResult { canceled: boolean, skill: SkillConfigDTO | null }`：技能压缩包导入的入参与结果。
@@ -410,12 +409,13 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `auto_play_audio` | INTEGER | 1 | 自动朗读开关 |
 | `tts_voice` | TEXT | `zh-CN-XiaoxiaoNeural` | 音色 |
 | `current_account_id` | TEXT | '' | 上次登录账户 id（本地记住登录态） |
-| `system_prompt` | TEXT | '' | 设置页「提示词」配置的全局系统提示词（留空只用内置内容） |
 | `enabled_tools` | TEXT | '' | 设置页「工具」开关：启用的内置工具名 JSON 数组，空串表示全部启用 |
 | `agents_md` | TEXT | '' | 设置页「Agent」：AGENTS.md 内容，每次模型调用经 `agentsFilesOverride` 注入系统提示词 |
-| `thinking_level` | TEXT | 'medium' | 设置页「Agent」：思考强度（off/minimal/low/medium/high/xhigh/max） |
+| `thinking_level` | TEXT | 'medium' | 思考强度（off/minimal/low/medium/high/xhigh/max），在对话框模型弹层里切换 |
 | `retry_enabled` | INTEGER | 1 | 设置页「Agent」：Pi 失败重试开关 |
-| `compaction_enabled` | INTEGER | 1 | 设置页「Agent」：Pi 上下文压缩开关 |
+| `compaction_enabled` | INTEGER | 1 | 上下文压缩开关，在对话框模型弹层里切换 |
+| `compaction_threshold` | INTEGER | 80 | 压缩触发阈值（占模型上下文窗口百分比），设置页「Agent」可改 |
+| `current_model_id` | TEXT | '' | 全局当前模型 id（新建会话默认使用，对话框切换模型时更新） |
 
 ### 5.2 `learning_sessions`（会话）
 
@@ -472,7 +472,22 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `is_resolved` | INTEGER | 0 待巩固 / 1 已掌握 |
 | `created_at` | INTEGER | 收录时间 |
 
-### 5.6 `skill_configs`、`mcp_servers` 与 `pi_sessions`（设置页 Skill / MCP 与 Pi 会话持久化）
+### 5.6 `skill_configs`、`mcp_servers`、`models` 与 `pi_sessions`
+
+`models`（模型配置，设置页「大模型」多条，对话框选择当前模型）：
+
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `id` | TEXT PK | UUID |
+| `name` | TEXT | 显示名（对话框模型列表展示） |
+| `base_url` | TEXT | 接口地址 |
+| `encrypted_api_key` | TEXT | API Key（safeStorage 加密） |
+| `model_name` | TEXT | 实际模型名 |
+| `context_window` | INTEGER | 上下文窗口（tokens，默认 128000），用于注册模型与计算压缩阈值 |
+| `created_at` | INTEGER | 创建时间 |
+
+旧版 `app_settings.base_url / encrypted_api_key / model_name` 在启动时由 `ensureDefaultModels()` 迁移为 `models` 第一条记录；`learning_sessions.model_id` 记录会话选中的模型（空串跟随全局当前模型）。
+
 
 `pi_sessions`（Pi 会话持久化，Pi 的 SessionManager 只写 JSONL 文件，这里存全文，库是唯一数据源）：
 
@@ -517,7 +532,7 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 
 > 课程生成、交互问答、流式推送与 human-in-loop 已全部迁移到 Agent WebSocket（见 6.2 / 6.4）；IPC 只保留非 Agent 能力。
 
-### 6.1 invoke 通道（Renderer → Main，43 个） `[已实现]`
+### 6.1 invoke 通道（Renderer → Main，45 个） `[已实现]`
 
 除 `auth:current`、`auth:login`、`auth:logout` 外，所有通道都要求已登录（`handle` 包装里先 `requireAccountId()`，未登录直接抛错）；数据读写按当前账户过滤。
 
@@ -543,8 +558,10 @@ export const LessonBlockSchema = z.discriminatedUnion('type', [ ...四类 ])
 | `mcp:delete` | id | `{ success: true }` |
 | `mcp:test` | `McpTestInputSchema` | `McpTestResult`（主进程用 `@earendil-works/pi-mcp` 真实连接、列工具后关闭，超时 15 秒） |
 | `mcp:import` | `McpImportInputSchema { json }` | `McpImportResult { imported, errors }`（按 mcp.json 的 mcpServers 格式解析，按服务器名新增或覆盖，单条不合法跳过并记录原因） |
-| `prompt:get` | — | `string`（全局系统提示词，未配置为空串） |
-| `prompt:save` | `SystemPromptSchema` | `{ success: true }`（保存到 `app_settings.system_prompt`，下一次模型调用生效） |
+| `models:list` | — | `ModelListDTO { models: ModelDTO[], currentModelId }`（密钥只回掩码） |
+| `models:save` | `SaveModelInputSchema { id?, name, baseUrl, apiKey?, modelName, contextWindow }` | `ModelDTO`（编辑时 apiKey 留空不修改；新增必须填 apiKey） |
+| `models:delete` | id | `{ success: true }`（指向它的会话 model_id 清空，当前模型回落到第一条） |
+| `models:select` | `SelectModelInputSchema { sessionId?, modelId }` | `{ success: true }`（记住到会话并更新全局当前模型） |
 | `agent:settings:get` | — | `AgentSettingsDTO { agentsMd, thinkingLevel, compactionEnabled, retryEnabled }` |
 | `agent:settings:save` | `SaveAgentSettingsInputSchema` | `{ success: true }`（保存到 `app_settings`，下一次对话重建会话生效） |
 | `tools:get` | — | `ToolConfigDTO[]`（8 个内置工具及启用状态） |
@@ -660,10 +677,10 @@ human-in-loop 流程（检查点）：
 * 技能内容存数据库（SQLite 为唯一数据源）：`skill_configs.files` 存技能全部文件（相对路径 → 文本）。内置 4 个技能（textbook-tutor-and-quiz / diagnostic-assessment / quiz-authoring / lecture）由 `ensureBuiltinSkills()` 在启动时从应用资源目录读取并种进库（源目录解析：打包后优先 `process.resourcesPath/skills/<name>`，否则 `app.getAppPath()/<name>`；已有记录只补文件内容，不覆盖开关状态）；`builtin` 由 `BUILTIN_SKILL_NAMES` 名单判断，内置可开关、不可删除。`client.ts` 每次模型调用调用 `syncEnabledSkillsToPi(agentDir)`：按文件内容 sha1 前 16 位与 `agentDir/skills-manifest.json` 比对，内容没变且目录存在则跳过写盘，变了才重写 `userData/pi-agent/skills/<name>`；关闭或删除的技能目录在同一轮清理。同步后的目录通过 `additionalSkillPaths` 交给 Pi 原生技能加载（Pi 只认磁盘上的 SKILL.md 目录，没有内存技能源）。`lectureRule()` 从数据库读 `lecture` 技能的 `rules/<name>.md`，技能关闭时返回空串。
 * **规则文本与代码解耦**：教学规则写在技能 markdown 里，`prompt.ts` 只保留 JSON 输出协议、动态数据拼接（章节/目录/学情档案/历史对话/卡片内容）与 `paceRule` 等条件片段。`lecture/rules/conversation.md` 只放行为规则，普通对话已不做意图分类、不要求 JSON 输出（原 `CONVERSATION_PROTOCOL` 已删除）；`user-input.md` 的协议仍由 `USER_INPUT_PROTOCOL` 经 `withProtocol()` 拼在规则后，技能被关闭时协议仍在。规则分布：`textbook-tutor-and-quiz/SKILL.md`（教学体例 + 软件结构化输出补充要求 + 课程目录设计要求 + 各模块衔接与讲稿要求）、`diagnostic-assessment/SKILL.md`（摸底原则 + 结构化输出要求）、`quiz-authoring/SKILL.md`（统一出题规范，含变式题）、`lecture/SKILL.md` + `lecture/rules/*.md`（讲课答疑对话规则）。
 * **讲课技能 lecture**：`lecture/rules/conversation.md`（普通对话行为规则，`prompt.ts` 的 `chatSystemPrompt()` 返回它作为常驻会话的 preamble；普通对话不做意图分类，模型自由回复纯文本，`conversation.ts` 的 `chatReply(sessionId, message)` 走 `promptChatSession()` 返回正文）、`user-input.md`（已有课程答疑与自由输入，`buildUserInputMessages` 的 system 内容）、`answer.md`（答疑通用：局部答疑、提问回答、检查点重讲、换通俗讲法）、`quiz-explain.md`（讲题与重听）、`feynman.md`（费曼点评）。`prompt.ts` 的 `lectureRule(name)` 每次调用用 `getSkillFile('lecture', 'rules/'+name+'.md')` 从数据库实时读取（先判断 `isSkillEnabled('lecture')`，关闭时返回空串）。
-* **系统提示词组装（裸提示）**：本次系统提示词 = `[设置页自定义系统提示词, 规则文本（来自启用的技能与代码内协议）]` 非空部分用空行连接；**不再自动追加**技能清单、工具说明或任何兜底角色文案。两者都为空时（技能全关且未配置自定义提示词）系统提示词为空串，模型只收到用户消息。
+* **系统提示词组装**：preamble 只取规则文本（来自启用的技能与代码内协议）；自定义系统提示词功能已删除（`app_settings.system_prompt` 列废弃），需要改助手行为写 AGENTS.md。
 * **上下文文件 AGENTS.md（走 Pi 原生机制）**：已删除 `forceSystemPrompt` 内联扩展，系统提示词由 Pi 自己拼装。AGENTS.md 内容存 `app_settings.agents_md`，通过 `DefaultResourceLoader` 的 `agentsFilesOverride` 直接返回 `[{ path: 'AGENTS.md', content }]`（内容为空则返回空数组）；`noContextFiles: true` 保持关闭磁盘扫描，所以不会去读 cwd 上级目录里的 AGENTS.md/CLAUDE.md。Pi 会把它渲染成 `<project_context><project_instructions path="AGENTS.md">…` 段落。
-* **系统提示词段落**：`systemPromptOverride` 返回 `[设置页自定义系统提示词, 规则文本]` 非空用空行连接，作为 preamble；非空时 Pi 不会再拼默认的 coding assistant 段落，但会继续追加 `<project_context>`（AGENTS.md）、`<skills>`（有 read/bash 工具且加载了技能时）、`<model>`、`<cwd>`。preamble 为空（技能全关且没写自定义提示词）时 Pi 会回退成默认英文 coding assistant 提示词，这是删除 `forceSystemPrompt` 后接受的代价。
-* **自定义系统提示词**：`client.ts` 读取 `getSystemPrompt()`（`app_settings.system_prompt`，每次调用实时读库，留空不加），原样放在系统提示词最前面（不加任何标题包装），有规则时用空行接规则文本。设置页「提示词」分类（`PromptPanel.tsx`）可编辑、保存、恢复默认。
+* **系统提示词段落**：`systemPromptOverride` 返回规则文本作为 preamble；非空时 Pi 不会再拼默认的 coding assistant 段落，但会继续追加 `<project_context>`（AGENTS.md）、`<skills>`（有 read/bash 工具且加载了技能时）、`<model>`、`<cwd>`。preamble 为空（技能全关且没写 AGENTS.md）时 Pi 会回退成默认英文 coding assistant 提示词，这是删除 `forceSystemPrompt` 后接受的代价。
+* **模型配置**：`services/models.ts` 管理 `models` 表与 `current_model_id`；`loadChatConfig()` 取全局当前模型，`loadChatConfigForSession(sessionId)` 优先取会话选中的模型（`learning_sessions.model_id`），解析出 `{ baseUrl, apiKey, model, contextWindow }` 作为 `ChatConfig`。`thinkingLevel`、`compactionThreshold`、压缩/重试开关仍在 `app_settings`，由设置页「Agent」与对话框模型弹层（`ChatModelMenu.tsx`）读写。
 * **工具开关**：`tools:['+grep','+find','+ls','+powershell']`（在默认 `read/bash/edit/write` 上追加，共 8 个内置工具），再通过 `excludeTools` 排除设置页关闭的内置工具（`app_settings.enabled_tools` JSON 数组，空串表示全开；`getEnabledTools()` 读取）。纯 `+name` 修饰符列表不会过滤 MCP 工具；不要改传普通名字的 `tools` 白名单，那样会把 MCP 工具挡在模型声明之外。`cwd` 固定为 `userData/pi-agent/workspace`（不再用系统临时目录）。
 * **思考强度 / 压缩 / 重试**：`SettingsManager.inMemory({ compaction: { enabled: compactionEnabled }, retry: { enabled: retryEnabled, maxRetries: 2 } })`；`createAgentSession` 的 `thinkingLevel` 取设置页值（默认 `medium`），注册模型时 `reasoning: true`。
 * **多轮对话（Pi 原生会话）**：`agent/chatSession.ts` 维护 `Map<聊天会话 id, 常驻 AgentSession>`。普通对话每轮只把新用户消息交给 `session.prompt()`，上下文、压缩由 Pi 自己累积（不再把历史拼成一条 user 消息）。模型/提示词/技能/MCP/工具/Agent 设置任一变化（签名 sha1 比对）时销毁旧会话并重建，历史从 `pi_sessions` 恢复。每轮结束把 `session.sessionFile` 的 JSONL 内容同步进 `pi_sessions`（1 秒后再补一次兜底），重建/销毁前也会先同步；删除聊天会话时 `disposeChatSession()` 销毁会话并清掉库记录与运行时文件；应用退出 `before-quit` 调 `disposeAllChatSessions()`。会话运行时文件放 `userData/pi-agent/sessions/`，只是缓存。

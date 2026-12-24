@@ -4,12 +4,11 @@ import {
   getAgentSettings,
   getEnabledTools,
   getSettingsDTO,
-  getSystemPrompt,
   saveAgentSettings,
   saveEnabledTools,
   saveSettings,
-  saveSystemPrompt,
 } from '../services/settings'
+import { deleteModel, listModels, saveModel, selectModel } from '../services/models'
 import { BUILTIN_TOOLS } from '@shared/schemas/settings.schema'
 import { testConnection } from '../services/llm'
 import { synthesizeSpeech, testTts } from '../services/speech'
@@ -192,15 +191,19 @@ export function registerIpcHandlers(): void {
     return importMcpServers(input.json)
   })
 
-  // 提示词配置：全局系统提示词（追加到每次模型调用的系统提示词末尾）
-  handle(IpcInvoke.promptGet, () => getSystemPrompt())
-  handle(IpcInvoke.promptSave, (_event, raw) => {
-    const input = IpcSchemas.promptSave.parse(raw)
-    saveSystemPrompt(input.systemPrompt)
+  // 模型配置：多条模型，对话框里选择当前使用的模型
+  handle(IpcInvoke.modelsList, () => listModels())
+  handle(IpcInvoke.modelSave, (_event, raw) => saveModel(IpcSchemas.modelSave.parse(raw)))
+  handle(IpcInvoke.modelDelete, (_event, id) => {
+    deleteModel(String(id))
+    return { success: true }
+  })
+  handle(IpcInvoke.modelSelect, (_event, raw) => {
+    selectModel(IpcSchemas.modelSelect.parse(raw))
     return { success: true }
   })
 
-  // Agent 设置：AGENTS.md 上下文文件、思考强度、上下文压缩、失败重试
+  // Agent 设置：AGENTS.md 上下文文件、压缩阈值、失败重试
   handle(IpcInvoke.agentSettingsGet, () => getAgentSettings())
   handle(IpcInvoke.agentSettingsSave, (_event, raw) => {
     saveAgentSettings(IpcSchemas.agentSettingsSave.parse(raw))

@@ -7,7 +7,7 @@ import { JsonValueScanner } from '@shared/utils/jsonScan'
 import { logger } from '../logger'
 import { syncEnabledSkillsToPi } from '../services/skills'
 import { getEnabledMcpEntries } from '../services/mcp'
-import { getAgentSettings, getEnabledTools, getSystemPrompt } from '../services/settings'
+import { getAgentSettings, getEnabledTools } from '../services/settings'
 import { BUILTIN_TOOLS, type AgentSettingsDTO } from '@shared/schemas/settings.schema'
 
 export class LessonError extends Error {
@@ -24,6 +24,8 @@ export interface ChatConfig {
   baseUrl: string
   apiKey: string
   model: string
+  // 模型上下文窗口（tokens），来自模型配置
+  contextWindow: number
 }
 
 export interface ChatMessage {
@@ -91,13 +93,13 @@ export function getPiDirs(): { agentDir: string; cwd: string } {
 // 注册自定义 provider 并取到模型对象（模型声明支持推理，实际思考强度由 thinkingLevel 决定）
 export async function createPiModel(
   pi: PiSdk,
-  config: ChatConfig,
-  contextWindow: number
+  config: ChatConfig
 ): Promise<{
   runtime: Awaited<ReturnType<PiSdk['ModelRuntime']['create']>>
   model: NonNullable<ReturnType<PiSdk['ModelRuntime']['prototype']['getModel']>>
 }> {
   const baseUrl = resolveProviderBaseUrl(config.baseUrl)
+  const contextWindowValue = config.contextWindow >= 4096 ? config.contextWindow : 128000
   const runtime = await pi.ModelRuntime.create({
     modelsPath: null,
     authPath: join(tmpdir(), 'ai-tutor-pi-agent-auth.json'),
@@ -116,9 +118,9 @@ export async function createPiModel(
         reasoning: true,
         input: ['text'],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        contextWindow,
+        contextWindow: contextWindowValue,
         // 输出上限不超过上下文窗口的四分之一，避免小窗口下输入+输出超出上限被上游截断
-        maxTokens: Math.min(16384, Math.max(512, Math.floor(contextWindow / 4))),
+        maxTokens: Math.min(16384, Math.max(512, Math.floor(contextWindowValue / 4))),
       },
     ],
   })
@@ -134,9 +136,9 @@ export async function createPiModel(
 // 阈值 80 表示上下文用到 80% 时触发压缩（reserveTokens = 上下文窗口的 20%）
 export function createPiSettingsManager(
   pi: PiSdk,
-  agentSettings: AgentSettingsDTO
+  agentSettings: AgentSettingsDTO,
+  contextWindow: number
 ): PiSettingsManager {
-  const contextWindow = agentSettings.contextWindow
   const reserveTokens = Math.max(
     1000,
     Math.round((contextWindow * (100 - agentSettings.compactionThreshold)) / 100)
@@ -154,8 +156,8 @@ export function createPiSettingsManager(
 
 // 系统提示词：设置页自定义系统提示词在前，本次规则文本在后，非空用空行连接
 export function buildFinalSystemPrompt(systemPrompt: string): string {
-  const customSystemPrompt = getSystemPrompt().trim()
-  return [customSystemPrompt, systemPrompt.trim()].filter(Boolean).join('\n\n')
+  // preamble 只取本次规则文本（来自启用的技能与代码内协议）；AGENTS.md 由 Pi 注入为 project_context 段
+  return systemPrompt.trim()
 }
 
 // 构造 Pi 资源加载器：技能来自数据库同步出的目录，AGENTS.md 来自数据库（agentsFilesOverride，不读磁盘、不向上扫描），
@@ -223,8 +225,8 @@ async function runPiAgent(
 
   const { agentDir, cwd } = getPiDirs()
   const agentSettings = getAgentSettings()
-  const { runtime, model } = await createPiModel(pi, config, agentSettings.contextWindow)
-  const settingsManager = createPiSettingsManager(pi, agentSettings)
+  const { runtime, model } = await createPiModel(pi, config)
+  const settingsManager = createPiSettingsManager(pi, agentSettings, config.contextWindow)
   // 技能内容以数据库为唯一数据源：把启用的技能同步到 Pi 技能目录（内容没变不重写盘），再交给 Pi 原生技能加载
   const skillDirs = syncEnabledSkillsToPi(agentDir)
   // 设置页配置的 MCP 服务器：每次调用前从数据库读取，保存后下一次调用自动生效

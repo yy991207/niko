@@ -14,24 +14,17 @@ export const TTS_VOICES = [
 
 export const DEFAULT_TTS_VOICE = TTS_VOICES[0].id
 
-// 设置弹窗读取的配置（apiKey 不回传明文，只回传掩码与是否存在）
+// 设置弹窗「语音」读取的配置（模型配置改由 models 表管理）
 export const AppSettingsDTOSchema = z.object({
-  baseUrl: z.string(),
-  modelName: z.string(),
   speechRate: z.number().min(0.8).max(1.5),
   autoPlayAudio: z.boolean(),
   ttsVoice: z.string(),
-  hasApiKey: z.boolean(),
-  apiKeyMasked: z.string(),
 })
 
 export type AppSettingsDTO = z.infer<typeof AppSettingsDTOSchema>
 
-// 保存设置：apiKey 留空表示保持原有密钥不变
+// 保存语音设置
 export const SaveSettingsInputSchema = z.object({
-  baseUrl: z.string().trim().min(1),
-  apiKey: z.string().optional(),
-  modelName: z.string().trim().min(1),
   speechRate: z.number().min(0.8).max(1.5),
   autoPlayAudio: z.boolean(),
   ttsVoice: z.string().trim().min(1),
@@ -139,12 +132,6 @@ export const McpTestResultSchema = z.object({
 })
 export type McpTestResult = z.infer<typeof McpTestResultSchema>
 
-// 设置页「提示词」：全局系统提示词，留空表示只用内置内容，保存后下一次模型调用生效
-export const SystemPromptSchema = z.object({
-  systemPrompt: z.string().max(20000),
-})
-export type SystemPromptInput = z.infer<typeof SystemPromptSchema>
-
 // MCP JSON 导入：粘贴 mcp.json 内容（mcpServers 对象），按名称新增或覆盖
 export const McpImportInputSchema = z.object({
   json: z.string().trim().min(1).max(200000),
@@ -211,9 +198,7 @@ export const AgentSettingsDTOSchema = z.object({
   compactionEnabled: z.boolean(),
   // 失败重试（Pi retry）：网络抖动或上游临时错误自动重试
   retryEnabled: z.boolean(),
-  // 模型上下文窗口（tokens），用于注册模型与计算压缩阈值
-  contextWindow: z.number().int().min(4096).max(4000000),
-  // 压缩触发阈值（百分比）：上下文用量超过该比例时自动压缩，默认 80
+  // 压缩触发阈值（百分比）：上下文用量超过模型上下文窗口的该比例时自动压缩，默认 80
   compactionThreshold: z.number().int().min(10).max(95),
 })
 export type AgentSettingsDTO = z.infer<typeof AgentSettingsDTOSchema>
@@ -222,3 +207,42 @@ export const SaveAgentSettingsInputSchema = AgentSettingsDTOSchema.extend({
   agentsMd: z.string().max(50000),
 })
 export type SaveAgentSettingsInput = z.infer<typeof SaveAgentSettingsInputSchema>
+
+// ========== 模型配置（设置页「大模型」多条模型，对话框里选择当前使用的模型） ==========
+export const ModelDTOSchema = z.object({
+  id: z.string(),
+  // 显示名（对话框模型列表里展示）
+  name: z.string(),
+  baseUrl: z.string(),
+  modelName: z.string(),
+  // 上下文窗口（tokens），用于模型注册与压缩阈值计算
+  contextWindow: z.number(),
+  hasApiKey: z.boolean(),
+  apiKeyMasked: z.string(),
+  createdAt: z.number(),
+})
+export type ModelDTO = z.infer<typeof ModelDTOSchema>
+
+export const SaveModelInputSchema = z.object({
+  id: z.string().optional(),
+  name: z.string().trim().min(1).max(60),
+  baseUrl: z.string().trim().min(1).max(500),
+  // 编辑时留空表示不修改已保存的密钥；新增时必填（由服务层校验）
+  apiKey: z.string().optional(),
+  modelName: z.string().trim().min(1).max(200),
+  contextWindow: z.number().int().min(4096).max(4000000),
+})
+export type SaveModelInput = z.infer<typeof SaveModelInputSchema>
+
+export const ModelListDTOSchema = z.object({
+  models: z.array(ModelDTOSchema),
+  currentModelId: z.string(),
+})
+export type ModelListDTO = z.infer<typeof ModelListDTOSchema>
+
+// 对话框选择模型：传 sessionId 时同时记住到该会话，并更新全局当前模型
+export const SelectModelInputSchema = z.object({
+  sessionId: z.string().nullable().optional(),
+  modelId: z.string().trim().min(1),
+})
+export type SelectModelInput = z.infer<typeof SelectModelInputSchema>

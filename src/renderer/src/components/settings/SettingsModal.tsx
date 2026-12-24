@@ -23,16 +23,15 @@ import { GlassTabs } from '../liquid-glass/glass-tabs'
 import { Switch as GlassSwitch } from '../liquid-glass/controls/Switch'
 import SkillsPanel from './SkillsPanel'
 import McpPanel from './McpPanel'
-import PromptPanel from './PromptPanel'
 import AgentPanel from './AgentPanel'
+import ModelPanel from './ModelPanel'
 import ToolsPanel from './ToolsPanel'
 
-type SettingsTab = 'llm' | 'tts' | 'prompt' | 'agent' | 'tools' | 'skill' | 'mcp' | 'account'
+type SettingsTab = 'llm' | 'tts' | 'agent' | 'tools' | 'skill' | 'mcp' | 'account'
 
 const SETTINGS_TABS: { value: SettingsTab; label: string }[] = [
   { value: 'llm', label: '大模型' },
   { value: 'tts', label: '语音' },
-  { value: 'prompt', label: '提示词' },
   { value: 'agent', label: 'Agent' },
   { value: 'tools', label: '工具' },
   { value: 'skill', label: 'Skill 配置' },
@@ -56,19 +55,12 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
   const saveSettings = useSettingsStore((s) => s.saveSettings)
   const eduMode = useEduMode((s) => s.mode)
 
-  const [baseUrl, setBaseUrl] = useState('')
-  const [apiKey, setApiKey] = useState('')
   // 左侧菜单选中的配置分类（右侧显示对应详情）
   const [tab, setTab] = useState<SettingsTab>('llm')
-  const [modelName, setModelName] = useState('')
   const [speechRate, setSpeechRate] = useState(1.0)
   const [autoPlayAudio, setAutoPlayAudio] = useState(true)
   const [ttsVoice, setTtsVoice] = useState<string>(DEFAULT_TTS_VOICE)
-  const [hasApiKey, setHasApiKey] = useState(false)
-  const [apiKeyMasked, setApiKeyMasked] = useState('')
 
-  const [testing, setTesting] = useState(false)
-  const [testResult, setTestResult] = useState<Feedback | null>(null)
   const [testingTts, setTestingTts] = useState(false)
   const [ttsResult, setTtsResult] = useState<Feedback | null>(null)
   const [saving, setSaving] = useState(false)
@@ -143,41 +135,13 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
     void loadSettings().then(() => {
       const s = useSettingsStore.getState().settings
       if (!s) return
-      setBaseUrl(s.baseUrl)
-      setModelName(s.modelName)
       setSpeechRate(1.0)
       setAutoPlayAudio(s.autoPlayAudio)
       setTtsVoice(s.ttsVoice || DEFAULT_TTS_VOICE)
-      setHasApiKey(s.hasApiKey)
-      setApiKeyMasked(s.apiKeyMasked)
-      setApiKey('')
-      setTestResult(null)
       setTtsResult(null)
       setError('')
     })
   }, [open, loadSettings])
-
-  const handleTestConnection = async (): Promise<void> => {
-    setError('')
-    if (!baseUrl.trim() || !modelName.trim()) {
-      setTestResult({ ok: false, text: '请先填写接口地址和模型名称' })
-      return
-    }
-    setTesting(true)
-    setTestResult(null)
-    try {
-      const res = await window.tutorApi.testConnection({
-        baseUrl: baseUrl.trim(),
-        apiKey: apiKey.trim() || undefined,
-        modelName: modelName.trim(),
-      })
-      setTestResult({ ok: res.ok, text: res.message })
-    } catch {
-      setTestResult({ ok: false, text: '测试失败，请检查设置内容' })
-    } finally {
-      setTesting(false)
-    }
-  }
 
   const handleTestTts = async (): Promise<void> => {
     setTestingTts(true)
@@ -197,22 +161,7 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
 
   const handleSave = async (): Promise<void> => {
     setError('')
-    if (!baseUrl.trim()) {
-      setError('请填写 API Base URL')
-      return
-    }
-    if (!modelName.trim()) {
-      setError('请填写模型名称')
-      return
-    }
-    if (!hasApiKey && !apiKey.trim()) {
-      setError('请填写 API Key')
-      return
-    }
     const input: SaveSettingsInput = {
-      baseUrl: baseUrl.trim(),
-      apiKey: apiKey.trim() || undefined,
-      modelName: modelName.trim(),
       speechRate,
       autoPlayAudio,
       ttsVoice,
@@ -249,69 +198,7 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
             className="w-[150px] shrink-0 self-start [&_button]:whitespace-nowrap"
           />
           <div className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-1 pb-1 pt-1">
-          {tab === 'llm' && (
-          <section className="space-y-2">
-            <h3 className="text-sm font-semibold">大模型（LLM）</h3>
-            <div className="space-y-0.5">
-              <span className="block px-1 text-xs text-muted-foreground">API Base URL</span>
-              <GlassInput
-                size="sm"
-                value={baseUrl}
-                onValueChange={(next) => setBaseUrl(next)}
-                placeholder="https://api.deepseek.com/v1"
-                aria-label="API Base URL"
-                clearable={false}
-                className="w-full"
-              />
-            </div>
-            <div className="space-y-0.5">
-              <span className="block px-1 text-xs text-muted-foreground">API Key</span>
-              <GlassInput
-                size="sm"
-                type="password"
-                value={apiKey}
-                onValueChange={(next) => setApiKey(next)}
-                placeholder={
-                  hasApiKey ? `已保存（${apiKeyMasked}），留空表示不修改` : '请输入 API Key'
-                }
-                aria-label="API Key"
-                clearable={false}
-                className="w-full"
-              />
-            </div>
-            <div className="space-y-0.5">
-              <span className="block px-1 text-xs text-muted-foreground">模型名称</span>
-              <GlassInput
-                size="sm"
-                value={modelName}
-                onValueChange={(next) => setModelName(next)}
-                placeholder="deepseek-chat"
-                aria-label="模型名称"
-                clearable={false}
-                className="w-full"
-              />
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <GlassButton
-                type="button"
-                size="sm"
-                material="clear"
-                className="text-foreground"
-                onClick={() => void handleTestConnection()}
-                disabled={testing}
-              >
-                {testing ? '测试中…' : '测试连通性'}
-              </GlassButton>
-              {testResult && (
-                <span
-                  className={`text-sm ${testResult.ok ? 'text-success' : 'text-destructive'}`}
-                >
-                  {testResult.text}
-                </span>
-              )}
-            </div>
-          </section>
-          )}
+          {tab === 'llm' && <ModelPanel open={open} />}
 
           {tab === 'tts' && (
           <section className="space-y-2">
@@ -443,13 +330,12 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
           </section>
           )}
 
-          {tab === 'prompt' && <PromptPanel open={open} />}
           {tab === 'agent' && <AgentPanel open={open} />}
           {tab === 'tools' && <ToolsPanel open={open} />}
           {tab === 'skill' && <SkillsPanel open={open} />}
           {tab === 'mcp' && <McpPanel open={open} />}
 
-          {(tab === 'llm' || tab === 'tts') && error && (
+          {tab === 'tts' && error && (
             <p className="px-1 text-sm text-destructive">{error}</p>
           )}
           </div>
@@ -457,7 +343,7 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
 
         <GlassDialogFooter>
           <GlassDialogClose onClick={onClose}>关闭</GlassDialogClose>
-          {(tab === 'llm' || tab === 'tts') && (
+          {tab === 'tts' && (
             <GlassButton
               type="button"
               size="lg"

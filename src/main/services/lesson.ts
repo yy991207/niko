@@ -23,7 +23,7 @@ import {
 import { buildModuleMessages, buildOutlineMessages, MODULE_LABEL } from '../teaching/prompt'
 import { JsonBlockScanner } from '../agent/blockScanner'
 import { LessonError, extractJson, streamChat, type ChatConfig } from '../agent/client'
-import { getPlainApiKey, getSettingsDTO } from './settings'
+import { loadChatConfig } from './teaching'
 import { synthesizeSpeech } from './speech'
 import { prebuildNarrationAudio, readPrebuiltAudio } from './audioPrebuild'
 import { buildSpeechText, isNarrationSection, pauseAfterMs } from './speechScript'
@@ -284,16 +284,7 @@ async function runLessonGeneration(
   }
 
   try {
-    const settings = await getSettingsDTO()
-    const apiKey = await getPlainApiKey()
-    if (!settings.baseUrl || !settings.modelName || !apiKey) {
-      throw new LessonError('NOT_CONFIGURED', '请先在设置中配置大模型接口地址、API Key 与模型名称')
-    }
-    const config: ChatConfig = {
-      baseUrl: settings.baseUrl,
-      apiKey,
-      model: settings.modelName,
-    }
+    const config: ChatConfig = await loadChatConfig()
     const runtime = getRuntime(sessionId)
     if (!runtime) {
       throw new LessonError('UNKNOWN', '学习会话初始化失败')

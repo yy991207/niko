@@ -52,6 +52,7 @@ export function listSessions(): LearningSessionDTO[] {
     created_at: row.createdAt,
     updated_at: row.updatedAt,
     accuracy: accuracyFromQuizState(row.quizStateJson),
+    modelId: row.modelId ?? '',
   }))
 }
 
@@ -228,6 +229,7 @@ export function getSession(id: string): LearningSessionDetailDTO | null {
     created_at: row.createdAt,
     updated_at: row.updatedAt,
     accuracy: accuracyFromQuizState(row.quizStateJson),
+    modelId: row.modelId ?? '',
     blocks,
     narration: artifact ? parseNarration(artifact.narrationJson) : [],
     artifacts: sessionArtifactList,

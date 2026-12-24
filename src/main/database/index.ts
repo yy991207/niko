@@ -20,21 +20,26 @@ CREATE TABLE IF NOT EXISTS accounts (
 );
 CREATE TABLE IF NOT EXISTS app_settings (
   id INTEGER PRIMARY KEY,
-  base_url TEXT NOT NULL DEFAULT '',
-  encrypted_api_key TEXT NOT NULL DEFAULT '',
-  model_name TEXT NOT NULL DEFAULT '',
   speech_rate REAL NOT NULL DEFAULT 1.0,
   auto_play_audio INTEGER NOT NULL DEFAULT 1,
   tts_voice TEXT NOT NULL DEFAULT 'zh-CN-XiaoxiaoNeural',
   current_account_id TEXT NOT NULL DEFAULT '',
-  system_prompt TEXT NOT NULL DEFAULT '',
   enabled_tools TEXT NOT NULL DEFAULT '',
   agents_md TEXT NOT NULL DEFAULT '',
   thinking_level TEXT NOT NULL DEFAULT 'medium',
   retry_enabled INTEGER NOT NULL DEFAULT 1,
   compaction_enabled INTEGER NOT NULL DEFAULT 1,
+  compaction_threshold INTEGER NOT NULL DEFAULT 80,
+  current_model_id TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS models (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  base_url TEXT NOT NULL DEFAULT '',
+  encrypted_api_key TEXT NOT NULL DEFAULT '',
+  model_name TEXT NOT NULL DEFAULT '',
   context_window INTEGER NOT NULL DEFAULT 128000,
-  compaction_threshold INTEGER NOT NULL DEFAULT 80
+  created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS pi_sessions (
   session_id TEXT PRIMARY KEY,
@@ -54,6 +59,8 @@ CREATE TABLE IF NOT EXISTS learning_sessions (
   checkpoint_block_id TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
+,
+  model_id TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS artifacts (
   id TEXT PRIMARY KEY,
@@ -141,7 +148,7 @@ export function initDatabase(): AppDb {
   ensureColumn(sqlite, 'mistake_records', 'owner_id', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'app_settings', 'current_account_id', "TEXT NOT NULL DEFAULT ''")
   // 旧库补列：设置页「提示词」配置的全局系统提示词
-  ensureColumn(sqlite, 'app_settings', 'system_prompt', "TEXT NOT NULL DEFAULT ''")
+  // system_prompt 列已废弃（自定义系统提示词改为 AGENTS.md），旧库保留列不再使用
   // 旧库补列：设置页「工具」开关（启用工具名 JSON 数组，空串表示全部启用）
   ensureColumn(sqlite, 'app_settings', 'enabled_tools', "TEXT NOT NULL DEFAULT ''")
   // 旧产物补列：逐字稿清单与音频完成标记
@@ -157,8 +164,10 @@ export function initDatabase(): AppDb {
   ensureColumn(sqlite, 'app_settings', 'thinking_level', "TEXT NOT NULL DEFAULT 'medium'")
   ensureColumn(sqlite, 'app_settings', 'retry_enabled', 'INTEGER NOT NULL DEFAULT 1')
   ensureColumn(sqlite, 'app_settings', 'compaction_enabled', 'INTEGER NOT NULL DEFAULT 1')
-  ensureColumn(sqlite, 'app_settings', 'context_window', 'INTEGER NOT NULL DEFAULT 128000')
   ensureColumn(sqlite, 'app_settings', 'compaction_threshold', 'INTEGER NOT NULL DEFAULT 80')
+  ensureColumn(sqlite, 'app_settings', 'current_model_id', "TEXT NOT NULL DEFAULT ''")
+  // 旧库补列：会话选中的模型 id
+  ensureColumn(sqlite, 'learning_sessions', 'model_id', "TEXT NOT NULL DEFAULT ''")
   // 回填历史会话-产物关联（幂等）：产物创建会话 + 会话默认产物
   sqlite.exec(`
 INSERT OR IGNORE INTO session_artifacts (session_id, artifact_id, created_at)

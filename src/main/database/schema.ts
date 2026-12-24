@@ -20,8 +20,6 @@ export const appSettings = sqliteTable('app_settings', {
   ttsVoice: text('tts_voice').notNull().default('zh-CN-XiaoxiaoNeural'),
   // 上次登录的账户 id（本地记住登录状态），空串表示未登录
   currentAccountId: text('current_account_id').notNull().default(''),
-  // 设置页「提示词」配置的全局系统提示词（留空表示只用内置内容）
-  systemPrompt: text('system_prompt').notNull().default(''),
   // 设置页「工具」开关：启用的内置工具名 JSON 数组，空串表示全部启用
   enabledTools: text('enabled_tools').notNull().default(''),
   // 设置页「Agent」：AGENTS.md 内容（作为 Pi 上下文文件注入）、思考强度、上下文压缩与失败重试开关
@@ -29,9 +27,21 @@ export const appSettings = sqliteTable('app_settings', {
   thinkingLevel: text('thinking_level').notNull().default('medium'),
   retryEnabled: integer('retry_enabled').notNull().default(1),
   compactionEnabled: integer('compaction_enabled').notNull().default(1),
-  // 模型上下文窗口（tokens）与压缩触发阈值（占上下文窗口的百分比，默认 80 表示用到 80% 时触发压缩）
-  contextWindow: integer('context_window').notNull().default(128000),
+  // 压缩触发阈值（占模型上下文窗口的百分比，默认 80 表示用到 80% 时触发压缩）
   compactionThreshold: integer('compaction_threshold').notNull().default(80),
+  // 当前选中的模型 id（新建会话默认使用，对话框切换模型时更新）
+  currentModelId: text('current_model_id').notNull().default(''),
+})
+
+// 模型配置（设置页「大模型」：可配置多个模型，对话框里选择当前使用的模型）
+export const models = sqliteTable('models', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  baseUrl: text('base_url').notNull().default(''),
+  encryptedApiKey: text('encrypted_api_key').notNull().default(''),
+  modelName: text('model_name').notNull().default(''),
+  contextWindow: integer('context_window').notNull().default(128000),
+  createdAt: integer('created_at').notNull(),
 })
 
 // Pi 会话持久化：每个聊天会话一份 JSONL 全文（Pi SessionManager 只写文件，库里存正文，运行时再写回文件恢复）
@@ -53,6 +63,8 @@ export const learningSessions = sqliteTable('learning_sessions', {
   // 会话只保存绑定的产物 id（session_artifacts + artifact_id），卡片与念白不复制到会话，按 id 查询产物表
   // 待完成的开课学情摸底状态（JSON：{topic, rounds}），空串表示无待摸底
   diagnosticJson: text('diagnostic_json').notNull().default(''),
+  // 本会话在对话框里选中的模型 id，空串表示用全局当前模型
+  modelId: text('model_id').notNull().default(''),
   // 答题进度（服务端运行时状态，JSON），刷新/重启后恢复
   quizStateJson: text('quiz_state_json').notNull().default(''),
   // 答题页 UI 进度（题号/队列/是否完成，JSON）

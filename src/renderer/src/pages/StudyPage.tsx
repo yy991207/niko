@@ -971,6 +971,7 @@ export default function StudyPage({ onOpenSettings }: Props): ReactElement {
             hint={composerHint}
             maxLength={CHAT_MAX_LENGTH}
             textareaRef={inputRef}
+            sessionId={sessionId}
           />
         </div>
       </section>

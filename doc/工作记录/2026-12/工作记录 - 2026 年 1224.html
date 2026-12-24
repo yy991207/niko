@@ -99,5 +99,35 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>本地模型（hy4flash-free）对 reasoning 参数的接受度仅验证了 medium 下正常返回，思考内容是否返回取决于上游。</li>
 </ul>
 
+<h2>第四十轮：删除自定义系统提示词面板，模型改为多条配置并在对话框选择，思考强度/上下文压缩移到对话框弹层</h2>
+<h3>改动背景</h3>
+<p>自定义系统提示词（设置页「提示词」）与 AGENTS.md 重复，确认删除；设置页「大模型」从单条改为多条模型列表（显示名、Base URL、API Key、模型名、上下文窗口），对话框右下角可切换当前会话模型；思考强度、上下文压缩开关移到对话框模型弹层；倍率标记不做。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>数据库：新增 <code>models</code> 表（id/name/base_url/encrypted_api_key/model_name/context_window/created_at）；<code>learning_sessions</code> 加 <code>model_id</code>；<code>app_settings</code> 加 <code>current_model_id</code>，移除 <code>system_prompt</code>、<code>context_window</code> 的代码引用（旧列保留）；启动时 <code>ensureDefaultModels()</code> 把旧单条配置迁移成第一条模型。</li>
+<li>新增 <code>services/models.ts</code>：模型增删改、全局当前模型、会话模型解析（<code>getCurrentModelConfig / getSessionModelConfig</code>）。</li>
+<li>设置服务精简为语音、工具、Agent（AGENTS.md、压缩阈值、失败重试）；删除 <code>getSystemPrompt/saveSystemPrompt/getPlainApiKey</code> 与 <code>prompt:get/prompt:save</code> 通道。</li>
+<li>IPC：新增 <code>models:list/save/delete/select</code>，preload 暴露 <code>listModels/saveModel/deleteModel/selectModel</code>；会话 DTO 增加 <code>modelId</code>。</li>
+<li><code>client.ts</code>：<code>ChatConfig</code> 增加 <code>contextWindow</code>（来自模型配置），<code>createPiModel</code> 使用模型配置的窗口；<code>createPiSettingsManager</code> 接收 <code>contextWindow</code> 按压缩阈值百分比反推 <code>reserveTokens</code>；<code>buildFinalSystemPrompt</code> 只返回规则文本（不再拼自定义提示词）。</li>
+<li><code>teaching.ts</code>：<code>loadChatConfig()</code> 取全局当前模型，新增 <code>loadChatConfigForSession(sessionId)</code>；普通对话按会话模型；<code>lesson.ts</code> 与连通性测试改用模型配置服务。</li>
+<li>设置页：删除「提示词」分类与 <code>PromptPanel.tsx</code>；「大模型」改为 <code>ModelPanel.tsx</code>（列表 + 添加/编辑表单 + 测试连通性）；「Agent」面板只留 AGENTS.md、压缩阈值、失败重试。</li>
+<li>对话框：新增 <code>ChatModelMenu.tsx</code>（模型选择按钮 + 弹层：模型列表、思考强度下拉、上下文压缩开关），接入 <code>ChatComposer</code>，<code>StudyPage</code> 传入 <code>sessionId</code>。</li>
+<li>文档：PRD 3.6、TDD 4.4/5.6/6.1/8.1、开发手册《关键机制速查》同步。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code>、<code>npm run build</code> 通过。</li>
+<li>启动后旧配置自动迁移：<code>models</code> 出现 hy4flash-free（128000 窗口、密钥已加密），<code>currentModelId</code> 指向它。</li>
+<li>新增临时模型「测试模型B」→ 列表 2 条；对会话调用 <code>selectModel</code> 后 <code>getSession</code> 的 <code>modelId</code> 正确；删除该模型后列表回到 1 条、当前模型回落到 hy4flash-free、会话 model_id 清空。</li>
+<li>新会话发「1+1等于几？只回答数字」→ 回复「2」，对话链路在模型配置重构后正常。</li>
+<li>对话框模型按钮与弹层渲染正常（截图确认模型列表、思考强度下拉、上下文压缩开关）；设置页「大模型」列表与表单渲染正常。</li>
+<li>测试会话与临时模型已清理。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未在界面上逐个点击切换模型、修改思考强度下拉（走同一 IPC 接口验证）。</li>
+<li>compaction 自动触发仍未实测成功（此前小窗口压测被上游截断输出）。</li>
+</ul>
+
 </body>
 </html>

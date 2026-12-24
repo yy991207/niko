@@ -1,18 +1,26 @@
 import type { TestConnectionInput } from '@shared/schemas/settings.schema'
-import { getPlainApiKey } from './settings'
+import { getCurrentModelConfig } from './models'
 import { completeText, LessonError } from '../agent/client'
 
 // 测试连通性同样走 Pi Agent：发一句最短问候，能正常返回即说明地址、Key、模型可用
 export async function testConnection(
   input: TestConnectionInput
 ): Promise<{ ok: boolean; message: string }> {
-  const apiKey = input.apiKey?.trim() || (await getPlainApiKey())
+  let apiKey = input.apiKey?.trim() ?? ''
+  if (!apiKey) {
+    // 编辑已有模型时密钥留空：用当前模型的密钥测试
+    try {
+      apiKey = (await getCurrentModelConfig()).apiKey
+    } catch {
+      apiKey = ''
+    }
+  }
   if (!apiKey) {
     return { ok: false, message: '请先填写 API Key' }
   }
   try {
     await completeText(
-      { baseUrl: input.baseUrl, apiKey, model: input.modelName },
+      { baseUrl: input.baseUrl, apiKey, model: input.modelName, contextWindow: 128000 },
       [{ role: 'user', content: '你好' }],
       { timeoutMs: 15000 }
     )

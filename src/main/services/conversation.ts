@@ -4,7 +4,7 @@ import { StudentProfileSchema, type StudentProfile } from '@shared/schemas/agent
 import { getDb } from '../database'
 import { learningSessions } from '../database/schema'
 import { completeText, extractJson, LessonError } from '../agent/client'
-import { loadChatConfig } from './teaching'
+import { loadChatConfig, loadChatConfigForSession } from './teaching'
 import { buildDiagnosticMessages, type ConversationHistoryItem } from '../teaching/prompt'
 import { promptChatSession } from '../agent/chatSession'
 import { logger } from '../logger'
@@ -16,7 +16,7 @@ export async function chatReply(
   signal?: AbortSignal,
   onThinking?: (delta: string) => void
 ): Promise<string> {
-  const config = await loadChatConfig()
+  const config = await loadChatConfigForSession(sessionId)
   const raw = await promptChatSession(sessionId, message, config, { signal, onThinking })
   return raw.trim()
 }

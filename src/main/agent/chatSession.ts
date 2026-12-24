@@ -104,6 +104,7 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
       JSON.stringify({
         baseUrl: config.baseUrl,
         model: config.model,
+        contextWindow: config.contextWindow,
         apiKey: createHash('sha1').update(config.apiKey).digest('hex'),
         finalSystemPrompt,
         skillDirs,
@@ -119,8 +120,8 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
   if (cached && cached.signature === signature) return cached
   if (cached) disposeEntry(sessionId, cached)
 
-  const settingsManager = createPiSettingsManager(pi, agentSettings)
-  const { runtime, model } = await createPiModel(pi, config, agentSettings.contextWindow)
+  const settingsManager = createPiSettingsManager(pi, agentSettings, config.contextWindow)
+  const { runtime, model } = await createPiModel(pi, config)
   const resourceLoader = buildPiResourceLoader({
     pi,
     cwd,

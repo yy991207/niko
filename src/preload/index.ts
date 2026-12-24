@@ -35,11 +35,13 @@ const api: TutorBridgeApi = {
   testMcpServer: (input) => ipcRenderer.invoke(IpcInvoke.mcpTest, input),
   importMcpServers: (input) => ipcRenderer.invoke(IpcInvoke.mcpImport, input),
 
-  // 1.2 提示词配置（全局系统提示词）
-  getSystemPrompt: () => ipcRenderer.invoke(IpcInvoke.promptGet),
-  saveSystemPrompt: (input) => ipcRenderer.invoke(IpcInvoke.promptSave, input),
+  // 1.2 模型配置（多条模型，对话框选择当前模型）
+  listModels: () => ipcRenderer.invoke(IpcInvoke.modelsList),
+  saveModel: (input) => ipcRenderer.invoke(IpcInvoke.modelSave, input),
+  deleteModel: (id) => ipcRenderer.invoke(IpcInvoke.modelDelete, id),
+  selectModel: (input) => ipcRenderer.invoke(IpcInvoke.modelSelect, input),
 
-  // 1.2.1 Agent 设置（AGENTS.md、思考强度、上下文压缩、失败重试）
+  // 1.2.1 Agent 设置（AGENTS.md、压缩阈值、失败重试）
   getAgentSettings: () => ipcRenderer.invoke(IpcInvoke.agentSettingsGet),
   saveAgentSettings: (input) => ipcRenderer.invoke(IpcInvoke.agentSettingsSave, input),
 
