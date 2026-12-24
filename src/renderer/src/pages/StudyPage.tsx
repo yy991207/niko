@@ -17,7 +17,6 @@ import {
   Pause,
   Play,
   Plus,
-  Settings,
   Sparkles,
   TriangleAlert,
   X,
@@ -326,7 +325,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
       <section className="flex min-w-0 flex-1 flex-col bg-white">
         {/* 顶部标题栏：默认会话页只保留右上角设置按钮，其余状态显示会话标题与播放控制 */}
         {isDefaultPage ? (
-          <header className="flex h-12 shrink-0 items-center justify-between px-4">
+          <header className="flex h-12 shrink-0 items-center justify-between px-4 pr-36 [-webkit-app-region:drag]">
             <Button
               variant="ghost"
               size="icon-sm"
@@ -337,19 +336,9 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
             >
               <PanelLeft />
             </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="text-muted-foreground hover:text-foreground"
-              aria-label="打开设置"
-              title="设置"
-              onClick={onOpenSettings}
-            >
-              <Settings />
-            </Button>
           </header>
         ) : (
-        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
+        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-4 pr-36 [-webkit-app-region:drag]">
           <div className="flex min-w-0 items-center gap-2">
             <Button
               variant="ghost"
@@ -412,16 +401,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                 )}
               </>
             )}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="text-muted-foreground hover:text-foreground"
-              aria-label="打开设置"
-              title="设置"
-              onClick={onOpenSettings}
-            >
-              <Settings />
-            </Button>
           </div>
         </header>
         )}

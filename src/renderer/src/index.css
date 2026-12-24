@@ -132,3 +132,15 @@ textarea {
     scroll-behavior: auto !important;
   }
 }
+
+/* 隐藏系统标题栏后，页面顶部标题栏可拖动窗口，但其中的按钮保持可点击 */
+header {
+  -webkit-app-region: drag;
+}
+
+header button,
+header a,
+header input,
+header [role='button'] {
+  -webkit-app-region: no-drag;
+}

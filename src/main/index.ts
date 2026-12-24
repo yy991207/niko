@@ -16,6 +16,9 @@ function createWindow(): void {
     minWidth: 1024,
     minHeight: 720,
     title: 'AI 同步教辅伴学',
+    // 隐藏系统标题栏，页面直接铺满窗口；右上角保留最小化/最大化/关闭悬浮按钮
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#ffffff', symbolColor: '#444444', height: 48 },
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
