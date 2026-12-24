@@ -768,7 +768,8 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                       />
                     </MessageScrollerItem>
                   )}
-                  {chatThinking && (
+                  {/* 已有思考过程卡片时标题已显示“正在思考…”，不再重复渲染一条思考中提示 */}
+                  {chatThinking && !(chatTrace && chatTrace.items.length > 0) && (
                     <MessageScrollerItem>
                       <ChatTyping label="正在思考…" />
                     </MessageScrollerItem>
