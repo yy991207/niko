@@ -690,5 +690,20 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>运行中的应用实测：点「全屏显示」出现全屏浮层与「退出全屏」按钮，Esc 退出恢复；点「收起预览框」面板关闭、产物卡片仍在；点卡片重新打开预览；带产物的回复操作按钮（复制/播放语音/换说法/赞/踩/重试）位于产物卡片所在块内、在卡片之后。</li>
 </ul>
 
+<h2>模型菜单与思考强度菜单去掉选中圆点和标题</h2>
+<h3>改动背景</h3>
+<ul>
+<li>用户要求删掉模型下拉菜单里选中项的黑色圆点，以及思考强度菜单里的「思考强度」标题和选中圆点。</li>
+</ul>
+<h3>主要修改点</h3>
+<ul>
+<li><code>ChatModelMenu.tsx</code>：模型列表与思考强度列表的 <code>DropdownMenuRadioItem</code> 加 <code>className="pl-2 [&amp;&gt;span:first-child]:hidden"</code>，隐藏左侧选中圆点并把左内边距收回；思考强度菜单删掉 <code>DropdownMenuLabel</code>「思考强度」标题和不再使用的导入。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li>typecheck、build 通过。</li>
+<li>运行中的应用实测：模型菜单为 <code>hy4flash-free | deepseek-v4.1-flash | 上下文压缩</code>，两个菜单的选中圆点可见数均为 0；思考强度菜单为 <code>关闭 | 最小 | 低 | 中 | 高 | 极高 | 最大</code>，无标题行。</li>
+</ul>
+
 </body>
 </html>

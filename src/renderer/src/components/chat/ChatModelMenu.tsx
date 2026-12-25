@@ -9,7 +9,6 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
@@ -122,6 +121,8 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
                       key={`${item.id}::${modelName}`}
                       value={`${item.id}::${modelName}`}
                       disabled={busy}
+                      // 模型列表不显示选中圆点，只保留悬停高亮
+                      className="pl-2 [&>span:first-child]:hidden"
                     >
                       <span className="min-w-0 flex-1 truncate">{modelName}</span>
                     </DropdownMenuRadioItem>
@@ -159,7 +160,6 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
           </InputGroupButton>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" side="top" className="w-40">
-          <DropdownMenuLabel>思考强度</DropdownMenuLabel>
           <DropdownMenuRadioGroup
             value={agentSettings?.thinkingLevel ?? 'medium'}
             onValueChange={(value) =>
@@ -167,7 +167,13 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
             }
           >
             {THINKING_LEVELS.map((item) => (
-              <DropdownMenuRadioItem key={item.value} value={item.value} disabled={!agentSettings}>
+              <DropdownMenuRadioItem
+                key={item.value}
+                value={item.value}
+                disabled={!agentSettings}
+                // 思考强度列表同样不显示选中圆点，只保留悬停高亮
+                className="pl-2 [&>span:first-child]:hidden"
+              >
                 {item.label}
               </DropdownMenuRadioItem>
             ))}
