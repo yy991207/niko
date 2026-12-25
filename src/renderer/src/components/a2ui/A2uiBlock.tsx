@@ -9,6 +9,7 @@ import {
   type SurfaceModel,
 } from '@a2ui/web_core/v1_0'
 import { chatCatalog } from './catalog'
+import type { A2uiActionPayload } from '@renderer/utils/a2ui'
 
 // 全局只初始化一次基础样式与 markdown 渲染器
 injectBasicCatalogStyles()
@@ -62,18 +63,25 @@ function extractCompleteJsonObjects(source: string): { values: unknown[]; consum
 interface A2uiBlockProps {
   code: string
   closed: boolean
+  // 界面上的交互动作（如点击“提交答案”）回调，由上层转成用户发言发给模型
+  onAction?: (action: A2uiActionPayload) => void
 }
 
 // 单个 A2UI 代码块：把流式到达的消息增量送入处理器并渲染所有 surface
-export default function A2uiBlock({ code, closed }: A2uiBlockProps): ReactElement | null {
+export default function A2uiBlock({ code, closed, onAction }: A2uiBlockProps): ReactElement | null {
   const processorRef = useRef<MessageProcessor<ReactCatalogComponent> | null>(null)
   const processedRef = useRef(0)
+  // 处理器只创建一次，用 ref 取最新的回调，避免闭包拿到旧的 onAction
+  const onActionRef = useRef(onAction)
+  onActionRef.current = onAction
   const [surfaces, setSurfaces] = useState<SurfaceModel<ReactCatalogComponent>[]>([])
   const [failed, setFailed] = useState(false)
 
   // 初始化处理器并订阅 surface 变化
   useEffect(() => {
-    const processor = new MessageProcessor<ReactCatalogComponent>([chatCatalog])
+    const processor = new MessageProcessor<ReactCatalogComponent>([chatCatalog], (action) => {
+      onActionRef.current?.(action as A2uiActionPayload)
+    })
     processorRef.current = processor
     const sync = (): void =>
       setSurfaces(Array.from(processor.getSurfaces().values()))

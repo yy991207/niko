@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import Markdown from '../Markdown'
 import A2uiBlock from '../a2ui/A2uiBlock'
-import { splitA2uiSegments } from '@renderer/utils/a2ui'
+import { splitA2uiSegments, type A2uiActionPayload } from '@renderer/utils/a2ui'
 import ChatTrace from './ChatTrace'
 import { cn } from '@renderer/lib/utils'
 import { formatClock } from '@renderer/utils/time'
@@ -44,6 +44,8 @@ interface ChatMessageProps {
   actionsBusy?: boolean
   onEdit?: (text: string) => void
   onRetry?: () => void
+  // A2UI 界面交互（如点击提交按钮）：把动作交给上层发送给模型
+  onA2uiAction?: (action: A2uiActionPayload) => void
 }
 
 // AI Elements MessageAction：消息底部的小图标操作按钮 + Tooltip
@@ -102,6 +104,7 @@ export default function ChatMessage({
   actionsBusy = false,
   onEdit,
   onRetry,
+  onA2uiAction,
 }: ChatMessageProps): ReactElement {
   const [copied, setCopied] = useState(false)
   const [feedback, setFeedback] = useState<FeedbackValue>(() => readFeedback(messageId))
@@ -181,7 +184,7 @@ export default function ChatMessage({
           {/* 正文按 a2ui 围栏分段：普通文本走 markdown，A2UI 块走原生组件渲染 */}
           {splitA2uiSegments(text).map((segment, index) =>
             segment.type === 'a2ui' ? (
-              <A2uiBlock key={index} code={segment.content} closed={segment.closed} />
+              <A2uiBlock key={index} code={segment.content} closed={segment.closed} onAction={onA2uiAction} />
             ) : (
               <Markdown
                 key={index}

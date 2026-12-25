@@ -53,6 +53,7 @@ import LessonPreview from '../components/textbook/LessonPreview'
 import QuizPage from '../components/textbook/QuizPage'
 import SelectionPopover from '../components/tracker/SelectionPopover'
 import { cn } from '@renderer/lib/utils'
+import { formatA2uiActionMessage, type A2uiActionPayload } from '@renderer/utils/a2ui'
 
 interface Props {
   onOpenSettings: () => void
@@ -263,6 +264,14 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
   const handleEditMessage = (text: string): void => {
     setInput(text)
     inputRef.current?.focus()
+  }
+
+  // A2UI 界面交互（如试卷点击“提交”）：把用户填写/选择的内容拼成一条用户发言发给模型判题
+  const handleA2uiAction = (action: A2uiActionPayload): void => {
+    if (sending || streaming || chatThinking) return
+    const text = formatA2uiActionMessage(action)
+    if (!text.trim()) return
+    void sendPromptText(text)
   }
 
   const handleQuickStart = (text: string): void => {
@@ -716,6 +725,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                                 ? () => handleRetryReply(previousUserText)
                                 : undefined
                             }
+                            onA2uiAction={message.role === 'assistant' ? handleA2uiAction : undefined}
                             speakPhase={
                               chatSpeech?.messageId === message.id ? chatSpeech.phase : null
                             }

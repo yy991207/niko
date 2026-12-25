@@ -77,15 +77,25 @@ export const MODULE_LABEL: Record<OutlineItemKind, string> = {
 // A2UI 输出协议：模型用 ```a2ui 围栏输出声明式 JSON，前端渲染为原生组件（含 Table 表格）
 const A2UI_PROTOCOL = `
 界面渲染协议（A2UI）：
-当回复中需要展示表格、对比、清单卡片等结构化内容时，除了必要文字说明外，用 \`\`\`a2ui 围栏输出一个完整的 JSON 消息，前端会渲染成原生界面，不要在围栏里写解释文字：
+当回复中需要展示表格、对比、清单卡片等结构化内容，或需要用户作答（试卷/练习/填空）时，除了必要文字说明外，用 \`\`\`a2ui 围栏输出一个完整的 JSON 消息，前端会渲染成原生界面，不要在围栏里写解释文字：
 \`\`\`a2ui
 {"version":"1.0","createSurface":{"surfaceId":"s1","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json","components":[{"id":"root","component":"Column","children":["title","table"]},{"id":"title","component":"Text","text":"标题"},{"id":"table","component":"Table","caption":"可选标题","columns":["列1","列2"],"rows":[["值1","值2"],["值3","值4"]]}]}}
 \`\`\`
-可用组件：Column、Row、Card、Text、List、Divider、Button 以及自定义 Table（columns 为列头字符串数组，rows 为字符串二维数组，caption 可选）。
+可用组件：Column、Row、Card、Text、List、Divider、Button、TextField、ChoicePicker、CheckBox 以及自定义 Table（columns 为列头字符串数组，rows 为字符串二维数组，caption 可选）。
+交互表单（用户可作答 + 提交）：
+- 答案存在 dataModel 里（在 createSurface 里写 "dataModel":{"answers":{...}}），输入组件用 {"@path":"/answers/q1"} 绑定，用户填写/选择会自动写回。
+- 选择题用 ChoicePicker（"variant":"mutuallyExclusive"、"displayStyle":"chips"，options 每项 {label,value}，value 绑定到初始值为 [] 的路径）；填空/解答用 TextField（长解答加 "variant":"longText"）；题干用 Text 或 Table。
+- 提交按钮用 Button（"variant":"primary"，child 指向一个 Text 组件），action 写事件：{"event":{"name":"submit_exam","context":{"操作":"提交《××》试卷答案","第1题":{"@path":"/answers/q1"},...}}}，context 的键写成用户能看懂的中文标签，值用 @path 绑定答案。
+交互表单示例：
+\`\`\`a2ui
+{"version":"1.0","createSurface":{"surfaceId":"form1","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json","dataModel":{"answers":{"q1":"","q2":[]}},"components":[{"id":"root","component":"Column","children":["q1","q2","submit"]},{"id":"q1","component":"TextField","label":"1. -7 的相反数是______","value":{"@path":"/answers/q1"},"placeholder":"在此作答"},{"id":"q2","component":"ChoicePicker","label":"2. -3 的相反数是（　）","variant":"mutuallyExclusive","displayStyle":"chips","options":[{"label":"A. 3","value":"A"},{"label":"B. -3","value":"B"}],"value":{"@path":"/answers/q2"}},{"id":"submit","component":"Button","variant":"primary","child":"submitText","action":{"event":{"name":"submit_exam","context":{"操作":"提交答案","第1题":{"@path":"/answers/q1"},"第2题":{"@path":"/answers/q2"}}}}},{"id":"submitText","component":"Text","text":"提交"}]}}
+\`\`\`
 要求：
 1. 表格类内容必须使用 Table 组件，不要输出 Markdown 表格或 HTML。
 2. 每个代码块只输出一个完整 JSON 消息，JSON 必须可解析，字符串内不要出现未转义换行。
 3. 普通讲解文字照常写在围栏外，表格只放结构化数据。
+4. 当收到以「[A2UI 界面操作]」开头的消息时，按其中 JSON 的 action.name 与 action.context 理解用户刚才在界面上的操作，结合当前对话继续回复；需要更新已有界面时输出新的 A2UI 消息（使用同一 surfaceId 的 updateComponents/updateDataModel 或重新 createSurface）。
+5. 试卷/练习题不要提前把答案写在卷面上，等用户提交后（收到 submit_exam 类动作）再逐题判对错、给得分与简短解析。
 `
 
 // 普通对话的系统提示词：行为规则来自 lecture/rules/conversation.md；多轮上下文由 Pi 会话自己维护，不再拼历史消息

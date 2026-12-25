@@ -3,6 +3,33 @@ export type ChatSegment =
   | { type: 'markdown'; content: string }
   | { type: 'a2ui'; content: string; closed: boolean }
 
+// A2UI 交互动作：用户在界面上点击按钮（如“提交答案”）时由前端回传给模型的事件
+// 对应协议里的 Action event：name 为动作名，context 为用户在界面上填写/选择的数据
+export interface A2uiActionPayload {
+  name: string
+  surfaceId?: string
+  sourceComponentId?: string
+  timestamp?: string
+  context?: Record<string, unknown>
+  userMessage?: string
+}
+
+// 把 A2UI 交互动作拼成一条用户发言：模型据此判题/继续对话
+// 格式与提示词里的约定一致：以「[A2UI 界面操作]」开头，后接包含 action.name / action.context 的 JSON
+export function formatA2uiActionMessage(action: A2uiActionPayload): string {
+  const userMessage = typeof action.userMessage === 'string' ? action.userMessage.trim() : ''
+  if (userMessage) return userMessage
+  const payload = {
+    version: '1.0',
+    action: {
+      name: action.name,
+      surfaceId: action.surfaceId,
+      context: action.context ?? {},
+    },
+  }
+  return `[A2UI 界面操作]\n${JSON.stringify(payload)}`
+}
+
 const FENCE_OPEN = /```a2ui[^\n]*\n/g
 
 // 按顺序扫描 a2ui 围栏，避免正则跨块匹配出错
