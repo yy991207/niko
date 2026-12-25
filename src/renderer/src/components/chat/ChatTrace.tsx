@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactEl
 import { BookOpen, Brain, ListChecks, Loader2 } from 'lucide-react'
 import type { TraceItem } from '@shared/schemas/agent.schema'
 import { cn } from '@renderer/lib/utils'
+import { ScrollArea } from '../ui/scroll-area'
 import {
   Trace,
   TraceCollapsible,
@@ -232,9 +233,13 @@ export default function ChatTrace({
               return (
                 <div key={index} className="flex items-start gap-1.5">
                   <Brain className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <div className="min-w-0 max-h-48 overflow-y-auto whitespace-pre-wrap break-words leading-5">
+                  {/* 视口需要自身限高才能形成滚动容器，只给 Root 限高时视口会被内容撑开 */}
+                  <ScrollArea
+                    className="min-w-0 max-h-48"
+                    viewportClassName="max-h-48 whitespace-pre-wrap break-words leading-5"
+                  >
                     {item.text}
-                  </div>
+                  </ScrollArea>
                 </div>
               )
             })}

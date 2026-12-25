@@ -57,5 +57,69 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>未在运行中的应用里实测模型调用 <code>a2ui</code> 工具及开关切换后的会话重建效果。</li>
 </ul>
+<h2>统一滚动条、修复标题栏分隔线并新增插件配置</h2>
+<h3>改动背景</h3>
+<p>用户要求统一界面滚动条样式；右上角窗口控制区下页面 header 的底部分隔线被遮挡；把 pi-subagents、pi-web-access、pi-mcp-adapter 三个插件纳入设置页可控，并移除旧的内联 MCP 扩展。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>新增 shadcn/Radix 版 <code>src/renderer/src/components/ui/scroll-area.tsx</code>，全局各页面、弹窗、侧栏、代码块滚动容器替换为 <code>ScrollArea</code>；<code>index.css</code> 保留 6px 细滚动条作为原生滚动兜底。</li>
+<li><code>src/main/index.ts</code>：<code>titleBarOverlay.height</code> 从 48 改为 46，露出 header 底部 1px 分隔线。</li>
+<li><code>shared/schemas/settings.schema.ts</code> 新增 <code>PLUGIN_DEFINITIONS</code> 与插件开关 DTO；<code>app_settings</code> 新增 <code>enabled_plugins</code> 字段（旧库自动补列）。</li>
+<li>新增 <code>src/main/agent/plugins.ts</code> 解析启用插件入口；<code>client.ts</code> / <code>chatSession.ts</code> 改用 <code>additionalExtensionPaths</code> 加载插件，删除 <code>createMcpExtension</code> 内联扩展；<code>getPiDirs</code> 设置 <code>PI_CODING_AGENT_DIR</code>。</li>
+<li><code>src/main/services/mcp.ts</code> 改为 <code>syncMcpServersToPiAdapter</code>：把启用的 MCP 服务器写入 <code>pi-agent/mcp-adapter.json</code>（<code>directTools: true</code>），不再生成 Pi 内联条目。</li>
+<li>新增 IPC <code>plugins:get</code> / <code>plugins:save</code>，新增设置页「插件配置」面板 <code>PluginsPanel.tsx</code>，支持三个插件逐项开关、切换即保存。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>插件入口文件不存在时跳过加载；插件开关保存失败时面板提示「保存失败，请重试」；MCP 配置为空时仍写入空的 <code>mcpServers</code>，避免残留旧服务器。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>主进程 Agent 资源加载、MCP 服务、设置服务、数据库、IPC/Preload、渲染进程设置页与全局滚动组件。</p>
+<h3>影响范围</h3>
+<p>设置页新增「插件配置」；MCP 服务器通过 pi-mcp-adapter 加载；所有页面的滚动容器与滚动条样式；窗口标题栏高度。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code> 通过。</li>
+<li><code>npm run build</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未启动应用实测三个插件的真实加载、MCP 服务器连接与工具调用。</li>
+<li>未在 Windows 窗口上目视确认标题栏分隔线与滚动条样式。</li>
+</ul>
+
+<h2>修复后台子 agent 模型继承与思考区滚动条</h2>
+<h3>改动背景</h3>
+<p>用户反馈后台子 agent 报 <code>Model "ai-tutor/deepseek-v4.1-flash" not found</code>，以及思考过程内容区域没有可用滚动条。</p>
+<h3>原因</h3>
+<ul>
+<li>主会话通过 <code>ModelRuntime.registerProvider</code> 在内存注册 <code>ai-tutor</code>，pi-subagents 默认异步启动的后台子进程拿不到主会话 provider。</li>
+<li>思考内容 <code>ScrollArea</code> 只给 Root 加了 <code>max-h-48</code>，Viewport 使用 <code>h-full</code> 且无自身高度约束，被内容撑到 700px 后由 Root 裁切，Radix 认为内容未溢出，未渲染滑块。</li>
+</ul>
+<h3>主要修改点</h3>
+<ul>
+<li><code>src/main/agent/client.ts</code>：<code>createPiModel</code> 写入当前模型配置到 <code>AI_TUTOR_PI_*</code> 环境变量，并生成不含密钥的 <code>pi-agent/extensions/ai-tutor-provider.js</code>，供后台子进程按主 agent 配置注册 <code>ai-tutor</code> provider。</li>
+<li><code>src/renderer/src/components/ui/scroll-area.tsx</code>：滚动条默认 <code>type="always"</code>，滑块加宽并提高可见度。</li>
+<li><code>src/renderer/src/components/chat/ChatTrace.tsx</code>：思考内容 Viewport 增加 <code>max-h-48</code>，使其自身形成可滚动容器。</li>
+<li>新增 <code>scripts/cdp-verify.mjs</code>：通过 Electron CDP 验证滚动容器可滚动、滚动条始终显示且滑块可见，以及后台子 agent 使用 <code>ai-tutor</code> provider 且无 not found 错误。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>生成 provider 扩展失败时记录错误日志，不阻断主会话。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>主进程 Agent 模型注册、渲染进程聊天思考区与通用滚动组件、CDP 冒烟测试脚本。</p>
+<h3>影响范围</h3>
+<p>后台子 agent 的模型解析；思考过程长文本滚动区域；全局 <code>ScrollArea</code> 滚动条可见性。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code> 通过。</li>
+<li>运行 <code>node scripts/cdp-verify.mjs</code> 全部通过：思考内容 scrollHeight 700 / clientHeight 192、可滚动、滚动条 state=visible、滑块高度 52px 且颜色可见；后台子 agent 会话记录 <code>"provider":"ai-tutor"</code>，无 not found 错误。</li>
+<li>实测发送消息触发 async subagent，researcher 子 agent 成功调用模型并产出天气简报。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>模型流式回复时鼠标光标消失问题尚未复现与修复。</li>
+</ul>
 </body>
 </html>

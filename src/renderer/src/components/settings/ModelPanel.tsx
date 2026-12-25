@@ -6,6 +6,7 @@ import { Button } from '../ui/button'
 import { Card } from '../ui/card'
 import { Input } from '../ui/input'
 import { Label } from '../ui/label'
+import { ScrollArea } from '../ui/scroll-area'
 
 interface Props {
   open: boolean
@@ -199,7 +200,8 @@ export default function ModelPanel({ open }: Props): ReactElement {
             暂无模型，请在下方添加
           </div>
         ) : (
-          <ul className="max-h-[320px] divide-y divide-[#f0f0f0] overflow-y-auto border-t border-[#f0f0f0]">
+          <ScrollArea className="max-h-[320px] border-t border-[#f0f0f0]">
+          <ul className="divide-y divide-[#f0f0f0]">
             {models.map((item) => {
               const isCurrent = item.id === currentModelId
               return (
@@ -246,6 +248,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
               )
             })}
           </ul>
+          </ScrollArea>
         )}
       </Card>
 
@@ -367,7 +370,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
               </Button>
             </div>
             {modelNames.length > 0 && (
-              <div className="mt-2 flex max-h-[120px] flex-wrap gap-1.5 overflow-y-auto">
+              <ScrollArea className="mt-2 max-h-[120px]" viewportClassName="flex flex-wrap gap-1.5">
                 {modelNames.map((item) => (
                   <Badge key={item} variant="secondary" className="gap-1 pr-1 font-normal">
                     <span className="max-w-[240px] truncate">{item}</span>
@@ -382,7 +385,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
                     </button>
                   </Badge>
                 ))}
-              </div>
+              </ScrollArea>
             )}
           </div>
 

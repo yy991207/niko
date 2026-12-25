@@ -48,6 +48,8 @@ const api: TutorBridgeApi = {
   // 1.3 工具开关
   getTools: () => ipcRenderer.invoke(IpcInvoke.toolsGet),
   saveTools: (input) => ipcRenderer.invoke(IpcInvoke.toolsSave, input),
+  getPlugins: () => ipcRenderer.invoke(IpcInvoke.pluginsGet),
+  savePlugins: (input) => ipcRenderer.invoke(IpcInvoke.pluginsSave, input),
 
   // 2. 本地学情与错题本
   listSessions: () => ipcRenderer.invoke(IpcInvoke.sessionsList),

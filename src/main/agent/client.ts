@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
@@ -6,7 +6,8 @@ import type { LessonErrorCode } from '@shared/schemas/ipc'
 import { JsonValueScanner } from '@shared/utils/jsonScan'
 import { logger } from '../logger'
 import { syncEnabledSkillsToPi } from '../services/skills'
-import { getEnabledMcpEntries } from '../services/mcp'
+import { syncMcpServersToPiAdapter } from '../services/mcp'
+import { resolveEnabledPluginExtensions } from './plugins'
 import { getAgentSettings, getEnabledTools } from '../services/settings'
 import { BUILTIN_TOOLS, type AgentSettingsDTO } from '@shared/schemas/settings.schema'
 
@@ -87,6 +88,8 @@ export function getPiDirs(): { agentDir: string; cwd: string } {
   const agentDir = join(app.getPath('userData'), 'pi-agent')
   const cwd = join(agentDir, 'workspace')
   mkdirSync(cwd, { recursive: true })
+  // 让扩展（如 pi-mcp-adapter）读取同一份 agent 目录下的配置
+  process.env.PI_CODING_AGENT_DIR = agentDir
   return { agentDir, cwd }
 }
 
@@ -100,6 +103,14 @@ export async function createPiModel(
 }> {
   const baseUrl = resolveProviderBaseUrl(config.baseUrl)
   const contextWindowValue = config.contextWindow >= 4096 ? config.contextWindow : 128000
+  const maxTokens = Math.min(16384, Math.max(512, Math.floor(contextWindowValue / 4)))
+  // 后台子 agent 在独立进程里运行，拿不到主会话内存里注册的 provider；
+  // 把当前模型配置放到进程环境变量并生成一个轻量扩展，让子进程按主 agent 的模型配置注册 ai-tutor
+  process.env.AI_TUTOR_PI_BASE_URL = baseUrl
+  process.env.AI_TUTOR_PI_API_KEY = config.apiKey
+  process.env.AI_TUTOR_PI_MODEL = config.model
+  process.env.AI_TUTOR_PI_CONTEXT_WINDOW = String(contextWindowValue)
+  syncPiProviderExtension(getPiDirs().agentDir)
   const runtime = await pi.ModelRuntime.create({
     modelsPath: null,
     authPath: join(tmpdir(), 'ai-tutor-pi-agent-auth.json'),
@@ -120,7 +131,7 @@ export async function createPiModel(
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         contextWindow: contextWindowValue,
         // 输出上限不超过上下文窗口的四分之一，避免小窗口下输入+输出超出上限被上游截断
-        maxTokens: Math.min(16384, Math.max(512, Math.floor(contextWindowValue / 4))),
+        maxTokens,
       },
     ],
   })
@@ -129,6 +140,42 @@ export async function createPiModel(
     throw new LessonError('MODEL_ERROR', '模型配置无效，请检查模型名称')
   }
   return { runtime, model }
+}
+
+// 生成后台子 agent 可发现的 provider 扩展（不含密钥，密钥通过进程环境变量传入）
+function syncPiProviderExtension(agentDir: string): void {
+  const extensionDir = join(agentDir, 'extensions')
+  const extensionPath = join(extensionDir, 'ai-tutor-provider.js')
+  const source = `// 由主进程自动生成：让后台子 agent 进程复用主 agent 当前模型配置
+export default function registerAiTutorProvider(pi) {
+  const baseUrl = process.env.AI_TUTOR_PI_BASE_URL
+  const apiKey = process.env.AI_TUTOR_PI_API_KEY
+  const modelId = process.env.AI_TUTOR_PI_MODEL
+  const contextWindow = Number(process.env.AI_TUTOR_PI_CONTEXT_WINDOW || 128000)
+  if (!baseUrl || !apiKey || !modelId) return
+  pi.registerProvider('ai-tutor', {
+    name: 'AI Tutor',
+    baseUrl,
+    apiKey,
+    api: 'openai-completions',
+    models: [{
+      id: modelId,
+      name: modelId,
+      reasoning: true,
+      input: ['text'],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow,
+      maxTokens: Math.min(16384, Math.max(512, Math.floor(contextWindow / 4))),
+    }],
+  })
+}
+`
+  try {
+    mkdirSync(extensionDir, { recursive: true })
+    writeFileSync(extensionPath, source, 'utf-8')
+  } catch (err) {
+    logger.error('LLM', '写入 Pi provider 扩展失败', err instanceof Error ? err.message : String(err))
+  }
 }
 
 // Pi 的内存设置：上下文压缩与失败重试由设置页「Agent」控制。
@@ -161,14 +208,14 @@ export function buildFinalSystemPrompt(systemPrompt: string): string {
 }
 
 // 构造 Pi 资源加载器：技能来自数据库同步出的目录，AGENTS.md 来自数据库（agentsFilesOverride，不读磁盘、不向上扫描），
-// 只加载进程内联的 MCP 扩展，不加载磁盘上的第三方扩展
+// 扩展只加载设置页启用的插件入口（additionalExtensionPaths），不扫描磁盘上的其他扩展
 export function buildPiResourceLoader(params: {
   pi: PiSdk
   cwd: string
   agentDir: string
   settingsManager: PiSettingsManager
   skillDirs: string[]
-  mcpEntries: Awaited<ReturnType<typeof getEnabledMcpEntries>>
+  extensionPaths: string[]
   finalSystemPrompt: string
   agentsMd: string
 }): InstanceType<PiSdk['DefaultResourceLoader']> {
@@ -178,11 +225,7 @@ export function buildPiResourceLoader(params: {
     agentDir: params.agentDir,
     settingsManager: params.settingsManager,
     additionalSkillPaths: params.skillDirs,
-    extensionFactories: [
-      pi.createMcpExtension({
-        loadConfig: () => ({ servers: params.mcpEntries, errors: [] }),
-      }),
-    ],
+    additionalExtensionPaths: params.extensionPaths,
     noExtensions: true,
     noPromptTemplates: true,
     noThemes: true,
@@ -229,8 +272,9 @@ async function runPiAgent(
   const settingsManager = createPiSettingsManager(pi, agentSettings, config.contextWindow)
   // 技能内容以数据库为唯一数据源：把启用的技能同步到 Pi 技能目录（内容没变不重写盘），再交给 Pi 原生技能加载
   const skillDirs = syncEnabledSkillsToPi(agentDir)
-  // 设置页配置的 MCP 服务器：每次调用前从数据库读取，保存后下一次调用自动生效
-  const mcpEntries = await getEnabledMcpEntries()
+  // 设置页配置的 MCP 服务器：每次调用前同步到 pi-mcp-adapter 的配置文件，保存后下一次调用自动生效
+  await syncMcpServersToPiAdapter(agentDir)
+  const extensionPaths = resolveEnabledPluginExtensions()
   const finalSystemPrompt = buildFinalSystemPrompt(systemPrompt)
   const resourceLoader = buildPiResourceLoader({
     pi,
@@ -238,7 +282,7 @@ async function runPiAgent(
     agentDir,
     settingsManager,
     skillDirs,
-    mcpEntries,
+    extensionPaths,
     finalSystemPrompt,
     agentsMd: agentSettings.agentsMd,
   })

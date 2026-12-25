@@ -4,6 +4,7 @@ import { getDb } from '../database'
 import { appSettings } from '../database/schema'
 import {
   BUILTIN_TOOLS,
+  PLUGIN_DEFINITIONS,
   DEFAULT_TTS_VOICE,
   ThinkingLevelSchema,
   type AgentSettingsDTO,
@@ -90,6 +91,36 @@ export function saveEnabledTools(enabled: string[]): void {
     return
   }
   getDb().insert(appSettings).values({ id: SETTINGS_ROW_ID, enabledTools: value }).run()
+}
+
+// 设置页「插件配置」开关：返回启用的插件 id；数据库为空串表示全部启用
+export function getEnabledPlugins(): string[] {
+  const all = PLUGIN_DEFINITIONS.map((plugin) => plugin.id)
+  const raw = readRow()?.enabledPlugins ?? ''
+  if (!raw) return [...all]
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return [...all]
+    const known = new Set<string>(all)
+    return parsed.filter((item): item is string => typeof item === 'string' && known.has(item))
+  } catch {
+    return [...all]
+  }
+}
+
+export function saveEnabledPlugins(enabled: string[]): void {
+  const known = new Set<string>(PLUGIN_DEFINITIONS.map((plugin) => plugin.id))
+  const value = JSON.stringify(enabled.filter((id) => known.has(id)))
+  const existing = readRow()
+  if (existing) {
+    getDb()
+      .update(appSettings)
+      .set({ enabledPlugins: value })
+      .where(eq(appSettings.id, SETTINGS_ROW_ID))
+      .run()
+    return
+  }
+  getDb().insert(appSettings).values({ id: SETTINGS_ROW_ID, enabledPlugins: value }).run()
 }
 
 // 设置页「Agent」：AGENTS.md 内容、压缩阈值、失败重试开关（思考强度与上下文压缩开关在对话框弹层里切换）

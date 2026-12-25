@@ -22,6 +22,8 @@ export const appSettings = sqliteTable('app_settings', {
   currentAccountId: text('current_account_id').notNull().default(''),
   // 设置页「工具」开关：启用的内置工具名 JSON 数组，空串表示全部启用
   enabledTools: text('enabled_tools').notNull().default(''),
+  // 设置页「插件配置」：启用的插件 id JSON 数组，空串表示全部启用
+  enabledPlugins: text('enabled_plugins').notNull().default(''),
   // 设置页「Agent」：AGENTS.md 内容（作为 Pi 上下文文件注入）、思考强度、上下文压缩与失败重试开关
   agentsMd: text('agents_md').notNull().default(''),
   thinkingLevel: text('thinking_level').notNull().default('medium'),

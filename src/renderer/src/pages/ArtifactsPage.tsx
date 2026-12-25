@@ -18,6 +18,7 @@ import { useLessonStore } from '../stores/useLessonStore'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { Checkbox } from '../components/ui/checkbox'
+import { ScrollArea } from '../components/ui/scroll-area'
 import {
   Dialog,
   DialogClose,
@@ -293,7 +294,7 @@ export default function ArtifactsPage({ onGoStudy, onSwitchTab }: Props): ReactE
             </Button>
           </div>
         )}
-        <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2 pt-1">
+        <ScrollArea className="min-h-0 flex-1" viewportClassName="space-y-0.5 px-2 pb-2 pt-1">
           {loading ? (
             <div className="space-y-0.5">
               {[0, 1, 2].map((index) => (
@@ -382,7 +383,7 @@ export default function ArtifactsPage({ onGoStudy, onSwitchTab }: Props): ReactE
               })}
             </div>
           )}
-        </div>
+        </ScrollArea>
       </aside>
 
       {/* 左右分栏拖动条：拖动改变产物列表宽度 */}

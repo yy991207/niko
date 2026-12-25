@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@renderer/lib/utils'
+import { ScrollArea } from './scroll-area'
 import { Button } from './button'
 
 // AI Elements Attachment：输入区内展示待发送附件的标签块
@@ -127,11 +128,13 @@ function AttachmentAction({
   )
 }
 
-function AttachmentGroup({ className, ...props }: React.ComponentProps<'div'>): React.ReactElement {
+function AttachmentGroup({ className, dir: _dir, ...props }: React.ComponentProps<'div'>): React.ReactElement {
   return (
-    <div
+    <ScrollArea
       data-slot="attachment-group"
-      className={cn('flex min-w-0 snap-x gap-2 overflow-x-auto py-1', className)}
+      horizontal
+      className={cn('min-w-0', className)}
+      viewportClassName="flex snap-x gap-2 py-1"
       {...props}
     />
   )

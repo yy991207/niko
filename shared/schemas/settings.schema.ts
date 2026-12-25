@@ -144,6 +144,44 @@ export const McpImportResultSchema = z.object({
 })
 export type McpImportResult = z.infer<typeof McpImportResultSchema>
 
+// ========== 插件配置（随应用安装的 Pi 扩展包，设置页可逐项开关） ==========
+export const PLUGIN_DEFINITIONS = [
+  {
+    id: 'subagents',
+    label: '子 Agent 协作',
+    packageName: 'pi-subagents',
+    entry: 'bundle/index.js',
+    description: '把复杂任务派给子 Agent 并行处理，内置多种协作工作流。',
+  },
+  {
+    id: 'web-access',
+    label: '联网访问',
+    packageName: 'pi-web-access',
+    entry: 'dist/index.js',
+    description: '提供网页搜索、网页抓取、视频理解等联网能力。',
+  },
+  {
+    id: 'mcp-adapter',
+    label: 'MCP 扩展',
+    packageName: 'pi-mcp-adapter',
+    entry: 'index.ts',
+    description: '连接「MCP 配置」里保存的服务器，并把 MCP 工具暴露给模型。',
+  },
+] as const
+
+export const PluginConfigDTOSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  description: z.string(),
+  enabled: z.boolean(),
+})
+export type PluginConfigDTO = z.infer<typeof PluginConfigDTOSchema>
+
+export const SavePluginsInputSchema = z.object({
+  enabled: z.array(z.string()),
+})
+export type SavePluginsInput = z.infer<typeof SavePluginsInputSchema>
+
 // ========== 工具开关（内置工具，设置页可逐项开关；关闭的工具不会声明给模型） ==========
 export const BUILTIN_TOOLS = [
   { name: 'read', label: '读文件' },

@@ -67,22 +67,20 @@
   }
 }
 
-/* 细滚动条：列表、对话、讲义统一 */
+/* 细滚动条：作为 ScrollArea 之外原生滚动容器（文本域、代码块等）的统一兜底 */
 *::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 *::-webkit-scrollbar-track {
   background: transparent;
 }
 *::-webkit-scrollbar-thumb {
-  background-color: rgba(0, 0, 0, 0.14);
+  background-color: rgba(0, 0, 0, 0.16);
   border-radius: 999px;
-  border: 2px solid transparent;
-  background-clip: content-box;
 }
 *::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(0, 0, 0, 0.26);
+  background-color: rgba(0, 0, 0, 0.3);
 }
 *::-webkit-scrollbar-corner {
   background: transparent;

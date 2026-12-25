@@ -15,6 +15,7 @@ import { useLessonStore } from '../../stores/useLessonStore'
 import { formatMonthDayTime } from '../../utils/time'
 import { cn } from '@renderer/lib/utils'
 import { Button } from '../ui/button'
+import { ScrollArea } from '../ui/scroll-area'
 import { Checkbox } from '../ui/checkbox'
 import {
   DropdownMenu,
@@ -167,7 +168,7 @@ export default function AppSidebar({
           </Button>
         </div>
       )}
-      <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
+      <ScrollArea className="min-h-0 flex-1" viewportClassName="space-y-0.5 px-2 pb-2">
         {sessions.length === 0 ? (
           <EmptyState
             compact
@@ -244,7 +245,7 @@ export default function AppSidebar({
             )
           })
         )}
-      </div>
+      </ScrollArea>
 
       {/* 底部账户区 */}
       <div className="border-t border-sidebar-border p-2">

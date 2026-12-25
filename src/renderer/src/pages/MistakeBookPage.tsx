@@ -7,6 +7,7 @@ import type {
 } from '@shared/schemas/ipc'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
+import { ScrollArea } from '../components/ui/scroll-area'
 import {
   Dialog,
   DialogClose,
@@ -119,7 +120,7 @@ export default function MistakeBookPage({ onSwitchTab }: Props): ReactElement {
 
       {/* 右侧白色内容区：平铺表格列表（标题与页签在资料库页头） */}
       <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-white">
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8 pt-1">
+        <ScrollArea className="min-h-0 flex-1" viewportClassName="px-6 pb-8 pt-1">
           {view === 'mistakes' ? (
             <div className="mx-auto w-full max-w-[1000px]">
               {/* 列头：名称 / 状态 / 时间 / 操作 */}
@@ -211,7 +212,7 @@ export default function MistakeBookPage({ onSwitchTab }: Props): ReactElement {
               ))}
             </div>
           )}
-        </div>
+        </ScrollArea>
       </section>
 
       {/* 重练弹窗：内部滚动区固定最大高度，作答后展示结果与解析 */}
@@ -226,7 +227,7 @@ export default function MistakeBookPage({ onSwitchTab }: Props): ReactElement {
             <>
               <DialogTitle>重练错题</DialogTitle>
               <DialogDescription>{retrying.chapter}</DialogDescription>
-              <div className="min-h-0 max-h-[56vh] space-y-3 overflow-y-auto text-[13px] leading-6">
+              <ScrollArea className="min-h-0 max-h-[56vh]" viewportClassName="space-y-3 text-[13px] leading-6">
                 <PlainMath text={retrying.question.content.question} />
                 <div className="space-y-2">
                   {retrying.question.content.options.map((option) => (
@@ -266,7 +267,7 @@ export default function MistakeBookPage({ onSwitchTab }: Props): ReactElement {
                     </div>
                   </div>
                 )}
-              </div>
+              </ScrollArea>
               <DialogFooter>
                 <DialogClose asChild>
                   <Button variant="outline" size="sm">

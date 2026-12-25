@@ -26,6 +26,7 @@ import { useLessonStore } from '../stores/useLessonStore'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
 import { Switch } from '../components/ui/switch'
+import { ScrollArea } from '../components/ui/scroll-area'
 import {
   Dialog,
   DialogClose,
@@ -416,7 +417,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
 
         <div className="relative min-h-0 flex-1">
           {isDefaultPage ? (
-            <div className="h-full overflow-y-auto">
+            <ScrollArea className="h-full">
               {/* 默认会话页：居中大标题 + 示例胶囊 + 输入框 + 底部提示 */}
               <div className="mx-auto flex min-h-full w-full max-w-[820px] flex-col px-6 pb-6 pt-[11vh]">
                 <div className="flex flex-1 flex-col items-center">
@@ -458,7 +459,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                   </p>
                 </div>
               </div>
-            </div>
+            </ScrollArea>
           ) : (
             <MessageScrollerProvider autoScroll defaultScrollPosition="end">
               <MessageScroller>
@@ -613,7 +614,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                         </Button>
                       </div>
                       {artifactListOpen && (
-                        <div className="mt-2 max-h-[176px] space-y-1 overflow-y-auto pr-1">
+                        <ScrollArea className="mt-2 max-h-[176px]" viewportClassName="space-y-1 pr-1">
                           {sessionArtifacts.map((art) => (
                             <button
                               key={art.id}
@@ -633,7 +634,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                               </span>
                             </button>
                           ))}
-                        </div>
+                        </ScrollArea>
                       )}
                     </div>
                   )
@@ -861,7 +862,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
               }
             />
             {!quizMode && sessionId && (
-              <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden border-b border-border px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <ScrollArea horizontal className="shrink-0 border-b border-border" viewportClassName="flex items-center gap-1.5 px-3 py-2">
                 {sessionArtifacts.map((art) => (
                   <button
                     key={art.id}
@@ -887,12 +888,12 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                   <Plus className="h-3 w-3" />
                   添加
                 </button>
-              </div>
+              </ScrollArea>
             )}
             {quizMode ? (
-              <div className="min-h-0 flex-1 overflow-y-auto">
+              <ScrollArea className="min-h-0 flex-1">
                 <QuizPage />
-              </div>
+              </ScrollArea>
             ) : viewingOther ? (
               <LessonPreview
                 blocks={previewArtifactDetail?.blocks ?? []}
@@ -931,7 +932,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                 : '选择一份已有产物添加进来，会新建一条会话，可在右侧预览区查看并针对文档内容向老师提问。'}
             </DialogDescription>
           </DialogHeader>
-          <div className="max-h-72 space-y-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <ScrollArea className="max-h-72" viewportClassName="space-y-1">
             {attachLoading && (
               <p className="py-4 text-center text-xs text-muted-foreground">正在加载产物…</p>
             )}
@@ -954,7 +955,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
               </button>
             ))}
             {attachError && <p className="text-xs text-destructive">{attachError}</p>}
-          </div>
+          </ScrollArea>
           <DialogFooter>
             <DialogClose asChild>
               <Button variant="outline" size="sm">

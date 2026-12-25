@@ -4,6 +4,7 @@ import type { InteractiveQuizBlock } from '@shared/schemas/lesson.schema'
 import { useLessonStore } from '../../stores/useLessonStore'
 import { Button } from '../ui/button'
 import { cn } from '@renderer/lib/utils'
+import { ScrollArea } from '../ui/scroll-area'
 import PlainMath from './PlainMath'
 import QuizOptionButton from './QuizOptionButton'
 
@@ -37,7 +38,7 @@ export default function QuizPage(): ReactElement {
 
   if (quizFinished) {
     return (
-      <div className="flex h-full flex-col overflow-y-auto bg-white">
+      <ScrollArea className="h-full bg-white" viewportClassName="flex flex-col">
         <div className="space-y-4 p-4">
           <div className="flex items-center justify-between gap-2">
             <div>
@@ -101,7 +102,7 @@ export default function QuizPage(): ReactElement {
             </Button>
           </div>
         </div>
-      </div>
+      </ScrollArea>
     )
   }
 

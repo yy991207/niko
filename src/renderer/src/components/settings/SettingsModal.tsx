@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react'
-import { AudioLines, Bot, Brain, Plug, Puzzle, Search, UserRound, Wrench, type LucideIcon } from 'lucide-react'
+import { AudioLines, Bot, Boxes, Brain, Plug, Puzzle, Search, UserRound, Wrench, type LucideIcon } from 'lucide-react'
 import {
   DEFAULT_TTS_VOICE,
   TTS_VOICES,
@@ -27,13 +27,15 @@ import {
   SelectValue,
 } from '../ui/select'
 import { Switch } from '../ui/switch'
+import { ScrollArea } from '../ui/scroll-area'
 import SkillsPanel from './SkillsPanel'
 import McpPanel from './McpPanel'
 import AgentPanel from './AgentPanel'
 import ModelPanel from './ModelPanel'
 import ToolsPanel from './ToolsPanel'
+import PluginsPanel from './PluginsPanel'
 
-type SettingsTab = 'llm' | 'tts' | 'agent' | 'tools' | 'skill' | 'mcp' | 'account'
+type SettingsTab = 'llm' | 'tts' | 'agent' | 'tools' | 'plugins' | 'skill' | 'mcp' | 'account'
 
 interface SettingsTabItem {
   value: SettingsTab
@@ -56,6 +58,7 @@ const SETTINGS_GROUPS: { title: string; tabs: SettingsTabItem[] }[] = [
     tabs: [
       { value: 'agent', label: 'Agent', icon: Bot },
       { value: 'tools', label: '工具', icon: Wrench },
+      { value: 'plugins', label: '插件配置', icon: Boxes },
       { value: 'skill', label: 'Skill 配置', icon: Puzzle },
       { value: 'mcp', label: 'MCP 配置', icon: Plug },
     ],
@@ -233,7 +236,7 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
               />
             </div>
 
-            <nav className="min-h-0 flex-1 overflow-y-auto" aria-label="设置分类">
+            <ScrollArea className="min-h-0 flex-1" aria-label="设置分类">
               {visibleGroups.map((group) => (
                 <div key={group.title}>
                   <div className="px-2 pb-1 pt-3 text-[11px] text-[#999]">{group.title}</div>
@@ -270,11 +273,11 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
               {visibleGroups.length === 0 && (
                 <div className="px-2 pt-2 text-[12px] text-muted-foreground">没有匹配的设置项</div>
               )}
-            </nav>
+            </ScrollArea>
           </aside>
 
           {/* 右侧内容区：每张卡片独立滚动 */}
-          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-white p-5 pr-10">
+          <ScrollArea className="min-h-0 min-w-0 flex-1 bg-white" viewportClassName="p-5 pr-10">
             {tab === 'llm' && <ModelPanel open={open} />}
 
             {tab === 'tts' && (
@@ -483,9 +486,10 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
 
             {tab === 'agent' && <AgentPanel open={open} />}
             {tab === 'tools' && <ToolsPanel open={open} />}
+            {tab === 'plugins' && <PluginsPanel open={open} />}
             {tab === 'skill' && <SkillsPanel open={open} />}
             {tab === 'mcp' && <McpPanel open={open} />}
-          </div>
+          </ScrollArea>
         </div>
       </DialogContent>
     </Dialog>

@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS app_settings (
   tts_voice TEXT NOT NULL DEFAULT 'zh-CN-XiaoxiaoNeural',
   current_account_id TEXT NOT NULL DEFAULT '',
   enabled_tools TEXT NOT NULL DEFAULT '',
+  enabled_plugins TEXT NOT NULL DEFAULT '',
   agents_md TEXT NOT NULL DEFAULT '',
   thinking_level TEXT NOT NULL DEFAULT 'medium',
   retry_enabled INTEGER NOT NULL DEFAULT 1,
@@ -150,6 +151,8 @@ export function initDatabase(): AppDb {
   // system_prompt 列已废弃（自定义系统提示词改为 AGENTS.md），旧库保留列不再使用
   // 旧库补列：设置页「工具」开关（启用工具名 JSON 数组，空串表示全部启用）
   ensureColumn(sqlite, 'app_settings', 'enabled_tools', "TEXT NOT NULL DEFAULT ''")
+  // 旧库补列：设置页「插件配置」开关（启用插件 id JSON 数组，空串表示全部启用）
+  ensureColumn(sqlite, 'app_settings', 'enabled_plugins', "TEXT NOT NULL DEFAULT ''")
   // 旧产物补列：逐字稿清单与音频完成标记
   ensureColumn(sqlite, 'artifacts', 'narration_json', "TEXT NOT NULL DEFAULT '[]'")
   ensureColumn(sqlite, 'artifacts', 'audio_ready', 'INTEGER NOT NULL DEFAULT 0')

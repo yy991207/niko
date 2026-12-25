@@ -2,14 +2,16 @@ import { dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { IpcInvoke, IpcSchemas, type AuthState } from '@shared/schemas/ipc'
 import {
   getAgentSettings,
+  getEnabledPlugins,
   getEnabledTools,
   getSettingsDTO,
   saveAgentSettings,
+  saveEnabledPlugins,
   saveEnabledTools,
   saveSettings,
 } from '../services/settings'
 import { deleteModel, listModels, saveModel, selectModel } from '../services/models'
-import { BUILTIN_TOOLS } from '@shared/schemas/settings.schema'
+import { BUILTIN_TOOLS, PLUGIN_DEFINITIONS } from '@shared/schemas/settings.schema'
 import { testConnection } from '../services/llm'
 import { synthesizeSpeech, testTts } from '../services/speech'
 import {
@@ -222,6 +224,22 @@ export function registerIpcHandlers(): void {
   handle(IpcInvoke.toolsSave, (_event, raw) => {
     const input = IpcSchemas.toolsSave.parse(raw)
     saveEnabledTools(input.enabled)
+    return { success: true }
+  })
+
+  // 插件配置：随应用安装的 Pi 扩展包逐项开关
+  handle(IpcInvoke.pluginsGet, () => {
+    const enabled = new Set(getEnabledPlugins())
+    return PLUGIN_DEFINITIONS.map((plugin) => ({
+      id: plugin.id,
+      label: plugin.label,
+      description: plugin.description,
+      enabled: enabled.has(plugin.id),
+    }))
+  })
+  handle(IpcInvoke.pluginsSave, (_event, raw) => {
+    const input = IpcSchemas.pluginsSave.parse(raw)
+    saveEnabledPlugins(input.enabled)
     return { success: true }
   })
 

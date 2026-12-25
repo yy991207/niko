@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { asc, eq } from 'drizzle-orm'
-import type { McpServerEntry } from '@earendil-works/pi-coding-agent'
 import { getDb } from '../database'
 import { mcpServers } from '../database/schema'
 import { decryptKey, encryptKey } from './settings'
@@ -112,40 +113,37 @@ export function deleteMcpServer(id: string): void {
   getDb().delete(mcpServers).where(eq(mcpServers.id, id)).run()
 }
 
-// 供 Agent 调用：把启用的服务器转成 Pi MCP 扩展需要的条目（exposure=direct，工具直接声明给模型）
-export async function getEnabledMcpEntries(): Promise<McpServerEntry[]> {
+// 供 Agent 调用：把启用的 MCP 服务器同步成 pi-mcp-adapter 的配置文件（mcp-adapter.json），
+// 写入 agentDir 并返回序列化内容（用于会话签名判断配置是否变化）；directTools 让工具直接声明给模型
+export async function syncMcpServersToPiAdapter(agentDir: string): Promise<string> {
   const rows = getDb().select().from(mcpServers).where(eq(mcpServers.enabled, 1)).all()
-  const entries: McpServerEntry[] = []
+  const servers: Record<string, Record<string, unknown>> = {}
   for (const row of rows) {
     const dto = await toDTO(row)
+    const description = `用户配置的 MCP 服务器 ${dto.name}`
     if (dto.transport === 'stdio') {
       if (!dto.command) continue
-      entries.push({
-        name: dto.name,
-        source: 'ai-tutor-settings',
-        config: {
-          command: dto.command,
-          args: dto.args,
-          env: dto.env,
-          exposure: 'direct',
-          description: `用户配置的 MCP 服务器 ${dto.name}`,
-        } as McpServerEntry['config'],
-      })
+      servers[dto.name] = {
+        command: dto.command,
+        args: dto.args,
+        env: dto.env,
+        description,
+        directTools: true,
+      }
     } else {
       if (!dto.url) continue
-      entries.push({
-        name: dto.name,
-        source: 'ai-tutor-settings',
-        config: {
-          url: dto.url,
-          headers: dto.headers,
-          exposure: 'direct',
-          description: `用户配置的 MCP 服务器 ${dto.name}`,
-        } as McpServerEntry['config'],
-      })
+      servers[dto.name] = {
+        url: dto.url,
+        headers: dto.headers,
+        description,
+        directTools: true,
+      }
     }
   }
-  return entries
+  const content = JSON.stringify({ mcpServers: servers }, null, 2)
+  await mkdir(agentDir, { recursive: true })
+  await writeFile(join(agentDir, 'mcp-adapter.json'), content, 'utf-8')
+  return content
 }
 
 // 解析 mcp.json 风格的 JSON（{"mcpServers":{"名称":{"command","args","env"} 或 {"url","headers"}}}），

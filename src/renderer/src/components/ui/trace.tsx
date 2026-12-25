@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { ChevronRight } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
+import { ScrollArea } from './scroll-area'
 import {
   Collapsible,
   CollapsibleContent,
@@ -115,15 +116,13 @@ function TraceCollapsibleContent({
       className="min-w-0 overflow-hidden"
       {...props}
     >
-      <div
+      <ScrollArea
         data-slot="trace-collapsible-content-inner"
-        className={cn(
-          'mb-1 ml-[3px] mt-2 max-h-[360px] min-w-0 overflow-y-auto overscroll-contain break-words border-l border-border py-0.5 pl-4 pr-4 text-xs leading-relaxed text-muted-foreground [scrollbar-gutter:stable]',
-          className
-        )}
+        className={cn('mb-1 ml-[3px] mt-2 max-h-[360px] min-w-0 border-l border-border', className)}
+        viewportClassName="overscroll-contain break-words py-0.5 pl-4 pr-4 text-xs leading-relaxed text-muted-foreground"
       >
         {children}
-      </div>
+      </ScrollArea>
     </CollapsibleContent>
   )
 }

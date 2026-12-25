@@ -16,7 +16,8 @@ import {
 import { getAgentSettings, getEnabledTools } from '../services/settings'
 import { a2uiTool } from './tools/a2ui'
 import { syncEnabledSkillsToPi } from '../services/skills'
-import { getEnabledMcpEntries } from '../services/mcp'
+import { syncMcpServersToPiAdapter } from '../services/mcp'
+import { resolveEnabledPluginExtensions } from './plugins'
 import { deletePiSessions, getPiSessionContent, savePiSessionContent } from '../services/piSessions'
 import { chatSystemPrompt } from '../teaching/prompt'
 import { logger } from '../logger'
@@ -114,7 +115,8 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
   const { agentDir, cwd } = getPiDirs()
   const agentSettings = getAgentSettings()
   const skillDirs = syncEnabledSkillsToPi(agentDir)
-  const mcpEntries = await getEnabledMcpEntries()
+  const mcpConfig = await syncMcpServersToPiAdapter(agentDir)
+  const extensionPaths = resolveEnabledPluginExtensions()
   const finalSystemPrompt = buildFinalSystemPrompt(chatSystemPrompt())
   const disabledTools = getDisabledTools()
   const signature = createHash('sha1')
@@ -127,7 +129,8 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
         finalSystemPrompt,
         skillDirs,
         skillManifest: await readSkillManifest(agentDir),
-        mcpEntries,
+        mcpConfig,
+        extensionPaths,
         disabledTools,
         agentSettings,
       })
@@ -146,7 +149,7 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
     agentDir,
     settingsManager,
     skillDirs,
-    mcpEntries,
+    extensionPaths,
     finalSystemPrompt,
     agentsMd: agentSettings.agentsMd,
   })

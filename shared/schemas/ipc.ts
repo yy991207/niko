@@ -18,6 +18,7 @@ import {
   SaveAgentSettingsInputSchema,
   McpImportInputSchema,
   SaveToolsInputSchema,
+  SavePluginsInputSchema,
 } from './settings.schema'
 import type {
   AppSettingsDTO,
@@ -41,6 +42,8 @@ import type {
   McpImportResult,
   ToolConfigDTO,
   SaveToolsInput,
+  PluginConfigDTO,
+  SavePluginsInput,
 } from './settings.schema'
 import { QuizAnswerSchema, SaveQuizUiInputSchema } from './progress.schema'
 import type { QuizAnswer, SaveQuizUiInput } from './progress.schema'
@@ -70,6 +73,8 @@ export type {
   McpImportResult,
   ToolConfigDTO,
   SaveToolsInput,
+  PluginConfigDTO,
+  SavePluginsInput,
 } from './settings.schema'
 export type { QuizAnswer, SaveQuizUiInput } from './progress.schema'
 
@@ -106,6 +111,9 @@ export const IpcInvoke = {
   // 工具开关（内置工具逐项开关）
   toolsGet: 'tools:get',
   toolsSave: 'tools:save',
+  // 插件配置（随应用安装的 Pi 扩展包逐项开关）
+  pluginsGet: 'plugins:get',
+  pluginsSave: 'plugins:save',
   sessionsList: 'sessions:list',
   sessionGet: 'sessions:get',
   sessionCreateFromArtifact: 'sessions:create-from-artifact',
@@ -352,6 +360,9 @@ export interface TutorBridgeApi {
   // 工具开关：读取/保存内置工具的启用状态
   getTools: () => Promise<ToolConfigDTO[]>
   saveTools: (input: SaveToolsInput) => Promise<{ success: boolean }>
+  // 插件配置：读取/保存插件的启用状态
+  getPlugins: () => Promise<PluginConfigDTO[]>
+  savePlugins: (input: SavePluginsInput) => Promise<{ success: boolean }>
 
   // 2. 本地学情与错题本
   listSessions: () => Promise<LearningSessionDTO[]>
@@ -430,6 +441,7 @@ export const IpcSchemas = {
   modelSelect: SelectModelInputSchema,
   agentSettingsSave: SaveAgentSettingsInputSchema,
   toolsSave: SaveToolsInputSchema,
+  pluginsSave: SavePluginsInputSchema,
   artifactRename: RenameArtifactInputSchema,
   artifactAttach: AttachArtifactInputSchema,
   batchDelete: BatchDeleteInputSchema,

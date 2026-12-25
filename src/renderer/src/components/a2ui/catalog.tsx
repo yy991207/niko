@@ -1,6 +1,7 @@
 import { z } from 'zod3'
 import { createComponentImplementation } from '@a2ui/react'
 import { Catalog, basicCatalog } from '@a2ui/web_core/v1_0'
+import { ScrollArea } from '../ui/scroll-area'
 
 // A2UI 表格组件属性：列头、行数据（字符串二维数组）与可选标题
 const TableApi = {
@@ -25,7 +26,7 @@ const TableComponent = createComponentImplementation(TableApi, ({ props }) => {
           {caption}
         </div>
       )}
-      <div className="max-h-[420px] overflow-auto">
+      <ScrollArea className="max-h-[420px]" horizontal>
         <table className="w-full border-collapse text-left text-xs">
           <thead className="sticky top-0 bg-muted/60">
             <tr>
@@ -54,7 +55,7 @@ const TableComponent = createComponentImplementation(TableApi, ({ props }) => {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollArea>
     </div>
   )
 })

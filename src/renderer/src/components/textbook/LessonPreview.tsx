@@ -15,6 +15,7 @@ import type {
 } from '@shared/schemas/lesson.schema'
 import ArtifactPreview from './ArtifactPreview'
 import CourseOutlineNav, { type OutlineNavGroup, type OutlineNavItem } from './CourseOutlineNav'
+import { ScrollArea } from '../ui/scroll-area'
 
 const GROUP_META: { kind: OutlineItemKind; label: string }[] = [
   { kind: 'KNOWLEDGE_POINT', label: '知识梳理' },
@@ -191,7 +192,11 @@ export default function LessonPreview({
           </div>
         </>
       )}
-      <div ref={activeScrollRef} className="min-h-0 flex-1 overflow-y-auto p-4">
+      <ScrollArea
+        className="min-h-0 flex-1"
+        viewportRef={activeScrollRef as React.RefObject<HTMLDivElement>}
+        viewportClassName="p-4"
+      >
         <div className="mx-auto w-full max-w-2xl">
           <ArtifactPreview
             blocks={blocks}
@@ -206,7 +211,7 @@ export default function LessonPreview({
             onChipClick={onChipClick}
           />
         </div>
-      </div>
+      </ScrollArea>
     </div>
   )
 }

@@ -2,6 +2,7 @@ import type { ReactElement } from 'react'
 import { ListTree } from 'lucide-react'
 import type { OutlineItemKind } from '@shared/schemas/lesson.schema'
 import { cn } from '@renderer/lib/utils'
+import { ScrollArea } from '../ui/scroll-area'
 
 export interface OutlineNavItem {
   id: string
@@ -58,9 +59,10 @@ export default function CourseOutlineNav({
           {title}
         </span>
       </button>
-      <nav
+      <ScrollArea
         aria-label="课程目录"
-        className="min-h-0 flex-1 space-y-3 overflow-y-auto px-2 py-2.5 [scrollbar-width:thin]"
+        className="min-h-0 flex-1"
+        viewportClassName="space-y-3 px-2 py-2.5"
       >
         {groups.map((group) => (
           <div key={group.kind}>
@@ -100,7 +102,7 @@ export default function CourseOutlineNav({
             </ul>
           </div>
         ))}
-      </nav>
+      </ScrollArea>
     </aside>
   )
 }
