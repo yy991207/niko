@@ -181,5 +181,34 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>未在 CDP 中实际选择已有对话完成跳转，避免改动当前账户会话数据；未在 Windows 窗口上手工拖动验证。</li>
 </ul>
+
+<h2>输入框支持粘贴图片与桌面文件拖入</h2>
+<h3>改动背景</h3>
+<p>用户要求输入框支持粘贴剪贴板图片、从 Windows 桌面或 macOS Finder 拖入文件，并复用 shadcn Attachment 组件渲染待发送附件；确认文件只作为附件展示并随消息附带文件名，不上传内容。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>新增 <code>src/renderer/src/components/chat/ComposerAttachment.tsx</code>：复用 shadcn <code>Attachment</code>、<code>AttachmentMedia</code>、<code>AttachmentContent</code>、<code>AttachmentDescription</code> 等组件；图片显示本地 object URL 缩略图，文档显示文件图标，卸载时释放 URL；按文件类型与扩展名兼容 macOS 拖入图片。</li>
+<li><code>src/renderer/src/components/chat/ChatComposer.tsx</code>：统一 <code>addFiles</code> 添加逻辑，沿用最多 5 个、单个 10MB 限制；新增 <code>onPaste</code> 提取剪贴板图片并阻止默认文本插入，普通文本粘贴保持默认；新增 <code>dragenter/dragover/dragleave/drop</code> 处理桌面/资源管理器文件拖入，拖入时高亮输入框并显示“松开鼠标即可添加文件”；附件列表改用 <code>AttachmentGroup</code> 横向滚动展示。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>超出数量或大小限制时继续显示原有错误提示；粘贴内容不含图片时不拦截，保留普通文本粘贴；拖拽非文件内容时不拦截浏览器默认行为。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>渲染进程聊天输入组件、附件展示组件。</p>
+<h3>影响范围</h3>
+<p>默认会话页与学习页的输入框附件交互；发送消息仍只附带文件名和大小，不读取或上传文件内容。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code> 通过。</li>
+<li>CDP 模拟粘贴 PNG 图片：生成图片附件缩略图（blob URL）与“图片 · 1 KB”描述，默认事件被拦截。</li>
+<li>CDP 模拟拖入 PDF：生成文档附件；拖入时输入框边框高亮并显示提示，离开后恢复。</li>
+<li>CDP 模拟普通文本粘贴：事件未被拦截，不生成附件。</li>
+<li>测试后已清理输入框内测试附件。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未在真实 macOS 系统上手工验证 Finder 拖拽与 Cmd+V 粘贴；未验证实际发送后消息文本中的附件名列表。</li>
+</ul>
 </body>
 </html>

@@ -1,14 +1,7 @@
 import { useRef, useState, type ReactElement } from 'react'
-import { ArrowUp, FileText, Loader2, Paperclip, Plus, X } from 'lucide-react'
+import { ArrowUp, FileText, Loader2, Paperclip, Plus } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
-import {
-  Attachment,
-  AttachmentAction,
-  AttachmentActions,
-  AttachmentContent,
-  AttachmentMedia,
-  AttachmentTitle,
-} from '../ui/attachment'
+import { AttachmentGroup } from '../ui/attachment'
 import {
   InputGroup,
   InputGroupAddon,
@@ -22,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu'
 import ChatModelMenu from './ChatModelMenu'
+import ComposerAttachment from './ComposerAttachment'
 
 interface Props {
   value: string
@@ -49,6 +43,36 @@ const MAX_TEXTAREA_HEIGHT = 132
 const MAX_FILES = 5
 const MAX_FILE_SIZE = 10 * 1024 * 1024
 
+// 剪贴板图片可能没有文件名，补一个带时间戳的默认名
+function normalizePastedFile(file: File, index: number): File {
+  if (file.name) return file
+  const extension = file.type.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'png'
+  return new File([file], `粘贴图片-${Date.now()}-${index + 1}.${extension}`, {
+    type: file.type,
+    lastModified: file.lastModified,
+  })
+}
+
+// 从剪贴板提取图片文件，兼容 Chromium 的 items 与 files 两种提供方式
+function getClipboardImages(clipboard: DataTransfer): File[] {
+  const images: File[] = []
+  for (const item of Array.from(clipboard.items)) {
+    if (item.kind !== 'file') continue
+    const file = item.getAsFile()
+    if (file && file.type.startsWith('image/')) images.push(file)
+  }
+  if (images.length === 0) {
+    for (const file of Array.from(clipboard.files)) {
+      if (file.type.startsWith('image/')) images.push(file)
+    }
+  }
+  return images
+}
+
+// 仅处理从桌面/资源管理器拖入的文件，普通文本拖拽仍交给浏览器默认行为
+function hasDraggedFiles(event: React.DragEvent<HTMLFormElement>): boolean {
+  return Array.from(event.dataTransfer.types).includes('Files') || event.dataTransfer.files.length > 0
+}
 // AI Elements Prompt Input 模式：InputGroup + 附件标签 + 模型/思考强度菜单 + 圆形发送键
 export default function ChatComposer({
   value,
@@ -67,8 +91,10 @@ export default function ChatComposer({
 }: Props): ReactElement {
   const innerRef = useRef<HTMLTextAreaElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const dragDepthRef = useRef(0)
   const [files, setFiles] = useState<File[]>([])
   const [fileError, setFileError] = useState('')
+  const [isDragging, setIsDragging] = useState(false)
 
   // 输入框随内容自动增高，超过最大高度后内部滚动
   const resize = (el: HTMLTextAreaElement): void => {
@@ -103,14 +129,12 @@ export default function ChatComposer({
     triggerSend()
   }
 
-  // 选择文件：最多 5 个、单个不超过 10MB，超出时给出提示
-  const handlePickFiles = (event: React.ChangeEvent<HTMLInputElement>): void => {
-    const picked = Array.from(event.target.files ?? [])
-    event.target.value = ''
-    if (picked.length === 0) return
+  // 统一添加附件：文件选择、粘贴图片、桌面拖入共用同一套数量和大小限制
+  const addFiles = (incoming: File[]): void => {
+    if (incoming.length === 0) return
     const accepted: File[] = []
     let error = ''
-    for (const file of picked) {
+    for (const file of incoming) {
       if (file.size > MAX_FILE_SIZE) {
         error = `「${file.name}」超过 10MB，已跳过`
         continue
@@ -123,6 +147,51 @@ export default function ChatComposer({
     }
     if (accepted.length > 0) setFiles((prev) => [...prev, ...accepted])
     setFileError(error)
+  }
+
+  // 选择文件：最多 5 个、单个不超过 10MB，超出时给出提示
+  const handlePickFiles = (event: React.ChangeEvent<HTMLInputElement>): void => {
+    const picked = Array.from(event.target.files ?? [])
+    event.target.value = ''
+    addFiles(picked)
+  }
+
+  // 粘贴图片：有图片文件时转成待发送附件，否则保留普通文本粘贴
+  const handlePaste = (event: React.ClipboardEvent<HTMLFormElement>): void => {
+    const clipboard = event.clipboardData
+    if (!clipboard) return
+    const images = getClipboardImages(clipboard)
+    if (images.length === 0) return
+    event.preventDefault()
+    addFiles(images.map(normalizePastedFile))
+  }
+
+  // 桌面/资源管理器拖入：用进入计数避免子元素间移动时高亮闪烁
+  const handleDragEnter = (event: React.DragEvent<HTMLFormElement>): void => {
+    if (!hasDraggedFiles(event)) return
+    event.preventDefault()
+    dragDepthRef.current += 1
+    setIsDragging(true)
+  }
+
+  const handleDragOver = (event: React.DragEvent<HTMLFormElement>): void => {
+    if (!hasDraggedFiles(event)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+  }
+
+  const handleDragLeave = (): void => {
+    if (dragDepthRef.current === 0) return
+    dragDepthRef.current -= 1
+    if (dragDepthRef.current === 0) setIsDragging(false)
+  }
+
+  const handleDrop = (event: React.DragEvent<HTMLFormElement>): void => {
+    if (!hasDraggedFiles(event)) return
+    event.preventDefault()
+    dragDepthRef.current = 0
+    setIsDragging(false)
+    addFiles(Array.from(event.dataTransfer.files))
   }
 
   const removeFile = (index: number): void => {
@@ -140,6 +209,11 @@ export default function ChatComposer({
           event.preventDefault()
           triggerSend()
         }}
+        onPaste={handlePaste}
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
       >
         <input
           ref={fileInputRef}
@@ -150,28 +224,26 @@ export default function ChatComposer({
           aria-hidden="true"
           onChange={handlePickFiles}
         />
-        <InputGroup>
-          {files.length > 0 && (
-            <InputGroupAddon align="block-start">
-              {files.map((file, index) => (
-                <Attachment key={`${file.name}-${file.lastModified}-${index}`} size="sm">
-                  <AttachmentMedia>
-                    <FileText />
-                  </AttachmentMedia>
-                  <AttachmentContent>
-                    <AttachmentTitle>{file.name}</AttachmentTitle>
-                  </AttachmentContent>
-                  <AttachmentActions>
-                    <AttachmentAction
-                      aria-label={`移除 ${file.name}`}
-                      title="移除附件"
-                      onClick={() => removeFile(index)}
-                    >
-                      <X />
-                    </AttachmentAction>
-                  </AttachmentActions>
-                </Attachment>
-              ))}
+        <InputGroup className={cn(isDragging && 'border-primary bg-primary/5')}>
+          {(files.length > 0 || isDragging) && (
+            <InputGroupAddon align="block-start" className="cursor-default">
+              {isDragging && (
+                <div className="flex w-full items-center gap-1.5 text-xs text-muted-foreground">
+                  <Paperclip />
+                  松开鼠标即可添加文件
+                </div>
+              )}
+              {files.length > 0 && (
+                <AttachmentGroup className="w-full">
+                  {files.map((file, index) => (
+                    <ComposerAttachment
+                      key={`${file.name}-${file.lastModified}-${index}`}
+                      file={file}
+                      onRemove={() => removeFile(index)}
+                    />
+                  ))}
+                </AttachmentGroup>
+              )}
             </InputGroupAddon>
           )}
           <InputGroupTextarea
