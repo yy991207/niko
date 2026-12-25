@@ -13,7 +13,8 @@ import {
   getPiDirs,
   type ChatConfig,
 } from './client'
-import { getAgentSettings } from '../services/settings'
+import { getAgentSettings, getEnabledTools } from '../services/settings'
+import { a2uiTool } from './tools/a2ui'
 import { syncEnabledSkillsToPi } from '../services/skills'
 import { getEnabledMcpEntries } from '../services/mcp'
 import { deletePiSessions, getPiSessionContent, savePiSessionContent } from '../services/piSessions'
@@ -23,6 +24,8 @@ import { logger } from '../logger'
 // 本轮回复的实时状态（事件回调写、promptChatSession 读）
 interface TurnState {
   text: string
+  // 本轮通过 a2ui 工具产出的界面消息，结束后拼成 a2ui 围栏交给前端渲染
+  a2uiBlocks: string[]
   // 本轮助手消息的完整文本（流式增量没收到时兜底，不能取上一轮的 getLastAssistantText）
   lastAssistantText: string
   lastAssistantError: string
@@ -173,6 +176,8 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
     resourceLoader,
     tools: ['+grep', '+find', '+ls', '+powershell'],
     excludeTools: disabledTools,
+    // A2UI 开关开启时才注册自定义工具，关闭后模型无法生成新界面
+    customTools: getEnabledTools().includes('a2ui') ? [a2uiTool] : undefined,
   })
   // 触发 session_start，让 MCP 扩展按配置连接服务器（stdio 子进程随会话销毁回收）
   await session.bindExtensions({})
@@ -198,6 +203,18 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
     if (event.type === 'message_update' && event.assistantMessageEvent.type === 'thinking_delta') {
       const delta = event.assistantMessageEvent.delta
       if (delta) turn.onThinking?.(delta)
+    }
+    // 捕获 a2ui 工具执行结果，把界面消息按顺序挂到本轮回复末尾
+    if (
+      event.type === 'tool_execution_end' &&
+      event.toolName === 'a2ui' &&
+      !event.isError
+    ) {
+      const details = (event.result as { details?: { messages?: unknown } } | undefined)?.details
+      const messages = details?.messages
+      if (Array.isArray(messages)) {
+        for (const item of messages) turn.a2uiBlocks.push(JSON.stringify(item))
+      }
     }
     if (event.type === 'message_end' && event.message.role === 'assistant') {
       const assistant = event.message as { stopReason?: string; errorMessage?: string; content?: unknown }
@@ -275,6 +292,7 @@ export async function promptChatSession(
   }
   const turn: TurnState = {
     text: '',
+    a2uiBlocks: [],
     lastAssistantText: '',
     lastAssistantError: '',
     lastStopReason: '',
@@ -301,7 +319,11 @@ export async function promptChatSession(
     await entry.session.prompt(message, { expandPromptTemplates: false })
     if (abortedByUser) throw new LessonError('INTERRUPTED', '已打断当前回答')
     if (timedOut) throw new LessonError('TIMEOUT', '模型接口请求超时，请检查网络后重试')
-    const finalText = turn.text.trim() ? turn.text : turn.lastAssistantText
+    const baseText = turn.text.trim() ? turn.text : turn.lastAssistantText
+    // 工具产出的 A2UI 消息统一拼成 ```a2ui 围栏，复用现有前端解析与渲染链路
+    const finalText = turn.a2uiBlocks.length
+      ? `${baseText}${baseText.trim() ? '\n\n' : ''}\`\`\`a2ui\n${turn.a2uiBlocks.join('\n')}\n\`\`\``
+      : baseText
     if (turn.lastAssistantError) {
       // 部分兼容接口不返回 finish_reason 但正文完整，这种情况以正文为准
       const recoverable =

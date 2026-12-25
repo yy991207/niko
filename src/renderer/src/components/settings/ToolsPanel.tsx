@@ -46,7 +46,7 @@ export default function ToolsPanel({ open }: Props): ReactElement {
       <div className="p-5 pb-3">
         <h3 className="text-[14px] font-medium">工具</h3>
         <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
-          开启或关闭内置工具，修改后立即生效。
+          开启或关闭工具，修改后立即生效。
         </p>
       </div>
 

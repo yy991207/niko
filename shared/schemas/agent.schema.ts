@@ -130,6 +130,8 @@ export type HumanResultPayload = z.infer<typeof HumanResultPayloadSchema>
 export const ConversationSendPayloadSchema = z.object({
   session_id: z.string().nullable().optional(),
   message: z.string().trim().min(1),
+  // 界面操作回传等内部消息：只交给模型，不写入聊天记录也不显示用户气泡
+  hidden: z.boolean().optional(),
 })
 export type ConversationSendPayload = z.infer<typeof ConversationSendPayloadSchema>
 

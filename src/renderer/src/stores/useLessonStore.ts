@@ -164,7 +164,7 @@ interface LessonState {
   simplifyReply: (replyText: string, blockId?: string | null) => Promise<void>
   adjustPace: (direction: 'SLOWER' | 'FASTER') => Promise<void>
   sendUserInput: (message: string) => Promise<void>
-  sendConversation: (message: string) => Promise<void>
+  sendConversation: (message: string, hidden?: boolean) => Promise<void>
   onBlockReady: (block: LessonBlock) => void
   onAudioReady: (payload: AudioReadyPayload) => void
   onStreamEnd: () => void
@@ -1395,7 +1395,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     // 普通对话入口：由 Agent 判断意图，开课则进入课程生成，否则展示普通对话回复
-    sendConversation: async (message) => {
+    sendConversation: async (message, hidden = false) => {
       const { sessionId, chatOnly, chatThinking, streaming } = get()
       if (chatThinking || streaming) return
       const prevSessionId = sessionId
@@ -1408,16 +1408,20 @@ export const useLessonStore = create<LessonState>((set, get) => {
         errorCode: null,
         errorBlockId: null,
         errorRetryText: null,
-        messages: [
-          ...state.messages,
-          { id: nextMessageId(), role: 'user', kind: 'text', text: message, createdAt: Date.now() },
-        ],
+        messages: hidden
+          ? state.messages
+          : [
+              ...state.messages,
+              { id: nextMessageId(), role: 'user', kind: 'text', text: message, createdAt: Date.now() },
+            ],
       }))
       try {
+        // 内部消息必须带上当前会话，直接续到该会话的模型上下文里
+        const targetSessionId = hidden ? sessionId : chatOnly ? sessionId : null
         const res = await agentSocket.request<ConversationReply>(
           AgentClientMessage.conversationSend,
-          { session_id: chatOnly ? sessionId : null, message },
-          chatOnly ? sessionId : null
+          { session_id: targetSessionId, message, hidden },
+          targetSessionId
         )
         rememberSession(res.sessionId)
         if (res.intent === 'LESSON') {

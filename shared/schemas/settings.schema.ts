@@ -154,6 +154,7 @@ export const BUILTIN_TOOLS = [
   { name: 'grep', label: '搜索文件内容' },
   { name: 'find', label: '查找文件' },
   { name: 'ls', label: '列出目录' },
+  { name: 'a2ui', label: 'A2UI 界面' },
 ] as const
 
 export const ToolConfigDTOSchema = z.object({

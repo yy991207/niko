@@ -307,8 +307,10 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           if (sessionId) assertSessionOwned(sessionId)
           // 已有会话：把本轮学生消息落库；新会话：先建会话并落库用户消息，立即通知页面刷新列表
           // 历史上下文由常驻 Pi 会话自己维护，这里不再拼接历史消息
-          const sid = sessionId ?? createChatSession(input.message)
-          if (sessionId) {
+          const sid = sessionId ?? createChatSession(input.hidden ? '界面操作' : input.message)
+          if (input.hidden && sessionId) {
+            // 内部消息不落库为用户消息，避免刷新后仍出现操作气泡
+          } else if (sessionId) {
             appendChatMessage(sessionId, 'user', input.message)
           } else {
             appendChatMessage(sid, 'user', input.message)

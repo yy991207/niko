@@ -271,7 +271,8 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     if (sending || streaming || chatThinking) return
     const text = formatA2uiActionMessage(action)
     if (!text.trim()) return
-    void sendPromptText(text)
+    // 界面操作直接作为内部消息回传给模型，不在聊天区显示用户气泡
+    void sendConversation(text, true)
   }
 
   const handleQuickStart = (text: string): void => {
