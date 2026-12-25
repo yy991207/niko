@@ -81,7 +81,7 @@ export default function MistakeBookPage({ onSwitchTab }: Props): ReactElement {
     <div className="flex min-h-0 min-w-0 flex-1 bg-white">
       {/* 左侧二级分类栏：标题旁提供切换到产物页签的按钮 */}
       <aside className="flex w-[240px] shrink-0 flex-col border-r border-sidebar-border bg-[#fafafa]">
-        <div className="flex h-12 shrink-0 items-center gap-1 px-4">
+        <header className="flex h-12 shrink-0 items-center gap-1 px-4">
           <span className="text-[15px] font-semibold text-foreground">错题本</span>
           <Button
             variant="ghost"
@@ -93,7 +93,7 @@ export default function MistakeBookPage({ onSwitchTab }: Props): ReactElement {
           >
             <ArrowLeftRight />
           </Button>
-        </div>
+        </header>
         <nav className="space-y-0.5 px-2 pt-1">
           <button
             type="button"
@@ -120,6 +120,8 @@ export default function MistakeBookPage({ onSwitchTab }: Props): ReactElement {
 
       {/* 右侧白色内容区：平铺表格列表（标题与页签在资料库页头） */}
       <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-white">
+        {/* 顶部拖动栏：与左侧标题行对齐，保证资料库顶部可拖动窗口 */}
+        <header className="flex h-12 shrink-0" />
         <ScrollArea className="min-h-0 flex-1" viewportClassName="px-6 pb-8 pt-1">
           {view === 'mistakes' ? (
             <div className="mx-auto w-full max-w-[1000px]">

@@ -212,7 +212,7 @@ export default function App(): ReactElement {
               onToggleSidebar={toggleSidebar}
             />
           )}
-          {view === 'library' && <LibraryPage onGoStudy={() => setView('study')} />}
+          {view === 'library' && <LibraryPage onOpenConversation={() => setView('study')} />}
         </main>
       </div>
       <SettingsModal open={modalOpen} onClose={() => setModalOpen(false)} account={account} />

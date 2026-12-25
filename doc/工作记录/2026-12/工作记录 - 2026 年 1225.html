@@ -153,5 +153,33 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>未用真实运行数据验证所有第三方联网工具的来源提取格式；未验证历史会话中后台 async 子 agent 完成后的状态回写。</li>
 </ul>
+
+<h2>资料库“去上课”改为“添加到对话”并修复顶部拖动</h2>
+<h3>改动背景</h3>
+<p>用户要求把资料库产物预览的“去上课”改为“添加到对话”，选择后直接进入目标对话页面；同时修复切换到资料库后顶部空白区域无法拖动窗口的问题。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>：按钮、菜单标题改为“添加到对话”；新增/已有对话逻辑改为创建或关联产物后加载目标会话并通过 <code>onOpenConversation</code> 进入学习页；清理旧 <code>onGoStudy</code>、<code>studyMenu</code>、<code>studyError</code> 等命名；新建对话不再自动发送“开始学习”。</li>
+<li><code>src/renderer/src/pages/LibraryPage.tsx</code>、<code>src/renderer/src/App.tsx</code>：回调统一改为 <code>onOpenConversation</code>。</li>
+<li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>、<code>src/renderer/src/pages/MistakeBookPage.tsx</code>：顶部标题行改为 <code>header</code> 并使用现有全局拖动规则；产物预览右侧顶部始终保留拖动栏，错题本右侧顶部增加对齐拖动栏。</li>
+<li>保留主进程 <code>createSessionFromArtifact</code>、<code>attachArtifactToSession</code> 接口不变。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>创建或关联对话失败时在资料库页提示错误，不跳转；加载中禁用重复操作并显示加载图标。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>渲染进程资料库页面、应用视图切换、全局窗口拖动样式。</p>
+<h3>影响范围</h3>
+<p>资料库产物操作入口与导航行为；资料库产物页、错题本页顶部拖动区域。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code> 通过。</li>
+<li>CDP 检查资料库页：不再出现“去上课”，按钮与 aria-label 为“添加到对话”；产物标题行与右侧操作栏 <code>-webkit-app-region</code> 均为 <code>drag</code>。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未在 CDP 中实际选择已有对话完成跳转，避免改动当前账户会话数据；未在 Windows 窗口上手工拖动验证。</li>
+</ul>
 </body>
 </html>

@@ -3,7 +3,7 @@ import {
   BookOpen,
   ChevronDown,
   EllipsisVertical,
-  GraduationCap,
+  MessageSquarePlus,
   ListChecks,
   ArrowLeftRight,
   Loader2,
@@ -44,13 +44,14 @@ import LessonPreview from '../components/textbook/LessonPreview'
 import { formatDateTime } from '../utils/time'
 
 interface Props {
-  onGoStudy?: () => void
+  // 进入目标对话后切到学习页
+  onOpenConversation?: () => void
   // 切换到资料库「错题本」页签
   onSwitchTab: () => void
 }
 
 // 资料库「产物」页签内容：左侧产物列表（可拖动宽度）+ 右侧只读预览
-export default function ArtifactsPage({ onGoStudy, onSwitchTab }: Props): ReactElement {
+export default function ArtifactsPage({ onOpenConversation, onSwitchTab }: Props): ReactElement {
   const [artifacts, setArtifacts] = useState<ArtifactDTO[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [detail, setDetail] = useState<ArtifactDetailDTO | null>(null)
@@ -61,10 +62,10 @@ export default function ArtifactsPage({ onGoStudy, onSwitchTab }: Props): ReactE
   const [deleteTarget, setDeleteTarget] = useState<ArtifactDTO | null>(null)
   const [creatingSession, setCreatingSession] = useState(false)
   const [attaching, setAttaching] = useState(false)
-  const [studyMenuOpen, setStudyMenuOpen] = useState(false)
+  const [addMenuOpen, setAddMenuOpen] = useState(false)
   const [sessions, setSessions] = useState<LearningSessionDTO[]>([])
   const [sessionListLoading, setSessionListLoading] = useState(false)
-  const [studyError, setStudyError] = useState('')
+  const [addError, setAddError] = useState('')
   const [batchMode, setBatchMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false)
@@ -85,14 +86,14 @@ export default function ArtifactsPage({ onGoStudy, onSwitchTab }: Props): ReactE
 
   const open = useCallback(async (id: string): Promise<void> => {
     setActiveId(id)
-    setStudyError('')
+    setAddError('')
     const data = await window.tutorApi.getArtifact(id)
     setDetail(data)
   }, [])
 
-  // 「去上课」下拉展开时刷新当前账户的已有对话列表（按最近学习时间倒序）
-  const handleStudyMenuOpenChange = (next: boolean): void => {
-    setStudyMenuOpen(next)
+  // 「添加到对话」下拉展开时刷新当前账户的已有对话列表（按最近学习时间倒序）
+  const handleAddMenuOpenChange = (next: boolean): void => {
+    setAddMenuOpen(next)
     if (!next) return
     setSessionListLoading(true)
     window.tutorApi
@@ -102,41 +103,39 @@ export default function ArtifactsPage({ onGoStudy, onSwitchTab }: Props): ReactE
       .finally(() => setSessionListLoading(false))
   }
 
-  // 「新的对话」：创建一条绑定该产物 id 的新会话，载入学习页（沿用现有音频与讲解逻辑）
-  const goStudyInNewSession = async (artifact: ArtifactDetailDTO): Promise<void> => {
+  // 「新的对话」：创建一条绑定该产物 id 的新会话，并进入目标对话
+  const addToNewConversation = async (artifact: ArtifactDetailDTO): Promise<void> => {
     if (creatingSession) return
     setCreatingSession(true)
-    setStudyError('')
+    setAddError('')
     try {
       const { sessionId } = await window.tutorApi.createSessionFromArtifact(artifact.id)
       await useLessonStore.getState().loadSession(sessionId)
-      // 默认发言作为真实用户请求发给 Agent 并写入会话历史（老师可读取当前绑定的产物内容后回复）
-      void useLessonStore.getState().sendUserInput(artifact.title.trim() || '开始学习')
-      onGoStudy?.()
+      onOpenConversation?.()
     } catch (err) {
-      setStudyError(err instanceof Error ? err.message : '创建学习会话失败，请重试')
+      setAddError(err instanceof Error ? err.message : '创建对话失败，请重试')
     } finally {
       setCreatingSession(false)
     }
   }
 
-  // 选择已有对话去上课：把产物加入该对话并载入学习页，右侧预览定位到这份产物
-  const goStudyInExistingSession = async (
+  // 选择已有对话：把产物加入该对话并进入目标对话，右侧预览定位到这份产物
+  const addToExistingConversation = async (
     artifact: ArtifactDetailDTO,
     sessionId: string
   ): Promise<void> => {
     if (attaching) return
     setAttaching(true)
-    setStudyError('')
+    setAddError('')
     try {
       await window.tutorApi.attachArtifactToSession(artifact.id, sessionId)
       await useLessonStore.getState().loadSession(sessionId)
       if (useLessonStore.getState().sessionId === sessionId) {
         useLessonStore.getState().openArtifact(artifact.id)
       }
-      onGoStudy?.()
+      onOpenConversation?.()
     } catch (err) {
-      setStudyError(err instanceof Error ? err.message : '进入对话失败，请重试')
+      setAddError(err instanceof Error ? err.message : '添加失败，请重试')
     } finally {
       setAttaching(false)
     }
@@ -251,7 +250,7 @@ export default function ArtifactsPage({ onGoStudy, onSwitchTab }: Props): ReactE
         style={{ width: listWidth }}
       >
         {/* 左栏标题：参考 WorkBuddy 资料库二级侧栏的轻量标题行，标题旁提供切换页签按钮 */}
-        <div className="flex h-12 shrink-0 items-center justify-between px-4">
+        <header className="flex h-12 shrink-0 items-center justify-between px-4">
           <div className="flex items-center gap-1">
             <span className="text-[15px] font-semibold text-foreground">产物</span>
             <Button
@@ -274,7 +273,7 @@ export default function ArtifactsPage({ onGoStudy, onSwitchTab }: Props): ReactE
               {artifacts.length} 份
             </span>
           )}
-        </div>
+        </header>
         {batchMode && (
           <div className="flex items-center gap-2 px-3 pb-2">
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
@@ -312,8 +311,8 @@ export default function ArtifactsPage({ onGoStudy, onSwitchTab }: Props): ReactE
               title="还没有产物"
               description="去学习页输入章节，生成第一份同步教辅。"
               action={
-                onGoStudy && (
-                  <ActionButton variant="soft" size="sm" onClick={onGoStudy}>
+                onOpenConversation && (
+                  <ActionButton variant="soft" size="sm" onClick={onOpenConversation}>
                     去学习页
                   </ActionButton>
                 )
@@ -399,31 +398,30 @@ export default function ArtifactsPage({ onGoStudy, onSwitchTab }: Props): ReactE
       </div>
 
       <section className="flex min-w-0 flex-1 flex-col">
-        {detail ? (
-          <>
-            {/* 预览操作栏：去上课 / 更多 / 关闭（页面标题与页签在资料库页头） */}
-            <div className="flex h-11 shrink-0 items-center justify-end gap-1.5 px-4">
-              <div className="flex shrink-0 items-center gap-1.5">
-                {/* 去上课菜单：保持已有的刷新会话列表、新建会话与选择已有对话逻辑 */}
-                <DropdownMenu open={studyMenuOpen} onOpenChange={handleStudyMenuOpenChange}>
-                  <DropdownMenuTrigger asChild>
-                    <Button size="sm" aria-label="去上课" title="去上课">
-                      {creatingSession || attaching ? (
-                        <Loader2 className="animate-spin" />
-                      ) : (
-                        <GraduationCap />
-                      )}
-                      去上课
-                      <ChevronDown />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" side="bottom" className="w-72">
-                    <DropdownMenuGroup>
-                      <DropdownMenuLabel>去上课</DropdownMenuLabel>
-                      <DropdownMenuItem onSelect={() => void goStudyInNewSession(detail)}>
-                        <Plus /> 新的对话
-                      </DropdownMenuItem>
-                    </DropdownMenuGroup>
+        {/* 顶部拖动栏：始终保留，保证资料库任意状态下都能拖动窗口 */}
+        <header className="flex h-12 shrink-0 items-center justify-end gap-1.5 px-4">
+          {detail && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              {/* 添加到对话菜单：刷新会话列表、新建会话与选择已有对话 */}
+              <DropdownMenu open={addMenuOpen} onOpenChange={handleAddMenuOpenChange}>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" aria-label="添加到对话" title="添加到对话">
+                    {creatingSession || attaching ? (
+                      <Loader2 className="animate-spin" />
+                    ) : (
+                      <MessageSquarePlus />
+                    )}
+                    添加到对话
+                    <ChevronDown />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" side="bottom" className="w-72">
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>添加到对话</DropdownMenuLabel>
+                    <DropdownMenuItem onSelect={() => void addToNewConversation(detail)}>
+                      <Plus /> 新的对话
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
                     <DropdownMenuSeparator />
                     <DropdownMenuGroup>
                       <DropdownMenuLabel>
@@ -441,7 +439,7 @@ export default function ArtifactsPage({ onGoStudy, onSwitchTab }: Props): ReactE
                         sessions.slice(0, 10).map((item) => (
                           <DropdownMenuItem
                             key={item.id}
-                            onSelect={() => void goStudyInExistingSession(detail, item.id)}
+                            onSelect={() => void addToExistingConversation(detail, item.id)}
                             className="!h-auto min-h-10 py-2"
                           >
                             <span className="min-w-0 flex-1 truncate">
@@ -484,10 +482,13 @@ export default function ArtifactsPage({ onGoStudy, onSwitchTab }: Props): ReactE
                 >
                   <X />
                 </Button>
-              </div>
             </div>
-            {studyError && (
-              <p className="shrink-0 px-4 pt-2 text-[12px] text-destructive">{studyError}</p>
+          )}
+        </header>
+        {detail ? (
+          <>
+            {addError && (
+              <p className="shrink-0 px-4 pt-2 text-[12px] text-destructive">{addError}</p>
             )}
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               <LessonPreview
@@ -509,8 +510,8 @@ export default function ArtifactsPage({ onGoStudy, onSwitchTab }: Props): ReactE
                   : '在左侧点击任意一份产物，这里会展示完整的教辅内容。'
               }
               action={
-                artifacts.length === 0 && onGoStudy ? (
-                  <ActionButton variant="soft" size="sm" onClick={onGoStudy}>
+                artifacts.length === 0 && onOpenConversation ? (
+                  <ActionButton variant="soft" size="sm" onClick={onOpenConversation}>
                     去学习页
                   </ActionButton>
                 ) : undefined
