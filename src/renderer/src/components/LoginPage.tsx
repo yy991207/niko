@@ -58,7 +58,7 @@ export default function LoginPage({ onLoggedIn }: Props): ReactElement {
           </span>
           <h1 className="text-[18px] font-semibold tracking-tight">登录 AI 同步教辅伴学</h1>
           <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
-            登录后查看你自己的学习记录、产物与错题本
+            登录后查看你自己的对话记录与产物
           </p>
         </div>
 

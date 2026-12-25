@@ -10,7 +10,6 @@ import {
   artifacts,
   chatMessages,
   learningSessions,
-  mistakeRecords,
   sessionArtifacts,
 } from '../database/schema'
 import type { AccountDTO } from '@shared/schemas/ipc'
@@ -72,7 +71,6 @@ export function ensureDefaultAccount(): void {
   const db = getDb()
   db.update(artifacts).set({ ownerId: rootId }).where(eq(artifacts.ownerId, '')).run()
   db.update(learningSessions).set({ ownerId: rootId }).where(eq(learningSessions.ownerId, '')).run()
-  db.update(mistakeRecords).set({ ownerId: rootId }).where(eq(mistakeRecords.ownerId, '')).run()
 }
 
 export function getCurrentAccount(): AccountDTO | null {
@@ -182,6 +180,5 @@ export function deleteAccount(accountId: string): void {
     }
   }
   db.delete(artifacts).where(eq(artifacts.ownerId, accountId)).run()
-  db.delete(mistakeRecords).where(eq(mistakeRecords.ownerId, accountId)).run()
   db.delete(accounts).where(and(eq(accounts.id, accountId), eq(accounts.username, row.username))).run()
 }

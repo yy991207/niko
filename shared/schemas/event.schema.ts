@@ -56,7 +56,7 @@ export const InteractionResultSchema = z.object({
   // 交互回复的讲稿同样支持按页面区块分段，兼容旧版整段字符串
   voice_script: VoiceScriptSchema,
   variant_quiz: InteractiveQuizBlockSchema.nullable().optional(),
-  resolved: z.boolean().optional(), // 错题是否已通过变式题巩固
+  resolved: z.boolean().optional(), // 原题是否已通过变式题巩固
   variant_limit: z.boolean().optional(), // 是否已达变式题轮次上限，不再生成新变式题
   practice_block_ids: z.array(z.string()).optional(), // 学生要题时新增到本课产物里的练习题卡片 ID
   new_artifact: z

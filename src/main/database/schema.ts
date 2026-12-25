@@ -146,17 +146,3 @@ export const mcpServers = sqliteTable('mcp_servers', {
   enabled: integer('enabled').notNull().default(1),
   createdAt: integer('created_at').notNull(),
 })
-
-// 本地错题本
-export const mistakeRecords = sqliteTable('mistake_records', {
-  id: text('id').primaryKey(),
-  // 所属账户 id（错题本按账户隔离）
-  ownerId: text('owner_id').notNull().default(''),
-  sessionId: text('session_id').notNull(),
-  chapter: text('chapter').notNull(),
-  questionJson: text('question_json').notNull(),
-  wrongKey: text('wrong_key').notNull(),
-  retryCount: integer('retry_count').notNull().default(0),
-  isResolved: integer('is_resolved').notNull().default(0),
-  createdAt: integer('created_at').notNull(),
-})

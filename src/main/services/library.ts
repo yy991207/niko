@@ -6,24 +6,17 @@ import {
   artifacts,
   chatMessages,
   learningSessions,
-  mistakeRecords,
   sessionArtifacts,
 } from '../database/schema'
 import type {
-  AnswerMistakeResult,
   ArtifactDetailDTO,
   ArtifactDTO,
   ChatMessageDTO,
   LearningSessionDTO,
   LearningSessionDetailDTO,
-  MistakeRecordDTO,
 } from '@shared/schemas/ipc'
 import type { SaveQuizUiInput } from '@shared/schemas/progress.schema'
-import {
-  InteractiveQuizBlockSchema,
-  type InteractiveQuizBlock,
-  type LessonBlock,
-} from '@shared/schemas/lesson.schema'
+import type { LessonBlock } from '@shared/schemas/lesson.schema'
 import { requireAccountId } from './auth'
 import { removeArtifactAudioCache } from './audioPrebuild'
 import { accuracyFromQuizState, buildSessionQuizDetail, saveQuizUi } from './sessionProgress'
@@ -166,67 +159,6 @@ export function linkArtifactToSession(
   getDb().insert(sessionArtifacts).values({ sessionId, artifactId, createdAt }).run()
 }
 
-// 把已有产物添加到当前对话（会话无默认产物时同时设为当前产物，并写入一条产物消息）。
-// sessionId 为空表示新会话（尚未落库）：先按产物标题创建一条会话再关联，返回实际会话 id。
-export function attachArtifactToSession(
-  sessionId: string | null,
-  artifactId: string
-): { sessionId: string } {
-  const ownerId = requireAccountId()
-  const artifact = getDb()
-    .select()
-    .from(artifacts)
-    .where(and(eq(artifacts.id, artifactId), eq(artifacts.ownerId, ownerId)))
-    .get()
-  if (!artifact) {
-    throw new Error('产物不存在或已被删除')
-  }
-  const targetSessionId = sessionId || createChatSession(artifact.title || '新会话')
-  const session = getDb()
-    .select()
-    .from(learningSessions)
-    .where(and(eq(learningSessions.id, targetSessionId), eq(learningSessions.ownerId, ownerId)))
-    .get()
-  if (!session) {
-    throw new Error('当前对话不存在，请先打开或新建一个对话')
-  }
-  const already = getDb()
-    .select()
-    .from(sessionArtifacts)
-    .where(
-      and(eq(sessionArtifacts.sessionId, targetSessionId), eq(sessionArtifacts.artifactId, artifactId))
-    )
-    .get()
-  const now = Date.now()
-  linkArtifactToSession(targetSessionId, artifactId, now)
-  if (!session.artifactId) {
-    // 会话只记录绑定的产物 id 与虚拟路径，卡片/念白仍按 id 查产物表，不复制到会话
-    getDb()
-      .update(learningSessions)
-      .set({ artifactId, artifactPath: artifact.path, updatedAt: now })
-      .where(eq(learningSessions.id, targetSessionId))
-      .run()
-  } else {
-    getDb()
-      .update(learningSessions)
-      .set({ updatedAt: now })
-      .where(eq(learningSessions.id, targetSessionId))
-      .run()
-  }
-  if (!already) {
-    appendChatMessage(
-      targetSessionId,
-      'assistant',
-      artifact.title || '已添加产物',
-      artifactId,
-      'artifact',
-      null,
-      artifact.path
-    )
-  }
-  return { sessionId: targetSessionId }
-}
-
 export function getSession(id: string): LearningSessionDetailDTO | null {
   const ownerId = requireAccountId()
   const row = getDb().select().from(learningSessions).where(eq(learningSessions.id, id)).get()
@@ -294,7 +226,7 @@ export function createSessionFromArtifact(artifactId: string): { sessionId: stri
     .where(and(eq(artifacts.id, artifactId), eq(artifacts.ownerId, ownerId)))
     .get()
   if (!artifact) {
-    throw new Error('产物不存在，无法开始学习')
+    throw new Error('产物不存在，无法开始对话')
   }
   const id = randomUUID()
   const now = Date.now()
@@ -304,7 +236,7 @@ export function createSessionFromArtifact(artifactId: string): { sessionId: stri
       id,
       ownerId,
       subject: '',
-      chapter: artifact.title || '继续学习',
+      chapter: artifact.title || '继续对话',
       status: 'IN_PROGRESS',
       artifactId: artifact.id,
       artifactPath: artifact.path,
@@ -576,116 +508,3 @@ export function deleteArtifacts(ids: string[]): void {
   }
 }
 
-export function listMistakes(): MistakeRecordDTO[] {
-  const ownerId = requireAccountId()
-  const rows = getDb()
-    .select()
-    .from(mistakeRecords)
-    .where(eq(mistakeRecords.ownerId, ownerId))
-    .orderBy(desc(mistakeRecords.createdAt))
-    .all()
-  const result: MistakeRecordDTO[] = []
-  for (const row of rows) {
-    try {
-      const question = InteractiveQuizBlockSchema.parse(JSON.parse(row.questionJson))
-      result.push({
-        id: row.id,
-        session_id: row.sessionId,
-        chapter: row.chapter,
-        question,
-        wrong_key: row.wrongKey as 'A' | 'B' | 'C' | 'D',
-        retry_count: row.retryCount,
-        is_resolved: row.isResolved === 1,
-        created_at: row.createdAt,
-      })
-    } catch {
-      // 忽略损坏的错题记录
-    }
-  }
-  return result
-}
-
-export function getMistakeQuiz(id: string): InteractiveQuizBlock | null {
-  const ownerId = requireAccountId()
-  const row = getDb()
-    .select()
-    .from(mistakeRecords)
-    .where(and(eq(mistakeRecords.id, id), eq(mistakeRecords.ownerId, ownerId)))
-    .get()
-  if (!row) return null
-  try {
-    return InteractiveQuizBlockSchema.parse(JSON.parse(row.questionJson))
-  } catch {
-    return null
-  }
-}
-
-export function answerMistake(
-  id: string,
-  selectedKey: 'A' | 'B' | 'C' | 'D'
-): AnswerMistakeResult {
-  const ownerId = requireAccountId()
-  const row = getDb()
-    .select()
-    .from(mistakeRecords)
-    .where(and(eq(mistakeRecords.id, id), eq(mistakeRecords.ownerId, ownerId)))
-    .get()
-  if (!row) {
-    throw new Error('错题记录不存在')
-  }
-  const question = InteractiveQuizBlockSchema.parse(JSON.parse(row.questionJson))
-  const correct = question.content.correct_answer === selectedKey
-  const resolved = correct || row.isResolved === 1
-  getDb()
-    .update(mistakeRecords)
-    .set({ retryCount: row.retryCount + 1, isResolved: resolved ? 1 : 0 })
-    .where(eq(mistakeRecords.id, id))
-    .run()
-  return { correct, is_resolved: resolved, question }
-}
-
-// 写入错题（按题目去重）：同一道题再次答错只更新错误答案，不新增重复条目
-export function upsertMistake(input: {
-  sessionId: string
-  chapter: string
-  quiz: InteractiveQuizBlock
-  wrongKey: 'A' | 'B' | 'C' | 'D'
-}): string {
-  const ownerId = requireAccountId()
-  const db = getDb()
-  const rows = db
-    .select()
-    .from(mistakeRecords)
-    .where(eq(mistakeRecords.ownerId, ownerId))
-    .all()
-  const stem = input.quiz.content.question.trim()
-  for (const row of rows) {
-    try {
-      const existing = InteractiveQuizBlockSchema.parse(JSON.parse(row.questionJson))
-      if (existing.content.question.trim() === stem) {
-        db.update(mistakeRecords)
-          .set({ wrongKey: input.wrongKey })
-          .where(eq(mistakeRecords.id, row.id))
-          .run()
-        return row.id
-      }
-    } catch {
-      // 跳过损坏记录继续比对
-    }
-  }
-  const mistakeId = randomUUID()
-  db.insert(mistakeRecords)
-    .values({
-      id: mistakeId,
-      ownerId,
-      sessionId: input.sessionId,
-      chapter: input.chapter,
-      questionJson: JSON.stringify(input.quiz),
-      wrongKey: input.wrongKey,
-      retryCount: 0,
-      isResolved: 0,
-      createdAt: Date.now(),
-    })
-    .run()
-  return mistakeId
-}

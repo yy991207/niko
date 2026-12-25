@@ -1,19 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import {
   BookOpen,
-  ChevronDown,
   EllipsisVertical,
-  MessageSquarePlus,
   ListChecks,
-  ArrowLeftRight,
-  Loader2,
+  MessagesSquare,
   Package,
   Pencil,
-  Plus,
   Trash2,
   X,
 } from 'lucide-react'
-import type { ArtifactDTO, ArtifactDetailDTO, LearningSessionDTO } from '@shared/schemas/ipc'
+import type { ArtifactDTO, ArtifactDetailDTO } from '@shared/schemas/ipc'
+import { cn } from '@renderer/lib/utils'
 import { useLessonStore } from '../stores/useLessonStore'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
@@ -30,9 +27,7 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu'
@@ -46,12 +41,10 @@ import { formatDateTime } from '../utils/time'
 interface Props {
   // 进入目标对话后切到学习页
   onOpenConversation?: () => void
-  // 切换到资料库「错题本」页签
-  onSwitchTab: () => void
 }
 
 // 资料库「产物」页签内容：左侧产物列表（可拖动宽度）+ 右侧只读预览
-export default function ArtifactsPage({ onOpenConversation, onSwitchTab }: Props): ReactElement {
+export default function ArtifactsPage({ onOpenConversation }: Props): ReactElement {
   const [artifacts, setArtifacts] = useState<ArtifactDTO[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [detail, setDetail] = useState<ArtifactDetailDTO | null>(null)
@@ -60,11 +53,6 @@ export default function ArtifactsPage({ onOpenConversation, onSwitchTab }: Props
   const [renameTitle, setRenameTitle] = useState('')
   const [error, setError] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<ArtifactDTO | null>(null)
-  const [creatingSession, setCreatingSession] = useState(false)
-  const [attaching, setAttaching] = useState(false)
-  const [addMenuOpen, setAddMenuOpen] = useState(false)
-  const [sessions, setSessions] = useState<LearningSessionDTO[]>([])
-  const [sessionListLoading, setSessionListLoading] = useState(false)
   const [addError, setAddError] = useState('')
   const [batchMode, setBatchMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
@@ -102,56 +90,6 @@ export default function ArtifactsPage({ onOpenConversation, onSwitchTab }: Props
       onOpenConversation?.()
     } catch (err) {
       setAddError(err instanceof Error ? err.message : '打开对话失败')
-    }
-  }
-
-  // 「添加到对话」下拉展开时刷新当前账户的已有对话列表（按最近学习时间倒序）
-  const handleAddMenuOpenChange = (next: boolean): void => {
-    setAddMenuOpen(next)
-    if (!next) return
-    setSessionListLoading(true)
-    window.tutorApi
-      .listSessions()
-      .then((list) => setSessions(list))
-      .catch(() => setSessions([]))
-      .finally(() => setSessionListLoading(false))
-  }
-
-  // 「新的对话」：创建一条绑定该产物 id 的新会话，并进入目标对话
-  const addToNewConversation = async (artifact: ArtifactDetailDTO): Promise<void> => {
-    if (creatingSession) return
-    setCreatingSession(true)
-    setAddError('')
-    try {
-      const { sessionId } = await window.tutorApi.createSessionFromArtifact(artifact.id)
-      await useLessonStore.getState().loadSession(sessionId)
-      onOpenConversation?.()
-    } catch (err) {
-      setAddError(err instanceof Error ? err.message : '创建对话失败，请重试')
-    } finally {
-      setCreatingSession(false)
-    }
-  }
-
-  // 选择已有对话：把产物加入该对话并进入目标对话，右侧预览定位到这份产物
-  const addToExistingConversation = async (
-    artifact: ArtifactDetailDTO,
-    sessionId: string
-  ): Promise<void> => {
-    if (attaching) return
-    setAttaching(true)
-    setAddError('')
-    try {
-      await window.tutorApi.attachArtifactToSession(artifact.id, sessionId)
-      await useLessonStore.getState().loadSession(sessionId)
-      if (useLessonStore.getState().sessionId === sessionId) {
-        useLessonStore.getState().openArtifact(artifact.id)
-      }
-      onOpenConversation?.()
-    } catch (err) {
-      setAddError(err instanceof Error ? err.message : '添加失败，请重试')
-    } finally {
-      setAttaching(false)
     }
   }
 
@@ -263,33 +201,9 @@ export default function ArtifactsPage({ onOpenConversation, onSwitchTab }: Props
         className="flex shrink-0 flex-col border-r border-sidebar-border bg-[#fafafa]"
         style={{ width: listWidth }}
       >
-        {/* 左栏标题：参考 WorkBuddy 资料库二级侧栏的轻量标题行，标题旁提供切换页签按钮 */}
-        <header className="flex h-12 shrink-0 items-center justify-between px-4">
-          <div className="flex items-center gap-1">
-            <span className="text-[15px] font-semibold text-foreground">产物</span>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="text-muted-foreground hover:text-foreground"
-              aria-label="切换到错题本"
-              title="切换到错题本"
-              onClick={onSwitchTab}
-            >
-              <ArrowLeftRight />
-            </Button>
-          </div>
-          {batchMode ? (
-            <Button variant="ghost" size="xs" onClick={exitBatchMode}>
-              取消
-            </Button>
-          ) : (
-            <span className="text-[11px] tabular-nums text-muted-foreground">
-              {artifacts.length} 份
-            </span>
-          )}
-        </header>
+        {/* 批量操作条：从列表项三点菜单进入批量模式后显示，可全选、删除或取消 */}
         {batchMode && (
-          <div className="flex items-center gap-2 px-3 pb-2">
+          <div className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-3">
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
               已选 {selectedIds.size} 项
             </span>
@@ -305,9 +219,15 @@ export default function ArtifactsPage({ onOpenConversation, onSwitchTab }: Props
               <Trash2 />
               删除
             </Button>
+            <Button variant="ghost" size="xs" onClick={exitBatchMode}>
+              取消
+            </Button>
           </div>
         )}
-        <ScrollArea className="min-h-0 flex-1" viewportClassName="space-y-0.5 px-2 pb-2 pt-1">
+        <ScrollArea
+          className="min-h-0 flex-1"
+          viewportClassName={cn('space-y-0.5 px-2 pb-2', batchMode ? 'pt-1' : 'pt-3')}
+        >
           {loading ? (
             <div className="space-y-0.5">
               {[0, 1, 2].map((index) => (
@@ -323,11 +243,11 @@ export default function ArtifactsPage({ onOpenConversation, onSwitchTab }: Props
               className="pt-10"
               icon={<Package />}
               title="还没有产物"
-              description="去学习页输入章节，生成第一份同步教辅。"
+              description="在对话里输入章节，生成第一份同步教辅。"
               action={
                 onOpenConversation && (
                   <ActionButton variant="soft" size="sm" onClick={onOpenConversation}>
-                    去学习页
+                    去对话
                   </ActionButton>
                 )
               }
@@ -377,6 +297,15 @@ export default function ArtifactsPage({ onOpenConversation, onSwitchTab }: Props
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" side="bottom">
+                          {artifact.session_id ? (
+                            <DropdownMenuItem
+                              onSelect={() => void goToSession(artifact.session_id as string)}
+                            >
+                              <MessagesSquare /> 前往会话
+                            </DropdownMenuItem>
+                          ) : (
+                            <DropdownMenuItem disabled>源对话已删除</DropdownMenuItem>
+                          )}
                           <DropdownMenuItem onSelect={() => openRename(artifact)}>
                             <Pencil /> 重命名
                           </DropdownMenuItem>
@@ -418,72 +347,6 @@ export default function ArtifactsPage({ onOpenConversation, onSwitchTab }: Props
         <header className="flex h-12 shrink-0 items-center justify-end gap-1.5 px-4">
           {detail && (
             <div className="flex shrink-0 items-center gap-1.5">
-              {/* 源对话被删除时只提示，不可跳转 */}
-              {detail.session_id ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label="前往会话"
-                  title="前往产物绑定的对话"
-                  onClick={() => void goToSession(detail.session_id as string)}
-                >
-                  前往会话
-                </Button>
-              ) : (
-                <span className="text-xs text-muted-foreground">源对话已删除</span>
-              )}
-              {/* 添加到对话菜单：刷新会话列表、新建会话与选择已有对话 */}
-              <DropdownMenu open={addMenuOpen} onOpenChange={handleAddMenuOpenChange}>
-                <DropdownMenuTrigger asChild>
-                  <Button size="sm" aria-label="添加到对话" title="添加到对话">
-                    {creatingSession || attaching ? (
-                      <Loader2 className="animate-spin" />
-                    ) : (
-                      <MessageSquarePlus />
-                    )}
-                    添加到对话
-                    <ChevronDown />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" side="bottom" className="w-72">
-                  <DropdownMenuGroup>
-                    <DropdownMenuLabel>添加到对话</DropdownMenuLabel>
-                    <DropdownMenuItem onSelect={() => void addToNewConversation(detail)}>
-                      <Plus /> 新的对话
-                    </DropdownMenuItem>
-                  </DropdownMenuGroup>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuGroup>
-                      <DropdownMenuLabel>
-                        {sessions.length > 10 ? '已有对话（最近 10 条）' : '已有对话'}
-                      </DropdownMenuLabel>
-                      {sessionListLoading ? (
-                        <div className="px-2.5 py-2 text-[13px] text-muted-foreground">
-                          正在加载对话…
-                        </div>
-                      ) : sessions.length === 0 ? (
-                        <div className="px-2.5 py-2 text-[13px] text-muted-foreground">
-                          暂无已有对话
-                        </div>
-                      ) : (
-                        sessions.slice(0, 10).map((item) => (
-                          <DropdownMenuItem
-                            key={item.id}
-                            onSelect={() => void addToExistingConversation(detail, item.id)}
-                            className="!h-auto min-h-10 py-2"
-                          >
-                            <span className="min-w-0 flex-1 truncate">
-                              {item.subject ? `${item.subject} ${item.chapter}` : item.chapter}
-                            </span>
-                            <span className="shrink-0 text-[11px] font-normal tabular-nums text-muted-foreground">
-                              {formatDateTime(item.updated_at)}
-                            </span>
-                          </DropdownMenuItem>
-                        ))
-                      )}
-                    </DropdownMenuGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="ghost" size="icon-sm" aria-label="更多操作" title="更多操作">
@@ -520,7 +383,13 @@ export default function ArtifactsPage({ onOpenConversation, onSwitchTab }: Props
             {addError && (
               <p className="shrink-0 px-4 pt-2 text-[12px] text-destructive">{addError}</p>
             )}
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-4">
+            {/* md 文档是整页阅读视图，不留外圈内边距，滚动条贴面板右边缘 */}
+            <div
+              className={cn(
+                'flex min-h-0 flex-1 flex-col overflow-hidden',
+                detail.format === 'md' && detail.kind !== 'lesson' ? '' : 'px-4 pb-4'
+              )}
+            >
               <ArtifactViewer detail={detail} />
             </div>
           </>
@@ -531,13 +400,13 @@ export default function ArtifactsPage({ onOpenConversation, onSwitchTab }: Props
               title={loading ? '正在加载产物…' : '选择一份产物开始查看'}
               description={
                 artifacts.length === 0
-                  ? '还没有生成过产物，先去学习页学一节课吧。'
+                  ? '还没有生成过产物，先去对话里生成一份吧。'
                   : '在左侧点击任意一份产物，这里会展示完整的教辅内容。'
               }
               action={
                 artifacts.length === 0 && onOpenConversation ? (
                   <ActionButton variant="soft" size="sm" onClick={onOpenConversation}>
-                    去学习页
+                    去对话
                   </ActionButton>
                 ) : undefined
               }

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../database'
-import { artifacts, chatMessages, learningSessions, mistakeRecords } from '../database/schema'
+import { artifacts, chatMessages, learningSessions } from '../database/schema'
 import {
   type InteractionResult,
   type UserEvent,
@@ -34,7 +34,7 @@ import { synthesizeSpeech } from './speech'
 import { cachePrebuiltAudio, readPrebuiltAudio } from './audioPrebuild'
 import { createRuntime, getRuntime, type SessionRuntime } from './lessonState'
 import { parseBlocks, parseNarration } from './lessonJson'
-import { appendChatMessage, listSessionArtifacts, upsertMistake } from './library'
+import { appendChatMessage, listSessionArtifacts } from './library'
 import { applyQuizStateToRuntime, loadQuizState, persistRuntimeQuiz } from './sessionProgress'
 import { startLesson } from './lesson'
 import { emitSkills, type TraceRecorder } from './trace'
@@ -204,7 +204,7 @@ function restoreRuntime(sessionId: string): SessionRuntime | undefined {
     // 学生追加的补充练习（x-）不计入“全部答对即已掌握”的基数，与实时运行时保持一致
     if (block.type === 'INTERACTIVE_QUIZ' && !/^x-/.test(block.block_id)) runtime.quizTotal++
   }
-  // 恢复落库的答题进度（已答题、变式题列表、变式轮次计数、错题关联），刷新/重启后不重复出题
+  // 恢复落库的答题进度（已答题、变式题列表、变式轮次计数、变式题与原题的对应），刷新/重启后不重复出题
   const quizState = loadQuizState(sessionId)
   if (quizState) {
     applyQuizStateToRuntime(runtime, quizState)
@@ -346,7 +346,7 @@ async function handleInteractionCore(
 ): Promise<InteractionResult> {
   const runtime = getRuntime(event.session_id) ?? restoreRuntime(event.session_id)
   if (!runtime) {
-    throw new LessonError('UNKNOWN', '学习会话不存在，请重新开始学习')
+    throw new LessonError('UNKNOWN', '会话不存在，请重新开始')
   }
   const blockId = event.active_block_id
   const block = findBlock(runtime, blockId)
@@ -380,25 +380,7 @@ async function handleInteractionCore(
       runtime.selectedAnswers.set(quiz.block_id, selected)
 
       if (isVariant) {
-        const mistakeId = runtime.variantToMistake.get(quiz.block_id)
         const originalQuizId = runtime.variantToQuiz.get(quiz.block_id)
-        if (mistakeId) {
-          const mistake = getDb()
-            .select()
-            .from(mistakeRecords)
-            .where(eq(mistakeRecords.id, mistakeId))
-            .get()
-          if (mistake) {
-            getDb()
-              .update(mistakeRecords)
-              .set({
-                retryCount: mistake.retryCount + 1,
-                isResolved: correct ? 1 : mistake.isResolved,
-              })
-              .where(eq(mistakeRecords.id, mistakeId))
-              .run()
-          }
-        }
         if (correct) {
           if (originalQuizId) runtime.resolvedQuiz.add(originalQuizId)
           const mastered = checkMastered(runtime)
@@ -406,7 +388,7 @@ async function handleInteractionCore(
           persistRuntimeQuiz(runtime)
           return { kind: 'FEEDBACK_CORRECT', text: '', voice_script: '', resolved: mastered }
         }
-        // 答错不再自动出题，只记录错题重练次数；变式题由学生主动请求（VARIANT_REQUEST）
+        // 答错不再自动出题；变式题由学生主动请求（VARIANT_REQUEST）
         persistRuntimeQuiz(runtime)
         return { kind: 'FEEDBACK_WRONG', text: '', voice_script: '', variant_quiz: null }
       }
@@ -427,14 +409,7 @@ async function handleInteractionCore(
         return { kind: 'FEEDBACK_CORRECT', text: '', voice_script: '', resolved: mastered }
       }
 
-      // 答错：写入错题本（同题去重，不新增重复条目）；不自动生成变式题，由答题页学生点按钮后再请求
-      const mistakeId = upsertMistake({
-        sessionId: event.session_id,
-        chapter: runtime.subject ? `${runtime.subject} ${runtime.chapter}` : runtime.chapter,
-        quiz,
-        wrongKey: selected,
-      })
-      runtime.quizToMistake.set(quiz.block_id, mistakeId)
+      // 答错：不自动生成变式题，由答题页学生点按钮后再请求
       persistRuntimeQuiz(runtime)
       return { kind: 'FEEDBACK_WRONG', text: '', voice_script: '', variant_quiz: null }
     }
@@ -466,10 +441,6 @@ async function handleInteractionCore(
       }
       const variant = await generateVariant(runtime, originalQuiz, signal, trace)
       runtime.variantCounts.set(originalQuiz.block_id, usedRounds + 1)
-      const mistakeId = isVariant
-        ? runtime.variantToMistake.get(quiz.block_id)
-        : runtime.quizToMistake.get(quiz.block_id)
-      if (mistakeId) runtime.variantToMistake.set(variant.block_id, mistakeId)
       runtime.variantToQuiz.set(variant.block_id, originalQuiz.block_id)
       persistRuntimeQuiz(runtime)
       return {

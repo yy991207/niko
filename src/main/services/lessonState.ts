@@ -11,10 +11,7 @@ export interface SessionRuntime {
   variants: Map<string, InteractiveQuizBlock>
   answered: Set<string>
   resolvedQuiz: Set<string>
-  variantToMistake: Map<string, string>
   variantToQuiz: Map<string, string>
-  // 原题答错后对应的错题记录 ID，供学生主动生成变式题时关联
-  quizToMistake: Map<string, string>
   // 已作答题目所选选项（刷新后还原答题页判定）
   selectedAnswers: Map<string, 'A' | 'B' | 'C' | 'D'>
   // 每道原始小测题已生成的变式题数量，用于限制变式轮次
@@ -42,9 +39,7 @@ export function createRuntime(
     variants: new Map(),
     answered: new Set(),
     resolvedQuiz: new Set(),
-    variantToMistake: new Map(),
     variantToQuiz: new Map(),
-    quizToMistake: new Map(),
     selectedAnswers: new Map(),
     variantCounts: new Map(),
     pace: 'NORMAL',

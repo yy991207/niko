@@ -20,10 +20,6 @@ export const SessionQuizStateSchema = z.object({
   variants: z.array(InteractiveQuizBlockSchema).default([]),
   // 变式题 -> 原题 block_id
   variant_to_quiz: z.record(z.string(), z.string()).default({}),
-  // 变式题 -> 关联的错题记录 id
-  variant_to_mistake: z.record(z.string(), z.string()).default({}),
-  // 原始小测题 -> 关联的错题记录 id
-  quiz_to_mistake: z.record(z.string(), z.string()).default({}),
   // 已作答题目所选选项（刷新后还原答题页判定）
   selected: z.record(z.string(), z.enum(['A', 'B', 'C', 'D'])).default({}),
   answered_count: z.number().default(0),

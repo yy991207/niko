@@ -147,8 +147,8 @@ export default function App(): ReactElement {
       if (blockId) {
         state.setActiveBlock(blockId)
       }
-      // 检查点/费曼提问期间保留当前段落高亮，等继续播放时再更新
-      if (!section && (state.checkpoint || state.feynman)) return
+      // 检查点提问期间保留当前段落高亮，等继续播放时再更新
+      if (!section && state.checkpoint) return
       // blockId 为 null 表示音频队列清空，只清除段落高亮，保留卡片选中状态
       state.setActiveSection(section)
     }

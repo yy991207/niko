@@ -14,7 +14,7 @@ interface Props {
   onSelect: (key: OptionKey) => void
 }
 
-// 答题选项按钮：答题页与错题重练共用，作答后按对错以浅绿/浅红底细边框高亮
+// 答题选项按钮：答题页作答后按对错以浅绿/浅红底细边框高亮
 export default function QuizOptionButton({
   optionKey,
   text,

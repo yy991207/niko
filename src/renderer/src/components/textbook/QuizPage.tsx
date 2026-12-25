@@ -203,7 +203,7 @@ export default function QuizPage(): ReactElement {
 
             {!answer?.correct && limitReached[currentId] && (
               <div className="rounded-[10px] border border-amber-200 bg-amber-50 p-3 text-[13px] leading-6 text-amber-700">
-                这道题已经换了几道同类变式题，先放一放，看看解析，回头去错题本再练。
+                这道题已经换了几道同类变式题，先放一放，看看解析，回头再练。
               </div>
             )}
 

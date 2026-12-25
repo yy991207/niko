@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useMemo,
   useRef,
@@ -7,17 +8,13 @@ import {
   type ReactElement,
 } from 'react'
 import {
-  ChevronDown,
   CircleAlert,
   Clock,
-  FileText,
   Loader2,
   MessageCircleQuestion,
   PanelLeft,
   Pause,
   Play,
-  Plus,
-  Sparkles,
   TriangleAlert,
   X,
 } from 'lucide-react'
@@ -27,21 +24,12 @@ import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
 import { Switch } from '../components/ui/switch'
 import { ScrollArea } from '../components/ui/scroll-area'
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '../components/ui/dialog'
 import PanelHeader from '../components/common/PanelHeader'
 import StatusBanner from '../components/chat/StatusBanner'
 import ChatMessage, { ChatTyping } from '../components/chat/ChatMessage'
 import ChatTrace from '../components/chat/ChatTrace'
 import ChatComposer from '../components/chat/ChatComposer'
-import Suggestion from '../components/chat/Suggestion'
+import UserMessageToc from '../components/chat/UserMessageToc'
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -51,7 +39,9 @@ import {
   MessageScrollerViewport,
 } from '../components/ui/message-scroller'
 import LessonPreview from '../components/textbook/LessonPreview'
+import ArtifactCard from '../components/artifacts/ArtifactCard'
 import ArtifactViewer from '../components/artifacts/ArtifactViewer'
+import { Message, MessageContent } from '../components/ui/message'
 import QuizPage from '../components/textbook/QuizPage'
 import SelectionPopover from '../components/tracker/SelectionPopover'
 import { cn } from '@renderer/lib/utils'
@@ -97,7 +87,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
 
   const restoreActiveSession = useLessonStore((s) => s.restoreActiveSession)
   const openArtifact = useLessonStore((s) => s.openArtifact)
-  const attachArtifactToSession = useLessonStore((s) => s.attachArtifactToSession)
   const clearError = useLessonStore((s) => s.clearError)
   const retryError = useLessonStore((s) => s.retryError)
   const replayBlock = useLessonStore((s) => s.replayBlock)
@@ -105,7 +94,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
   const clickChip = useLessonStore((s) => s.clickChip)
   const simplifyReply = useLessonStore((s) => s.simplifyReply)
   const adjustPace = useLessonStore((s) => s.adjustPace)
-  const sendUserInput = useLessonStore((s) => s.sendUserInput)
   const sendConversation = useLessonStore((s) => s.sendConversation)
   const chatOnly = useLessonStore((s) => s.chatOnly)
   const chatThinking = useLessonStore((s) => s.chatThinking)
@@ -120,22 +108,14 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
   const playCourse = useLessonStore((s) => s.playCourse)
   const autoPlayCountdown = useLessonStore((s) => s.autoPlayCountdown)
   const checkpoint = useLessonStore((s) => s.checkpoint)
-  const feynman = useLessonStore((s) => s.feynman)
   const quizMode = useLessonStore((s) => s.quizMode)
   const exitQuiz = useLessonStore((s) => s.exitQuiz)
   const enterQuiz = useLessonStore((s) => s.enterQuiz)
   const continueAfterCheckpoint = useLessonStore((s) => s.continueAfterCheckpoint)
-  const skipFeynman = useLessonStore((s) => s.skipFeynman)
   const retryCheckpoint = useLessonStore((s) => s.retryCheckpoint)
   const startPlaybackNow = useLessonStore((s) => s.startPlaybackNow)
   const cancelAutoPlay = useLessonStore((s) => s.cancelAutoPlay)
 
-  // 多产物卡片列表默认展开，可单独收起/展开（单产物时按钮仍控制右侧面板）
-  const [artifactListOpen, setArtifactListOpen] = useState(true)
-  const [attachOpen, setAttachOpen] = useState(false)
-  const [attachArtifacts, setAttachArtifacts] = useState<ArtifactDTO[]>([])
-  const [attachLoading, setAttachLoading] = useState(false)
-  const [attachError, setAttachError] = useState('')
   // 右侧产物面板宽度：可拖动调整，并记住上次宽度
   const [artifactWidth, setArtifactWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem('study.artifactWidth'))
@@ -146,15 +126,29 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     () => localStorage.getItem('study.followPlayback') === '1'
   )
   const [input, setInput] = useState('')
-  const [sending, setSending] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const cardPanelRef = useRef<HTMLDivElement>(null)
   const panelScrollRef = useRef<HTMLDivElement>(null)
+  // 对话区当前宽度：只有够宽时才显示右侧悬浮的用户发言目录，避免盖住消息正文
+  const chatSectionRef = useRef<HTMLElement>(null)
+  const [chatWidth, setChatWidth] = useState(0)
 
   useEffect(() => {
     // 页面刷新/重开后恢复上次打开的会话与进行中状态
     void restoreActiveSession()
   }, [restoreActiveSession])
+
+  useEffect(() => {
+    const el = chatSectionRef.current
+    if (!el) return
+    // 先同步量一次当前宽度，后续宽度变化交给 ResizeObserver
+    setChatWidth(el.getBoundingClientRect().width)
+    const observer = new ResizeObserver((entries) => {
+      setChatWidth(entries[0]?.contentRect.width ?? 0)
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
 
   // 切换会话后聚焦输入框（消息滚动跟随由 MessageScroller 处理）
   useEffect(() => {
@@ -201,52 +195,16 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }, [followPlayback, quizMode, activeBlockId, activeSection])
 
-  const openAttachDialog = async (): Promise<void> => {
-    setAttachOpen(true)
-    setAttachError('')
-    setAttachLoading(true)
-    try {
-      setAttachArtifacts(await window.tutorApi.listArtifacts())
-    } catch {
-      setAttachArtifacts([])
-    } finally {
-      setAttachLoading(false)
-    }
-  }
-
-  const handleAttachArtifact = async (artifactId: string): Promise<void> => {
-    setAttachError('')
-    try {
-      await attachArtifactToSession(artifactId)
-      setAttachOpen(false)
-    } catch (err) {
-      setAttachError(err instanceof Error ? err.message : '添加失败，请重试')
-    }
-  }
-
-  const attachCandidates = attachArtifacts.filter(
-    (item) => !sessionArtifacts.some((linked) => linked.id === item.id)
-  )
-
-  // 统一发送入口：空会话 / 纯聊天会话走意图识别，已有课程会话走课堂答疑
+  // 统一发送入口：所有用户发言都走普通对话（Pi Agent，带 save_artifact 等工具），已有会话直接续在当前会话里
   const sendPromptText = async (value: string, images?: ChatImage[]): Promise<void> => {
-    if (!value.trim() || sending || streaming || chatThinking) return
-    if (!sessionId || chatOnly) {
-      await sendConversation(value, false, images)
-    } else {
-      setSending(true)
-      try {
-        await sendUserInput(value, images)
-      } finally {
-        setSending(false)
-      }
-    }
+    if (!value.trim() || streaming || chatThinking) return
+    await sendConversation(value, false, images)
   }
 
   // 发送消息：正文附带文件名与大小清单；图片额外转 base64 随模型请求发送
   const handleSend = async (files: File[] = []): Promise<void> => {
     const raw = input.trim()
-    if ((!raw && files.length === 0) || sending || streaming || chatThinking) return
+    if ((!raw && files.length === 0) || streaming || chatThinking) return
     let images: ChatImage[] = []
     try {
       images = await filesToChatImages(files)
@@ -279,7 +237,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
 
   // A2UI 界面交互（如试卷点击“提交”）：把用户填写/选择的内容拼成一条用户发言发给模型判题
   const handleA2uiAction = (action: A2uiActionPayload): void => {
-    if (sending || streaming || chatThinking) return
+    if (streaming || chatThinking) return
     const text = formatA2uiActionMessage(action)
     if (!text.trim()) return
     // 界面操作直接作为内部消息回传给模型，不在聊天区显示用户气泡
@@ -294,7 +252,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
 
   // 仅当当前会话已绑定产物 id 时，AI 回复下才展示“换个更通俗的方式讲讲”
   const canSimplifyReply = Boolean(sessionId && artifactId)
-  const simplifyBusy = interactionStage !== null || streaming || chatThinking || sending
+  const simplifyBusy = interactionStage !== null || streaming || chatThinking
   const handleSimplifyReply = (replyText: string): void => {
     if (simplifyBusy) return
     void simplifyReply(replyText)
@@ -305,9 +263,29 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     localStorage.setItem('study.followPlayback', checked ? '1' : '0')
   }
 
-  // openArtifactId 非空即打开右侧面板；可以是当前学习产物，也可以是同会话的其他产物（只读预览）
+  // openArtifactId 非空即打开右侧面板；可以是当前产物，也可以是同会话的其他产物
   const artifactOpen = Boolean(openArtifactId)
-  const viewingOther = Boolean(openArtifactId && openArtifactId !== artifactId)
+  const openArtifactDto = openArtifactId
+    ? sessionArtifacts.find((item) => item.id === openArtifactId)
+    : undefined
+  // 右侧正在只读预览文档产物（md/html）：讲义走实时交互视图，文档走 ArtifactViewer
+  const viewingDocument = Boolean(
+    openArtifactId &&
+      (openArtifactDto ? openArtifactDto.kind === 'document' : openArtifactId !== artifactId)
+  )
+
+  // 当前打开的是文档产物但只读详情还没取到（恢复会话、刷新后进入）时补拉一次
+  useEffect(() => {
+    if (!viewingDocument || !openArtifactId || previewArtifactDetail) return
+    openArtifact(openArtifactId)
+  }, [viewingDocument, openArtifactId, previewArtifactDetail, openArtifact])
+
+  // 产物面板开关、拖动宽度、切换会话或进出答题页后重新量一次对话区宽度（窗口被遮挡时 ResizeObserver 不回调，这里兜底）
+  useEffect(() => {
+    const el = chatSectionRef.current
+    if (!el) return
+    setChatWidth(el.getBoundingClientRect().width)
+  }, [artifactOpen, artifactWidth, sessionId, quizMode])
   // 课程目录卡片不计入“N 张卡片”的正文进度
   const teachingBlockCount = blocks.filter((block) => block.type !== 'COURSE_OUTLINE').length
   // 课程音频已就绪（有讲稿）就常驻展示倍速控件；空闲（刷新/重进已生成课程）时提供“播放讲解”入口
@@ -318,31 +296,40 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     !audioPlaying &&
     !canResumeCourse &&
     !checkpoint &&
-    !feynman &&
     !quizMode
   const previewBlocks = useMemo(() => [...blocks, ...Object.values(variants)], [blocks, variants])
 
-  const placeholder = feynman
-    ? '用你自己的话把这个知识点讲一遍…'
-    : chatOnly
-      ? '继续和老师聊聊，或输入想学的章节…'
-      : sessionId
-        ? '有没听懂的地方，直接问老师…'
-        : '今天帮你做些什么？输入年级/学科和章节，例如：七年级数学上册 1.2.4 绝对值'
+  const placeholder = chatOnly
+    ? '继续和老师聊聊，或输入想学的章节…'
+    : sessionId
+      ? '有没听懂的地方，直接问老师…'
+      : ''
 
-  const composerHint = feynman ? '费曼挑战 · 用自己的话讲一遍' : 'Enter 发送 · Shift+Enter 换行'
+  const composerHint = 'Enter 发送 · Shift+Enter 换行'
 
-  const activeArtifactMessage = [...messages].reverse().find((m) => m.kind === 'artifact')
-  const artifactBarId = activeArtifactMessage?.artifactId ?? null
-  // 会话标题取当前学习章节（chapterInput 已拼接「学科 章节」），无会话时显示“同步学习”
-  const sessionTitle = sessionId ? chapterInput || '同步学习' : '同步学习'
+  // 用户发言目录：只列真实用户消息（跳过占位与产物消息），文本压成单行
+  const userTocItems = useMemo(
+    () =>
+      messages
+        .filter(
+          (m) =>
+            m.role === 'user' &&
+            m.kind !== 'artifact' &&
+            m.text.trim() !== '' &&
+            m.text !== '我来看看…'
+        )
+        .map((m) => ({ id: m.id, text: m.text.replace(/\s+/g, ' ').trim() })),
+    [messages]
+  )
+  // 会话标题取当前学习章节（chapterInput 已拼接「学科 章节」），无会话时显示“同步教辅”
+  const sessionTitle = sessionId ? chapterInput || '同步教辅' : '同步教辅'
   // 默认会话页：无会话、无消息且未在生成中，展示居中的引导首页（参考 WorkBuddy 默认页）
   const isDefaultPage = !sessionId && messages.length === 0 && !streaming && !chatThinking
 
   return (
     <div className="flex min-h-0 flex-1">
       {/* 中间：对话与答疑 */}
-      <section className="flex min-w-0 flex-1 flex-col bg-white">
+      <section ref={chatSectionRef} className="flex min-w-0 flex-1 flex-col bg-white">
         {/* 顶部标题栏：默认会话页只保留右上角设置按钮，其余状态显示会话标题与播放控制 */}
         {isDefaultPage ? (
           <header className="flex h-12 shrink-0 items-center justify-between px-4 pr-36 [-webkit-app-region:drag]">
@@ -388,7 +375,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
               canResumeCourse ||
               autoPlayCountdown !== null) && (
               <>
-                {canResumeCourse && autoPlayCountdown === null && !checkpoint && !feynman && (
+                {canResumeCourse && autoPlayCountdown === null && !checkpoint && (
                   <Button size="xs" onClick={resumeCourse}>
                     继续上课
                   </Button>
@@ -428,37 +415,20 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
         <div className="relative min-h-0 flex-1">
           {isDefaultPage ? (
             <ScrollArea className="h-full">
-              {/* 默认会话页：居中大标题 + 示例胶囊 + 输入框 + 底部提示 */}
+              {/* 默认会话页：输入框 + 底部提示 */}
               <div className="mx-auto flex min-h-full w-full max-w-[820px] flex-col px-6 pb-6 pt-[11vh]">
                 <div className="flex flex-1 flex-col items-center">
-                  <h1 className="text-center text-[32px] font-bold leading-tight tracking-tight text-foreground">
-                    AI 同步教辅伴学，我帮你
-                  </h1>
-                  <div className="mt-9 flex w-full items-center justify-center gap-4">
-                    <div className="flex flex-wrap items-center justify-center gap-2">
-                      {EXAMPLES.map((example) => (
-                        <Suggestion
-                          key={example}
-                          disabled={streaming}
-                          onClick={() => handleQuickStart(example)}
-                        >
-                          {example}
-                        </Suggestion>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="mt-5 w-full">
+                  <div className="w-full">
                     <ChatComposer
                       value={input}
                       onChange={setInput}
                       onSend={(files) => void handleSend(files)}
-                      sending={sending || chatThinking}
+                      sending={chatThinking}
                       streaming={streaming}
                       placeholder={placeholder}
                       hint={composerHint}
                       hideHint
                       variant="hero"
-                      onAttach={() => void openAttachDialog()}
                       maxLength={CHAT_MAX_LENGTH}
                       textareaRef={inputRef}
                       sessionId={sessionId}
@@ -475,8 +445,8 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
               <MessageScroller>
                 <MessageScrollerViewport>
                   <MessageScrollerContent className="mx-auto w-full max-w-[760px] gap-6 px-6 py-6">
-              {/* 学习流程提示条：倒计时 / 检查点 / 费曼挑战 / 错误 */}
-              {(autoPlayCountdown !== null || checkpoint || feynman || error) && (
+              {/* 学习流程提示条：倒计时 / 检查点 / 错误 */}
+              {(autoPlayCountdown !== null || checkpoint || error) && (
                 <div className="space-y-2">
                   {autoPlayCountdown !== null && (
                     <StatusBanner
@@ -518,21 +488,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                     </StatusBanner>
                   )}
 
-                  {feynman && (
-                    <StatusBanner
-                      tone="info"
-                      role="status"
-                      icon={<Sparkles />}
-                      actions={
-                        <Button size="sm" variant="outline" onClick={skipFeynman}>
-                          跳过，继续听课
-                        </Button>
-                      }
-                    >
-                      费曼挑战：用你自己的话把这个知识点讲一遍，发给我，我来看看有没有漏的。
-                    </StatusBanner>
-                  )}
-
                   {error && (
                     <StatusBanner
                       tone={errorCode === 'TTS_FAILED' ? 'warning' : 'danger'}
@@ -570,92 +525,12 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                 </div>
               )}
 
-              {/* 本课产物消息条：单产物直接打开，多产物可展开列表逐项打开 */}
-              {artifactBarId &&
-                (() => {
-                  const only = sessionArtifacts[0]
-                  // 关联列表为空时不显示卡片（产物数据加载中的短暂状态）
-                  if (!only) return null
-                  // 单产物：产物名直接跟在「本课产物：」后一行显示，点击打开右侧预览
-                  if (sessionArtifacts.length === 1) {
-                    return (
-                      <button
-                        type="button"
-                        aria-label={`查看产物：${only.title || '未命名产物'}`}
-                        onClick={() => openArtifact(only.id)}
-                        className="flex w-full items-center gap-3 rounded-[12px] border border-border bg-white p-3 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-                      >
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-foreground">
-                          <FileText className="h-4 w-4" />
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-5 text-foreground">
-                          <span className="text-muted-foreground">本课产物：</span>
-                          {only.title || '未命名产物'}
-                        </span>
-                      </button>
-                    )
-                  }
-                  // 多产物：按钮控制列表展开/收起，点击列表项打开右侧预览
-                  const expanded = artifactListOpen
-                  const toggle = (): void => setArtifactListOpen((prev) => !prev)
-                  return (
-                    <div className="w-full rounded-[12px] border border-border bg-white p-3 text-left">
-                      <div className="flex items-center gap-3">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-foreground">
-                          <FileText className="h-4 w-4" />
-                        </span>
-                        <span className="min-w-0 flex-1 text-[11px] leading-4 text-muted-foreground">
-                          {`本课产物（${sessionArtifacts.length}）`}
-                        </span>
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          aria-expanded={expanded}
-                          onClick={toggle}
-                          className="shrink-0"
-                        >
-                          {expanded ? '收起' : '展开'}
-                          <ChevronDown
-                            className={cn(
-                              'h-3.5 w-3.5 transition-transform',
-                              expanded && 'rotate-180'
-                            )}
-                          />
-                        </Button>
-                      </div>
-                      {artifactListOpen && (
-                        <ScrollArea className="mt-2 max-h-[176px]" viewportClassName="space-y-1 pr-1">
-                          {sessionArtifacts.map((art) => (
-                            <button
-                              key={art.id}
-                              type="button"
-                              onClick={() => openArtifact(art.id)}
-                              title={art.title || '未命名产物'}
-                              className={cn(
-                                'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors',
-                                openArtifactId === art.id
-                                  ? 'bg-accent font-medium text-foreground'
-                                  : 'text-foreground hover:bg-accent'
-                              )}
-                            >
-                              <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                              <span className="min-w-0 flex-1 truncate">
-                                {art.title || '未命名产物'}
-                              </span>
-                            </button>
-                          ))}
-                        </ScrollArea>
-                      )}
-                    </div>
-                  )
-                })()}
-
               {messages.length === 0 && !streaming ? (
                 <MessageScrollerItem>
                 <div className="flex flex-col items-center gap-6 py-16">
                   <div className="flex flex-col items-center text-center">
                     <h2 className="text-xl font-semibold tracking-tight text-foreground">
-                      开始一次新的学习
+                      开始新的对话
                     </h2>
                     <p className="mt-2 max-w-sm text-[13px] leading-relaxed text-muted-foreground">
                       输入想学的章节或知识点，生成结构化讲义，边听边问。
@@ -674,91 +549,134 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                       </button>
                     ))}
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={streaming}
-                    onClick={() => void openAttachDialog()}
-                  >
-                    <FileText />
-                    从产物中添加文档
-                  </Button>
                 </div>
                 </MessageScrollerItem>
               ) : (
                 <>
                   {(() => {
-                    const visibleMessages = messages.filter((m) => m.kind !== 'artifact')
-                    return visibleMessages.map((message, index) => {
-                      // 等待中的占位消息（“我来看看…”）实时挂上本轮思考过程
-                      const isPendingPlaceholder =
-                        message.role === 'assistant' && message.text === '我来看看…'
-                      const liveTrace =
-                        isPendingPlaceholder && chatTrace && chatTrace.items.length > 0
-                          ? {
-                              trace: chatTrace.items,
-                              traceMs: chatTrace.durationMs,
-                              traceRunning: chatTrace.running,
-                            }
-                          : {}
-                      // 重试：找到该 AI 回复之前最近的一条用户消息并重新发送
-                      const previousUserText =
-                        message.role === 'assistant'
-                          ? [...visibleMessages.slice(0, index)]
-                              .reverse()
-                              .find(
-                                (item) =>
-                                  item.role === 'user' &&
-                                  item.text.trim() !== '' &&
-                                  item.text !== '我来看看…'
-                              )?.text
-                          : undefined
-                      return (
-                        <MessageScrollerItem
-                          key={message.id}
-                          messageId={message.id}
-                          scrollAnchor={message.role === 'user'}
-                        >
-                          <ChatMessage
-                            messageId={message.id}
-                            role={message.role}
-                            text={message.text}
-                            createdAt={message.createdAt}
-                            trace={message.trace}
-                            traceMs={message.traceMs}
-                            {...liveTrace}
-                            canSimplify={canSimplifyReply}
-                            simplifyBusy={simplifyBusy}
-                            onSimplify={handleSimplifyReply}
-                            actionsBusy={simplifyBusy}
-                            onEdit={message.role === 'user' ? handleEditMessage : undefined}
-                            onRetry={
-                              message.role === 'assistant' && previousUserText
-                                ? () => handleRetryReply(previousUserText)
-                                : undefined
-                            }
-                            onA2uiAction={message.role === 'assistant' ? handleA2uiAction : undefined}
-                            speakPhase={
-                              chatSpeech?.messageId === message.id ? chatSpeech.phase : null
-                            }
-                            onSpeak={
-                              message.role === 'assistant'
-                                ? () => void speakChatMessage(message.id, message.text)
-                                : undefined
-                            }
-                          />
-                        </MessageScrollerItem>
-                      )
+                    // 占位消息（“我来看看…”与空文本）只在等待期间由加载提示承担，不进入消息列表
+                    const visibleMessages = messages.filter(
+                      (m) => m.kind !== 'artifact' && m.text.trim() !== '' && m.text !== '我来看看…'
+                    )
+                    const artifactsById = new Map(sessionArtifacts.map((art) => [art.id, art]))
+                    // 产物卡片固定跟在它所在那一轮（同一条用户消息之后）的最后一条 AI 回复后面，不受后续新消息影响
+                    const artifactsAfter = new Map<string, ArtifactDTO[]>()
+                    const placed = new Set<string>()
+                    messages.forEach((m, i) => {
+                      if (m.kind !== 'artifact' || !m.artifactId) return
+                      const art = artifactsById.get(m.artifactId)
+                      if (!art) return
+                      // 锚点：本轮里排在产物消息之后的最后一条可见回复；本轮还没回复时退回本轮的用户消息
+                      let anchorId: string | null = null
+                      for (let j = i + 1; j < messages.length; j += 1) {
+                        const next = messages[j]
+                        if (next.role === 'user') break
+                        if (
+                          next.kind !== 'artifact' &&
+                          next.text.trim() !== '' &&
+                          next.text !== '我来看看…'
+                        ) {
+                          anchorId = next.id
+                        }
+                      }
+                      if (!anchorId) {
+                        for (let j = i - 1; j >= 0; j -= 1) {
+                          if (messages[j].role === 'user') {
+                            anchorId = messages[j].id
+                            break
+                          }
+                        }
+                      }
+                      if (!anchorId) return
+                      const list = artifactsAfter.get(anchorId) ?? []
+                      list.push(art)
+                      artifactsAfter.set(anchorId, list)
+                      placed.add(art.id)
                     })
+                    // 没有对应产物消息的产物（手动添加到会话的）统一放在消息流末尾
+                    const trailingArtifacts = sessionArtifacts.filter((art) => !placed.has(art.id))
+                    const renderArtifactCard = (art: ArtifactDTO): ReactElement => (
+                      <MessageScrollerItem key={`artifact-${art.id}`}>
+                        <Message>
+                          <MessageContent>
+                            <ArtifactCard
+                              artifact={art}
+                              open={openArtifactId === art.id}
+                              onOpen={() => openArtifact(art.id)}
+                            />
+                          </MessageContent>
+                        </Message>
+                      </MessageScrollerItem>
+                    )
+                    return (
+                      <>
+                        {visibleMessages.map((message, index) => {
+                          // 重试：找到该 AI 回复之前最近的一条用户消息并重新发送
+                          const previousUserText =
+                            message.role === 'assistant'
+                              ? [...visibleMessages.slice(0, index)]
+                                  .reverse()
+                                  .find(
+                                    (item) =>
+                                      item.role === 'user' &&
+                                      item.text.trim() !== '' &&
+                                      item.text !== '我来看看…'
+                                  )?.text
+                              : undefined
+                          return (
+                            <Fragment key={message.id}>
+                              <MessageScrollerItem
+                                messageId={message.id}
+                                scrollAnchor={message.role === 'user'}
+                              >
+                                <ChatMessage
+                                  messageId={message.id}
+                                  role={message.role}
+                                  text={message.text}
+                                  createdAt={message.createdAt}
+                                  trace={message.trace}
+                                  traceMs={message.traceMs}
+                                  canSimplify={canSimplifyReply}
+                                  simplifyBusy={simplifyBusy}
+                                  onSimplify={handleSimplifyReply}
+                                  actionsBusy={simplifyBusy}
+                                  onEdit={message.role === 'user' ? handleEditMessage : undefined}
+                                  onRetry={
+                                    message.role === 'assistant' && previousUserText
+                                      ? () => handleRetryReply(previousUserText)
+                                      : undefined
+                                  }
+                                  onA2uiAction={
+                                    message.role === 'assistant' ? handleA2uiAction : undefined
+                                  }
+                                  speakPhase={
+                                    chatSpeech?.messageId === message.id ? chatSpeech.phase : null
+                                  }
+                                  onSpeak={
+                                    message.role === 'assistant'
+                                      ? () => void speakChatMessage(message.id, message.text)
+                                      : undefined
+                                  }
+                                />
+                              </MessageScrollerItem>
+                              {artifactsAfter.get(message.id)?.map(renderArtifactCard)}
+                            </Fragment>
+                          )
+                        })}
+                        {trailingArtifacts.map(renderArtifactCard)}
+                      </>
+                    )
                   })()}
 
-                  {/* 进行中的思考过程（意图判定 / 学情摸底 / 课程生成）：默认收起，随步骤实时更新 */}
-                  {chatTrace && chatTrace.items.length > 0 && (chatThinking || streaming) && (
+                  {/* 进行中的思考过程：等待回复时直接显示思考面板（还没有快照时标题为「正在思考…」），随步骤实时更新 */}
+                  {(chatThinking ||
+                    interactionStage === 'text' ||
+                    (streaming && chatTrace && chatTrace.items.length > 0)) && (
                     <MessageScrollerItem>
                       <ChatTrace
-                        items={chatTrace.items}
-                        durationMs={chatTrace.durationMs}
-                        running={chatTrace.running}
+                        items={chatTrace?.items ?? []}
+                        durationMs={chatTrace?.durationMs ?? 0}
+                        running={chatTrace ? chatTrace.running : true}
                         className="min-w-0 flex-1"
                       />
                     </MessageScrollerItem>
@@ -774,17 +692,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                       />
                     </MessageScrollerItem>
                   )}
-                  {/* 已有思考过程卡片时标题已显示“正在思考…”，不再重复渲染一条思考中提示 */}
-                  {chatThinking && !(chatTrace && chatTrace.items.length > 0) && (
-                    <MessageScrollerItem>
-                      <ChatTyping label="正在思考…" />
-                    </MessageScrollerItem>
-                  )}
-                  {interactionStage === 'text' && (
-                    <MessageScrollerItem>
-                      <ChatTyping label="正在生成回答…" />
-                    </MessageScrollerItem>
-                  )}
                   {interactionStage === 'voice' && (
                     <MessageScrollerItem>
                       <ChatTyping label="回答已生成，正在生成语音…" />
@@ -795,6 +702,8 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                   </MessageScrollerContent>
                 </MessageScrollerViewport>
                 <MessageScrollerButton />
+                {/* 右侧悬浮的用户发言目录：只有对话区两侧留出空白（正文居中 760px 之外）才显示，避免刻度压到右对齐的用户消息气泡 */}
+                {chatWidth >= 824 && <UserMessageToc items={userTocItems} />}
               </MessageScroller>
             </MessageScrollerProvider>
           )}
@@ -807,14 +716,13 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
               value={input}
               onChange={setInput}
               onSend={(files) => void handleSend(files)}
-              sending={sending || chatThinking}
+              sending={chatThinking}
               streaming={streaming}
               placeholder={placeholder}
               hint={composerHint}
               maxLength={CHAT_MAX_LENGTH}
               textareaRef={inputRef}
               sessionId={sessionId}
-              onAttach={() => void openAttachDialog()}
             />
           </div>
         )}
@@ -839,14 +747,14 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                 <span className="min-w-0 truncate">
                   {quizMode
                     ? '同步小测'
-                    : viewingOther
-                      ? previewArtifactDetail?.title || '产物预览'
+                    : viewingDocument
+                      ? previewArtifactDetail?.title || openArtifactDto?.title || '产物预览'
                       : chapterInput || '本课产物'}
                 </span>
               }
               actions={
                 <>
-                  {!quizMode && (
+                  {!quizMode && !viewingDocument && (
                     <label
                       className="flex items-center gap-1.5 text-[12px] text-muted-foreground"
                       title="播放时自动滚动到当前讲解区块"
@@ -871,40 +779,11 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                 </>
               }
             />
-            {!quizMode && sessionId && (
-              <ScrollArea horizontal className="shrink-0 border-b border-border" viewportClassName="flex items-center gap-1.5 px-3 py-2">
-                {sessionArtifacts.map((art) => (
-                  <button
-                    key={art.id}
-                    type="button"
-                    onClick={() => openArtifact(art.id)}
-                    title={art.title || '未命名产物'}
-                    className={cn(
-                      'max-w-[170px] shrink-0 truncate rounded-full border px-2.5 py-1 text-[12px] transition-colors',
-                      openArtifactId === art.id
-                        ? 'border-[#d0d0d0] bg-[#f2f2f2] font-medium text-foreground'
-                        : 'border-transparent text-muted-foreground hover:bg-[#f7f7f7] hover:text-foreground'
-                    )}
-                  >
-                    {art.title || '未命名产物'}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => void openAttachDialog()}
-                  title="把已有产物添加到当前对话"
-                  className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-dashed border-border px-2.5 py-1 text-[12px] text-muted-foreground transition-colors hover:border-[#c9c9c9] hover:text-foreground"
-                >
-                  <Plus className="h-3 w-3" />
-                  添加
-                </button>
-              </ScrollArea>
-            )}
             {quizMode ? (
               <ScrollArea className="min-h-0 flex-1">
                 <QuizPage />
               </ScrollArea>
-            ) : viewingOther ? (
+            ) : viewingDocument ? (
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
                 <ArtifactViewer
                   detail={previewArtifactDetail}
@@ -933,49 +812,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
         </>
       )}
 
-      <Dialog open={attachOpen} onOpenChange={(open) => setAttachOpen(open)}>
-        <DialogContent className="max-w-[520px] overflow-hidden">
-          <DialogHeader>
-            <DialogTitle>从产物中添加文档</DialogTitle>
-            <DialogDescription>
-              {sessionId
-                ? '把已有产物添加到当前对话，在右侧预览区切换查看。'
-                : '选择一份已有产物添加进来，会新建一条会话，可在右侧预览区查看并针对文档内容向老师提问。'}
-            </DialogDescription>
-          </DialogHeader>
-          <ScrollArea className="max-h-72" viewportClassName="space-y-1">
-            {attachLoading && (
-              <p className="py-4 text-center text-xs text-muted-foreground">正在加载产物…</p>
-            )}
-            {!attachLoading && attachCandidates.length === 0 && (
-              <p className="py-4 text-center text-xs text-muted-foreground">
-                没有可添加的产物，先去学习页生成一份吧
-              </p>
-            )}
-            {attachCandidates.map((art) => (
-              <button
-                key={art.id}
-                type="button"
-                onClick={() => void handleAttachArtifact(art.id)}
-                className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[13px] transition-colors hover:bg-[#f2f2f2]"
-              >
-                <span className="min-w-0 flex-1 truncate">{art.title || '未命名产物'}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {art.block_count} 张
-                </span>
-              </button>
-            ))}
-            {attachError && <p className="text-xs text-destructive">{attachError}</p>}
-          </ScrollArea>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button variant="outline" size="sm">
-                关闭
-              </Button>
-            </DialogClose>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       <SelectionPopover
         containerRef={cardPanelRef}

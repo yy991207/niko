@@ -63,7 +63,7 @@ interface LessonState {
   narration: NarrationSegment[]
   variants: Record<string, InteractiveQuizBlock>
   answers: Record<string, QuizAnswerState>
-  // 已达变式题轮次上限的题目（不再生成新变式题，引导看解析去错题本）
+  // 已达变式题轮次上限的题目（不再生成新变式题，引导看解析）
   limitReached: Record<string, boolean>
   activeBlockId: string | null
   activeSection: string | null
@@ -92,8 +92,6 @@ interface LessonState {
   autoPlayCountdown: number | null
   // 知识点检查点（human-in-loop）：Agent 发 human:request 后挂起，等学生回答
   checkpoint: { blockId: string; requestId: string } | null
-  // 费曼挑战：学生听懂了，随机邀请他用自己的话复述知识点
-  feynman: { blockId: string } | null
   // 本次课程是否还没开始自动播放（等首段音频到达后再起倒计时）
   awaitingAutoPlay: boolean
   // 答题页状态：右侧面板切换到答题模式，一次一道题
@@ -120,7 +118,6 @@ interface LessonState {
   // 空闲时从第一段开始播放整课讲解（刷新/重新进入已生成课程后恢复语音播放与逐段高亮）
   playCourse: () => Promise<void>
   continueAfterCheckpoint: () => Promise<void>
-  skipFeynman: () => void
   retryCheckpoint: () => Promise<void>
   onSegmentEnd: (payload: AudioReadyPayload) => boolean
   startPlaybackNow: () => void
@@ -143,8 +140,6 @@ interface LessonState {
   openArtifact: (id: string | null) => void
   // 刷新当前会话关联的产物列表
   refreshSessionArtifacts: () => Promise<void>
-  // 把已有产物添加到当前对话，并在右侧预览切换显示
-  attachArtifactToSession: (artifactId: string) => Promise<void>
   startLesson: (chapterInput: string) => Promise<void>
   reset: () => void
   setActiveBlock: (id: string | null) => void
@@ -164,7 +159,6 @@ interface LessonState {
   clickChip: (blockId: string, question: string) => Promise<void>
   simplifyReply: (replyText: string, blockId?: string | null) => Promise<void>
   adjustPace: (direction: 'SLOWER' | 'FASTER') => Promise<void>
-  sendUserInput: (message: string, images?: ChatImage[]) => Promise<void>
   sendConversation: (message: string, hidden?: boolean, images?: ChatImage[]) => Promise<void>
   onBlockReady: (block: LessonBlock) => void
   onAudioReady: (payload: AudioReadyPayload) => void
@@ -184,7 +178,6 @@ function playbackReset(awaitingAutoPlay: boolean) {
     courseAudioLoading: false,
     courseAudioReceived: false,
     checkpoint: null,
-    feynman: null,
     quizMode: false,
     quizQueue: [] as string[],
     quizIndex: 0,
@@ -389,9 +382,6 @@ export const useLessonStore = create<LessonState>((set, get) => {
           return `帮我解释这段：${event.payload.selected_text ?? ''}`
         case 'CHIP_QUESTION_CLICK':
           return event.payload.chip_question ?? ''
-        case 'USER_INPUT':
-        case 'FEYNMAN_EXPLAIN':
-          return event.payload.user_message ?? ''
         case 'QUIZ_EXPLAIN':
           return activeBlock?.content?.question
             ? `老师，帮我讲讲这道题：${activeBlock.content.question}`
@@ -446,15 +436,6 @@ export const useLessonStore = create<LessonState>((set, get) => {
         sessionId
       )
       applyInteractionResult(result)
-      if (event.event_type === 'FEYNMAN_EXPLAIN') {
-        // 费曼讲了，点评语音播完后自动继续上课
-        set({ feynman: null })
-        audioQueue.releaseCourse()
-        // 复述完成，检查点已结束，清掉落库的待恢复检查点
-        if (get().sessionId) {
-          agentSocket.notify(AgentClientMessage.checkpointDone, {}, get().sessionId)
-        }
-      }
       return result
     } catch (err) {
       failInteraction(err)
@@ -494,7 +475,6 @@ export const useLessonStore = create<LessonState>((set, get) => {
     autoPlayCountdown: null,
     awaitingAutoPlay: false,
     checkpoint: null,
-    feynman: null,
     quizMode: false,
     quizQueue: [],
     quizIndex: 0,
@@ -642,55 +622,12 @@ export const useLessonStore = create<LessonState>((set, get) => {
           // 提问已失效时仍允许继续课程
         }
       }
-      // 费曼学习法：随机约三分之一概率，邀请学生用自己的话复述这个知识点
-      if (Math.random() < 0.35) {
-        set({ checkpoint: null, feynman: { blockId: checkpoint.blockId } })
-        const autoPlay = useSettingsStore.getState().settings?.autoPlayAudio ?? true
-        if (autoPlay) {
-          // 合成好后再检查状态：期间用户可能已跳过或开始下一段，过期提示音直接丢弃
-          void window.tutorApi
-            .speak(
-              '听懂啦？那你用自己的话把刚才这部分讲给我听听，我看看有没有漏掉的。',
-              checkpoint.blockId,
-              null
-            )
-            .then((audio) => {
-              if (get().feynman?.blockId !== checkpoint.blockId) return
-              if (audio) audioQueue.enqueue({ ...audio, source: 'temp' })
-            })
-            .catch(() => {
-              // 提示音失败不影响费曼挑战本身
-            })
-        }
-        return
-      }
       set({ checkpoint: null })
-      // 没开费曼挑战：检查点已处理完，清掉落库的待恢复检查点
+      // 检查点已处理完，清掉落库的待恢复检查点
       if (sessionId) {
         agentSocket.notify(AgentClientMessage.checkpointDone, {}, sessionId)
       }
       audioQueue.resumeCourse()
-    },
-
-    skipFeynman: () => {
-      set((state) => ({
-        feynman: null,
-        messages: [
-          ...state.messages,
-          {
-            id: nextMessageId(),
-            role: 'user',
-            kind: 'text',
-            text: '先跳过复述，继续听课',
-            createdAt: Date.now(),
-          },
-        ],
-      }))
-      // 跳过复述也视为检查点结束
-      if (get().sessionId) {
-        agentSocket.notify(AgentClientMessage.checkpointDone, {}, get().sessionId)
-      }
-      audioQueue.releaseCourse()
     },
 
     retryCheckpoint: async () => {
@@ -742,8 +679,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
       }
       // 检查点标记由主进程按讲稿结构打在每个讲稿卡片最后一段上，前端不自己算
       if (payload.checkpoint !== true) return false
-      const { checkpoint, feynman, sessionId } = get()
-      if (checkpoint || feynman) return false
+      const { checkpoint, sessionId } = get()
+      if (checkpoint) return false
       const blockId = payload.block_id
       if (!blockId || !sessionId) return false
       // 通知 Agent 服务，由它下发 human:request 并挂起等待（human-in-loop）
@@ -754,8 +691,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
     // 收到 Agent 的 human:request：展示检查点横幅并语音询问
     onHumanRequest: (payload) => {
       if (payload.kind !== 'checkpoint') return
-      const { checkpoint, feynman } = get()
-      if (checkpoint || feynman) return
+      const { checkpoint } = get()
+      if (checkpoint) return
       set({ checkpoint: { blockId: payload.block_id, requestId: payload.request_id } })
       const autoPlay = useSettingsStore.getState().settings?.autoPlayAudio ?? true
       if (autoPlay) {
@@ -763,7 +700,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         void window.tutorApi
           .speak(payload.prompt, payload.block_id, null)
           .then((audio) => {
-            if (get().checkpoint?.requestId !== payload.request_id || get().feynman) return
+            if (get().checkpoint?.requestId !== payload.request_id) return
             if (audio) audioQueue.enqueue({ ...audio, source: 'temp' })
           })
           .catch(() => {
@@ -942,7 +879,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
           errorBlockId: null,
           errorRetryText: null,
           mastered: detail.status === 'MASTERED',
-          chatOnly: !activeArtifactId && detail.blocks.length === 0,
+          chatOnly: detail.blocks.length === 0,
           chatThinking: false,
           chatTrace: null,
           messages,
@@ -975,7 +912,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
             set({ chatThinking: true })
           }
           // 刷新前停在了检查点：让服务端重新拉起检查点提问，避免页面没有下一步入口
-          if (state.checkpoint_block_id && !get().checkpoint && !get().feynman) {
+          if (state.checkpoint_block_id && !get().checkpoint) {
             agentSocket.notify(
               AgentClientMessage.checkpoint,
               { block_id: state.checkpoint_block_id },
@@ -1037,14 +974,14 @@ export const useLessonStore = create<LessonState>((set, get) => {
         return
       }
       const state = get()
-      // 当前学习产物：使用实时交互视图
-      if (id === state.artifactId) {
+      const linked = state.sessionArtifacts.find((item) => item.id === id)
+      // 当前讲义产物：使用实时交互视图，不需要只读详情
+      if (id === state.artifactId && linked?.kind !== 'document') {
         set({ openArtifactId: id, previewArtifactDetail: null })
         return
       }
-      // 同会话的其他产物：优先按库内虚拟路径读取内容，没有路径时按 id 查询
+      // 文档产物（当前或同会话其他）与其它产物：优先按库内虚拟路径读取内容，没有路径时按 id 查询
       set({ openArtifactId: id, previewArtifactDetail: null })
-      const linked = state.sessionArtifacts.find((item) => item.id === id)
       const request = linked?.path
         ? window.tutorApi.readArtifactByPath(linked.path)
         : window.tutorApi.getArtifact(id)
@@ -1068,63 +1005,6 @@ export const useLessonStore = create<LessonState>((set, get) => {
       } catch {
         // 刷新产物列表失败不影响主流程
       }
-    },
-
-    attachArtifactToSession: async (artifactId) => {
-      const state = get()
-      const prevSessionId = state.sessionId
-      // 新会话（sessionId 为空）由主进程先创建会话再关联产物，返回新的会话 id
-      const res = await window.tutorApi.attachArtifactToSession(artifactId, prevSessionId)
-      const sessionId = res.sessionId
-      if (!sessionId) throw new Error('添加产物失败，请重试')
-      const detail = await window.tutorApi.getSession(sessionId)
-      if (!detail || (get().sessionId && get().sessionId !== sessionId)) return
-      const dbMessages = await window.tutorApi.listSessionMessages(sessionId)
-      const messages: ChatMessage[] = dbMessages.length
-        ? dbMessages.map((m) => ({
-            id: m.id,
-            role: m.role,
-            kind: m.kind,
-            text: m.content,
-            artifactId: m.artifact_id ?? undefined,
-            createdAt: m.created_at,
-            ...(m.trace && m.trace.length > 0
-              ? { trace: m.trace, traceMs: m.trace_ms }
-              : {}),
-          }))
-        : get().messages
-      const sessionArtifacts = detail.artifacts ?? []
-      if (!prevSessionId || !state.artifactId) {
-        // 新会话或纯聊天会话首次加入产物：设为当前产物并进入可预览/学习状态
-        const firstBlockId = firstContentBlockId(detail.blocks)
-        const activeId = detail.artifact_id || artifactId
-        const chapterText = detail.subject
-          ? `${detail.subject} ${detail.chapter}`
-          : detail.chapter
-        set({
-          sessionId,
-          chapterInput: chapterText,
-          sessionArtifacts,
-          messages,
-          artifactId: activeId,
-          blocks: detail.blocks,
-          narration: detail.narration ?? [],
-          activeBlockId: firstBlockId,
-          openArtifactId: activeId,
-          previewArtifactDetail: null,
-          chatOnly: false,
-          mastered: detail.status === 'MASTERED',
-        })
-        rememberSession(sessionId)
-      } else {
-        set({ sessionArtifacts, messages })
-        if (artifactId === get().artifactId) {
-          set({ openArtifactId: artifactId, previewArtifactDetail: null })
-        } else {
-          get().openArtifact(artifactId)
-        }
-      }
-      void get().loadSessions()
     },
 
     startLesson: async (chapterInput) => {
@@ -1389,18 +1269,9 @@ export const useLessonStore = create<LessonState>((set, get) => {
       })
     },
 
-    sendUserInput: async (message, images) => {
-      const { activeBlockId, feynman } = get()
-      await sendEvent({
-        active_block_id: feynman?.blockId ?? activeBlockId,
-        event_type: feynman ? 'FEYNMAN_EXPLAIN' : 'USER_INPUT',
-        payload: { user_message: message, ...(images?.length ? { images } : {}) },
-      })
-    },
-
     // 普通对话入口：由 Agent 判断意图，开课则进入课程生成，否则展示普通对话回复
     sendConversation: async (message, hidden = false, images) => {
-      const { sessionId, chatOnly, chatThinking, streaming } = get()
+      const { sessionId, chatThinking, streaming } = get()
       if (chatThinking || streaming) return
       const prevSessionId = sessionId
       if (prevSessionId && get().interactionStage) agentSocket.interrupt(prevSessionId)
@@ -1420,8 +1291,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
             ],
       }))
       try {
-        // 内部消息必须带上当前会话，直接续到该会话的模型上下文里
-        const targetSessionId = hidden ? sessionId : chatOnly ? sessionId : null
+        // 已有会话（含讲义会话）都续在当前会话的模型上下文里，新会话不传由服务端新建
+        const targetSessionId = sessionId
         const res = await agentSocket.request<ConversationReply>(
           AgentClientMessage.conversationSend,
           { session_id: targetSessionId, message, hidden, ...(images?.length ? { images } : {}) },

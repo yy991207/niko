@@ -15,8 +15,6 @@ import { BUILTIN_TOOLS, PLUGIN_DEFINITIONS } from '@shared/schemas/settings.sche
 import { testConnection } from '../services/llm'
 import { synthesizeSpeech, testTts } from '../services/speech'
 import {
-  answerMistake,
-  attachArtifactToSession,
   createSessionFromArtifact,
   deleteArtifact,
   deleteArtifacts,
@@ -24,10 +22,8 @@ import {
   deleteSessions,
   getArtifact,
   getArtifactByPath,
-  getMistakeQuiz,
   getSession,
   listArtifacts,
-  listMistakes,
   listSessionMessages,
   listSessions,
   renameArtifact,
@@ -246,7 +242,7 @@ export function registerIpcHandlers(): void {
 
   // 课程生成、交互问答、流式推送均走 Agent WebSocket 服务（见 main/agent/wsServer.ts），不再使用 IPC
 
-  // 本地学情与错题本（均按当前登录账户隔离）
+  // 本地学情（均按当前登录账户隔离）
   handle(IpcInvoke.sessionsList, () => listSessions())
   handle(IpcInvoke.sessionGet, (_event, id) => getSession(String(id)))
   // 从产物创建一条绑定该产物 id 的新会话（去学习入口）
@@ -289,17 +285,5 @@ export function registerIpcHandlers(): void {
     const input = IpcSchemas.batchDelete.parse(raw)
     deleteArtifacts(input.ids)
     return { success: true }
-  })
-  // 把已有产物添加到当前对话；新会话（sessionId 为空）由主进程创建会话后再关联
-  handle(IpcInvoke.artifactAttachToSession, (_event, raw) => {
-    const input = IpcSchemas.artifactAttach.parse(raw)
-    const result = attachArtifactToSession(input.sessionId ?? null, input.artifactId)
-    return { success: true, sessionId: result.sessionId }
-  })
-  handle(IpcInvoke.mistakesList, () => listMistakes())
-  handle(IpcInvoke.mistakesGetQuiz, (_event, id) => getMistakeQuiz(String(id)))
-  handle(IpcInvoke.mistakesAnswer, (_event, raw) => {
-    const input = IpcSchemas.mistakesAnswer.parse(raw)
-    return answerMistake(input.id, input.selectedKey)
   })
 }

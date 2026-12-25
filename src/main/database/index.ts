@@ -113,17 +113,6 @@ CREATE TABLE IF NOT EXISTS mcp_servers (
   enabled INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS mistake_records (
-  id TEXT PRIMARY KEY,
-  owner_id TEXT NOT NULL DEFAULT '',
-  session_id TEXT NOT NULL,
-  chapter TEXT NOT NULL,
-  question_json TEXT NOT NULL,
-  wrong_key TEXT NOT NULL,
-  retry_count INTEGER NOT NULL DEFAULT 0,
-  is_resolved INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL
-);
 `
 
 // 旧版本数据库补列（幂等）
@@ -158,7 +147,6 @@ export function initDatabase(): AppDb {
   ensureColumn(sqlite, 'artifacts', 'content', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'learning_sessions', 'artifact_path', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'chat_messages', 'artifact_path', "TEXT NOT NULL DEFAULT ''")
-  ensureColumn(sqlite, 'mistake_records', 'owner_id', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'app_settings', 'current_account_id', "TEXT NOT NULL DEFAULT ''")
   // 旧库补列：设置页「提示词」配置的全局系统提示词
   // system_prompt 列已废弃（自定义系统提示词改为 AGENTS.md），旧库保留列不再使用

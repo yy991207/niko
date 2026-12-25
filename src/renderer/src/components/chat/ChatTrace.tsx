@@ -435,7 +435,8 @@ export default function ChatTrace({
 
   useEffect(() => stopPin, [stopPin])
 
-  if (items.length === 0) return null
+  // 进行中但快照还没到（items 为空）也渲染标题行，等待期间直接显示思考过程面板
+  if (items.length === 0 && !running) return null
   const sourceItems = items.filter((item): item is SourceTraceItem => item.kind === 'source')
   const firstSourceIndex = items.findIndex((item) => item.kind === 'source')
   // 来源合并为一行计入步数；思考内容不算步骤

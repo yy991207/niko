@@ -294,7 +294,7 @@ async function runLessonGeneration(
     const config: ChatConfig = await loadChatConfig()
     const runtime = getRuntime(sessionId)
     if (!runtime) {
-      throw new LessonError('UNKNOWN', '学习会话初始化失败')
+      throw new LessonError('UNKNOWN', '会话初始化失败')
     }
 
     const blocks: LessonBlock[] = []

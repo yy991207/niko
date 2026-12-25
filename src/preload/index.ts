@@ -51,13 +51,11 @@ const api: TutorBridgeApi = {
   getPlugins: () => ipcRenderer.invoke(IpcInvoke.pluginsGet),
   savePlugins: (input) => ipcRenderer.invoke(IpcInvoke.pluginsSave, input),
 
-  // 2. 本地学情与错题本
+  // 2. 本地学情与产物
   listSessions: () => ipcRenderer.invoke(IpcInvoke.sessionsList),
   getSession: (id) => ipcRenderer.invoke(IpcInvoke.sessionGet, id),
   createSessionFromArtifact: (artifactId) =>
     ipcRenderer.invoke(IpcInvoke.sessionCreateFromArtifact, artifactId),
-  attachArtifactToSession: (artifactId, sessionId) =>
-    ipcRenderer.invoke(IpcInvoke.artifactAttachToSession, { artifactId, sessionId }),
   deleteSession: (id) => ipcRenderer.invoke(IpcInvoke.sessionDelete, id),
   deleteSessions: (ids) => ipcRenderer.invoke(IpcInvoke.sessionsDeleteMany, { ids }),
   listSessionMessages: (sessionId) => ipcRenderer.invoke(IpcInvoke.sessionMessages, sessionId),
@@ -69,10 +67,6 @@ const api: TutorBridgeApi = {
   renameArtifact: (id, title) => ipcRenderer.invoke(IpcInvoke.artifactRename, { id, title }),
   deleteArtifact: (id) => ipcRenderer.invoke(IpcInvoke.artifactDelete, id),
   deleteArtifacts: (ids) => ipcRenderer.invoke(IpcInvoke.artifactsDeleteMany, { ids }),
-  listMistakes: () => ipcRenderer.invoke(IpcInvoke.mistakesList),
-  getMistakeQuiz: (id) => ipcRenderer.invoke(IpcInvoke.mistakesGetQuiz, id),
-  answerMistake: (id, selectedKey) =>
-    ipcRenderer.invoke(IpcInvoke.mistakesAnswer, { id, selectedKey }),
 }
 
 contextBridge.exposeInMainWorld('tutorApi', api)

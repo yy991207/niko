@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactElement } from 'react'
-import { ArrowUp, FileText, Loader2, Paperclip, Plus } from 'lucide-react'
+import { ArrowUp, Loader2, Paperclip, Plus } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
 import { AttachmentGroup } from '../ui/attachment'
 import {
@@ -32,8 +32,6 @@ interface Props {
   sessionId?: string | null
   // 输入框形态：hero 用于默认会话页（更高的输入区）
   variant?: 'default' | 'hero'
-  // 从产物中添加文档按钮回调，未传则不显示
-  onAttach?: () => void
   // 是否隐藏底部提示文字（默认会话页只保留操作按钮）
   hideHint?: boolean
 }
@@ -86,7 +84,6 @@ export default function ChatComposer({
   textareaRef,
   sessionId = null,
   variant = 'default',
-  onAttach,
   hideHint = false,
 }: Props): ReactElement {
   const innerRef = useRef<HTMLTextAreaElement | null>(null)
@@ -260,7 +257,7 @@ export default function ChatComposer({
             )}
           />
           <InputGroupAddon align="block-end">
-            {/* 加号菜单：上传文件与从产物添加文档统一收进一个下拉菜单 */}
+            {/* 加号菜单：上传文件 */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <InputGroupButton
@@ -278,12 +275,6 @@ export default function ChatComposer({
                   <Paperclip />
                   添加文件
                 </DropdownMenuItem>
-                {onAttach && (
-                  <DropdownMenuItem onSelect={onAttach}>
-                    <FileText />
-                    从产物中添加文档
-                  </DropdownMenuItem>
-                )}
               </DropdownMenuContent>
             </DropdownMenu>
             {/* 两个菜单靠右排列：ml-auto 放在第一个菜单（模型）上，与发送按钮相邻 */}

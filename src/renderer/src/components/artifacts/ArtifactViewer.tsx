@@ -11,7 +11,7 @@ import {
   ArtifactTitle,
 } from '../ai-elements/artifact'
 import LessonPreview from '../textbook/LessonPreview'
-import Markdown from '../Markdown'
+import MarkdownDocument from './MarkdownDocument'
 
 interface Props {
   detail: ArtifactDetailDTO | null
@@ -33,7 +33,7 @@ export function formatLabel(format: string): string {
   return format ? format.toUpperCase() : '未知格式'
 }
 
-// 按产物格式渲染正文：讲义用卡片视图，md 用 Markdown 渲染，html 用 iframe 沙箱渲染，其它格式暂不支持
+// 按产物格式渲染正文：讲义用卡片视图，html 用 iframe 沙箱渲染，其它格式暂不支持（md 走 MarkdownDocument）
 function ArtifactBody({ detail }: { detail: ArtifactDetailDTO }): ReactElement {
   if (detail.kind === 'lesson') {
     return (
@@ -43,16 +43,6 @@ function ArtifactBody({ detail }: { detail: ArtifactDetailDTO }): ReactElement {
           narration={detail.narration}
           interactive={false}
           emptyText="该产物暂无内容"
-        />
-      </div>
-    )
-  }
-  if (detail.format === 'md') {
-    return (
-      <div className="mx-auto w-full max-w-3xl p-6">
-        <Markdown
-          text={detail.content}
-          className="text-[14px] leading-7 [&_h1]:text-xl [&_h2]:text-lg [&_h3]:text-base [&_pre]:text-xs"
         />
       </div>
     )
@@ -83,6 +73,16 @@ export default function ArtifactViewer({
   showHeader = true,
   className,
 }: Props): ReactElement {
+  // md 文档按阅读页渲染：白底文档、面包屑 + 大标题 + 正文，不套卡片外壳
+  if (detail?.format === 'md' && detail.kind !== 'lesson') {
+    return (
+      <MarkdownDocument
+        detail={detail}
+        breadcrumbRoot={showHeader ? '资料库' : undefined}
+        className={className}
+      />
+    )
+  }
   return (
     <Artifact className={cn('min-h-0 min-w-0 flex-1', className)}>
       {showHeader && (

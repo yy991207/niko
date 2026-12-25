@@ -128,10 +128,6 @@ export const IpcInvoke = {
   artifactRename: 'artifacts:rename',
   artifactDelete: 'artifacts:delete',
   artifactsDeleteMany: 'artifacts:delete-many',
-  artifactAttachToSession: 'artifacts:attach-to-session',
-  mistakesList: 'mistakes:list',
-  mistakesGetQuiz: 'mistakes:get-quiz',
-  mistakesAnswer: 'mistakes:answer',
 } as const
 
 // ========== 答疑阶段进度（通过 Agent WebSocket 推送，见 agent.schema.ts） ==========
@@ -190,7 +186,7 @@ export const LessonErrorPayloadSchema = z.object({
 })
 export type LessonErrorPayload = z.infer<typeof LessonErrorPayloadSchema>
 
-// ========== 本地学情 / 错题本 DTO ==========
+// ========== 本地学情 DTO ==========
 export const LearningSessionDTOSchema = z.object({
   id: z.string(),
   subject: z.string(),
@@ -268,31 +264,12 @@ export type ArtifactDetailDTO = z.infer<typeof ArtifactDetailDTOSchema>
 
 export type { NarrationSegment }
 
-export const MistakeRecordDTOSchema = z.object({
-  id: z.string(),
-  session_id: z.string(),
-  chapter: z.string(),
-  question: InteractiveQuizBlockSchema,
-  wrong_key: z.enum(['A', 'B', 'C', 'D']),
-  retry_count: z.number(),
-  is_resolved: z.boolean(),
-  created_at: z.number(),
-})
-export type MistakeRecordDTO = z.infer<typeof MistakeRecordDTOSchema>
-
 export const TestTtsResultSchema = z.object({
   ok: z.boolean(),
   message: z.string(),
   audio: AudioReadyPayloadSchema.nullable(),
 })
 export type TestTtsResult = z.infer<typeof TestTtsResultSchema>
-
-export const AnswerMistakeResultSchema = z.object({
-  correct: z.boolean(),
-  is_resolved: z.boolean(),
-  question: InteractiveQuizBlockSchema,
-})
-export type AnswerMistakeResult = z.infer<typeof AnswerMistakeResultSchema>
 
 // ========== 登录与账户 ==========
 export const AccountDTOSchema = z.object({
@@ -376,15 +353,10 @@ export interface TutorBridgeApi {
   getPlugins: () => Promise<PluginConfigDTO[]>
   savePlugins: (input: SavePluginsInput) => Promise<{ success: boolean }>
 
-  // 2. 本地学情与错题本
+  // 2. 本地学情与产物
   listSessions: () => Promise<LearningSessionDTO[]>
   getSession: (id: string) => Promise<LearningSessionDetailDTO | null>
   createSessionFromArtifact: (artifactId: string) => Promise<{ sessionId: string }>
-  // 把已有产物添加到当前对话；sessionId 为空（新会话）时自动创建会话并返回其 id
-  attachArtifactToSession: (
-    artifactId: string,
-    sessionId: string | null
-  ) => Promise<{ success: boolean; sessionId: string }>
   deleteSession: (id: string) => Promise<{ success: boolean }>
   deleteSessions: (ids: string[]) => Promise<{ success: boolean }>
   listSessionMessages: (sessionId: string) => Promise<ChatMessageDTO[]>
@@ -398,9 +370,6 @@ export interface TutorBridgeApi {
   renameArtifact: (id: string, title: string) => Promise<{ success: boolean }>
   deleteArtifact: (id: string) => Promise<{ success: boolean }>
   deleteArtifacts: (ids: string[]) => Promise<{ success: boolean }>
-  listMistakes: () => Promise<MistakeRecordDTO[]>
-  getMistakeQuiz: (id: string) => Promise<InteractiveQuizBlock | null>
-  answerMistake: (id: string, selectedKey: 'A' | 'B' | 'C' | 'D') => Promise<AnswerMistakeResult>
 }
 
 // 运行时校验用的输入 Schema（主进程 IPC 入口统一用它们校验）
@@ -419,23 +388,12 @@ export const RenameArtifactInputSchema = z.object({
   title: z.string().trim().min(1).max(100),
 })
 
-export const AttachArtifactInputSchema = z.object({
-  artifactId: z.string().min(1),
-  // 新会话还没有会话记录时为 null，由主进程创建会话后再关联产物
-  sessionId: z.string().min(1).nullable(),
-})
-
 export const ArtifactPathInputSchema = z.object({
   path: z.string().trim().min(1).max(500),
 })
 
 export const BatchDeleteInputSchema = z.object({
   ids: z.array(z.string().min(1)).min(1).max(500),
-})
-
-export const AnswerMistakeInputSchema = z.object({
-  id: z.string(),
-  selectedKey: z.enum(['A', 'B', 'C', 'D']),
 })
 
 export const InteractionInputSchema = UserEventSchema
@@ -461,10 +419,8 @@ export const IpcSchemas = {
   toolsSave: SaveToolsInputSchema,
   pluginsSave: SavePluginsInputSchema,
   artifactRename: RenameArtifactInputSchema,
-  artifactAttach: AttachArtifactInputSchema,
   artifactPath: ArtifactPathInputSchema,
   batchDelete: BatchDeleteInputSchema,
-  mistakesAnswer: AnswerMistakeInputSchema,
   interactionResult: InteractionResultSchema,
   appSettingsDTO: AppSettingsDTOSchema,
 }

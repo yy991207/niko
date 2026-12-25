@@ -120,13 +120,8 @@ export default function AppSidebar({
 
   return (
     <aside className="flex w-[240px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
-      {/* 品牌区：只保留标题文字 */}
-      <div className="flex h-14 shrink-0 items-center px-3.5">
-        <span className="truncate text-[14px] font-semibold">AI 同步教辅伴学</span>
-      </div>
-
       {/* 导航区 */}
-      <nav className="space-y-0.5 px-2 pt-0.5">
+      <nav className="space-y-0.5 px-2 pt-3">
         <button type="button" onClick={handleNewSession} className={navRowClass(false)}>
           <Plus className="h-4 w-4 shrink-0" />
           新建会话
@@ -173,7 +168,7 @@ export default function AppSidebar({
           <EmptyState
             compact
             icon={<MessageCircleQuestion />}
-            title="还没有学习记录"
+            title="还没有对话记录"
             description="输入一个章节，开始第一课"
           />
         ) : (
@@ -306,7 +301,7 @@ export default function AppSidebar({
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null)
         }}
-        title="删除这条学习记录？"
+        title="删除这条对话记录？"
         description={
           deleteTarget
             ? `「${deleteTarget.chapter}」的对话记录将被删除，已生成的产物内容会保留。`
@@ -324,7 +319,7 @@ export default function AppSidebar({
         onOpenChange={(open) => {
           if (!open) setBatchDeleteOpen(false)
         }}
-        title={`删除选中的 ${selectedIds.size} 条学习记录？`}
+        title={`删除选中的 ${selectedIds.size} 条对话记录？`}
         description="这些会话的对话记录将被删除，已生成的产物内容会保留。"
         confirmText="删除"
         onConfirm={async () => {

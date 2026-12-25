@@ -52,8 +52,6 @@ export function serializeRuntimeQuiz(runtime: SessionRuntime): SessionQuizState 
     variant_counts: Object.fromEntries(runtime.variantCounts),
     variants: [...runtime.variants.values()],
     variant_to_quiz: Object.fromEntries(runtime.variantToQuiz),
-    variant_to_mistake: Object.fromEntries(runtime.variantToMistake),
-    quiz_to_mistake: Object.fromEntries(runtime.quizToMistake),
     selected,
     answered_count: runtime.answeredCount,
     correct_count: runtime.correctCount,
@@ -76,12 +74,6 @@ export function applyQuizStateToRuntime(runtime: SessionRuntime, state: SessionQ
   }
   for (const [key, value] of Object.entries(state.variant_to_quiz)) {
     runtime.variantToQuiz.set(key, value)
-  }
-  for (const [key, value] of Object.entries(state.variant_to_mistake)) {
-    runtime.variantToMistake.set(key, value)
-  }
-  for (const [key, value] of Object.entries(state.quiz_to_mistake)) {
-    runtime.quizToMistake.set(key, value)
   }
   for (const [key, key2] of Object.entries(state.selected)) {
     runtime.selectedAnswers.set(key, key2)

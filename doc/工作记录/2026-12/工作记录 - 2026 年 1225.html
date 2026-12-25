@@ -346,5 +346,303 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>其它文档格式（docx、pdf 等）未支持预览，工具也不允许生成。</li>
 </ul>
 
+<h2>md 产物预览改为文档阅读页（shadcn Breadcrumb + 文档排版）</h2>
+<h3>改动背景</h3>
+<p>用户提供 WorkBuddy 资料库文档预览截图，要求 md 产物按“渲染后的文档页”展示。此前 md 走 Artifact 卡片外壳，正文沿用聊天的 Markdown 紧凑样式（14px 小字、标题只放大字号），缺表格、引用、代码块样式，读起来像聊天消息。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>新增 <code>src/renderer/src/components/ui/breadcrumb.tsx</code>：shadcn new-york 风格面包屑（Breadcrumb / List / Item / Link / Page / Separator / Ellipsis）。</li>
+<li>新增 <code>src/renderer/src/components/artifacts/MarkdownDocument.tsx</code>：白底阅读页，顶部面包屑（资料库 / 文件名.md）、28px 大标题、Separator 分隔线、正文；正文开头与标题同名的一级标题自动去掉，避免重复；marked 以 <code>breaks:false</code> 解析，正文仍经 <code>stripLatexForDisplay</code> 处理公式。</li>
+<li><code>ArtifactViewer.tsx</code>：md（非 lesson）直接返回 MarkdownDocument，不再套 Artifact 卡片外壳；资料库页传面包屑根级「资料库」，学习页（showHeader=false）不显示面包屑；html、lesson 分支不变。</li>
+<li><code>ArtifactsPage.tsx</code>：md 预览容器去掉外圈 <code>px-4 pb-4</code>，文档整页铺满、滚动条贴面板右边缘。</li>
+<li><code>index.css</code>：新增 <code>.doc-prose</code> 正文排版（15px、行高 1.8；h1–h4 分级；列表、引用左侧细线、行内代码与代码块、表格底边框、hr、图片圆角、链接 #0066cc），只靠字号、字重、留白建立层级，无标题装饰条。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>标题为空时退回正文第一个一级标题，再没有用「未命名文档」；正文为空时 marked 输出空串，页面只显示标题。</li>
+<li>代码块横向滚动；超长表格、图片、链接靠 <code>overflow-wrap:anywhere</code> 与容器横向滚动兜底，不撑破文档宽度。</li>
+</ul>
+<h3>影响范围</h3>
+<p>仅 md 文档产物的预览渲染：资料库产物页右侧、学习页查看其他产物面板。html iframe、讲义卡片、产物数据与保存逻辑、列表与按钮均未改动。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code>、<code>npm run build</code> 通过。</li>
+<li>用项目内 marked 与 index.css 的 <code>.doc-prose</code> 生成静态样例页（牛顿第一定律笔记：含 h2、有序无序嵌套列表、引用、表格、hr、链接、行内代码、代码块），Chromium 截图核对排版正常。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未在运行中的 Electron 应用里打开真实 md 产物实测（资料库页与学习页面板的面包屑显隐、滚动条位置）。</li>
+</ul>
+
+<h2>首页与侧栏去掉四处引导文字</h2>
+<h3>改动背景</h3>
+<p>用户截图圈出四处文字要求删除：侧栏顶部标题「AI 同步教辅伴学」、默认会话页大标题「AI 同步教辅伴学，我帮你」、三个示例章节胶囊、输入框占位提示「今天帮你做些什么？…」。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>AppSidebar.tsx</code>：删除品牌区（标题文字与其容器），导航区上边距由 <code>pt-0.5</code> 调为 <code>pt-3</code>。</li>
+<li><code>StudyPage.tsx</code>：默认会话页删除 h1 与示例胶囊整块，输入框容器去掉 <code>mt-5</code>；无会话时 placeholder 改为空串。另一处空消息态（「开始一次新的学习」）的示例胶囊未动。</li>
+<li>删除该页不再使用的 Suggestion 导入；<code>components/chat/Suggestion.tsx</code> 已无引用，文件暂留。</li>
+</ul>
+<h3>影响范围</h3>
+<p>仅默认会话首页与左侧栏顶部；输入框、模型选择、附件、底部提示、会话内消息区不变。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code>、<code>npm run build</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未在 Electron 里实机看效果（侧栏顶部间距、首页输入框位置）。</li>
+</ul>
+
+<h2>界面文案去掉「学习」字样</h2>
+<h3>改动背景</h3>
+<p>用户要求删除界面上所有「学习」字眼（截图圈出资料库空态文案与「去学习页」按钮）。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>ArtifactsPage.tsx</code>：空态文案改为「在对话里输入章节，生成第一份同步教辅。」「还没有生成过产物，先去对话里生成一份吧。」，两处按钮「去学习页」改「去对话」。</li>
+<li><code>AppSidebar.tsx</code>：空列表标题「还没有对话记录」，删除确认标题「删除这条对话记录？」「删除选中的 N 条对话记录？」。</li>
+<li><code>LoginPage.tsx</code>：「登录后查看你自己的对话记录、产物与错题本」。</li>
+<li><code>CourseOverviewCard.tsx</code>：「学习目标」改「课程目标」。</li>
+<li><code>MistakeBookPage.tsx</code>：导航「练习记录」、表头「最近练习」、空态「还没有练习记录。」、状态「待掌握」。</li>
+<li><code>StudyPage.tsx</code>：会话兜底标题「同步教辅」、空消息标题「开始新的对话」、添加产物空态「没有可添加的产物，先去生成一份吧」。</li>
+<li>主进程面向用户的报错与兜底文案：<code>lesson.ts</code>「会话初始化失败」、<code>library.ts</code>「产物不存在，无法开始对话」「继续对话」、<code>teaching.ts</code>「会话不存在，请重新开始」。</li>
+</ul>
+<h3>影响范围</h3>
+<p>仅界面与报错文案，交互与逻辑不变。代码注释与模型提示词（<code>src/main/teaching/prompt.ts</code>）里的「学习」未改。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code>、<code>npm run build</code> 通过；源码中非注释的用户可见文案已无「学习」。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未在 Electron 里逐页核对新文案；数据库里已存在的旧会话标题（如历史写入的「继续学习」）不会被改写。</li>
+</ul>
+
+<h2>产物卡片移入对话流（参考豆包卡片样式）</h2>
+<h3>改动背景</h3>
+<p>原「本课产物」条固定在消息流顶部。用户要求改成豆包式对话流卡片：卡片内显示文件名、正文摘要与创建时间，点击打开右侧预览，并支持关闭预览页面。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>新增 <code>components/artifacts/ArtifactCard.tsx</code>：白底圆角卡片（按格式区分的图标 + 文件名 + 正文摘要最多 4 行 + 创建时间 + 右下角打开箭头）；摘要按需读取产物详情，md 去标记、html 去标签，开头与文件名同名的标题不重复显示；讲义摘要显示卡片数量。</li>
+<li><code>StudyPage.tsx</code>：删除顶部「本课产物」条及 <code>artifactListOpen</code> 状态；产物卡片按所属轮次渲染在本轮最后一条 AI 回复之后（本轮还没回复时跟在用户消息后），后续新消息不会把卡片顶到底部；没有对应产物消息的产物放消息流末尾。</li>
+<li><code>useLessonStore.ts</code>：<code>openArtifact</code> 对文档产物（当前或其它）都拉取只读详情。</li>
+<li><code>StudyPage.tsx</code>：<code>viewingOther</code> 改为按产物类型判断的 <code>viewingDocument</code>，文档走 ArtifactViewer、讲义走实时视图，文档预览时隐藏「跟随滚动」开关；补一条 effect：当前打开的是文档但详情未取到时补拉一次，修复恢复会话后右侧显示「该会话暂无教辅内容」。</li>
+<li>预览面板关闭沿用 PanelHeader 的 X（<code>openArtifact(null)</code>）。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code>、<code>npm run build</code> 通过。</li>
+<li>通过 Electron 调试端口在运行中的应用实测：两轮会话里第一轮产物卡片固定在第一条回复后，不被第二轮消息顶到底部；点击卡片打开文档预览；点 X 关闭后聊天区铺满且保持关闭；再点卡片可重新打开。</li>
+</ul>
+
+<h2>清理「我来看看…」占位消息与资料库「添加到对话」按钮</h2>
+<h3>改动背景</h3>
+<p>用户反馈对话里仍出现「我来看看…」占位消息；资料库产物预览右上角仍有「添加到对话」按钮，要求去掉。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>StudyPage.tsx</code>：消息列表过滤掉「我来看看…」与空文本的占位消息（等待态由加载提示承担），去掉占位消息专用的实时思考挂载。</li>
+<li><code>ArtifactsPage.tsx</code>：删除右上角「添加到对话」下拉按钮，以及只服务于它的状态与处理函数（creatingSession、attaching、addMenuOpen、sessions、sessionListLoading 与三个处理函数）和不再使用的导入；「前往会话」「更多操作」「关闭产物预览」保留。</li>
+</ul>
+<h3>影响范围</h3>
+<p>资料库页不再提供把产物加入其它对话的入口；会话页右侧面板的「添加」胶囊与添加弹窗未改动，<code>attachArtifactToSession</code> 接口保留。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li>typecheck、build 通过；运行中的应用里对话不再出现「我来看看…」，资料库页右上角只剩「前往会话」「更多操作」「关闭产物预览」。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>讲义类产物卡片的点击预览与开课流程未重新实测。</li>
+<li>对话生成文档时是否自动打开预览未改动，仍需点卡片打开。</li>
+</ul>
+
+<h2>删除错题本页面与全部错题本数据</h2>
+<h3>改动背景</h3>
+<p>用户要求清空错题本数据，并删除错题本页面，资料库只保留产物页。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>数据：13 条 mistake_records 记录备份到工作区 mistake_records_backup.json 后 DELETE 清空，当前 0 条。</li>
+<li>界面：删除 <code>pages/MistakeBookPage.tsx</code>；<code>LibraryPage.tsx</code> 只渲染 ArtifactsPage，去掉页签状态；<code>ArtifactsPage.tsx</code> 删除「切换到错题本」按钮与 onSwitchTab 属性；登录页副标题去掉「错题本」；QuizPage 变式题上限提示去掉「去错题本」。</li>
+<li>协议与主进程：删除 IPC 通道 mistakes:list / get-quiz / answer 及 preload 方法、TutorApi 类型、MistakeRecordDTO / AnswerMistakeResult / AnswerMistakeInput 定义；<code>services/library.ts</code> 删除 listMistakes / getMistakeQuiz / answerMistake / upsertMistake；<code>services/teaching.ts</code> 答题流程不再写错题记录与重练计数；<code>lessonState.ts</code>、<code>sessionProgress.ts</code>、<code>progress.schema.ts</code> 去掉 variant_to_mistake / quiz_to_mistake 映射；<code>auth.ts</code> 去掉账户迁移与注销时的错题表操作；<code>database/schema.ts</code> 与建表语句去掉 mistake_records 定义。</li>
+</ul>
+<h3>影响范围</h3>
+<p>资料库只剩产物页；答题页答对答错判定、变式题生成与轮次上限不变，只是不再落错题记录。旧库里 mistake_records 空表保留（不再读写，新库不再建）。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li>typecheck、build 通过；源码中已无 mistake / 错题 引用。</li>
+<li>运行中的应用里资料库只显示产物页（2 份产物），无错题本入口；数据库 mistake_records 0 条。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>主进程代码改动需重启应用生效；重启前若在答题页作答，旧主进程仍可能往空表写记录。</li>
+<li>答题页作答与变式题流程未重新实测。</li>
+</ul>
+
+<h2>会话页新增用户发言目录（右侧悬浮，可跳转）</h2>
+<h3>改动背景</h3>
+<p>参考 WorkBuddy 的「用户发言目录」：对话区右侧悬浮一列用户消息摘要，点击跳到对应消息位置，并高亮当前所在的一条。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>新增 <code>components/chat/UserMessageToc.tsx</code>：基于 shadcn <code>Button</code>（ghost）+ <code>ScrollArea</code>，半透明白底圆角卡片（backdrop-blur、细边框、轻阴影），右对齐单行截断摘要；当前项浅灰底加粗并在右侧显示短横线，悬停未选中项露出半截短横线作为可点击提示。</li>
+<li>跳转用 <code>@shadcn/react</code> 的 <code>useMessageScroller().scrollToMessage(id, { align: 'start', behavior: 'smooth', scrollMargin: 16 })</code>；高亮用 <code>useMessageScrollerVisibility().currentAnchorId</code>（用户消息本就带 <code>scrollAnchor</code>），短会话无锚点时兜底高亮最新一条；少于两条用户消息不显示。</li>
+<li><code>StudyPage.tsx</code>：在 MessageScroller 内挂载目录；用 ResizeObserver + 面板开关/宽度/会话变化时同步测量对话区宽度，宽度小于 680px（如产物预览面板打开把对话区挤窄）时隐藏，避免盖住正文；目录条目只取真实用户消息（跳过占位与产物消息），空白压成单行。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code>、<code>npm run build</code> 通过。</li>
+<li>运行中的应用实测：两轮会话关闭预览面板后目录出现 2 条；点第 1 条 scrollTop 92 → 0，点第 2 条 scrollTop → 432（滚动上限 433）；预览面板打开、对话区 453px 时目录隐藏，关闭后（874px）恢复显示。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>实测时应用窗口被最小化，页面的 IntersectionObserver / ResizeObserver 暂停，滚动时「当前项高亮」未能肉眼确认，需在可见窗口里滚动确认；短会话默认高亮最新一条已生效。</li>
+</ul>
+
+<h2>用户发言目录改为默认收起刻度、悬停展开</h2>
+<h3>改动背景</h3>
+<p>用户反馈初始就展开成文字卡片不对，参考 WorkBuddy 应为右侧一列细刻度，鼠标移到该区域才展开显示文字列表。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>UserMessageToc.tsx</code>：收起态为右对齐的一列 2px 短横线刻度（每条用户消息一根，当前所在的一条更长更深，其余浅灰悬停加深），外层留 28px 宽可悬停热区；<code>onMouseEnter</code> / <code>onFocus</code> 展开为 176px 文字列表卡片（fade + zoom 150ms），<code>onMouseLeave</code> / 失焦收起；刻度与列表项都可点击跳转。</li>
+<li><code>StudyPage.tsx</code>：显示阈值由 680px 改为 824px——只有对话区两侧留出空白（正文居中 760px 之外）时收起态刻度才落在留白里，不压到右对齐的用户消息气泡。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li>typecheck、build 通过；运行中的应用实测：面板打开对话区 453px 不显示；关闭后 874px 出现 32px 宽刻度列（2 根，首条为当前项）；模拟 mouseover 展开为 176px 文字列表，mouseout 收起；点第二根刻度 scrollTop 0 → 232。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>真实鼠标悬停的视觉过渡与滚动时高亮切换仍需在可见窗口里确认。</li>
+</ul>
+
+<h2>修复答疑等待期间不显示思考过程</h2>
+<h3>改动背景</h3>
+<p>用户反馈发消息后只显示「正在生成回答…」三点提示，没有出现思考过程（think）。原因是此前过滤「我来看看…」占位消息时，顺带删掉了挂在占位消息上的实时思考过程挂载，而答疑阶段的实时 ChatTrace 面板只判断了 <code>chatThinking || streaming</code>，没覆盖 <code>interactionStage === 'text'</code>。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>StudyPage.tsx</code>：实时思考过程面板的显示条件补上 <code>interactionStage === 'text'</code>，答疑请求进行中只要有 chat:trace 快照就显示 ChatTrace（默认收起、随步骤实时更新）。</li>
+<li>「正在生成回答…」通用加载提示改为仅在没有任何思考内容时才显示，避免与思考面板重复。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code>、<code>npm run build</code> 通过。</li>
+<li>运行中的应用里 22:47 的答疑回复结束时已挂上「思考过程 共用时 21 秒 · 2 步」，说明答疑链路确实实时推送 chat:trace；等待中的实时面板未再复现抓取。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>答疑等待期间的实时思考过程显示需再发一条消息肉眼确认。</li>
+</ul>
+
+<h2>用户发言统一走普通对话，删除答疑输入链路与费曼挑战</h2>
+<h3>改动背景</h3>
+<p>用户反馈「再生成一个 html，内容是将进酒」后模型说已生成《将进酒.html》但没有产物。查数据库确认没有该产物：已有产物的会话里后续消息走的是课堂答疑（<code>teaching.handleInteraction</code> → <code>askLlm</code> 纯文本补全，不注册任何工具），模型只能编造已保存。用户要求答疑链路删掉，只保留普通对话。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>StudyPage.tsx</code>：<code>sendPromptText</code> 去掉 <code>chatOnly</code> 分支，所有用户打字发言一律走 <code>sendConversation</code>；删除 <code>sending</code> 状态与 <code>sendUserInput</code> 引用；删除费曼挑战横幅、占位文案与输入提示里的费曼分支、Sparkles 导入。</li>
+<li><code>useLessonStore.ts</code>：<code>sendConversation</code> 的 <code>targetSessionId</code> 改为始终用当前 <code>sessionId</code>（讲义会话的后续消息也续在当前会话的 Pi 上下文里，新会话仍由服务端新建）；<code>loadSession</code> 的 <code>chatOnly</code> 改为只看有无讲义卡片；删除 <code>sendUserInput</code>、<code>skipFeynman</code>、<code>feynman</code> 状态及 <code>FEYNMAN_EXPLAIN</code> 分支；检查点完成后不再随机触发费曼挑战。</li>
+<li><code>App.tsx</code>：段落高亮保护条件去掉 <code>feynman</code>。</li>
+</ul>
+<h3>影响范围</h3>
+<p>用户打字发言全部走 Pi Agent 普通对话，带 <code>save_artifact</code> 等工具，已有产物会话里再要求生成文档会真正落库成产物卡片。仍保留的 interaction 通道只服务卡片交互：答题页提交与变式题、检查点（继续/没听懂重讲）、提示/换个说法/重听等按钮，不再接收用户打字消息。服务端 <code>USER_INPUT</code> / <code>FEYNMAN_EXPLAIN</code> 分支暂留但前端不再发送。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code>、<code>npm run build</code> 通过；前端已无 <code>sendUserInput</code> / <code>feynman</code> 引用。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>需在产物会话里重新发一条「再生成一个 html，内容是将进酒」确认走普通对话并真正生成产物卡片；讲义会话的卡片按钮（提示/换个说法/答题）未重测。</li>
+</ul>
+
+<h2>删除「添加文档到会话」功能</h2>
+<h3>改动背景</h3>
+<p>用户要求删除会话页右侧产物面板胶囊行的「+ 添加」按钮，并把把已有产物添加到当前对话的整套逻辑删掉。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>StudyPage.tsx</code>：删除右侧面板胶囊行的「+ 添加」按钮、添加产物弹窗（Dialog）整块、<code>openAttachDialog</code> / <code>handleAttachArtifact</code> / <code>attachCandidates</code> 及四个 attach 状态；删除空消息态的「从产物中添加文档」按钮；两处 ChatComposer 去掉 <code>onAttach</code>；清理不再使用的 Plus、FileText 与 Dialog 系列导入。</li>
+<li><code>ChatComposer.tsx</code>：删除 <code>onAttach</code> 属性与加号菜单里的「从产物中添加文档」项（「添加文件」保留）。</li>
+<li><code>useLessonStore.ts</code>：删除 <code>attachArtifactToSession</code> 状态方法与类型声明。</li>
+<li>主进程与协议：<code>services/library.ts</code> 删除 <code>attachArtifactToSession</code>；删除 IPC 通道 <code>artifacts:attach-to-session</code>、handler、preload 方法、TutorApi 类型、<code>AttachArtifactInputSchema</code> 与 <code>IpcSchemas.artifactAttach</code>。</li>
+</ul>
+<h3>影响范围</h3>
+<p>不能再把已有产物手动加入某个会话；产物仍由模型调用 <code>save_artifact</code> 自动绑定当前会话生成。输入框加号菜单只剩「添加文件」。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li>typecheck、build 通过；源码中已无 attach 添加产物相关引用。</li>
+<li>运行中的应用里右侧面板胶囊行只剩产物名、没有「添加」按钮，页面无「从产物中添加文档」文案，输入框加号菜单保留。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>主进程与 preload 改动需重启应用生效；重启后点输入框加号确认只剩「添加文件」。</li>
+</ul>
+
+<h2>等待回复时直接显示思考过程面板，去掉「正在思考…」三个点提示</h2>
+<h3>改动背景</h3>
+<p>用户反馈普通对话等待时仍出现三个点的「正在思考…」提示，认为应直接显示思考过程面板（ChatTrace）。排查：服务端 chat:trace 快照确实实时推送；实测当时页面经过多次热更新后 App 里注册 WS 监听的 effect 失效，<code>session:created</code> / <code>chat:trace</code> 回调没进 store，<code>sessionId</code> 一直为 null、快照被丢弃，只能落到三个点兜底。整页刷新后等待期间已直接显示「思考过程 正在思考…」面板。按要求把三个点兜底彻底删掉。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>ChatTrace.tsx</code>：进行中且还没有任何快照（items 为空）时也渲染标题行（「正在思考…」），不再返回 null。</li>
+<li><code>StudyPage.tsx</code>：删除「正在思考…」「正在生成回答…」两个 ChatTyping 兜底块；只要 <code>chatThinking</code>、<code>interactionStage === 'text'</code> 或课程生成中已有快照，就直接渲染 ChatTrace 面板（无快照时 running 为 true）。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li>typecheck、build 通过。</li>
+<li>整页刷新后在新建会话发测试消息采样：等待第一帧起就是 <code>trace=1 dots=0</code>，文本「正在思考… 1 步」，完成后变为「思考过程 共用时 1.7 秒 · 1 步」；测试产生的 11 个临时会话已从数据库清理。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>若页面长时间热更新导致 App 的 WS 监听失效，需要整页刷新（或重启应用）恢复，这不是渲染逻辑问题。</li>
+</ul>
+
+<h2>修复普通对话生成文档没有产物：屏蔽编码工具，强制走 save_artifact</h2>
+<h3>改动背景</h3>
+<p>用户反馈会话里让模型生成 html 后页面没有产物。查库确认没有对应产物；思考过程显示模型调用了 <code>write</code> 工具把 <code>静夜思.html</code> 写到了磁盘（<code>pi-agent/workspace</code>）。原因是普通对话把 read/write/edit/bash/powershell/grep/find/ls 这些编码工具都开放给了模型，而当前技能全关、AGENTS.md 为空，系统提示词为空，模型按编码助手习惯直接用文件工具，没有调用 <code>save_artifact</code>。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>src/main/agent/chatSession.ts</code>：新增 <code>CHAT_EXCLUDED_TOOLS</code>（read、write、edit、bash、powershell、grep、find、ls）；<code>createAgentSession</code> 的 <code>excludeTools</code> 合并这些工具，去掉原来 <code>tools</code> 里追加的 +grep/+find/+ls/+powershell。普通对话只保留 <code>a2ui</code>、<code>save_artifact</code> 两个自定义工具及 MCP 扩展工具。</li>
+</ul>
+<h3>影响范围</h3>
+<p>普通对话里模型不能再读写本地文件或执行命令，要生成文档只能调用 <code>save_artifact</code> 落成资料库产物并在会话里显示卡片。设置页工具开关仍控制 a2ui / save_artifact 的启用。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li>typecheck、build 通过。</li>
+<li>运行中的应用里新建测试会话发「生成一个md文档，内容是测试产物abc」：思考过程 2 步、4.5 秒，会话出现产物卡片「打开产物：测试产物abc」。测试会话、测试产物与误写到磁盘的 静夜思.html 已清理。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>技能全关、系统提示词为空时模型仍可能自称编码助手（Pi 默认身份），本次未改；讲义会话与答题交互未重测。</li>
+</ul>
+<p>补充：修复后再次实测 html 生成，思考过程仍显示 <code>write</code> 工具调用成功、没有产物。查 Electron 进程启动时间 22:07:50，早于改动时间 23:17，确认 <code>npm run dev</code> 的主进程改动不会热重载，运行中的应用一直用的是旧主进程（read/write/edit/bash 等工具仍在）。需重启应用（关闭窗口后重新 <code>npm run dev</code>）后改动才生效；模型之前误写到 <code>pi-agent/workspace</code> 的 将进酒.html、将进酒-赏析版.html、静夜思.html、hello.html、琵琶行.md 已清理。</p>
+
+<h2>删除右侧产物面板标题下的产物胶囊行</h2>
+<h3>改动背景</h3>
+<p>用户要求删除会话页右侧产物面板标题下方那一整行产物胶囊（<code>HELLO 测试页面</code>、<code>1198 测试页面</code> 等）。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>StudyPage.tsx</code>：删除右侧面板 PanelHeader 下方横向 <code>ScrollArea</code> 胶囊行整块（原本列出 sessionArtifacts 并可点击切换预览；「添加」按钮此前已删）。</li>
+</ul>
+<h3>影响范围</h3>
+<p>右侧面板标题下直接是预览内容；切换会话内其它产物改为点对话流里的产物卡片。关闭预览仍用标题栏的 X。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code>、<code>npm run build</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未在会话页实机截图确认（改动时应用停在资料库页）。</li>
+</ul>
+
+<h2>资料库「前往会话」入口从右上角按钮移入列表项三点菜单</h2>
+<h3>改动背景</h3>
+<p>用户要求删掉资料库产物预览右上角的「前往会话」按钮，把入口放进产物列表项的三点菜单（重命名 / 批量操作 / 删除 那一组）。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>ArtifactsPage.tsx</code>：删除右上角「前往会话」按钮及「源对话已删除」文字；右上角三点菜单保持原样（重命名 / 删除）。</li>
+<li>每个产物列表项的三点菜单最上方新增「前往会话」（有源会话时点击跳转到源对话；源会话已删除时显示禁用的「源对话已删除」）。</li>
+</ul>
+<h3>影响范围</h3>
+<p>仅资料库产物页的入口位置变化，跳转逻辑沿用 <code>goToSession</code>。列表项三点按钮沿用原有交互：鼠标悬停在该行才显示。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li>typecheck、build 通过；运行中的应用实测：列表项三点菜单为「前往会话 / 重命名 / 批量操作 / 删除」，右上角三点菜单为「重命名 / 删除」，右上角已无「前往会话」按钮。</li>
+</ul>
+
 </body>
 </html>

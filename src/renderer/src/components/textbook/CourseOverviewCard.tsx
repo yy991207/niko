@@ -57,7 +57,7 @@ export default function CourseOverviewCard({ block }: Props): ReactElement {
         <div className="mt-3.5 rounded-[10px] border border-border bg-[#fafafa] p-3.5">
           <p className="flex items-center gap-1.5 text-[13px] font-medium">
             <Target className="h-3.5 w-3.5 text-muted-foreground" />
-            学习目标
+            课程目标
           </p>
           <ul className="mt-2 space-y-1.5">
             {objectives.map((objective, index) => (
