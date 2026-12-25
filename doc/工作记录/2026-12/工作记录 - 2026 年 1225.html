@@ -258,6 +258,30 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>课堂答疑（<code>USER_INPUT</code> 带图）分支未在真实课程会话里实测，仅类型检查与代码走查。</li>
 <li>heic、svg、超大 gif 等边界格式未逐一实测；未在真实 macOS 上验证粘贴与拖拽。</li>
 </ul>
+<h2>修复思考过程只有思考文字有滚动条、工具报错区被裁切</h2>
+<h3>改动背景</h3>
+<p>用户反馈展开思考过程后，只有思考文字能滚动，下面的工具调用/报错详情被裁切且没有滚动条。</p>
+<h3>原因</h3>
+<ul>
+<li><code>ScrollArea</code> 的视口固定 <code>h-full</code>，当 Root 只写 <code>max-height</code> 没有确定高度时，百分比高度退化为 auto，视口被内容撑到 484px，被 Root 的 <code>max-h-[360px]</code> + <code>overflow-hidden</code> 直接裁掉；Radix 认为没有溢出，不渲染滑块也不可滚动。</li>
+<li>此前只给思考文字单独加了 <code>max-h-48</code> 视口，所以只有思考那一段有滚动条。</li>
+</ul>
+<h3>主要修改点</h3>
+<ul>
+<li><code>src/renderer/src/components/ui/scroll-area.tsx</code>：视口类名加 <code>max-h-[inherit]</code>，Root 的 max-height 自动继承到视口，全局所有只给 Root 限高的滚动区域都能正常滚动并显示滚动条。</li>
+<li><code>src/renderer/src/components/chat/ChatTrace.tsx</code>：去掉思考文字单独的 <code>max-h-48</code> 限高，整块思考过程统一由外层 <code>TraceCollapsibleContent</code> 限高滚动，避免两条并排滚动条。</li>
+</ul>
+<h3>影响范围</h3>
+<p>全部使用 <code>ScrollArea</code> 的限高容器（思考过程、设置面板模型列表、错题本、学习页列表、A2UI 表格等）；无限高的 ScrollArea 行为不变（inherit 为 none）。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过。</li>
+<li>重载页面后 CDP 实测：思考过程外层视口 scrollHeight 532 / clientHeight 360，仅 1 条可见滚动条（轨道 360、滑块 242），滚到底 scrollTop 172 可见完整报错与后续内容；内层思考文字视口不再单独限高。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>设置面板、错题本、A2UI 表格等其他 ScrollArea 容器未逐一实测，仅按 CSS 规则推断受益。</li>
+</ul>
 
 </body>
 </html>
