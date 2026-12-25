@@ -108,8 +108,30 @@ function TraceCollapsibleTrigger({
 function TraceCollapsibleContent({
   className,
   children,
+  scrollable = true,
   ...props
-}: React.ComponentProps<typeof CollapsibleContent>): React.ReactElement {
+}: React.ComponentProps<typeof CollapsibleContent> & {
+  // 只有最外层思考过程需要限高滚动；内部子级折叠项直接铺开，避免嵌套滚动容器把滚轮卡在内部
+  scrollable?: boolean
+}): React.ReactElement {
+  if (!scrollable) {
+    return (
+      <CollapsibleContent
+        data-slot="trace-collapsible-content"
+        className="min-w-0 overflow-hidden"
+        {...props}
+      >
+        <div
+          className={cn(
+            'mb-1 ml-[3px] mt-2 min-w-0 border-l border-border py-0.5 pl-4 pr-4 text-xs leading-relaxed text-muted-foreground',
+            className
+          )}
+        >
+          {children}
+        </div>
+      </CollapsibleContent>
+    )
+  }
   return (
     <CollapsibleContent
       data-slot="trace-collapsible-content"

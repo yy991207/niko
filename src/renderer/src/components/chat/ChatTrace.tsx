@@ -21,7 +21,6 @@ import {
 } from 'lucide-react'
 import type { TraceItem } from '@shared/schemas/agent.schema'
 import { cn } from '@renderer/lib/utils'
-import { ScrollArea } from '../ui/scroll-area'
 import {
   Trace,
   TraceCollapsible,
@@ -93,7 +92,7 @@ function statusLabel(status: ToolTraceItem['status']): string {
 }
 
 const detailPreClass =
-  'max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-2 font-mono text-[11px] leading-relaxed text-foreground/80'
+  'whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-2 font-mono text-[11px] leading-relaxed text-foreground/80'
 
 function DetailBlock({
   label,
@@ -142,7 +141,7 @@ function ToolRow({ item }: { item: ToolTraceItem }): ReactElement {
           )}
         </TraceLine>
       </TraceCollapsibleTrigger>
-      <TraceCollapsibleContent>
+      <TraceCollapsibleContent scrollable={false}>
         <div className="space-y-2">
           {item.args && (
             <DetailBlock label="参数">
@@ -196,7 +195,7 @@ function SubagentRow({ item }: { item: SubagentTraceItem }): ReactElement {
           )}
         </TraceLine>
       </TraceCollapsibleTrigger>
-      <TraceCollapsibleContent>
+      <TraceCollapsibleContent scrollable={false}>
         <div className="space-y-2">
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[11px] leading-5">
             {item.task && (
@@ -247,7 +246,7 @@ function SubagentRow({ item }: { item: SubagentTraceItem }): ReactElement {
                       </span>
                     </div>
                     {tool.output && (
-                      <pre className={cn(detailPreClass, 'ml-4 max-h-32')}>{tool.output}</pre>
+                      <pre className={cn(detailPreClass, 'ml-4')}>{tool.output}</pre>
                     )}
                   </div>
                 ))}
@@ -289,7 +288,7 @@ function SourcesRow({ items }: { items: SourceTraceItem[] }): ReactElement {
           <TraceTitle>使用了 {items.length} 个来源</TraceTitle>
         </TraceLine>
       </TraceCollapsibleTrigger>
-      <TraceCollapsibleContent>
+      <TraceCollapsibleContent scrollable={false}>
         <ul className="space-y-1.5">
           {items.map((source, index) => (
             <li key={`${source.url}-${index}`} className="flex items-start gap-1.5">
@@ -322,7 +321,7 @@ function ErrorRow({ item }: { item: ErrorTraceItem }): ReactElement {
           <TraceTitle>{item.message}</TraceTitle>
         </TraceLine>
       </TraceCollapsibleTrigger>
-      <TraceCollapsibleContent>
+      <TraceCollapsibleContent scrollable={false}>
         <pre
           className={cn(
             detailPreClass,
@@ -532,13 +531,8 @@ export default function ChatTrace({
               return (
                 <div key={index} className="flex items-start gap-1.5">
                   <Brain className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  {/* 整块思考过程由外层 TraceCollapsibleContent 统一限高滚动，这里不再单独限高，避免出现两条并排滚动条 */}
-                  <ScrollArea
-                    className="min-w-0"
-                    viewportClassName="whitespace-pre-wrap break-words leading-5"
-                  >
-                    {item.text}
-                  </ScrollArea>
+                  {/* 整块思考过程由外层 TraceCollapsibleContent 统一限高滚动，这里不再单独套滚动容器 */}
+                  <div className="min-w-0 whitespace-pre-wrap break-words leading-5">{item.text}</div>
                 </div>
               )
             })}
