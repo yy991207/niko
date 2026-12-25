@@ -657,5 +657,18 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>本次全部改动已提交 Git：<code>86471cb feat(Chat): 产物卡片化与发言目录改版，清理错题本、答疑与添加文档链路</code>。</li>
 </ul>
 
+<h2>删除输入框占位文案与模型选择器的星形图标</h2>
+<h3>改动背景</h3>
+<p>用户要求删掉输入框里的占位提示「继续和老师聊聊，或输入想学的章节…」以及模型选择器名称前的星形小图标。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>StudyPage.tsx</code>：删除 <code>placeholder</code> 变量（含「有没听懂的地方，直接问老师…」等分支），两处 ChatComposer 传空串。</li>
+<li><code>ChatModelMenu.tsx</code>：删除触发按钮里的 <code>Sparkles</code> 图标及导入，只保留模型名与下拉箭头。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li>typecheck、build 通过；运行中的应用确认输入框 placeholder 为空、模型按钮内只剩 1 个下拉箭头图标。</li>
+</ul>
+
 </body>
 </html>

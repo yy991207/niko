@@ -299,12 +299,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     !quizMode
   const previewBlocks = useMemo(() => [...blocks, ...Object.values(variants)], [blocks, variants])
 
-  const placeholder = chatOnly
-    ? '继续和老师聊聊，或输入想学的章节…'
-    : sessionId
-      ? '有没听懂的地方，直接问老师…'
-      : ''
-
   const composerHint = 'Enter 发送 · Shift+Enter 换行'
 
   // 用户发言目录：只列真实用户消息（跳过占位与产物消息），文本压成单行
@@ -425,7 +419,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                       onSend={(files) => void handleSend(files)}
                       sending={chatThinking}
                       streaming={streaming}
-                      placeholder={placeholder}
+                      placeholder=""
                       hint={composerHint}
                       hideHint
                       variant="hero"
@@ -718,7 +712,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
               onSend={(files) => void handleSend(files)}
               sending={chatThinking}
               streaming={streaming}
-              placeholder={placeholder}
+              placeholder=""
               hint={composerHint}
               maxLength={CHAT_MAX_LENGTH}
               textareaRef={inputRef}

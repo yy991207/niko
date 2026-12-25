@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
-import { ChevronDown, Sparkles } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import {
   THINKING_LEVELS,
   type AgentSettingsDTO,
@@ -99,7 +99,6 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
             aria-label="选择模型"
             title="选择模型"
           >
-            <Sparkles />
             <span className="truncate">{current ? currentModelName || current.name : '未配置模型'}</span>
             <ChevronDown className="opacity-60" />
           </InputGroupButton>
