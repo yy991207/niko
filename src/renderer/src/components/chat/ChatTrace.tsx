@@ -532,10 +532,10 @@ export default function ChatTrace({
               return (
                 <div key={index} className="flex items-start gap-1.5">
                   <Brain className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  {/* 视口需要自身限高才能形成滚动容器，只给 Root 限高时视口会被内容撑开 */}
+                  {/* 整块思考过程由外层 TraceCollapsibleContent 统一限高滚动，这里不再单独限高，避免出现两条并排滚动条 */}
                   <ScrollArea
-                    className="min-w-0 max-h-48"
-                    viewportClassName="max-h-48 whitespace-pre-wrap break-words leading-5"
+                    className="min-w-0"
+                    viewportClassName="whitespace-pre-wrap break-words leading-5"
                   >
                     {item.text}
                   </ScrollArea>

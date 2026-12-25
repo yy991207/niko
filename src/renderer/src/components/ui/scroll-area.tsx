@@ -19,7 +19,11 @@ const ScrollArea = React.forwardRef<
   >
     <ScrollAreaPrimitive.Viewport
       ref={viewportRef}
-      className={cn('h-full w-full rounded-[inherit] [&>div]:!block', viewportClassName)}
+      // max-h-[inherit]：Root 只写了 max-height 时，视口自身也必须被同样限高才会形成滚动容器，否则会被内容撑开并被 Root 裁切，看不到滚动条
+      className={cn(
+        'h-full max-h-[inherit] w-full rounded-[inherit] [&>div]:!block',
+        viewportClassName
+      )}
     >
       {children}
     </ScrollAreaPrimitive.Viewport>
