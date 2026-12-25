@@ -314,6 +314,37 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>未在人工真实操作下复现用户描述的“卡死”场景；若仍有卡顿，需用户提供具体操作步骤（点击哪个位置、展开几层、是否拖动滚动条）。</li>
 </ul>
+<h2>产物改为 SQLite 路径寻址，Agent 生成 md/html 文档并用 Artifact 组件预览</h2>
+<h3>改动背景</h3>
+<p>用户要求：查看 shadcn 技能里有没有产物预览组件，生成结果用它预览；产物存 SQLite、资料库可查看；会话页面与产物卡片保存路径，打开文件按路径访问内容；旧产物数据不考虑，先清空重来。确认方案为：内容存 SQLite + 库内虚拟路径；Agent 通过工具生成 md/html 文档产物并绑定会话；讲义保持现有卡片渲染；预览用 AI Elements 的 Artifact 外壳。</p>
+<h3>主要修改点</h3>
+<ul>
+<li>数据库：<code>artifacts</code> 增加 <code>kind</code>（lesson/document）、<code>format</code>、<code>path</code>、<code>content</code>；<code>learning_sessions</code> 与 <code>chat_messages</code> 增加 <code>artifact_path</code>；旧库自动补列。清理了本机库里原有的 3 份旧产物与 3 条会话关联（未做旧数据回填）。</li>
+<li><code>src/main/services/library.ts</code>：新增 <code>artifactPathFor</code>（讲义 <code>artifacts/&lt;id&gt;/lesson.json</code>，文档 <code>artifacts/&lt;id&gt;/&lt;标题&gt;.&lt;格式&gt;</code>）、<code>getArtifactByPath</code>、<code>createDocumentArtifact</code>；产物 DTO 增加 kind/format/path，<code>session_id</code> 改为可空（删除会话时把产物的源会话置空，资料库显示「源对话已删除」）；删除产物时同步清空会话的 <code>artifact_path</code>；<code>appendChatMessage</code> 支持产物路径。</li>
+<li>课程产物：<code>startLesson</code> 写入 kind/format/path 并同步会话 <code>artifact_path</code>；生成完成后的产物卡片消息带路径。</li>
+<li>Agent 工具：新增 <code>src/main/agent/tools/saveArtifact.ts</code>（<code>save_artifact</code>，参数 name/format/content，仅支持 md、html，正文上限 20 万字符），按会话绑定写入产物表并落一条产物卡片消息；<code>chatSession.ts</code> 按工具开关注册；<code>BUILTIN_TOOLS</code> 增加「生成文档产物」开关（本机已保存的工具开关 JSON 里补了该工具名）。</li>
+<li>IPC：新增 <code>artifacts:read-by-path</code>，preload 暴露 <code>readArtifactByPath</code>；资料库与学习页打开产物优先按路径读取，旧数据无路径时退回按 id。</li>
+<li>预览：接入 AI Elements <code>@ai-elements/artifact</code>（<code>components/ai-elements/artifact.tsx</code>，components.json 增加 @ai-elements 注册表）；新增 <code>components/artifacts/ArtifactViewer.tsx</code> 外壳 + 按格式渲染：讲义用 LessonPreview、md 用 Markdown、html 用 sandbox iframe，其它格式提示暂不支持预览。资料库右侧预览、列表（显示名称 + 格式）、学习页查看其他产物均接入；资料库标题栏有源会话时显示「前往会话」，源会话被删显示「源对话已删除」。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>工具参数非法（空名称、非 md/html、空正文、正文过长）直接抛错返回给模型；路径文件名过滤路径分隔符等非法字符；按路径查不到产物返回 null；html 用 <code>sandbox=""</code> iframe 渲染，不执行脚本。</li>
+</ul>
+<h3>影响范围</h3>
+<p>产物存储与 DTO、资料库产物页、学习页右侧产物面板（查看同会话其他产物）、聊天产物卡片消息、工具设置页（新增开关）。讲义交互学习视图未改动。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过。</li>
+<li>CDP 让模型调用 <code>save_artifact</code> 生成《勾股定理笔记》md：产物表写入 kind=document、format=md、path=<code>artifacts/&lt;id&gt;/勾股定理笔记.md</code>、正文 192 字；聊天里生成带路径的产物卡片消息。</li>
+<li>资料库显示「勾股定理笔记 · Markdown」，点击用 Artifact 外壳预览并正确渲染 Markdown；「前往会话」可跳回源对话，产物标签页可打开该文档。</li>
+<li>手工插入一份 html 产物验证：iframe sandbox 渲染正常，列表显示「HTML」。</li>
+<li>删除源会话后：资料库显示「源对话已删除」且不显示「前往会话」，产物仍保留；测试产物已清理。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>讲义产物走 ArtifactViewer 的完整链路（需重新生成一节课程）未实测，仅代码走查与类型检查。</li>
+<li>其它文档格式（docx、pdf 等）未支持预览，工具也不允许生成。</li>
+</ul>
 
 </body>
 </html>
