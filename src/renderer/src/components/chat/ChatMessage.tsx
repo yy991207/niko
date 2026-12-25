@@ -11,6 +11,8 @@ import {
   Volume2,
 } from 'lucide-react'
 import Markdown from '../Markdown'
+import A2uiBlock from '../a2ui/A2uiBlock'
+import { splitA2uiSegments } from '@renderer/utils/a2ui'
 import ChatTrace from './ChatTrace'
 import { cn } from '@renderer/lib/utils'
 import { formatClock } from '@renderer/utils/time'
@@ -176,7 +178,18 @@ export default function ChatMessage({
           <ChatTrace items={trace} durationMs={traceMs} running={traceRunning} className="mb-1" />
         )}
         <div className="min-w-0 text-sm leading-relaxed text-foreground">
-          <Markdown text={text} className="[&_p:first-child]:mt-0 [&_p:last-child]:mb-0" />
+          {/* 正文按 a2ui 围栏分段：普通文本走 markdown，A2UI 块走原生组件渲染 */}
+          {splitA2uiSegments(text).map((segment, index) =>
+            segment.type === 'a2ui' ? (
+              <A2uiBlock key={index} code={segment.content} closed={segment.closed} />
+            ) : (
+              <Markdown
+                key={index}
+                text={segment.content}
+                className="[&_p:first-child]:mt-0 [&_p:last-child]:mb-0"
+              />
+            )
+          )}
         </div>
         <MessageFooter>
           {createdAt && (

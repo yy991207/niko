@@ -74,9 +74,24 @@ export const MODULE_LABEL: Record<OutlineItemKind, string> = {
   INTERACTIVE_QUIZ: '同步小测',
 }
 
+// A2UI 输出协议：模型用 ```a2ui 围栏输出声明式 JSON，前端渲染为原生组件（含 Table 表格）
+const A2UI_PROTOCOL = `
+界面渲染协议（A2UI）：
+当回复中需要展示表格、对比、清单卡片等结构化内容时，除了必要文字说明外，用 \`\`\`a2ui 围栏输出一个完整的 JSON 消息，前端会渲染成原生界面，不要在围栏里写解释文字：
+\`\`\`a2ui
+{"version":"1.0","createSurface":{"surfaceId":"s1","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json","components":[{"id":"root","component":"Column","children":["title","table"]},{"id":"title","component":"Text","text":"标题"},{"id":"table","component":"Table","caption":"可选标题","columns":["列1","列2"],"rows":[["值1","值2"],["值3","值4"]]}]}}
+\`\`\`
+可用组件：Column、Row、Card、Text、List、Divider、Button 以及自定义 Table（columns 为列头字符串数组，rows 为字符串二维数组，caption 可选）。
+要求：
+1. 表格类内容必须使用 Table 组件，不要输出 Markdown 表格或 HTML。
+2. 每个代码块只输出一个完整 JSON 消息，JSON 必须可解析，字符串内不要出现未转义换行。
+3. 普通讲解文字照常写在围栏外，表格只放结构化数据。
+`
+
 // 普通对话的系统提示词：行为规则来自 lecture/rules/conversation.md；多轮上下文由 Pi 会话自己维护，不再拼历史消息
 export function chatSystemPrompt(): string {
-  return lectureRule('conversation')
+  const rule = lectureRule('conversation')
+  return rule ? `${rule}\n${A2UI_PROTOCOL}` : A2UI_PROTOCOL
 }
 
 // 学情档案适配：按学生熟悉程度与考试目标调整应试导向的难度与讲解粒度
