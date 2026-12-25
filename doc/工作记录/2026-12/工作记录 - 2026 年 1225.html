@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>工作记录 - 2026 年 1225</title>
+<style>
+body{font-family:system-ui,"Microsoft YaHei",sans-serif;max-width:860px;margin:24px auto;padding:0 16px;line-height:1.7;color:#1f2937;background:#fff}
+h1{font-size:20px}h2{font-size:16px;margin-top:20px}h3{font-size:14px;margin-top:16px}li{margin:4px 0}
+code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
+</style>
+</head>
+<body>
+<h1>工作记录 - 2026 年 12 月 25 日</h1>
+
+<h2>A2UI 接入、交互回传与聊天系统提示修复</h2>
+<h3>改动背景</h3>
+<p>接入 A2UI 渲染表格与交互表单后，用户反馈两个问题：聊天气泡里出现类似编码助手的“应用侧改动”回复；点击 A2UI 提交按钮后聊天区出现 <code>[A2UI 界面操作]</code> 用户气泡。</p>
+<h3>原因</h3>
+<ul>
+<li>四个技能均被关闭时旧版 <code>chatSystemPrompt()</code> 可能为空，Pi 回退到编码助手默认系统提示并暴露文件/命令工具，模型自行查看并修改了仓库代码后输出实现总结。</li>
+<li>A2UI 动作消息经普通发送入口发出，前端本地追加用户气泡，服务端也按用户消息落库。</li>
+</ul>
+<h3>主要修改点</h3>
+<ul>
+<li><code>src/main/teaching/prompt.ts</code>：<code>chatSystemPrompt()</code> 在无技能规则时补基础家教身份提示，保证系统提示非空。</li>
+<li><code>shared/schemas/agent.schema.ts</code>：会话发送负载增加 <code>hidden</code> 标记。</li>
+<li><code>src/main/agent/wsServer.ts</code>：<code>hidden</code> 的内部消息不追加用户聊天记录。</li>
+<li><code>src/renderer/src/stores/useLessonStore.ts</code>：<code>sendConversation</code> 支持隐藏模式，不追加本地用户气泡，并始终带当前会话 id 发送。</li>
+<li><code>src/renderer/src/pages/StudyPage.tsx</code>：A2UI 动作改用隐藏模式回传，不再显示用户气泡。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code> 通过。</li>
+<li><code>npm run build</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未重新启动应用在真实对话中验证系统提示与隐藏回传效果。</li>
+</ul>
+
+</body>
+</html>
