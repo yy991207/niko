@@ -1,4 +1,4 @@
-import { defineTool } from '@earendil-works/pi-coding-agent'
+import type { ToolDefinition } from '@earendil-works/pi-coding-agent'
 
 // A2UI 工具：模型通过调用该工具输出声明式界面消息，前端按现有 A2UI 渲染器展示
 // 工具描述即提示词协议，Pi 会自动把描述注入系统提示；A2UI 开关关闭时不注册该工具
@@ -38,20 +38,21 @@ const parameters = {
   required: ['messages'],
 } as never
 
-export const a2uiTool = defineTool({
+// 直接用普通对象定义工具（defineTool 只是类型辅助），避免主进程 CJS 包静态加载 ESM 版 Pi SDK
+export const a2uiTool = {
   name: 'a2ui',
   label: 'A2UI 界面',
   description: A2UI_DESCRIPTION,
   promptSnippet: '用 A2UI 工具渲染表格、卡片或可交互表单（试卷/练习/填空）',
   parameters,
-  async execute(_toolCallId, params) {
-    const { messages } = params as unknown as A2uiToolParams
+  async execute(_toolCallId: string, params: unknown) {
+    const { messages } = params as A2uiToolParams
     if (!Array.isArray(messages) || messages.length === 0) {
       throw new Error('messages 必须是非空数组')
     }
     return {
-      content: [{ type: 'text', text: `已渲染 A2UI 界面（${messages.length} 条消息）` }],
+      content: [{ type: 'text' as const, text: `已渲染 A2UI 界面（${messages.length} 条消息）` }],
       details: { messages },
     }
   },
-})
+} satisfies ToolDefinition
