@@ -56,6 +56,8 @@ interface ChatMessageProps {
   onRetry?: () => void
   // A2UI 界面交互（如点击提交按钮）：把动作交给上层发送给模型
   onA2uiAction?: (action: A2uiActionPayload) => void
+  // 操作行（时间/复制/朗读/赞踩/重试）延后渲染：由上层放到产物卡片下方
+  deferActions?: boolean
 }
 
 // AI Elements MessageAction：消息底部的小图标操作按钮 + Tooltip
@@ -115,9 +117,9 @@ export default function ChatMessage({
   onEdit,
   onRetry,
   onA2uiAction,
+  deferActions = false,
 }: ChatMessageProps): ReactElement {
   const [copied, setCopied] = useState(false)
-  const [feedback, setFeedback] = useState<FeedbackValue>(() => readFeedback(messageId))
   const copiedTimer = useRef<number | null>(null)
 
   useEffect(() => {
@@ -136,14 +138,6 @@ export default function ChatMessage({
     } catch {
       // 剪贴板不可用时忽略
     }
-  }
-
-  // 点赞 / 点踩：再次点击同一项取消，状态记入 localStorage
-  const toggleFeedback = (next: 'like' | 'dislike'): void => {
-    const value: FeedbackValue = feedback === next ? null : next
-    setFeedback(value)
-    if (value) localStorage.setItem(`chat.feedback.${messageId}`, value)
-    else localStorage.removeItem(`chat.feedback.${messageId}`)
   }
 
   if (role === 'user') {
@@ -202,12 +196,6 @@ export default function ChatMessage({
     )
   }
 
-  const isPendingReply = text.trim() === '' || text === '我来看看…'
-  const showSimplify = canSimplify && Boolean(onSimplify) && !isPendingReply
-  const canSpeak = Boolean(onSpeak) && !isPendingReply
-  const speakTitle =
-    speakPhase === 'loading' ? '正在生成语音…' : speakPhase === 'playing' ? '停止播放' : '播放语音'
-
   return (
     <Message>
       <MessageContent className="gap-2">
@@ -228,6 +216,88 @@ export default function ChatMessage({
             )
           )}
         </div>
+        {!deferActions && (
+          <ChatMessageActions
+            messageId={messageId}
+            text={text}
+            createdAt={createdAt}
+            canSimplify={canSimplify}
+            simplifyBusy={simplifyBusy}
+            onSimplify={onSimplify}
+            speakPhase={speakPhase}
+            onSpeak={onSpeak}
+            onRetry={onRetry}
+            actionsBusy={actionsBusy}
+          />
+        )}
+      </MessageContent>
+    </Message>
+  )
+}
+
+interface ChatMessageActionsProps {
+  messageId: string
+  text: string
+  createdAt?: number
+  canSimplify?: boolean
+  simplifyBusy?: boolean
+  onSimplify?: (replyText: string) => void
+  speakPhase?: 'loading' | 'playing' | null
+  onSpeak?: () => void
+  onRetry?: () => void
+  actionsBusy?: boolean
+}
+
+// AI 回复底部操作行：时间 / 复制 / 朗读 / 换说法 / 赞踩 / 重试。单独导出，便于放到产物卡片下方渲染
+export function ChatMessageActions({
+  messageId,
+  text,
+  createdAt,
+  canSimplify = false,
+  simplifyBusy = false,
+  onSimplify,
+  speakPhase = null,
+  onSpeak,
+  onRetry,
+  actionsBusy = false,
+}: ChatMessageActionsProps): ReactElement {
+  const [copied, setCopied] = useState(false)
+  const [feedback, setFeedback] = useState<FeedbackValue>(() => readFeedback(messageId))
+  const copiedTimer = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimer.current) window.clearTimeout(copiedTimer.current)
+    }
+  }, [])
+
+  // 复制消息正文到剪贴板，图标短暂变为勾选态
+  const handleCopy = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+      if (copiedTimer.current) window.clearTimeout(copiedTimer.current)
+      copiedTimer.current = window.setTimeout(() => setCopied(false), 1600)
+    } catch {
+      // 剪贴板不可用时忽略
+    }
+  }
+
+  // 点赞 / 点踩：再次点击同一项取消，状态记入 localStorage
+  const toggleFeedback = (next: 'like' | 'dislike'): void => {
+    const value = feedback === next ? null : next
+    setFeedback(value)
+    if (value) localStorage.setItem(`chat.feedback.${messageId}`, value)
+    else localStorage.removeItem(`chat.feedback.${messageId}`)
+  }
+
+  const isPendingReply = text.trim() === '' || text === '我来看看…'
+  const showSimplify = canSimplify && Boolean(onSimplify) && !isPendingReply
+  const canSpeak = Boolean(onSpeak) && !isPendingReply
+  const speakTitle =
+    speakPhase === 'loading' ? '正在生成语音…' : speakPhase === 'playing' ? '停止播放' : '播放语音'
+
+  return (
         <MessageFooter>
           {createdAt && (
             <span className="px-1 text-xs tabular-nums text-muted-foreground">
@@ -277,8 +347,6 @@ export default function ChatMessage({
             </MessageAction>
           )}
         </MessageFooter>
-      </MessageContent>
-    </Message>
   )
 }
 

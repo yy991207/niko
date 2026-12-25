@@ -670,5 +670,25 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>typecheck、build 通过；运行中的应用确认输入框 placeholder 为空、模型按钮内只剩 1 个下拉箭头图标。</li>
 </ul>
 
+<h2>产物预览加全屏与收起按钮、模型菜单去标签、回复操作行移到产物卡片下方</h2>
+<h3>改动背景</h3>
+<ul>
+<li>用户要求产物预览右上角增加「全屏显示」与「收起预览框」两个按钮（参考 WorkBuddy）。</li>
+<li>用户要求删掉模型下拉菜单顶部的「模型」标题与模型分组标签行。</li>
+<li>用户要求把 AI 回复底部的时间/复制/朗读/换说法/赞踩/重试操作行放到产物卡片下面。</li>
+</ul>
+<h3>主要修改点</h3>
+<ul>
+<li><code>StudyPage.tsx</code>：抽出 <code>previewTitle</code> / <code>closePreview</code> / <code>previewBody</code> 供普通右侧面板与全屏浮层共用；新增 <code>previewFullscreen</code> 状态，全屏时渲染 <code>fixed inset-0 z-50</code> 白色浮层（标题栏 pr-36 避开窗口按钮，含「退出全屏」「收起预览框」），Esc 退出、面板收起时自动退出全屏；普通面板标题栏把 X 换成 <code>PanelRightClose</code>「收起预览框」，前面加 <code>Maximize2</code>「全屏显示」（答题页不显示全屏）。</li>
+<li><code>ChatMessage.tsx</code>：把助手消息底部操作行拆成独立导出的 <code>ChatMessageActions</code>（自带复制/赞踩状态），<code>ChatMessage</code> 新增 <code>deferActions</code> 属性控制是否在正文下方渲染。</li>
+<li><code>StudyPage.tsx</code>：本轮回复带产物时传 <code>deferActions</code>，把产物卡片与操作行放进同一个滚动项（卡片在上、操作行在下，间距 8px）；无产物的回复不变。</li>
+<li><code>ChatModelMenu.tsx</code>：删除菜单顶部「模型」<code>DropdownMenuLabel</code> 与每个模型分组的名称标签，菜单只留模型选项、分隔线与「上下文压缩」开关。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li>typecheck、build 通过。</li>
+<li>运行中的应用实测：点「全屏显示」出现全屏浮层与「退出全屏」按钮，Esc 退出恢复；点「收起预览框」面板关闭、产物卡片仍在；点卡片重新打开预览；带产物的回复操作按钮（复制/播放语音/换说法/赞/踩/重试）位于产物卡片所在块内、在卡片之后。</li>
+</ul>
+
 </body>
 </html>

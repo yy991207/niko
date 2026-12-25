@@ -104,7 +104,6 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
           </InputGroupButton>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" side="top" className="w-60">
-          <DropdownMenuLabel>模型</DropdownMenuLabel>
           <DropdownMenuRadioGroup
             value={current ? `${currentModelId}::${currentModelName}` : ''}
             onValueChange={(value) => {
@@ -118,9 +117,6 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
             ) : (
               models.map((item) => (
                 <div key={item.id}>
-                  <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
-                    {item.name}
-                  </DropdownMenuLabel>
                   {item.modelNames.map((modelName) => (
                     <DropdownMenuRadioItem
                       key={`${item.id}::${modelName}`}

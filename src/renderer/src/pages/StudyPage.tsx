@@ -12,11 +12,13 @@ import {
   Clock,
   Loader2,
   MessageCircleQuestion,
+  Maximize2,
+  Minimize2,
   PanelLeft,
+  PanelRightClose,
   Pause,
   Play,
   TriangleAlert,
-  X,
 } from 'lucide-react'
 import type { ArtifactDTO } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
@@ -26,7 +28,7 @@ import { Switch } from '../components/ui/switch'
 import { ScrollArea } from '../components/ui/scroll-area'
 import PanelHeader from '../components/common/PanelHeader'
 import StatusBanner from '../components/chat/StatusBanner'
-import ChatMessage, { ChatTyping } from '../components/chat/ChatMessage'
+import ChatMessage, { ChatMessageActions, ChatTyping } from '../components/chat/ChatMessage'
 import ChatTrace from '../components/chat/ChatTrace'
 import ChatComposer from '../components/chat/ChatComposer'
 import UserMessageToc from '../components/chat/UserMessageToc'
@@ -132,6 +134,8 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
   // 对话区当前宽度：只有够宽时才显示右侧悬浮的用户发言目录，避免盖住消息正文
   const chatSectionRef = useRef<HTMLElement>(null)
   const [chatWidth, setChatWidth] = useState(0)
+  // 产物预览是否全屏（覆盖整个应用窗口，Esc 或点退出全屏恢复）
+  const [previewFullscreen, setPreviewFullscreen] = useState(false)
 
   useEffect(() => {
     // 页面刷新/重开后恢复上次打开的会话与进行中状态
@@ -286,6 +290,20 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     if (!el) return
     setChatWidth(el.getBoundingClientRect().width)
   }, [artifactOpen, artifactWidth, sessionId, quizMode])
+
+  // 预览面板收起时自动退出全屏；全屏时按 Esc 退出
+  useEffect(() => {
+    if (!artifactOpen) setPreviewFullscreen(false)
+  }, [artifactOpen])
+
+  useEffect(() => {
+    if (!previewFullscreen) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setPreviewFullscreen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [previewFullscreen])
   // 课程目录卡片不计入“N 张卡片”的正文进度
   const teachingBlockCount = blocks.filter((block) => block.type !== 'COURSE_OUTLINE').length
   // 课程音频已就绪（有讲稿）就常驻展示倍速控件；空闲（刷新/重进已生成课程）时提供“播放讲解”入口
@@ -319,6 +337,46 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
   const sessionTitle = sessionId ? chapterInput || '同步教辅' : '同步教辅'
   // 默认会话页：无会话、无消息且未在生成中，展示居中的引导首页（参考 WorkBuddy 默认页）
   const isDefaultPage = !sessionId && messages.length === 0 && !streaming && !chatThinking
+
+  // 右侧产物面板标题、收起动作与内容体（普通右侧面板与全屏预览共用）
+  const previewTitle = quizMode
+    ? '同步小测'
+    : viewingDocument
+      ? previewArtifactDetail?.title || openArtifactDto?.title || '产物预览'
+      : chapterInput || '本课产物'
+  const closePreview = (): void => {
+    exitQuiz()
+    openArtifact(null)
+  }
+  const previewBody = quizMode ? (
+    <ScrollArea className="min-h-0 flex-1">
+      <QuizPage />
+    </ScrollArea>
+  ) : viewingDocument ? (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
+      <ArtifactViewer
+        detail={previewArtifactDetail}
+        showHeader={false}
+        className="rounded-lg"
+        emptyText={previewArtifactDetail ? '该产物暂无内容' : '正在加载产物预览…'}
+      />
+    </div>
+  ) : (
+    <LessonPreview
+      blocks={previewBlocks}
+      narration={narration}
+      activeBlockId={activeBlockId}
+      activeSection={activeSection}
+      interactive
+      scrollRef={panelScrollRef}
+      contentRef={cardPanelRef}
+      emptyText={streaming ? '正在生成同步教辅内容，请稍候…' : '该会话暂无教辅内容'}
+      onReplay={(blockId) => void replayBlock(blockId)}
+      onPace={(d) => void adjustPace(d)}
+      onChipClick={(blockId, q) => void clickChip(blockId, q)}
+      onEnterQuiz={(blockId) => enterQuiz(blockId)}
+    />
+  )
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -589,18 +647,17 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                     })
                     // 没有对应产物消息的产物（手动添加到会话的）统一放在消息流末尾
                     const trailingArtifacts = sessionArtifacts.filter((art) => !placed.has(art.id))
-                    const renderArtifactCard = (art: ArtifactDTO): ReactElement => (
-                      <MessageScrollerItem key={`artifact-${art.id}`}>
-                        <Message>
-                          <MessageContent>
-                            <ArtifactCard
-                              artifact={art}
-                              open={openArtifactId === art.id}
-                              onOpen={() => openArtifact(art.id)}
-                            />
-                          </MessageContent>
-                        </Message>
-                      </MessageScrollerItem>
+                    // 产物卡片本体（不带滚动项包裹）：和本轮回复的操作行一起放进同一个滚动项
+                    const renderArtifactCardBody = (art: ArtifactDTO): ReactElement => (
+                      <Message key={`artifact-${art.id}`}>
+                        <MessageContent>
+                          <ArtifactCard
+                            artifact={art}
+                            open={openArtifactId === art.id}
+                            onOpen={() => openArtifact(art.id)}
+                          />
+                        </MessageContent>
+                      </Message>
                     )
                     return (
                       <>
@@ -617,6 +674,9 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                                       item.text !== '我来看看…'
                                   )?.text
                               : undefined
+                          const turnArtifacts = artifactsAfter.get(message.id) ?? []
+                          // 本轮带产物时：操作行（时间/复制/朗读/赞踩/重试）延后到产物卡片下方渲染
+                          const deferActions = message.role === 'assistant' && turnArtifacts.length > 0
                           return (
                             <Fragment key={message.id}>
                               <MessageScrollerItem
@@ -651,13 +711,46 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                                       ? () => void speakChatMessage(message.id, message.text)
                                       : undefined
                                   }
+                                  deferActions={deferActions}
                                 />
                               </MessageScrollerItem>
-                              {artifactsAfter.get(message.id)?.map(renderArtifactCard)}
+                              {turnArtifacts.length > 0 && (
+                                <MessageScrollerItem>
+                                  <div className="flex w-full min-w-0 flex-col gap-2">
+                                    {turnArtifacts.map(renderArtifactCardBody)}
+                                    {deferActions && (
+                                      <ChatMessageActions
+                                        messageId={message.id}
+                                        text={message.text}
+                                        createdAt={message.createdAt}
+                                        canSimplify={canSimplifyReply}
+                                        simplifyBusy={simplifyBusy}
+                                        onSimplify={handleSimplifyReply}
+                                        speakPhase={
+                                          chatSpeech?.messageId === message.id
+                                            ? chatSpeech.phase
+                                            : null
+                                        }
+                                        onSpeak={() => void speakChatMessage(message.id, message.text)}
+                                        onRetry={
+                                          previousUserText
+                                            ? () => handleRetryReply(previousUserText)
+                                            : undefined
+                                        }
+                                        actionsBusy={simplifyBusy}
+                                      />
+                                    )}
+                                  </div>
+                                </MessageScrollerItem>
+                              )}
                             </Fragment>
                           )
                         })}
-                        {trailingArtifacts.map(renderArtifactCard)}
+                        {trailingArtifacts.map((art) => (
+                          <MessageScrollerItem key={`artifact-${art.id}`}>
+                            {renderArtifactCardBody(art)}
+                          </MessageScrollerItem>
+                        ))}
                       </>
                     )
                   })()}
@@ -722,8 +815,41 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
         )}
       </section>
 
-      {/* 右侧：产物预览面板（可关闭、可拖动调宽） */}
-      {artifactOpen && (
+      {/* 右侧：产物预览面板（可收起、可拖动调宽，可全屏预览） */}
+      {artifactOpen && previewFullscreen && (
+        <div className="fixed inset-0 z-50 flex min-h-0 min-w-0 flex-col bg-white">
+          <PanelHeader
+            className="pr-36"
+            title={<span className="min-w-0 truncate">{previewTitle}</span>}
+            actions={
+              <>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="text-muted-foreground hover:text-foreground"
+                  onClick={() => setPreviewFullscreen(false)}
+                  aria-label="退出全屏"
+                  title="退出全屏（Esc）"
+                >
+                  <Minimize2 />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="text-muted-foreground hover:text-foreground"
+                  onClick={closePreview}
+                  aria-label="收起预览框"
+                  title="收起预览框"
+                >
+                  <PanelRightClose />
+                </Button>
+              </>
+            }
+          />
+          {previewBody}
+        </div>
+      )}
+      {artifactOpen && !previewFullscreen && (
         <>
           <div
             role="separator"
@@ -737,15 +863,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
             style={{ width: artifactWidth, maxWidth: 'calc(100vw - 420px)' }}
           >
             <PanelHeader
-              title={
-                <span className="min-w-0 truncate">
-                  {quizMode
-                    ? '同步小测'
-                    : viewingDocument
-                      ? previewArtifactDetail?.title || openArtifactDto?.title || '产物预览'
-                      : chapterInput || '本课产物'}
-                </span>
-              }
+              title={<span className="min-w-0 truncate">{previewTitle}</span>}
               actions={
                 <>
                   {!quizMode && !viewingDocument && (
@@ -757,51 +875,32 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                       <Switch checked={followPlayback} onCheckedChange={handleFollowPlaybackChange} />
                     </label>
                   )}
+                  {!quizMode && (
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="text-muted-foreground hover:text-foreground"
+                      onClick={() => setPreviewFullscreen(true)}
+                      aria-label="全屏显示"
+                      title="全屏显示"
+                    >
+                      <Maximize2 />
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="icon-sm"
                     className="text-muted-foreground hover:text-foreground"
-                    onClick={() => {
-                      exitQuiz()
-                      openArtifact(null)
-                    }}
-                    aria-label="关闭产物面板"
-                    title="关闭产物面板"
+                    onClick={closePreview}
+                    aria-label="收起预览框"
+                    title="收起预览框"
                   >
-                    <X />
+                    <PanelRightClose />
                   </Button>
                 </>
               }
             />
-            {quizMode ? (
-              <ScrollArea className="min-h-0 flex-1">
-                <QuizPage />
-              </ScrollArea>
-            ) : viewingDocument ? (
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
-                <ArtifactViewer
-                  detail={previewArtifactDetail}
-                  showHeader={false}
-                  className="rounded-lg"
-                  emptyText={previewArtifactDetail ? '该产物暂无内容' : '正在加载产物预览…'}
-                />
-              </div>
-            ) : (
-              <LessonPreview
-                blocks={previewBlocks}
-                narration={narration}
-                activeBlockId={activeBlockId}
-                activeSection={activeSection}
-                interactive
-                scrollRef={panelScrollRef}
-                contentRef={cardPanelRef}
-                emptyText={streaming ? '正在生成同步教辅内容，请稍候…' : '该会话暂无教辅内容'}
-                onReplay={(blockId) => void replayBlock(blockId)}
-                onPace={(d) => void adjustPace(d)}
-                onChipClick={(blockId, q) => void clickChip(blockId, q)}
-                onEnterQuiz={(blockId) => enterQuiz(blockId)}
-              />
-            )}
+            {previewBody}
           </section>
         </>
       )}
