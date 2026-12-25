@@ -123,6 +123,7 @@ export const IpcInvoke = {
   sessionSaveQuizUi: 'sessions:save-quiz-ui',
   artifactsList: 'artifacts:list',
   artifactGet: 'artifacts:get',
+  artifactReadByPath: 'artifacts:read-by-path',
   artifactAudio: 'artifacts:audio',
   artifactRename: 'artifacts:rename',
   artifactDelete: 'artifacts:delete',
@@ -203,11 +204,18 @@ export const LearningSessionDTOSchema = z.object({
 })
 export type LearningSessionDTO = z.infer<typeof LearningSessionDTOSchema>
 
-// 产物（一节课生成的教辅内容，独立于会话存在）
+// 产物（Agent 生成的文档，独立于会话存在）：内容存 SQLite，按库内虚拟路径寻址
 export const ArtifactDTOSchema = z.object({
   id: z.string(),
-  session_id: z.string(),
+  // 源对话 id；源对话被删除后为 null
+  session_id: z.string().nullable(),
   title: z.string(),
+  // lesson 讲义（卡片+讲稿） / document 文档（md、html 等）
+  kind: z.enum(['lesson', 'document']),
+  // 文档格式：lesson / md / html 等
+  format: z.string(),
+  // 库内虚拟路径：artifacts/<产物id>/<文件名>
+  path: z.string(),
   block_count: z.number(),
   created_at: z.number(),
   updated_at: z.number(),
@@ -239,6 +247,8 @@ export const ChatMessageDTOSchema = z.object({
   kind: z.enum(['text', 'artifact']),
   content: z.string(),
   artifact_id: z.string().nullable(),
+  // 产物卡片消息对应的产物虚拟路径，点击卡片按路径打开
+  artifact_path: z.string().optional(),
   created_at: z.number(),
   // AI 回复的思考过程（步骤 / 技能调用 / 思考内容），默认在前端收起展示
   trace: z.array(TraceItemSchema).optional(),
@@ -251,6 +261,8 @@ export const ArtifactDetailDTOSchema = ArtifactDTOSchema.extend({
   blocks: z.array(LessonBlockSchema),
   narration: NarrationSchema,
   audio_ready: z.boolean(),
+  // 文档正文（md、html 原文），讲义为空
+  content: z.string(),
 })
 export type ArtifactDetailDTO = z.infer<typeof ArtifactDetailDTOSchema>
 
@@ -379,6 +391,8 @@ export interface TutorBridgeApi {
   saveSessionQuizUi: (input: SaveQuizUiInput) => Promise<{ success: boolean }>
   listArtifacts: () => Promise<ArtifactDTO[]>
   getArtifact: (id: string) => Promise<ArtifactDetailDTO | null>
+  // 按库内虚拟路径读取产物内容（打开文件统一走路径）
+  readArtifactByPath: (path: string) => Promise<ArtifactDetailDTO | null>
   // 读取产物已预生成的整份课程讲解音频（按讲稿顺序），用于刷新/重进课程后恢复整课播放
   getArtifactAudio: (id: string) => Promise<AudioReadyPayload[]>
   renameArtifact: (id: string, title: string) => Promise<{ success: boolean }>
@@ -409,6 +423,10 @@ export const AttachArtifactInputSchema = z.object({
   artifactId: z.string().min(1),
   // 新会话还没有会话记录时为 null，由主进程创建会话后再关联产物
   sessionId: z.string().min(1).nullable(),
+})
+
+export const ArtifactPathInputSchema = z.object({
+  path: z.string().trim().min(1).max(500),
 })
 
 export const BatchDeleteInputSchema = z.object({
@@ -444,6 +462,7 @@ export const IpcSchemas = {
   pluginsSave: SavePluginsInputSchema,
   artifactRename: RenameArtifactInputSchema,
   artifactAttach: AttachArtifactInputSchema,
+  artifactPath: ArtifactPathInputSchema,
   batchDelete: BatchDeleteInputSchema,
   mistakesAnswer: AnswerMistakeInputSchema,
   interactionResult: InteractionResultSchema,

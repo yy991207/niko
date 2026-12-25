@@ -23,6 +23,7 @@ import {
   deleteSession,
   deleteSessions,
   getArtifact,
+  getArtifactByPath,
   getMistakeQuiz,
   getSession,
   listArtifacts,
@@ -269,6 +270,11 @@ export function registerIpcHandlers(): void {
   })
   handle(IpcInvoke.artifactsList, () => listArtifacts())
   handle(IpcInvoke.artifactGet, (_event, id) => getArtifact(String(id)))
+  // 按库内虚拟路径读取产物内容
+  handle(IpcInvoke.artifactReadByPath, (_event, raw) => {
+    const input = IpcSchemas.artifactPath.parse(raw)
+    return getArtifactByPath(input.path)
+  })
   handle(IpcInvoke.artifactAudio, (_event, id) => getArtifactCourseAudio(String(id)))
   handle(IpcInvoke.artifactRename, (_event, raw) => {
     const input = IpcSchemas.artifactRename.parse(raw)

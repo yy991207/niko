@@ -16,6 +16,7 @@ import {
 } from './client'
 import { getAgentSettings, getEnabledTools } from '../services/settings'
 import { a2uiTool } from './tools/a2ui'
+import { createSaveArtifactTool } from './tools/saveArtifact'
 import { syncEnabledSkillsToPi } from '../services/skills'
 import { syncMcpServersToPiAdapter } from '../services/mcp'
 import { resolveEnabledPluginExtensions } from './plugins'
@@ -357,6 +358,16 @@ function disposeEntry(sessionId: string, entry: ChatSessionEntry): void {
 }
 
 // 构造（或复用）某个聊天会话的常驻 Pi 会话。模型/提示词/技能/MCP/工具/Agent 设置变化时重建，历史从数据库恢复
+// 按设置页工具开关组装自定义工具：文档产物工具需要绑定当前会话 id，所以按会话创建
+function buildCustomTools(sessionId: string) {
+  const enabledTools = getEnabledTools()
+  const tools = [
+    ...(enabledTools.includes('a2ui') ? [a2uiTool] : []),
+    ...(enabledTools.includes('save_artifact') ? [createSaveArtifactTool(sessionId)] : []),
+  ]
+  return tools.length > 0 ? tools : undefined
+}
+
 async function ensureChatSession(sessionId: string, config: ChatConfig): Promise<ChatSessionEntry> {
   const pi = await import('@earendil-works/pi-coding-agent')
   const { agentDir, cwd } = getPiDirs()
@@ -426,8 +437,8 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
     resourceLoader,
     tools: ['+grep', '+find', '+ls', '+powershell'],
     excludeTools: disabledTools,
-    // A2UI 开关开启时才注册自定义工具，关闭后模型无法生成新界面
-    customTools: getEnabledTools().includes('a2ui') ? [a2uiTool] : undefined,
+    // 自定义工具按设置页开关注册：关闭后模型无法调用（A2UI 界面、生成文档产物）
+    customTools: buildCustomTools(sessionId),
   })
   // 触发 session_start，让 MCP 扩展按配置连接服务器（stdio 子进程随会话销毁回收）
   await session.bindExtensions({})

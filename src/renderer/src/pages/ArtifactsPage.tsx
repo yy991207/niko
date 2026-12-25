@@ -40,7 +40,7 @@ import ActionButton from '../components/common/ActionButton'
 import ListItem from '../components/common/ListItem'
 import EmptyState from '../components/common/EmptyState'
 import ConfirmDialog from '../components/common/ConfirmDialog'
-import LessonPreview from '../components/textbook/LessonPreview'
+import ArtifactViewer, { formatLabel } from '../components/artifacts/ArtifactViewer'
 import { formatDateTime } from '../utils/time'
 
 interface Props {
@@ -84,12 +84,26 @@ export default function ArtifactsPage({ onOpenConversation, onSwitchTab }: Props
     }
   }, [])
 
+  // 打开产物：优先按库内虚拟路径读取内容，旧数据没有路径时退回按 id 查询
   const open = useCallback(async (id: string): Promise<void> => {
     setActiveId(id)
     setAddError('')
-    const data = await window.tutorApi.getArtifact(id)
+    const target = artifacts.find((item) => item.id === id)
+    const data = target?.path
+      ? await window.tutorApi.readArtifactByPath(target.path)
+      : await window.tutorApi.getArtifact(id)
     setDetail(data)
-  }, [])
+  }, [artifacts])
+
+  // 跳转到产物绑定的源对话
+  const goToSession = async (sessionId: string): Promise<void> => {
+    try {
+      await useLessonStore.getState().loadSession(sessionId)
+      onOpenConversation?.()
+    } catch (err) {
+      setAddError(err instanceof Error ? err.message : '打开对话失败')
+    }
+  }
 
   // 「添加到对话」下拉展开时刷新当前账户的已有对话列表（按最近学习时间倒序）
   const handleAddMenuOpenChange = (next: boolean): void => {
@@ -345,7 +359,9 @@ export default function ArtifactsPage({ onOpenConversation, onSwitchTab }: Props
                     title={artifact.title}
                     meta={
                       <span className="tabular-nums">
-                        {artifact.block_count} 张卡片 · {formatDateTime(artifact.updated_at)}
+                        {formatLabel(artifact.format)}
+                        {artifact.kind === 'lesson' ? ` · ${artifact.block_count} 张卡片` : ''} ·{' '}
+                        {formatDateTime(artifact.updated_at)}
                       </span>
                     }
                     actions={
@@ -402,6 +418,20 @@ export default function ArtifactsPage({ onOpenConversation, onSwitchTab }: Props
         <header className="flex h-12 shrink-0 items-center justify-end gap-1.5 px-4">
           {detail && (
             <div className="flex shrink-0 items-center gap-1.5">
+              {/* 源对话被删除时只提示，不可跳转 */}
+              {detail.session_id ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label="前往会话"
+                  title="前往产物绑定的对话"
+                  onClick={() => void goToSession(detail.session_id as string)}
+                >
+                  前往会话
+                </Button>
+              ) : (
+                <span className="text-xs text-muted-foreground">源对话已删除</span>
+              )}
               {/* 添加到对话菜单：刷新会话列表、新建会话与选择已有对话 */}
               <DropdownMenu open={addMenuOpen} onOpenChange={handleAddMenuOpenChange}>
                 <DropdownMenuTrigger asChild>
@@ -490,13 +520,8 @@ export default function ArtifactsPage({ onOpenConversation, onSwitchTab }: Props
             {addError && (
               <p className="shrink-0 px-4 pt-2 text-[12px] text-destructive">{addError}</p>
             )}
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              <LessonPreview
-                blocks={detail.blocks}
-                narration={detail.narration}
-                interactive={false}
-                emptyText="该产物暂无内容"
-              />
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-4">
+              <ArtifactViewer detail={detail} />
             </div>
           </>
         ) : (

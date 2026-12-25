@@ -193,6 +193,7 @@ export const BUILTIN_TOOLS = [
   { name: 'find', label: '查找文件' },
   { name: 'ls', label: '列出目录' },
   { name: 'a2ui', label: 'A2UI 界面' },
+  { name: 'save_artifact', label: '生成文档产物' },
 ] as const
 
 export const ToolConfigDTOSchema = z.object({

@@ -64,6 +64,8 @@ export const learningSessions = sqliteTable('learning_sessions', {
   chapter: text('chapter').notNull(),
   status: text('status').notNull().default('IN_PROGRESS'),
   artifactId: text('artifact_id').notNull().default(''),
+  // 默认产物对应的库内虚拟路径（与 artifact_id 同步），打开文件按路径访问内容
+  artifactPath: text('artifact_path').notNull().default(''),
   // 会话只保存绑定的产物 id（session_artifacts + artifact_id），卡片与念白不复制到会话，按 id 查询产物表
   // 本会话在对话框里选中的模型 id，空串表示用全局当前模型
   modelId: text('model_id').notNull().default(''),
@@ -79,13 +81,22 @@ export const learningSessions = sqliteTable('learning_sessions', {
   updatedAt: integer('updated_at').notNull(),
 })
 
-// 产物（教辅内容结果表，独立于会话保存）
+// 产物（Agent 生成的文档，独立于会话保存）：内容存 SQLite，按库内虚拟路径寻址
 export const artifacts = sqliteTable('artifacts', {
   id: text('id').primaryKey(),
   // 所属账户 id（产物按账户隔离）
   ownerId: text('owner_id').notNull().default(''),
+  // 生成该产物的会话 id，空串表示源对话已被删除
   sessionId: text('session_id').notNull().default(''),
   title: text('title').notNull().default(''),
+  // 产物类型：lesson 讲义（卡片+讲稿） / document 文档（md、html 等）
+  kind: text('kind').notNull().default('lesson'),
+  // 文档格式：lesson / md / html 等，资料库按它选择预览方式
+  format: text('format').notNull().default('lesson'),
+  // 库内虚拟路径：artifacts/<产物id>/<文件名>
+  path: text('path').notNull().default(''),
+  // 文档正文（md、html 原文）；讲义内容在 blocks_json / narration_json
+  content: text('content').notNull().default(''),
   blocksJson: text('blocks_json').notNull().default('[]'),
   narrationJson: text('narration_json').notNull().default('[]'),
   audioReady: integer('audio_ready').notNull().default(0),
@@ -108,6 +119,8 @@ export const chatMessages = sqliteTable('chat_messages', {
   kind: text('kind').notNull().default('text'),
   content: text('content').notNull().default(''),
   artifactId: text('artifact_id'),
+  // 产物卡片消息对应的产物虚拟路径，点击卡片按路径打开
+  artifactPath: text('artifact_path').notNull().default(''),
   // AI 回复的思考过程（步骤 / 技能调用 / 思考内容，JSON 数组），空串表示没有记录
   traceJson: text('trace_json').notNull().default(''),
   // 思考过程耗时（毫秒）

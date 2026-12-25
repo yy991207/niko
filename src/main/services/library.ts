@@ -64,12 +64,37 @@ function countContentBlocks(blocks: LessonBlock[]): number {
 function toArtifactDTO(row: typeof artifacts.$inferSelect): ArtifactDTO {
   return {
     id: row.id,
-    session_id: row.sessionId,
+    // 源对话被删除后 session_id 为空串，对外统一为 null
+    session_id: row.sessionId || null,
     title: row.title,
+    kind: row.kind === 'document' ? 'document' : 'lesson',
+    format: row.format || 'lesson',
+    path: row.path,
     block_count: countContentBlocks(parseBlocks(row.blocksJson)),
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   }
+}
+
+// 文件名去掉路径分隔符等非法字符，避免虚拟路径出现 ../ 或空名
+function safeFileName(title: string, fallback: string): string {
+  const cleaned = title
+    .trim()
+    .replace(/[\\/:*?"<>|\r\n]+/g, '_')
+    .replace(/\s+/g, ' ')
+    .slice(0, 60)
+  return cleaned || fallback
+}
+
+// 产物库内虚拟路径：讲义固定 lesson.json，文档用「标题.格式」
+export function artifactPathFor(
+  id: string,
+  kind: 'lesson' | 'document',
+  format: string,
+  title: string
+): string {
+  if (kind === 'lesson') return `artifacts/${id}/lesson.json`
+  return `artifacts/${id}/${safeFileName(title, 'document')}.${format || 'txt'}`
 }
 
 // 会话是否属于当前登录账户（所有按会话 id 的读写入口都要校验，防止跨账户访问）
@@ -175,10 +200,10 @@ export function attachArtifactToSession(
   const now = Date.now()
   linkArtifactToSession(targetSessionId, artifactId, now)
   if (!session.artifactId) {
-    // 会话只记录绑定的产物 id，卡片/念白仍按 id 查产物表，不复制到会话
+    // 会话只记录绑定的产物 id 与虚拟路径，卡片/念白仍按 id 查产物表，不复制到会话
     getDb()
       .update(learningSessions)
-      .set({ artifactId, updatedAt: now })
+      .set({ artifactId, artifactPath: artifact.path, updatedAt: now })
       .where(eq(learningSessions.id, targetSessionId))
       .run()
   } else {
@@ -194,7 +219,9 @@ export function attachArtifactToSession(
       'assistant',
       artifact.title || '已添加产物',
       artifactId,
-      'artifact'
+      'artifact',
+      null,
+      artifact.path
     )
   }
   return { sessionId: targetSessionId }
@@ -280,6 +307,7 @@ export function createSessionFromArtifact(artifactId: string): { sessionId: stri
       chapter: artifact.title || '继续学习',
       status: 'IN_PROGRESS',
       artifactId: artifact.id,
+      artifactPath: artifact.path,
       createdAt: now,
       updatedAt: now,
     })
@@ -311,7 +339,8 @@ export function appendChatMessage(
   content: string,
   artifactId: string | null = null,
   kind: 'text' | 'artifact' = 'text',
-  trace?: ChatTraceSnapshot | null
+  trace?: ChatTraceSnapshot | null,
+  artifactPath = ''
 ): void {
   if (!content.trim()) return
   const now = Date.now()
@@ -325,6 +354,7 @@ export function appendChatMessage(
       kind,
       content,
       artifactId,
+      artifactPath,
       traceJson: traceItems.length > 0 ? JSON.stringify(traceItems) : '',
       traceMs: trace && traceItems.length > 0 ? Math.max(0, Math.round(trace.duration_ms)) : 0,
       createdAt: now,
@@ -351,6 +381,8 @@ function deleteOwnedSessions(ids: string[]): string[] {
   if (owned.length === 0) return []
   db.delete(sessionArtifacts).where(inArray(sessionArtifacts.sessionId, owned)).run()
   db.delete(chatMessages).where(inArray(chatMessages.sessionId, owned)).run()
+  // 产物保留但解除源会话绑定，资料库据此显示「源对话已删除」
+  db.update(artifacts).set({ sessionId: '' }).where(inArray(artifacts.sessionId, owned)).run()
   db.delete(learningSessions).where(inArray(learningSessions.id, owned)).run()
   // 一并销毁常驻 Pi 会话并清掉持久化的 Pi 会话 JSONL
   for (const sid of owned) disposeChatSession(sid)
@@ -384,6 +416,7 @@ export function listSessionMessages(sessionId: string): ChatMessageDTO[] {
       kind: row.kind === 'artifact' ? 'artifact' : 'text',
       content: row.content,
       artifact_id: row.artifactId ?? null,
+      artifact_path: row.artifactPath || undefined,
       created_at: row.createdAt,
       ...(trace.length > 0
         ? { trace, trace_ms: row.traceMs > 0 ? row.traceMs : undefined }
@@ -421,18 +454,81 @@ export function getArtifact(id: string): ArtifactDetailDTO | null {
     .where(and(eq(artifacts.id, id), eq(artifacts.ownerId, ownerId)))
     .get()
   if (!row) return null
+  return toArtifactDetailDTO(row)
+}
+
+// 产物详情 DTO：讲义带卡片与讲稿，文档带正文
+function toArtifactDetailDTO(row: typeof artifacts.$inferSelect): ArtifactDetailDTO {
   const blocks = parseBlocks(row.blocksJson)
   return {
     id: row.id,
-    session_id: row.sessionId,
+    session_id: row.sessionId || null,
     title: row.title,
+    kind: row.kind === 'document' ? 'document' : 'lesson',
+    format: row.format || 'lesson',
+    path: row.path,
     block_count: countContentBlocks(blocks),
     created_at: row.createdAt,
     updated_at: row.updatedAt,
     blocks,
     narration: parseNarration(row.narrationJson),
     audio_ready: row.audioReady === 1,
+    content: row.content,
   }
+}
+
+// 按库内虚拟路径读取产物内容（打开文件统一走路径）
+export function getArtifactByPath(path: string): ArtifactDetailDTO | null {
+  const ownerId = requireAccountId()
+  if (!path) return null
+  const row = getDb()
+    .select()
+    .from(artifacts)
+    .where(and(eq(artifacts.path, path), eq(artifacts.ownerId, ownerId)))
+    .get()
+  if (!row) return null
+  return toArtifactDetailDTO(row)
+}
+
+// Agent 工具生成文档产物：正文存 SQLite，绑定当前会话并写入一条产物卡片消息
+export function createDocumentArtifact(input: {
+  sessionId: string
+  name: string
+  format: string
+  content: string
+}): { id: string; path: string; title: string } {
+  const ownerId = requireAccountId()
+  const sessionId = input.sessionId
+  assertSessionOwned(sessionId)
+  const format = input.format === 'html' ? 'html' : 'md'
+  const title = input.name.trim().slice(0, 100) || '未命名文档'
+  const content = input.content
+  if (!content.trim()) {
+    throw new Error('文档内容不能为空')
+  }
+  const id = randomUUID()
+  const now = Date.now()
+  const path = artifactPathFor(id, 'document', format, title)
+  getDb()
+    .insert(artifacts)
+    .values({
+      id,
+      ownerId,
+      sessionId,
+      title,
+      kind: 'document',
+      format,
+      path,
+      content,
+      blocksJson: '[]',
+      narrationJson: '[]',
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run()
+  linkArtifactToSession(sessionId, id, now)
+  appendChatMessage(sessionId, 'assistant', title, id, 'artifact', null, path)
+  return { id, path, title }
 }
 
 export function renameArtifact(id: string, title: string): void {
@@ -468,7 +564,7 @@ export function deleteArtifacts(ids: string[]): void {
     .all()
   db.delete(sessionArtifacts).where(inArray(sessionArtifacts.artifactId, owned)).run()
   db.update(learningSessions)
-    .set({ artifactId: '', updatedAt: Date.now() })
+    .set({ artifactId: '', artifactPath: '', updatedAt: Date.now() })
     .where(inArray(learningSessions.artifactId, owned))
     .run()
   for (const session of boundSessions) {

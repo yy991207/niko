@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS learning_sessions (
   chapter TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'IN_PROGRESS',
   artifact_id TEXT NOT NULL DEFAULT '',
+  artifact_path TEXT NOT NULL DEFAULT '',
   quiz_state_json TEXT NOT NULL DEFAULT '',
   quiz_ui_json TEXT NOT NULL DEFAULT '',
   checkpoint_block_id TEXT NOT NULL DEFAULT '',
@@ -69,6 +70,10 @@ CREATE TABLE IF NOT EXISTS artifacts (
   owner_id TEXT NOT NULL DEFAULT '',
   session_id TEXT NOT NULL DEFAULT '',
   title TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'lesson',
+  format TEXT NOT NULL DEFAULT 'lesson',
+  path TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL DEFAULT '',
   blocks_json TEXT NOT NULL DEFAULT '[]',
   narration_json TEXT NOT NULL DEFAULT '[]',
   audio_ready INTEGER NOT NULL DEFAULT 0,
@@ -88,6 +93,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   kind TEXT NOT NULL DEFAULT 'text',
   content TEXT NOT NULL DEFAULT '',
   artifact_id TEXT,
+  artifact_path TEXT NOT NULL DEFAULT '',
   trace_json TEXT NOT NULL DEFAULT '',
   trace_ms INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
@@ -145,6 +151,13 @@ export function initDatabase(): AppDb {
   ensureColumn(sqlite, 'learning_sessions', 'quiz_ui_json', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'learning_sessions', 'checkpoint_block_id', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'artifacts', 'owner_id', "TEXT NOT NULL DEFAULT ''")
+  // 产物路径寻址：类型、格式、虚拟路径、文档正文；会话与产物卡片消息同步保存路径
+  ensureColumn(sqlite, 'artifacts', 'kind', "TEXT NOT NULL DEFAULT 'lesson'")
+  ensureColumn(sqlite, 'artifacts', 'format', "TEXT NOT NULL DEFAULT 'lesson'")
+  ensureColumn(sqlite, 'artifacts', 'path', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(sqlite, 'artifacts', 'content', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(sqlite, 'learning_sessions', 'artifact_path', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(sqlite, 'chat_messages', 'artifact_path', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'mistake_records', 'owner_id', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'app_settings', 'current_account_id', "TEXT NOT NULL DEFAULT ''")
   // 旧库补列：设置页「提示词」配置的全局系统提示词

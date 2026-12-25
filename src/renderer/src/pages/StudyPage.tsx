@@ -51,6 +51,7 @@ import {
   MessageScrollerViewport,
 } from '../components/ui/message-scroller'
 import LessonPreview from '../components/textbook/LessonPreview'
+import ArtifactViewer from '../components/artifacts/ArtifactViewer'
 import QuizPage from '../components/textbook/QuizPage'
 import SelectionPopover from '../components/tracker/SelectionPopover'
 import { cn } from '@renderer/lib/utils'
@@ -904,13 +905,14 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                 <QuizPage />
               </ScrollArea>
             ) : viewingOther ? (
-              <LessonPreview
-                blocks={previewArtifactDetail?.blocks ?? []}
-                narration={previewArtifactDetail?.narration ?? []}
-                interactive={false}
-                scrollRef={panelScrollRef}
-                emptyText={previewArtifactDetail ? '该产物暂无内容' : '正在加载产物预览…'}
-              />
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
+                <ArtifactViewer
+                  detail={previewArtifactDetail}
+                  showHeader={false}
+                  className="rounded-lg"
+                  emptyText={previewArtifactDetail ? '该产物暂无内容' : '正在加载产物预览…'}
+                />
+              </div>
             ) : (
               <LessonPreview
                 blocks={previewBlocks}

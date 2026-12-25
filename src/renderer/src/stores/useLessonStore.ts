@@ -1042,10 +1042,13 @@ export const useLessonStore = create<LessonState>((set, get) => {
         set({ openArtifactId: id, previewArtifactDetail: null })
         return
       }
-      // 同会话的其他产物：拉取详情做只读预览
+      // 同会话的其他产物：优先按库内虚拟路径读取内容，没有路径时按 id 查询
       set({ openArtifactId: id, previewArtifactDetail: null })
-      void window.tutorApi
-        .getArtifact(id)
+      const linked = state.sessionArtifacts.find((item) => item.id === id)
+      const request = linked?.path
+        ? window.tutorApi.readArtifactByPath(linked.path)
+        : window.tutorApi.getArtifact(id)
+      void request
         .then((detail) => {
           if (get().openArtifactId === id) set({ previewArtifactDetail: detail })
         })

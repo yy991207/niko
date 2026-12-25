@@ -29,7 +29,7 @@ import { prebuildNarrationAudio, readPrebuiltAudio } from './audioPrebuild'
 import { buildSpeechText, isNarrationSection, pauseAfterMs } from './speechScript'
 import { createRuntime, getRuntime } from './lessonState'
 import { clearGenerating, markGenerating } from './sessionActivity'
-import { linkArtifactToSession } from './library'
+import { artifactPathFor, linkArtifactToSession } from './library'
 import { requireAccountId } from './auth'
 import { logger } from '../logger'
 import { emitSkills, type TraceRecorder } from './trace'
@@ -182,6 +182,8 @@ export async function startLesson(
   // 课程产物与会话都归属当前登录账户
   const ownerId = requireAccountId()
 
+  // 讲义产物：内容存 blocks_json / narration_json，虚拟路径固定为 artifacts/<id>/lesson.json
+  const artifactPath = artifactPathFor(artifactId, 'lesson', 'lesson', title)
   getDb()
     .insert(artifacts)
     .values({
@@ -189,6 +191,9 @@ export async function startLesson(
       ownerId,
       sessionId,
       title,
+      kind: 'lesson',
+      format: 'lesson',
+      path: artifactPath,
       blocksJson: '[]',
       createdAt: now,
       updatedAt: now,
@@ -213,6 +218,7 @@ export async function startLesson(
         ...(keepTitle ? {} : { subject, chapter }),
         status: 'IN_PROGRESS',
         artifactId,
+        artifactPath,
         // 同一会话生成新一节课时重置上一节的答题进度与检查点
         quizStateJson: '',
         quizUiJson: '',
@@ -231,6 +237,7 @@ export async function startLesson(
         chapter,
         status: 'IN_PROGRESS',
         artifactId,
+        artifactPath,
         createdAt: now,
         updatedAt: now,
       })
@@ -444,7 +451,7 @@ async function runLessonGeneration(
       logger.info('Lesson', `模块生成完成：${MODULE_LABEL[kind]}`, { kind, produced })
     }
 
-    // 生成完成后在会话历史中记录产物消息
+    // 生成完成后在会话历史中记录产物消息（带产物虚拟路径，点击卡片按路径打开）
     getDb()
       .insert(chatMessages)
       .values({
@@ -454,6 +461,7 @@ async function runLessonGeneration(
         kind: 'artifact',
         content: title,
         artifactId,
+        artifactPath: artifactPathFor(artifactId, 'lesson', 'lesson', title),
         createdAt: Date.now(),
       })
       .run()
