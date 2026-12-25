@@ -296,7 +296,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         // 普通对话入口：不做意图分类，学生消息直接交给模型按讲课技能的对话规则回复
         const input = ConversationSendPayloadSchema.parse(payload)
         const controller = new AbortController()
-        const untrack = trackController(input.session_id ?? '__new__', controller)
+        let untrack = trackController(input.session_id ?? '__new__', controller)
         let trackedSessionId = input.session_id ?? null
         if (trackedSessionId) incPendingConversation(trackedSessionId)
         // 本轮 AI 回复的思考过程（步骤 / 思考内容），变化时实时推给页面
@@ -308,6 +308,11 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           // 已有会话：把本轮学生消息落库；新会话：先建会话并落库用户消息，立即通知页面刷新列表
           // 历史上下文由常驻 Pi 会话自己维护，这里不再拼接历史消息
           const sid = sessionId ?? createChatSession(input.hidden ? '界面操作' : input.message)
+          // 新会话创建后把中止控制器改挂到真实会话 id 下，页面拿到会话 id 后点停止才能命中本轮请求
+          if (sid !== sessionId) {
+            untrack()
+            untrack = trackController(sid, controller)
+          }
           if (input.hidden && sessionId) {
             // 内部消息不落库为用户消息，避免刷新后仍出现操作气泡
           } else if (sessionId) {

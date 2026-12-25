@@ -647,9 +647,15 @@ export async function promptChatSession(
     abortedByUser = true
     void entry.session.abort()
   }
-  options.signal?.addEventListener('abort', handleAbort, { once: true })
+  if (options.signal?.aborted) {
+    // 请求在进入模型调用前就已被用户中止
+    abortedByUser = true
+  } else {
+    options.signal?.addEventListener('abort', handleAbort, { once: true })
+  }
 
   try {
+    if (abortedByUser) throw new LessonError('INTERRUPTED', '已打断当前回答')
     await entry.session.prompt(message, {
       expandPromptTemplates: false,
       images: toPiImages(options.images),

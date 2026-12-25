@@ -97,6 +97,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
   const simplifyReply = useLessonStore((s) => s.simplifyReply)
   const adjustPace = useLessonStore((s) => s.adjustPace)
   const sendConversation = useLessonStore((s) => s.sendConversation)
+  const stopConversation = useLessonStore((s) => s.stopConversation)
   const chatOnly = useLessonStore((s) => s.chatOnly)
   const chatThinking = useLessonStore((s) => s.chatThinking)
   const chatTrace = useLessonStore((s) => s.chatTrace)
@@ -476,6 +477,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                       onChange={setInput}
                       onSend={(files) => void handleSend(files)}
                       sending={chatThinking}
+                      onStop={stopConversation}
                       streaming={streaming}
                       placeholder=""
                       hint={composerHint}
@@ -804,6 +806,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
               onChange={setInput}
               onSend={(files) => void handleSend(files)}
               sending={chatThinking}
+              onStop={stopConversation}
               streaming={streaming}
               placeholder=""
               hint={composerHint}

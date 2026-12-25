@@ -160,6 +160,8 @@ interface LessonState {
   simplifyReply: (replyText: string, blockId?: string | null) => Promise<void>
   adjustPace: (direction: 'SLOWER' | 'FASTER') => Promise<void>
   sendConversation: (message: string, hidden?: boolean, images?: ChatImage[]) => Promise<void>
+  // 终止当前正在进行的 AI 回复
+  stopConversation: () => void
   onBlockReady: (block: LessonBlock) => void
   onAudioReady: (payload: AudioReadyPayload) => void
   onStreamEnd: () => void
@@ -253,6 +255,9 @@ function artifactMessage(artifactId: string, title: string): ChatMessage {
     createdAt: Date.now(),
   }
 }
+
+// 当前这轮对话是否由用户主动点了停止（用于吞掉服务端返回的 INTERRUPTED 错误）
+let conversationStopped = false
 
 export const useLessonStore = create<LessonState>((set, get) => {
   // 对话区点读语音的请求序号：重复点击/切换消息时让过期的合成结果失效
@@ -1269,10 +1274,19 @@ export const useLessonStore = create<LessonState>((set, get) => {
       })
     },
 
+    // 终止当前正在进行的 AI 回复：通知服务端中止本轮模型调用，返回的 INTERRUPTED 不再当作错误提示
+    stopConversation: () => {
+      const { sessionId, chatThinking } = get()
+      if (!chatThinking) return
+      conversationStopped = true
+      agentSocket.interrupt(sessionId ?? null)
+    },
+
     // 普通对话入口：由 Agent 判断意图，开课则进入课程生成，否则展示普通对话回复
     sendConversation: async (message, hidden = false, images) => {
       const { sessionId, chatThinking, streaming } = get()
       if (chatThinking || streaming) return
+      conversationStopped = false
       const prevSessionId = sessionId
       if (prevSessionId && get().interactionStage) agentSocket.interrupt(prevSessionId)
       stopChatSpeech()
@@ -1354,11 +1368,13 @@ export const useLessonStore = create<LessonState>((set, get) => {
           void get().loadSessions()
         }
       } catch (err) {
+        const stopped = conversationStopped
+        conversationStopped = false
         set({
           chatThinking: false,
           chatTrace: null,
-          error: extractErrorMessage(err),
-          errorCode: null,
+          // 用户主动停止：静默收尾，不弹错误提示
+          ...(stopped ? {} : { error: extractErrorMessage(err), errorCode: null }),
         })
       }
     },

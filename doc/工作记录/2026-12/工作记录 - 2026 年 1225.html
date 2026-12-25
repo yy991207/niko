@@ -726,5 +726,26 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>未覆盖：HTML 产物 iframe 预览内部的滚动条属于独立文档，仍为浏览器默认样式，未注入统一样式。</li>
 </ul>
 
+<h2>新增终止当前 AI 回复的功能</h2>
+<h3>改动背景</h3>
+<ul>
+<li>用户要求增加终止当前正在进行的 LLM 回复的逻辑。</li>
+</ul>
+<h3>主要修改点</h3>
+<ul>
+<li><code>ChatComposer.tsx</code>：新增 <code>onStop</code> 属性；等待回复（<code>sending</code>）且传了 <code>onStop</code> 时，发送按钮变成停止按钮（<code>Square</code> 图标，<code>aria-label="停止生成"</code>），点击调用 <code>onStop</code>，不再触发提交。</li>
+<li><code>useLessonStore.ts</code>：新增 <code>stopConversation()</code>，<code>chatThinking</code> 时调用 <code>agentSocket.interrupt(sessionId ?? null)</code> 并记下用户主动停止；<code>sendConversation</code> 的 catch 检测到主动停止后只清 <code>chatThinking</code> / <code>chatTrace</code>，不弹错误提示。</li>
+<li><code>StudyPage.tsx</code>：两处 <code>ChatComposer</code> 传入 <code>onStop={stopConversation}</code>。</li>
+<li><code>wsServer.ts</code>：<code>conversationSend</code> 新建会话拿到真实 <code>sid</code> 后，把中止控制器从 <code>__new__</code> 改挂到 <code>sid</code> 下，保证页面拿到会话 id 后点停止能命中本轮请求。</li>
+<li><code>chatSession.ts</code>：<code>promptChatSession</code> 进入模型调用前若 <code>signal</code> 已中止直接抛 <code>INTERRUPTED</code>，避免已中止的请求仍然跑完。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li>typecheck、build 通过。</li>
+<li>运行中的应用实测（已有会话）：发送长回复请求后，等待态出现「停止生成」按钮；分别在刚发出 150ms 和生成 4 秒后点击停止，均在约 0.1 秒内恢复为发送按钮，无错误提示，数据库未写入助手回复，仅保留用户消息。</li>
+<li>测试产生的两条用户消息及 Pi 会话 JSONL 中对应条目已清理。</li>
+<li>未验证：新建会话后立即停止——当前 Electron 主进程仍是 22:07 启动的旧进程，wsServer / chatSession 改动需重启应用后生效。</li>
+</ul>
+
 </body>
 </html>

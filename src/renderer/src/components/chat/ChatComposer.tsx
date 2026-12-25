@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactElement } from 'react'
-import { ArrowUp, Loader2, Paperclip, Plus } from 'lucide-react'
+import { ArrowUp, Loader2, Paperclip, Plus, Square } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
 import { AttachmentGroup } from '../ui/attachment'
 import {
@@ -23,6 +23,8 @@ interface Props {
   // 提交时把待发送附件一并交给父组件处理
   onSend: (files: File[]) => void | Promise<void>
   sending?: boolean
+  // 等待 AI 回复时点击停止按钮的回调；不传则保持原来的禁用加载态
+  onStop?: () => void
   streaming?: boolean
   placeholder: string
   hint?: string
@@ -77,6 +79,7 @@ export default function ChatComposer({
   onChange,
   onSend,
   sending = false,
+  onStop,
   streaming = false,
   placeholder,
   hint = 'Enter 发送 · Shift+Enter 换行',
@@ -279,17 +282,31 @@ export default function ChatComposer({
             </DropdownMenu>
             {/* 两个菜单靠右排列：ml-auto 放在第一个菜单（模型）上，与发送按钮相邻 */}
             <ChatModelMenu className="ml-auto" sessionId={sessionId} />
-            <InputGroupButton
-              type="submit"
-              size="icon-sm"
-              variant="default"
-              className="rounded-full"
-              disabled={!canSend}
-              aria-label="发送"
-              title="发送"
-            >
-              {sending ? <Loader2 className="animate-spin" /> : <ArrowUp />}
-            </InputGroupButton>
+            {sending && onStop ? (
+              <InputGroupButton
+                type="button"
+                size="icon-sm"
+                variant="default"
+                className="rounded-full"
+                onClick={onStop}
+                aria-label="停止生成"
+                title="停止生成"
+              >
+                <Square className="fill-current" />
+              </InputGroupButton>
+            ) : (
+              <InputGroupButton
+                type="submit"
+                size="icon-sm"
+                variant="default"
+                className="rounded-full"
+                disabled={!canSend}
+                aria-label="发送"
+                title="发送"
+              >
+                {sending ? <Loader2 className="animate-spin" /> : <ArrowUp />}
+              </InputGroupButton>
+            )}
           </InputGroupAddon>
         </InputGroup>
       </form>
