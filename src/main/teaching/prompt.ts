@@ -74,13 +74,10 @@ export const MODULE_LABEL: Record<OutlineItemKind, string> = {
   INTERACTIVE_QUIZ: '同步小测',
 }
 
-// 技能未启用时也要保留基础家教身份，避免系统提示为空导致 Pi 回退到编码助手默认提示
-const BASE_TUTOR_RULE = `你是一名耐心、严谨的中小学同步教辅老师。用简体中文回答用户的问题，围绕当前对话内容讲解或出题，不执行与教学无关的编程、文件或系统操作。`
-
-// 普通对话的系统提示词：行为规则来自 lecture/rules/conversation.md；多轮上下文由 Pi 会话自己维护，不再拼历史消息
+// 普通对话的系统提示词：只取 lecture/rules/conversation.md 的行为规则；技能关闭时返回空串（不做兜底，系统提示词为空）
+// 多轮上下文由 Pi 会话自己维护，不再拼历史消息
 export function chatSystemPrompt(): string {
-  const rule = lectureRule('conversation')
-  return rule || BASE_TUTOR_RULE
+  return lectureRule('conversation')
 }
 
 // 学情档案适配：按学生熟悉程度与考试目标调整应试导向的难度与讲解粒度

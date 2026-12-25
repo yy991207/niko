@@ -210,5 +210,23 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>未在真实 macOS 系统上手工验证 Finder 拖拽与 Cmd+V 粘贴；未验证实际发送后消息文本中的附件名列表。</li>
 </ul>
+<h2>删除技能关闭时的兜底系统提示词 BASE_TUTOR_RULE</h2>
+<h3>改动背景</h3>
+<p>用户发现技能全部关闭时模型思考里仍出现「不执行与教学无关的编程、文件或系统操作」这类限制。排查为 <code>prompt.ts</code> 中 <code>chatSystemPrompt()</code> 在 <code>lecture</code> 技能关闭（<code>lectureRule('conversation')</code> 返回空串）时回退到代码写死的 <code>BASE_TUTOR_RULE</code> 兜底文案。用户要求删除该兜底，技能关闭时系统提示词应为空。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>src/main/teaching/prompt.ts</code>：删除 <code>BASE_TUTOR_RULE</code> 常量；<code>chatSystemPrompt()</code> 改为直接返回 <code>lectureRule('conversation')</code>，技能关闭时返回空串，不再做任何兜底。</li>
+</ul>
+<h3>影响范围</h3>
+<ul>
+<li>仅普通对话的系统提示词。技能全关且 AGENTS.md 为空时系统提示词为空，Pi 会回退到自带的英文 coding assistant 提示词（已知代价，用户已确认）。</li>
+<li>技能开启时行为不变（仍用 <code>lecture/rules/conversation.md</code>）。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code> 通过，无类型错误。</li>
+<li>未重启应用实机验证技能全关时模型回复（需要重新构建主进程后验证）。</li>
+</ul>
+
 </body>
 </html>
