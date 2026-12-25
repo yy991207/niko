@@ -1,4 +1,4 @@
-// CDP 冒烟测试：验证思考过程滚动条可见可滚动、后台子 agent 复用主 agent 模型配置
+// CDP 冒烟测试：验证思考过程滚动条、TraceItem 渲染与后台子 agent 复用主 agent 模型配置
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
@@ -60,22 +60,33 @@ function findLatestSubagentSession(dir) {
 const page = await connectPage()
 try {
   const result = await page.evaluate(`(() => {
-    const buttons = [...document.querySelectorAll('button')]
-    const traceBtn = buttons.find((b) => b.textContent.includes('思考过程'))
-    if (!traceBtn) return { error: '当前会话没有思考过程' }
-    if (traceBtn.closest('[data-state]')?.getAttribute('data-state') === 'closed') traceBtn.click()
-    return { opened: true }
+    const buttons = [...document.querySelectorAll('button')].filter((b) => b.textContent.includes('思考过程'))
+    if (!buttons.length) return { error: '当前会话没有思考过程' }
+    for (const button of buttons) {
+      if (button.getAttribute('data-state') !== 'open') button.click()
+    }
+    return { opened: buttons.length }
   })()`)
-  assert(!result.error, result.error || '已展开思考过程')
+  assert(!result.error, result.error || `已展开思考过程 ${result.opened} 条`)
   await new Promise((resolve) => setTimeout(resolve, 400))
 
   const scrollCheck = await page.evaluate(`(() => {
-    const root = [...document.querySelectorAll('.max-h-48.relative.overflow-hidden')].pop()
-    if (!root) return { error: '未找到思考内容滚动容器' }
-    const viewport = root.querySelector('[class*="whitespace-pre-wrap"]')
+    const roots = [...document.querySelectorAll('.max-h-48.relative.overflow-hidden')]
+    if (!roots.length) return { error: '未找到思考内容滚动容器' }
+    let root = null
+    let viewport = null
+    for (const candidate of roots) {
+      const currentViewport = candidate.querySelector('[class*="whitespace-pre-wrap"]')
+      if (!currentViewport) continue
+      if (!viewport || currentViewport.scrollHeight > viewport.scrollHeight) {
+        root = candidate
+        viewport = currentViewport
+      }
+    }
+    if (!root || !viewport) return { error: '未找到可滚动的思考内容容器' }
     const bar = root.querySelector('[data-orientation="vertical"]')
     const thumb = bar?.querySelector('[class*="bg-black"]')
-    if (!viewport || !bar) return { error: '滚动容器结构不完整' }
+    if (!bar) return { error: '滚动容器结构不完整' }
     viewport.scrollTop = 100
     const scrolled = viewport.scrollTop
     return {
@@ -93,6 +104,32 @@ try {
   assert(scrollCheck.barState === 'visible', '滚动条始终显示')
   assert(scrollCheck.thumbHeight > 0, '滚动条滑块已渲染')
   assert(scrollCheck.thumbBg !== 'rgba(0, 0, 0, 0)', `滑块颜色可见: ${scrollCheck.thumbBg}`)
+
+  await page.evaluate(`(() => {
+    const roots = [...document.querySelectorAll('[data-slot="trace"]')]
+    for (const root of roots) {
+      for (const button of root.querySelectorAll('button')) {
+        if (button.getAttribute('data-state') === 'closed') button.click()
+      }
+    }
+  })()`)
+  await new Promise((resolve) => setTimeout(resolve, 400))
+
+  const traceCheck = await page.evaluate(`(() => {
+    const text = [...document.querySelectorAll('[data-slot="trace"]')].map((el) => el.innerText).join('\\n')
+    return {
+      tool: text.includes('调用工具'),
+      subagent: text.includes('delegate'),
+      source: text.includes('使用了') && text.includes('来源'),
+      error: text.includes('失败'),
+      detail: [...document.querySelectorAll('[data-slot="trace"] pre')].length,
+    }
+  })()`)
+  assert(traceCheck.tool, 'TraceItem 渲染工具调用')
+  assert(traceCheck.subagent, 'TraceItem 渲染子 agent')
+  assert(traceCheck.source, 'TraceItem 渲染来源')
+  assert(traceCheck.error, 'TraceItem 渲染错误')
+  assert(traceCheck.detail > 0, 'TraceItem 详情可展开查看')
 
   const extensionPath = join(AGENT_DIR, 'extensions', 'ai-tutor-provider.js')
   assert(existsSync(extensionPath), '后台子 agent 的 provider 扩展文件已生成')

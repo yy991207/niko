@@ -1,5 +1,24 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
-import { BookOpen, Brain, ListChecks, Loader2 } from 'lucide-react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from 'react'
+import {
+  AlertTriangle,
+  BookOpen,
+  Bot,
+  Brain,
+  CheckCircle2,
+  ExternalLink,
+  Globe,
+  ListChecks,
+  Loader2,
+  XCircle,
+} from 'lucide-react'
 import type { TraceItem } from '@shared/schemas/agent.schema'
 import { cn } from '@renderer/lib/utils'
 import { ScrollArea } from '../ui/scroll-area'
@@ -9,6 +28,7 @@ import {
   TraceCollapsibleContent,
   TraceCollapsibleTrigger,
   TraceDescription,
+  TraceIcon,
   TraceLine,
   TraceTitle,
 } from '../ui/trace'
@@ -53,6 +73,267 @@ interface ActiveProgress {
   label: string
   current: number
   total: number
+}
+
+type ToolTraceItem = Extract<TraceItem, { kind: 'tool' }>
+type SubagentTraceItem = Extract<TraceItem, { kind: 'subagent' }>
+type SourceTraceItem = Extract<TraceItem, { kind: 'source' }>
+type ErrorTraceItem = Extract<TraceItem, { kind: 'error' }>
+
+function lineStatus(status: ToolTraceItem['status']): 'running' | 'error' | undefined {
+  if (status === 'running') return 'running'
+  if (status === 'error') return 'error'
+  return undefined
+}
+
+function statusLabel(status: ToolTraceItem['status']): string {
+  if (status === 'running') return '运行中'
+  if (status === 'error') return '失败'
+  return '已完成'
+}
+
+const detailPreClass =
+  'max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-2 font-mono text-[11px] leading-relaxed text-foreground/80'
+
+function DetailBlock({
+  label,
+  tone = 'default',
+  children,
+}: {
+  label: string
+  tone?: 'default' | 'error'
+  children: ReactNode
+}): ReactElement {
+  return (
+    <div className="space-y-1">
+      <div
+        className={cn(
+          'text-[11px] font-medium',
+          tone === 'error' ? 'text-destructive' : 'text-foreground/70'
+        )}
+      >
+        {label}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+// 普通工具调用：折叠行按状态展示图标，展开显示参数与输出/错误
+function ToolRow({ item }: { item: ToolTraceItem }): ReactElement {
+  const running = item.status === 'running'
+  const failed = item.status === 'error'
+  const title = failed
+    ? `调用工具 ${item.name} 失败`
+    : running
+      ? `正在调用 ${item.name}`
+      : `调用工具 ${item.name}`
+  const hasDetail = !!(item.args || item.output || item.error)
+  return (
+    <TraceCollapsible>
+      <TraceCollapsibleTrigger>
+        <TraceLine status={lineStatus(item.status)}>
+          <TraceIcon>
+            {running ? <Loader2 className="animate-spin" /> : failed ? <XCircle /> : <CheckCircle2 />}
+          </TraceIcon>
+          <TraceTitle>{title}</TraceTitle>
+          {item.durationMs !== undefined && (
+            <TraceDescription>{formatDuration(item.durationMs)}</TraceDescription>
+          )}
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent>
+        <div className="space-y-2">
+          {item.args && (
+            <DetailBlock label="参数">
+              <pre className={detailPreClass}>{item.args}</pre>
+            </DetailBlock>
+          )}
+          {item.error && (
+            <DetailBlock label="错误" tone="error">
+              <pre
+                className={cn(
+                  detailPreClass,
+                  'border-destructive/30 bg-destructive/5 text-destructive'
+                )}
+              >
+                {item.error}
+              </pre>
+            </DetailBlock>
+          )}
+          {item.output && (
+            <DetailBlock label="输出">
+              <pre className={detailPreClass}>{item.output}</pre>
+            </DetailBlock>
+          )}
+          {!hasDetail && (
+            <div className="text-[11px] text-muted-foreground/70">
+              {running ? '执行中，暂无输出' : '暂无详情'}
+            </div>
+          )}
+        </div>
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
+  )
+}
+
+// 子 agent：展开显示任务、模型、状态、内部工具调用与最终结果/错误
+function SubagentRow({ item }: { item: SubagentTraceItem }): ReactElement {
+  const running = item.status === 'running'
+  const failed = item.status === 'error'
+  const label = item.agent || '子 agent'
+  const title = failed ? `运行 ${label} 失败` : running ? `运行 ${label}` : `已运行 ${label}`
+  return (
+    <TraceCollapsible>
+      <TraceCollapsibleTrigger>
+        <TraceLine status={lineStatus(item.status)}>
+          <TraceIcon>
+            {running ? <Loader2 className="animate-spin" /> : failed ? <XCircle /> : <Bot />}
+          </TraceIcon>
+          <TraceTitle>{title}</TraceTitle>
+          {item.durationMs !== undefined && (
+            <TraceDescription>{formatDuration(item.durationMs)}</TraceDescription>
+          )}
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent>
+        <div className="space-y-2">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[11px] leading-5">
+            {item.task && (
+              <>
+                <dt className="text-muted-foreground/70">任务</dt>
+                <dd className="min-w-0 whitespace-pre-wrap break-words text-foreground/80">
+                  {item.task}
+                </dd>
+              </>
+            )}
+            {item.model && (
+              <>
+                <dt className="text-muted-foreground/70">模型</dt>
+                <dd className="min-w-0 break-words text-foreground/80">{item.model}</dd>
+              </>
+            )}
+            <dt className="text-muted-foreground/70">状态</dt>
+            <dd className={cn('min-w-0', failed && 'text-destructive')}>
+              {statusLabel(item.status)}
+            </dd>
+            {item.runId && (
+              <>
+                <dt className="text-muted-foreground/70">运行 ID</dt>
+                <dd className="min-w-0 break-all font-mono text-[11px] text-foreground/70">
+                  {item.runId}
+                </dd>
+              </>
+            )}
+          </dl>
+          {item.tools && item.tools.length > 0 && (
+            <DetailBlock label="内部工具">
+              <div className="space-y-1">
+                {item.tools.map((tool, index) => (
+                  <div key={`${tool.name}-${index}`} className="space-y-1">
+                    <div className="flex items-start gap-1.5 text-[11px] leading-5">
+                      {tool.status === 'running' ? (
+                        <Loader2 className="mt-0.5 h-3 w-3 shrink-0 animate-spin" />
+                      ) : tool.status === 'error' ? (
+                        <XCircle className="mt-0.5 h-3 w-3 shrink-0 text-destructive" />
+                      ) : (
+                        <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0" />
+                      )}
+                      <span className="min-w-0 flex-1 break-words text-foreground/80">
+                        {tool.name}
+                      </span>
+                      <span className="shrink-0 text-muted-foreground/70">
+                        {statusLabel(tool.status)}
+                      </span>
+                    </div>
+                    {tool.output && (
+                      <pre className={cn(detailPreClass, 'ml-4 max-h-32')}>{tool.output}</pre>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </DetailBlock>
+          )}
+          {item.error && (
+            <DetailBlock label="错误" tone="error">
+              <pre
+                className={cn(
+                  detailPreClass,
+                  'border-destructive/30 bg-destructive/5 text-destructive'
+                )}
+              >
+                {item.error}
+              </pre>
+            </DetailBlock>
+          )}
+          {item.output && (
+            <DetailBlock label="最终结果">
+              <pre className={detailPreClass}>{item.output}</pre>
+            </DetailBlock>
+          )}
+        </div>
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
+  )
+}
+
+// 来源列表：同轮多个 source 项合并为一行，展开后可点击跳转
+function SourcesRow({ items }: { items: SourceTraceItem[] }): ReactElement {
+  return (
+    <TraceCollapsible>
+      <TraceCollapsibleTrigger>
+        <TraceLine>
+          <TraceIcon>
+            <Globe />
+          </TraceIcon>
+          <TraceTitle>使用了 {items.length} 个来源</TraceTitle>
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent>
+        <ul className="space-y-1.5">
+          {items.map((source, index) => (
+            <li key={`${source.url}-${index}`} className="flex items-start gap-1.5">
+              <ExternalLink className="mt-0.5 h-3 w-3 shrink-0" />
+              <a
+                href={source.url}
+                target="_blank"
+                rel="noreferrer"
+                className="min-w-0 break-all text-foreground/80 underline decoration-border underline-offset-2 transition-colors hover:text-foreground"
+              >
+                {source.title || source.url}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
+  )
+}
+
+// 错误项：失败行，展开显示完整错误详情
+function ErrorRow({ item }: { item: ErrorTraceItem }): ReactElement {
+  return (
+    <TraceCollapsible>
+      <TraceCollapsibleTrigger>
+        <TraceLine status="error">
+          <TraceIcon>
+            <AlertTriangle />
+          </TraceIcon>
+          <TraceTitle>{item.message}</TraceTitle>
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent>
+        <pre
+          className={cn(
+            detailPreClass,
+            'border-destructive/30 bg-destructive/5 text-destructive'
+          )}
+        >
+          {item.detail || item.message}
+        </pre>
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
+  )
 }
 
 // 最近一条带进度的条目（进度项优先取最新的，技能进度折成“调用技能 xxx”），用于折叠状态下的进度条
@@ -156,7 +437,12 @@ export default function ChatTrace({
   useEffect(() => stopPin, [stopPin])
 
   if (items.length === 0) return null
-  const stepCount = items.filter((item) => item.kind !== 'thinking').length
+  const sourceItems = items.filter((item): item is SourceTraceItem => item.kind === 'source')
+  const firstSourceIndex = items.findIndex((item) => item.kind === 'source')
+  // 来源合并为一行计入步数；思考内容不算步骤
+  const stepCount =
+    items.filter((item) => item.kind !== 'thinking' && item.kind !== 'source').length +
+    (sourceItems.length > 0 ? 1 : 0)
   const title = running ? '正在思考…' : '思考过程'
   const meta = [
     ...(running ? [] : [`共用时 ${formatDuration(durationMs)}`]),
@@ -176,6 +462,19 @@ export default function ChatTrace({
         <TraceCollapsibleContent>
           <div className="space-y-2">
             {items.map((item, index) => {
+              if (item.kind === 'source') {
+                if (index !== firstSourceIndex) return null
+                return <SourcesRow key="sources" items={sourceItems} />
+              }
+              if (item.kind === 'tool') {
+                return <ToolRow key={`tool-${item.id}-${index}`} item={item} />
+              }
+              if (item.kind === 'subagent') {
+                return <SubagentRow key={`subagent-${item.id}-${index}`} item={item} />
+              }
+              if (item.kind === 'error') {
+                return <ErrorRow key={`error-${index}`} item={item} />
+              }
               if (item.kind === 'skill') {
                 return (
                   <div key={index} className="flex items-start gap-1.5">

@@ -21,6 +21,8 @@ import { resolveEnabledPluginExtensions } from './plugins'
 import { deletePiSessions, getPiSessionContent, savePiSessionContent } from '../services/piSessions'
 import { chatSystemPrompt } from '../teaching/prompt'
 import { logger } from '../logger'
+import type { TraceSubagentTool } from '@shared/schemas/agent.schema'
+import type { SubagentTracePatch, TraceRecorder } from '../services/trace'
 
 // 本轮回复的实时状态（事件回调写、promptChatSession 读）
 interface TurnState {
@@ -33,6 +35,7 @@ interface TurnState {
   lastStopReason: string
   onDelta?: (delta: string) => void
   onThinking?: (delta: string) => void
+  trace?: TraceRecorder
 }
 
 // 常驻的聊天 Pi 会话：每个聊天会话（sessionId）对应一个 AgentSession，上下文由 Pi 自己累积
@@ -47,6 +50,248 @@ interface ChatSessionEntry {
 }
 
 const chatSessions = new Map<string, ChatSessionEntry>()
+
+type UnknownRecord = Record<string, unknown>
+
+function asRecord(value: unknown): UnknownRecord | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as UnknownRecord)
+    : undefined
+}
+
+function recordList(value: unknown): UnknownRecord[] {
+  if (!Array.isArray(value)) return []
+  return value.map(asRecord).filter((item): item is UnknownRecord => !!item)
+}
+
+function asString(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed ? trimmed : undefined
+}
+
+function asNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+// 从工具 result / partialResult 的 content 中提取文本输出
+function extractToolOutput(result: unknown): string | undefined {
+  if (typeof result === 'string') return result.trim() ? result : undefined
+  const record = asRecord(result)
+  if (!record) return undefined
+  const content = record.content
+  if (Array.isArray(content)) {
+    const texts = content
+      .map((part) => asRecord(part))
+      .filter(
+        (part): part is UnknownRecord =>
+          !!part && part.type === 'text' && typeof part.text === 'string'
+      )
+      .map((part) => part.text as string)
+    if (texts.length > 0 && texts.join('').trim()) return texts.join('\n')
+  }
+  const text = asString(record.text)
+  if (text) return text
+  return undefined
+}
+
+function extractErrorText(result: unknown): string | undefined {
+  const record = asRecord(result)
+  const details = asRecord(record?.details)
+  return asString(details?.error) ?? extractToolOutput(result)
+}
+
+// 子 agent 流式快照里的占位文本不写入 trace
+function cleanSubagentOutput(value: string | undefined): string | undefined {
+  const text = value?.trim()
+  if (!text || text === '(running...)' || text === '(no output)') return undefined
+  return value
+}
+
+// 从子 agent progress 中提取真实拿到的内部工具调用（recentTools 已结束，currentTool 运行中）
+function extractSubagentTools(progressRecords: UnknownRecord[]): TraceSubagentTool[] | undefined {
+  const tools: TraceSubagentTool[] = []
+  for (const progress of progressRecords) {
+    const failedTool = asString(progress.failedTool)
+    for (const entry of recordList(progress.recentTools)) {
+      const name = asString(entry.tool) ?? asString(entry.name)
+      if (!name) continue
+      tools.push({ name, status: failedTool === name ? 'error' : 'success' })
+    }
+    const currentTool = asString(progress.currentTool)
+    if (currentTool) tools.push({ name: currentTool, status: 'running' })
+  }
+  return tools.length > 0 ? tools : undefined
+}
+
+// 解析 pi-subagents 的 details（results / progress / async 启动信息），缺失字段不伪造
+function parseSubagentDetails(
+  details: UnknownRecord | undefined,
+  fallback: { agent?: string; task?: string; model?: string }
+): SubagentTracePatch {
+  const patch: SubagentTracePatch = {}
+  if (!details) return patch
+  const results = recordList(details.results)
+  const progressList = recordList(details.progress)
+  const firstResult = results[0]
+  const firstProgress = progressList[0] ?? asRecord(firstResult?.progress)
+
+  const agent = asString(firstResult?.agent) ?? asString(firstProgress?.agent) ?? fallback.agent
+  if (agent) patch.agent = agent
+  const taskFromResult = asString(firstResult?.task)
+  // 结果里的任务可能是脱敏占位符，不能覆盖启动参数里的真实任务
+  const isRedactedTask = (value: string | undefined): boolean =>
+    !!value && /^\[?prompt redacted\]?$/i.test(value)
+  const task =
+    fallback.task ?? (isRedactedTask(taskFromResult) ? undefined : taskFromResult)
+  if (task) patch.task = task
+  const model = asString(firstResult?.model) ?? asString(firstProgress?.model) ?? fallback.model
+  if (model) patch.model = model
+  const runId = asString(details.runId) ?? asString(details.asyncId) ?? asString(firstResult?.runId)
+  if (runId) patch.runId = runId
+
+  const durations = [
+    ...results.map((result) => asNumber(result.durationMs)),
+    ...results.map((result) => asNumber(asRecord(result.progress)?.durationMs)),
+    ...progressList.map((progress) => asNumber(progress.durationMs)),
+  ].filter((value): value is number => value !== undefined)
+  if (durations.length > 0) patch.durationMs = Math.max(...durations)
+  else if (asNumber(details.durationMs) !== undefined) patch.durationMs = asNumber(details.durationMs)
+
+  const failed =
+    details.startFailed === true ||
+    results.some(
+      (result) =>
+        asString(result.error) !== undefined ||
+        (typeof result.exitCode === 'number' && result.exitCode !== 0) ||
+        asString(asRecord(result.progress)?.status) === 'failed'
+    )
+  const active =
+    progressList.some((progress) => {
+      const status = asString(progress.status)
+      return status === 'running' || status === 'pending'
+    }) ||
+    results.some((result) => {
+      const status = asString(asRecord(result.progress)?.status)
+      return status === 'running' || status === 'pending'
+    })
+  // 后台异步调用时 results 为空，只有 runId/asyncId：保持 running，不伪造内部工具
+  const asyncWaiting =
+    results.length === 0 && !!(asString(details.asyncId) || asString(details.asyncDir))
+  if (failed) patch.status = 'error'
+  else if (active || asyncWaiting) patch.status = 'running'
+  else if (results.length > 0) patch.status = 'success'
+
+  const errors = results
+    .map((result) => asString(result.error))
+    .filter((value): value is string => !!value)
+  const error =
+    errors.length > 0
+      ? errors.join('\n')
+      : asString(details.error) ?? (details.startFailed === true ? '子 agent 启动失败' : undefined)
+  if (error) patch.error = error
+
+  const outputs = results
+    .map((result) => cleanSubagentOutput(asString(result.finalOutput)))
+    .filter((value): value is string => !!value)
+  if (outputs.length > 0) patch.output = outputs.join('\n\n')
+
+  const progressRecords =
+    progressList.length > 0
+      ? progressList
+      : results
+          .map((result) => asRecord(result.progress))
+          .filter((value): value is UnknownRecord => !!value)
+  const tools = extractSubagentTools(progressRecords)
+  if (tools) patch.tools = tools
+
+  return patch
+}
+
+const WEB_TOOL_NAME_PATTERN = /^(web_|fetch_content$|source_check$|get_search_content$)/
+
+function isWebTool(name: string): boolean {
+  return WEB_TOOL_NAME_PATTERN.test(name)
+}
+
+interface TraceSourceCandidate {
+  title?: string
+  url: string
+}
+
+function normalizeSourceUrl(raw: string): string | undefined {
+  // 去掉文本里 URL 尾部常见的标点
+  const value = raw.trim().replace(/[),.;，。；）】]+$/u, '')
+  if (!/^https?:\/\//i.test(value)) return undefined
+  try {
+    new URL(value)
+  } catch {
+    return undefined
+  }
+  return value
+}
+
+function pushSource(
+  list: TraceSourceCandidate[],
+  rawUrl: string | undefined,
+  title?: string
+): void {
+  if (!rawUrl) return
+  const url = normalizeSourceUrl(rawUrl)
+  if (!url) return
+  if (list.some((source) => source.url === url)) return
+  const cleanTitle = title?.trim()
+  list.push(cleanTitle ? { title: cleanTitle, url } : { url })
+}
+
+// 从联网工具结果中提取可识别的 URL 来源；识别不到就返回空数组
+function extractWebSources(result: unknown): TraceSourceCandidate[] {
+  const sources: TraceSourceCandidate[] = []
+  const record = asRecord(result)
+  const details = asRecord(record?.details)
+  if (details) {
+    // web_search 精选结果
+    for (const query of recordList(details.curatedQueries)) {
+      for (const source of recordList(query.sources)) {
+        pushSource(sources, asString(source.url), asString(source.title))
+      }
+    }
+    // source_check 的 artifact.sources
+    const artifact = asRecord(details.artifact)
+    for (const source of recordList(artifact?.sources)) {
+      pushSource(sources, asString(source.url), asString(source.title))
+    }
+    // fetch_content 的 urls（单条时 details.title 是页面标题）
+    const urls = Array.isArray(details.urls) ? details.urls : []
+    const singleTitle = urls.length === 1 ? asString(details.title) : undefined
+    for (const entry of urls) {
+      if (typeof entry === 'string') {
+        pushSource(sources, entry, singleTitle)
+      } else {
+        const item = asRecord(entry)
+        pushSource(sources, asString(item?.url), asString(item?.title) ?? singleTitle)
+      }
+    }
+    // 通用 results 数组
+    for (const entry of recordList(details.results)) {
+      pushSource(sources, asString(entry.url), asString(entry.title))
+    }
+  }
+  const text = extractToolOutput(result)
+  if (text) {
+    // markdown 链接
+    const linkPattern = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g
+    let match: RegExpExecArray | null
+    while ((match = linkPattern.exec(text)) !== null) pushSource(sources, match[2], match[1])
+    // web_search 文本结果：序号标题 + 缩进 URL
+    const pairPattern = /^\s*\d+\.\s+(.+?)\s*\n\s+(https?:\/\/\S+)/gm
+    while ((match = pairPattern.exec(text)) !== null) pushSource(sources, match[2], match[1])
+    // 剩余裸链接
+    const urlPattern = /https?:\/\/[^\s<>"'）)\]]+/g
+    while ((match = urlPattern.exec(text)) !== null) pushSource(sources, match[0])
+  }
+  return sources
+}
 
 // 读取技能同步清单（技能内容变化会导致清单变化，用于判断是否需要重建会话）
 async function readSkillManifest(agentDir: string): Promise<string> {
@@ -207,6 +452,72 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
       const delta = event.assistantMessageEvent.delta
       if (delta) turn.onThinking?.(delta)
     }
+    // 工具执行：普通工具写 tool 项，subagent 写 subagent 项（含真实拿到的内部工具与结果）
+    if (event.type === 'tool_execution_start') {
+      if (event.toolName === 'subagent') {
+        const args = asRecord(event.args)
+        turn.trace?.subagentStart(event.toolCallId, {
+          agent: asString(args?.agent),
+          task: asString(args?.task),
+          model: asString(args?.model),
+        })
+      } else {
+        turn.trace?.toolStart(event.toolCallId, event.toolName, event.args)
+      }
+    }
+    if (event.type === 'tool_execution_update') {
+      if (event.toolName === 'subagent') {
+        const args = asRecord(event.args)
+        const details = asRecord(asRecord(event.partialResult)?.details)
+        const patch = parseSubagentDetails(details, {
+          agent: asString(args?.agent),
+          task: asString(args?.task),
+          model: asString(args?.model),
+        })
+        const output = patch.output ?? cleanSubagentOutput(extractToolOutput(event.partialResult))
+        if (output !== undefined) patch.output = output
+        turn.trace?.subagentUpdate(event.toolCallId, patch)
+      } else {
+        const output = extractToolOutput(event.partialResult)
+        if (output !== undefined) turn.trace?.toolUpdate(event.toolCallId, event.toolName, output)
+      }
+    }
+    if (event.type === 'tool_execution_end') {
+      const output = extractToolOutput(event.result)
+      if (event.toolName === 'subagent') {
+        const details = asRecord(asRecord(event.result)?.details)
+        const patch = parseSubagentDetails(details, {})
+        if (event.isError) {
+          patch.status = 'error'
+          patch.error = patch.error ?? extractErrorText(event.result) ?? '子 agent 执行失败'
+        }
+        if (event.durationMs !== undefined) patch.durationMs = event.durationMs
+        const finalOutput = patch.output ?? cleanSubagentOutput(output)
+        if (finalOutput !== undefined) patch.output = finalOutput
+        turn.trace?.subagentEnd(event.toolCallId, patch)
+        if (patch.status === 'error') {
+          turn.trace?.error('子 agent 执行失败', patch.error ?? finalOutput)
+        }
+      } else {
+        const errorText = event.isError
+          ? extractErrorText(event.result) ?? '工具执行失败'
+          : undefined
+        turn.trace?.toolEnd(event.toolCallId, event.toolName, {
+          output: event.isError ? undefined : output,
+          error: errorText,
+          isError: event.isError,
+          durationMs: event.durationMs,
+        })
+        if (event.isError) {
+          turn.trace?.error(`${event.toolName} 执行失败`, errorText)
+        } else if (isWebTool(event.toolName)) {
+          // 联网工具结果中可识别的 URL 写入 source 项；识别不到不写
+          for (const source of extractWebSources(event.result)) {
+            turn.trace?.source(source.title, source.url)
+          }
+        }
+      }
+    }
     // 捕获 a2ui 工具执行结果，把界面消息按顺序挂到本轮回复末尾
     if (
       event.type === 'tool_execution_end' &&
@@ -224,6 +535,7 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
       turn.lastStopReason = assistant.stopReason ?? ''
       if (assistant.stopReason === 'error' && assistant.errorMessage) {
         turn.lastAssistantError = assistant.errorMessage
+        turn.trace?.error('模型调用失败', assistant.errorMessage)
       }
       const blocks = Array.isArray(assistant.content) ? assistant.content : []
       const text = blocks
@@ -248,6 +560,7 @@ export interface ChatTurnOptions {
   timeoutMs?: number
   onDelta?: (delta: string) => void
   onThinking?: (delta: string) => void
+  trace?: TraceRecorder
 }
 
 // 把模型/网络错误映射为统一错误码与中文提示（与一次性流程保持一致）
@@ -301,6 +614,7 @@ export async function promptChatSession(
     lastStopReason: '',
     onDelta: options.onDelta,
     onThinking: options.onThinking,
+    trace: options.trace,
   }
   entry.turn = turn
   entry.busy = true

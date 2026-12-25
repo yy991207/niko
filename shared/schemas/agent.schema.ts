@@ -71,7 +71,21 @@ export const TraceProgressSchema = z.object({
 })
 export type TraceProgress = z.infer<typeof TraceProgressSchema>
 
-// AI 回复过程的“思考过程”条目：步骤说明 / 调用的技能（可带执行进度）/ 模型思考内容（累计文本）/ 带进度的执行项
+// 工具 / 子 agent 的执行状态
+export const TraceToolStatusSchema = z.enum(['running', 'success', 'error'])
+export type TraceToolStatus = z.infer<typeof TraceToolStatusSchema>
+
+// 子 agent 内部工具调用（仅记录真实拿到的工具信息）
+export const TraceSubagentToolSchema = z.object({
+  name: z.string(),
+  status: TraceToolStatusSchema,
+  output: z.string().optional(),
+})
+export type TraceSubagentTool = z.infer<typeof TraceSubagentToolSchema>
+
+// AI 回复过程的“思考过程”条目：步骤说明 / 调用的技能（可带执行进度）/ 模型思考内容（累计文本）/ 带进度的执行项 /
+// 普通工具调用 / 子 agent / 网页来源 / 错误
+// 新增类型保持向后兼容：旧数据只有前四类，仍可通过校验
 export const TraceItemSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('step'), text: z.string() }),
   z.object({
@@ -82,6 +96,31 @@ export const TraceItemSchema = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('thinking'), text: z.string() }),
   z.object({ kind: z.literal('progress'), text: z.string(), current: z.number(), total: z.number() }),
+  z.object({
+    kind: z.literal('tool'),
+    id: z.string(),
+    name: z.string(),
+    args: z.string().optional(),
+    status: TraceToolStatusSchema,
+    output: z.string().optional(),
+    error: z.string().optional(),
+    durationMs: z.number().optional(),
+  }),
+  z.object({
+    kind: z.literal('subagent'),
+    id: z.string(),
+    agent: z.string().optional(),
+    task: z.string().optional(),
+    model: z.string().optional(),
+    runId: z.string().optional(),
+    status: TraceToolStatusSchema,
+    durationMs: z.number().optional(),
+    tools: z.array(TraceSubagentToolSchema).optional(),
+    output: z.string().optional(),
+    error: z.string().optional(),
+  }),
+  z.object({ kind: z.literal('source'), title: z.string().optional(), url: z.string() }),
+  z.object({ kind: z.literal('error'), message: z.string(), detail: z.string().optional() }),
 ])
 export type TraceItem = z.infer<typeof TraceItemSchema>
 

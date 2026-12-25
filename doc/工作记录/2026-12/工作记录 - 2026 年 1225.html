@@ -121,5 +121,37 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>模型流式回复时鼠标光标消失问题尚未复现与修复。</li>
 </ul>
+
+<h2>补全 TraceItem 并渲染工具、子 agent、来源与错误</h2>
+<h3>改动背景</h3>
+<p>用户指出思考过程里的子 agent 没有专门渲染，要求对照 shadcn skill 补全 TraceItem。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>shared/schemas/agent.schema.ts</code>：新增工具状态与子 agent 内部工具结构，TraceItem 增加 tool/subagent/source/error 四类，保留原有 step/skill/thinking/progress。</li>
+<li><code>src/main/services/trace.ts</code>：TraceRecorder 增加工具开始/更新/结束、子 agent 开始/更新/结束、来源、错误记录方法；单字段截断 4000 字符。</li>
+<li><code>src/main/agent/chatSession.ts</code>：监听 Pi 全部 tool_execution 事件，普通工具写 tool，subagent 从参数与结果解析 agent/task/model/runId/内部工具/最终结果/错误，联网工具提取 URL 来源，工具失败与模型错误写 error；忽略脱敏占位任务 <code>[prompt redacted]</code> 避免覆盖真实任务。</li>
+<li><code>src/main/agent/wsServer.ts</code>、<code>src/main/services/conversation.ts</code>：沿现有聊天参数链路传递 TraceRecorder。</li>
+<li><code>src/renderer/src/components/chat/ChatTrace.tsx</code>：使用 shadcn Trace/TraceLine/TraceIcon/TraceTitle/TraceDescription/TraceCollapsible 渲染四类新条目，详情用限高可滚动 pre 展示。</li>
+<li><code>scripts/cdp-verify.mjs</code>：改为遍历全部思考过程并选择可滚动容器，补充工具、子 agent、来源、错误及详情展开断言。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>解析不到真实来源或子 agent 内部工具时不伪造数据；结果中的脱敏任务占位符不覆盖启动参数任务；后台 async 子 agent 当轮无结果时保持 running。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>共享 Trace 协议、主进程 Agent 会话与 Trace 服务、WebSocket 聊天链路、渲染进程聊天思考区、CDP 冒烟测试。</p>
+<h3>影响范围</h3>
+<p>思考过程条目的数据结构、记录与展示；聊天流式事件监听；CDP 验证脚本。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npm run typecheck</code> 通过。</li>
+<li>CDP 实测工具与子 agent：trace 显示 3 步，展开可见 bash 参数与输出、delegate 任务、模型 <code>ai-tutor/deepseek-v4.1-flash</code>、运行 ID、内部工具 bash 与最终结果。</li>
+<li>CDP 实测来源与错误：web_search 显示“使用了 5 个来源”，失败 bash 显示工具失败与错误行。</li>
+<li><code>node scripts/cdp-verify.mjs</code> 全部通过（滚动条 7 项 + TraceItem 5 项 + 后台子 agent 4 项）。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未用真实运行数据验证所有第三方联网工具的来源提取格式；未验证历史会话中后台 async 子 agent 完成后的状态回写。</li>
+</ul>
 </body>
 </html>
