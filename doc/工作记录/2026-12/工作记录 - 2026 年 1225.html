@@ -644,5 +644,18 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>typecheck、build 通过；运行中的应用实测：列表项三点菜单为「前往会话 / 重命名 / 批量操作 / 删除」，右上角三点菜单为「重命名 / 删除」，右上角已无「前往会话」按钮。</li>
 </ul>
 
+<h2>删除资料库左栏顶部「产物 / 份数」标题行</h2>
+<h3>改动背景</h3>
+<p>用户要求删掉资料库产物页左栏最上面那一行（「产物」标题 + 右侧「N 份」计数）。</p>
+<h3>主要修改点</h3>
+<ul>
+<li><code>ArtifactsPage.tsx</code>：删除左栏顶部 header 整行；原 header 里的批量模式「取消」按钮移入批量操作条末尾（已选 N 项 / 全选 / 删除 / 取消）；列表滚动区顶部间距改为非批量时 pt-3、批量时 pt-1。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li>typecheck、build 通过；运行中的应用左栏不再显示「产物」与「N 份」。</li>
+<li>本次全部改动已提交 Git：<code>86471cb feat(Chat): 产物卡片化与发言目录改版，清理错题本、答疑与添加文档链路</code>。</li>
+</ul>
+
 </body>
 </html>
