@@ -55,6 +55,8 @@ import QuizPage from '../components/textbook/QuizPage'
 import SelectionPopover from '../components/tracker/SelectionPopover'
 import { cn } from '@renderer/lib/utils'
 import { formatA2uiActionMessage, type A2uiActionPayload } from '@renderer/utils/a2ui'
+import { filesToChatImages } from '@renderer/utils/chatAttachments'
+import type { ChatImage } from '@shared/schemas/event.schema'
 
 interface Props {
   onOpenSettings: () => void
@@ -226,24 +228,31 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
   )
 
   // 统一发送入口：空会话 / 纯聊天会话走意图识别，已有课程会话走课堂答疑
-  const sendPromptText = async (value: string): Promise<void> => {
+  const sendPromptText = async (value: string, images?: ChatImage[]): Promise<void> => {
     if (!value.trim() || sending || streaming || chatThinking) return
     if (!sessionId || chatOnly) {
-      await sendConversation(value)
+      await sendConversation(value, false, images)
     } else {
       setSending(true)
       try {
-        await sendUserInput(value)
+        await sendUserInput(value, images)
       } finally {
         setSending(false)
       }
     }
   }
 
-  // 发送消息：把待发送附件以文件名与大小列表附在正文末尾，随后清空输入
+  // 发送消息：正文附带文件名与大小清单；图片额外转 base64 随模型请求发送
   const handleSend = async (files: File[] = []): Promise<void> => {
     const raw = input.trim()
     if ((!raw && files.length === 0) || sending || streaming || chatThinking) return
+    let images: ChatImage[] = []
+    try {
+      images = await filesToChatImages(files)
+    } catch (err) {
+      console.error('读取图片附件失败', err)
+      return
+    }
     setInput('')
     const attachmentText =
       files.length === 0
@@ -252,7 +261,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
             .map((file) => `- ${file.name}（${Math.max(1, Math.round(file.size / 1024))} KB）`)
             .join('\n')}`
     const value = (raw || '请查看我上传的附件。') + attachmentText
-    await sendPromptText(value)
+    await sendPromptText(value, images)
   }
 
   // 重试 AI 回复：重新发送该回复之前最近的一条用户消息

@@ -3,6 +3,8 @@ import {
   Check,
   CircleHelp,
   Copy,
+  FileText,
+  ImageIcon,
   Loader2,
   Pencil,
   RefreshCw,
@@ -15,6 +17,14 @@ import A2uiBlock from '../a2ui/A2uiBlock'
 import { splitA2uiSegments, type A2uiActionPayload } from '@renderer/utils/a2ui'
 import ChatTrace from './ChatTrace'
 import { cn } from '@renderer/lib/utils'
+import { parseChatMessageAttachments } from '@renderer/utils/chatAttachments'
+import {
+  Attachment,
+  AttachmentContent,
+  AttachmentDescription,
+  AttachmentMedia,
+  AttachmentTitle,
+} from '../ui/attachment'
 import { formatClock } from '@renderer/utils/time'
 import type { TraceItem } from '@shared/schemas/agent.schema'
 import { Message, MessageContent, MessageFooter } from '../ui/message'
@@ -137,15 +147,39 @@ export default function ChatMessage({
   }
 
   if (role === 'user') {
+    const { body, attachments } = parseChatMessageAttachments(text)
     return (
       <Message align="end">
         <MessageContent className="items-end gap-1.5">
           <Bubble align="end" variant="muted">
             <BubbleContent>
-              <Markdown
-                text={text}
-                className="[&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_blockquote]:my-1.5 [&_blockquote]:max-h-40 [&_blockquote]:overflow-y-auto [&_blockquote]:rounded-md [&_blockquote]:bg-background/60 [&_blockquote]:px-2.5 [&_blockquote]:py-1.5 [&_blockquote]:text-xs [&_blockquote]:text-muted-foreground"
-              />
+              {body && (
+                <Markdown
+                  text={body}
+                  className="[&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_blockquote]:my-1.5 [&_blockquote]:max-h-40 [&_blockquote]:overflow-y-auto [&_blockquote]:rounded-md [&_blockquote]:bg-background/60 [&_blockquote]:px-2.5 [&_blockquote]:py-1.5 [&_blockquote]:text-xs [&_blockquote]:text-muted-foreground"
+                />
+              )}
+              {attachments.length > 0 && (
+                <div className={cn('flex max-w-full flex-wrap gap-2', body && 'mt-2')}>
+                  {attachments.map((attachment, index) => (
+                    <Attachment
+                      key={`${attachment.name}-${index}`}
+                      size="sm"
+                      className="max-w-[240px] bg-background/60"
+                    >
+                      <AttachmentMedia variant={attachment.isImage ? 'image' : 'icon'}>
+                        {attachment.isImage ? <ImageIcon /> : <FileText />}
+                      </AttachmentMedia>
+                      <AttachmentContent>
+                        <AttachmentTitle>{attachment.name}</AttachmentTitle>
+                        <AttachmentDescription>
+                          {attachment.isImage ? `图片 · ${attachment.sizeLabel}` : attachment.sizeLabel}
+                        </AttachmentDescription>
+                      </AttachmentContent>
+                    </Attachment>
+                  ))}
+                </div>
+              )}
             </BubbleContent>
           </Bubble>
           <MessageFooter className="justify-end">

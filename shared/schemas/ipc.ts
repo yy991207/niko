@@ -51,7 +51,7 @@ import { TraceItemSchema } from './agent.schema'
 import type { TraceItem } from './agent.schema'
 
 // ========== IPC 通道名（invoke：Renderer -> Main） ==========
-export type { UserEvent, InteractionResult } from './event.schema'
+export type { UserEvent, InteractionResult, ChatImage } from './event.schema'
 export type { LessonBlock, InteractiveQuizBlock } from './lesson.schema'
 export type { AppSettingsDTO, SaveSettingsInput, TestConnectionInput, TestTtsInput } from './settings.schema'
 export type {

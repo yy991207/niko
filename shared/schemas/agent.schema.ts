@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ChatImageSchema } from './event.schema'
 
 // Agent 服务与页面之间的 WebSocket 契约：JSON 文本帧控制/事件，二进制帧预留给后续语音输入（电话模式）
 
@@ -171,6 +172,8 @@ export const ConversationSendPayloadSchema = z.object({
   message: z.string().trim().min(1),
   // 界面操作回传等内部消息：只交给模型，不写入聊天记录也不显示用户气泡
   hidden: z.boolean().optional(),
+  // 随消息发送给模型的内联图片（base64，不落库）
+  images: z.array(ChatImageSchema).max(5).optional(),
 })
 export type ConversationSendPayload = z.infer<typeof ConversationSendPayloadSchema>
 

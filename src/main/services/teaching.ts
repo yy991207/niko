@@ -632,6 +632,7 @@ async function handleInteractionCore(
           onDelta: emitDelta,
           skills: ['quiz-authoring'],
           onThinking: (delta) => trace?.thinking(delta),
+          images: event.payload.images,
         }
       )
       const UserInputSchema = z.object({

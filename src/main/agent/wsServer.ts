@@ -325,7 +325,8 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             input.message,
             controller.signal,
             (delta) => trace?.thinking(delta),
-            trace
+            trace,
+            input.images
           )
           appendChatMessage(sid, 'assistant', replyText, null, 'text', trace.snapshot())
           trace.finish()

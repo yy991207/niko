@@ -12,6 +12,7 @@ import type {
   UserEvent,
 } from '@shared/schemas/ipc'
 import { firstContentBlockId, type InteractiveQuizBlock } from '@shared/schemas/lesson.schema'
+import type { ChatImage } from '@shared/schemas/event.schema'
 import { audioQueue } from '../audio/audioQueue'
 import type { NarrationSegment } from '@shared/schemas/lesson.schema'
 import { useSettingsStore } from './useSettingsStore'
@@ -163,8 +164,8 @@ interface LessonState {
   clickChip: (blockId: string, question: string) => Promise<void>
   simplifyReply: (replyText: string, blockId?: string | null) => Promise<void>
   adjustPace: (direction: 'SLOWER' | 'FASTER') => Promise<void>
-  sendUserInput: (message: string) => Promise<void>
-  sendConversation: (message: string, hidden?: boolean) => Promise<void>
+  sendUserInput: (message: string, images?: ChatImage[]) => Promise<void>
+  sendConversation: (message: string, hidden?: boolean, images?: ChatImage[]) => Promise<void>
   onBlockReady: (block: LessonBlock) => void
   onAudioReady: (payload: AudioReadyPayload) => void
   onStreamEnd: () => void
@@ -1385,17 +1386,17 @@ export const useLessonStore = create<LessonState>((set, get) => {
       })
     },
 
-    sendUserInput: async (message) => {
+    sendUserInput: async (message, images) => {
       const { activeBlockId, feynman } = get()
       await sendEvent({
         active_block_id: feynman?.blockId ?? activeBlockId,
         event_type: feynman ? 'FEYNMAN_EXPLAIN' : 'USER_INPUT',
-        payload: { user_message: message },
+        payload: { user_message: message, ...(images?.length ? { images } : {}) },
       })
     },
 
     // 普通对话入口：由 Agent 判断意图，开课则进入课程生成，否则展示普通对话回复
-    sendConversation: async (message, hidden = false) => {
+    sendConversation: async (message, hidden = false, images) => {
       const { sessionId, chatOnly, chatThinking, streaming } = get()
       if (chatThinking || streaming) return
       const prevSessionId = sessionId
@@ -1420,7 +1421,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
         const targetSessionId = hidden ? sessionId : chatOnly ? sessionId : null
         const res = await agentSocket.request<ConversationReply>(
           AgentClientMessage.conversationSend,
-          { session_id: targetSessionId, message, hidden },
+          { session_id: targetSessionId, message, hidden, ...(images?.length ? { images } : {}) },
           targetSessionId
         )
         rememberSession(res.sessionId)

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
 import type { LessonErrorCode } from '@shared/schemas/ipc'
+import type { ChatImage } from '@shared/schemas/event.schema'
 import { JsonValueScanner } from '@shared/utils/jsonScan'
 import { logger } from '../logger'
 import { syncEnabledSkillsToPi } from '../services/skills'
@@ -44,6 +45,23 @@ export interface ChatOptions {
   onThinking?: (delta: string) => void
   // 需要强制加载的 Pi 技能名列表（如 textbook-tutor-and-quiz、quiz-authoring），通过技能块注入完整技能内容
   skills?: string[]
+  // 本轮随消息发送给模型的内联图片（base64）
+  images?: ChatImage[]
+}
+
+// 把共享契约里的内联图片转换为 Pi 需要的 ImageContent 结构
+export function toPiImages(
+  images?: ChatImage[]
+): { type: 'image'; data: string; mimeType: string }[] | undefined {
+  if (!images?.length) return undefined
+  return images
+    .map(({ data, mimeType }) => ({
+      type: 'image' as const,
+      // Pi 要求纯 base64：防御性去掉可能残留的 data URL 前缀
+      data: data.replace(/^data:[^,]*,/, ''),
+      mimeType,
+    }))
+    .filter((image) => image.data.length > 0)
 }
 
 // 把设置里的接口地址规整为 Pi 需要的 API 基地址：去掉 /chat/completions，缺少版本号时补 /v1
@@ -127,7 +145,7 @@ export async function createPiModel(
         id: config.model,
         name: config.model,
         reasoning: true,
-        input: ['text'],
+        input: ['text', 'image'],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         contextWindow: contextWindowValue,
         // 输出上限不超过上下文窗口的四分之一，避免小窗口下输入+输出超出上限被上游截断
@@ -162,7 +180,7 @@ export default function registerAiTutorProvider(pi) {
       id: modelId,
       name: modelId,
       reasoning: true,
-      input: ['text'],
+      input: ['text', 'image'],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       contextWindow,
       maxTokens: Math.min(16384, Math.max(512, Math.floor(contextWindow / 4))),
@@ -369,7 +387,10 @@ async function runPiAgent(
       })
       .filter(Boolean)
     const finalPrompt = skillBlocks.length ? `${skillBlocks.join('\n\n')}\n\n${promptText}` : promptText
-    await session.prompt(finalPrompt, { expandPromptTemplates: false })
+    await session.prompt(finalPrompt, {
+      expandPromptTemplates: false,
+      images: toPiImages(options.images),
+    })
     if (abortedByUser) {
       throw new LessonError('INTERRUPTED', '已打断当前回答')
     }

@@ -1,6 +1,14 @@
 import { z } from 'zod'
 import { InteractiveQuizBlockSchema, VoiceScriptSchema } from './lesson.schema'
 
+// 随用户消息一起发给模型的内联图片（base64，不保存文件、不落库）
+// data 上限按前端压缩后的 JPEG 留余量，防止超大 base64 撑爆 WS 帧和主进程内存
+export const ChatImageSchema = z.object({
+  mimeType: z.string().min(1).max(64),
+  data: z.string().min(1).max(8_000_000),
+})
+export type ChatImage = z.infer<typeof ChatImageSchema>
+
 export const UserEventSchema = z.object({
   session_id: z.string(),
   chapter: z.string(),
@@ -27,6 +35,7 @@ export const UserEventSchema = z.object({
     chip_question: z.string().optional(), // 点击的预设问题文本
     pace_direction: z.enum(['SLOWER', 'FASTER']).optional(),
     user_message: z.string().optional(), // 自由输入文本
+    images: z.array(ChatImageSchema).max(5).optional(), // 随消息发送给模型的内联图片（base64），最多 5 张
     target_reply: z.string().optional(), // 需要换通俗方式重讲的 AI 回复原文
   }),
 })

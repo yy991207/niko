@@ -11,6 +11,7 @@ import {
   createPiSettingsManager,
   getDisabledTools,
   getPiDirs,
+  toPiImages,
   type ChatConfig,
 } from './client'
 import { getAgentSettings, getEnabledTools } from '../services/settings'
@@ -22,6 +23,7 @@ import { deletePiSessions, getPiSessionContent, savePiSessionContent } from '../
 import { chatSystemPrompt } from '../teaching/prompt'
 import { logger } from '../logger'
 import type { TraceSubagentTool } from '@shared/schemas/agent.schema'
+import type { ChatImage } from '@shared/schemas/event.schema'
 import type { SubagentTracePatch, TraceRecorder } from '../services/trace'
 
 // 本轮回复的实时状态（事件回调写、promptChatSession 读）
@@ -561,6 +563,7 @@ export interface ChatTurnOptions {
   onDelta?: (delta: string) => void
   onThinking?: (delta: string) => void
   trace?: TraceRecorder
+  images?: ChatImage[]
 }
 
 // 把模型/网络错误映射为统一错误码与中文提示（与一次性流程保持一致）
@@ -633,7 +636,10 @@ export async function promptChatSession(
   options.signal?.addEventListener('abort', handleAbort, { once: true })
 
   try {
-    await entry.session.prompt(message, { expandPromptTemplates: false })
+    await entry.session.prompt(message, {
+      expandPromptTemplates: false,
+      images: toPiImages(options.images),
+    })
     if (abortedByUser) throw new LessonError('INTERRUPTED', '已打断当前回答')
     if (timedOut) throw new LessonError('TIMEOUT', '模型接口请求超时，请检查网络后重试')
     const baseText = turn.text.trim() ? turn.text : turn.lastAssistantText
