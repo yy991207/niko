@@ -10,6 +10,7 @@ import { useLessonStore } from './stores/useLessonStore'
 import { agentSocket } from './agent/agentSocket'
 import { AgentServerEvent } from '@shared/schemas/agent.schema'
 import type { ChatTracePayload } from '@shared/schemas/agent.schema'
+import { dbgTrace } from './debugTrace'
 import { TooltipProvider } from './components/ui/tooltip'
 
 // 应用外壳：登录门禁 + 侧栏导航 + 主工作区 + 设置弹窗
@@ -68,6 +69,7 @@ export default function App(): ReactElement {
 
   // 注册主对话 WebSocket 事件监听
   useEffect(() => {
+    dbgTrace('register ws listeners')
     const offSessionUpdated = agentSocket.on(AgentServerEvent.sessionUpdated, (payload) =>
       useLessonStore.getState().onSessionUpdated(payload as { session_id: string })
     )

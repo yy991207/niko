@@ -28,6 +28,13 @@ function createWindow(): void {
     },
   })
 
+  // TEMP-DEBUG: 把渲染进程控制台输出转发到主进程日志，便于排查实时思考过程不刷新
+  win.webContents.on('console-message', (...args: unknown[]) => {
+    const first = args[0] as { message?: string; level?: string } | undefined
+    const message = typeof first?.message === 'string' ? first.message : String(args[2] ?? '')
+    logger.info('RENDERER', message)
+  })
+
   if (process.env['ELECTRON_RENDERER_URL']) {
     win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   } else {
