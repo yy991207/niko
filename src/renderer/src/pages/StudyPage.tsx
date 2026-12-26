@@ -369,10 +369,13 @@ export default function StudyPage({
                             ((m.text.trim() !== '' && m.text !== '我来看看…') ||
                               (m.trace?.length ?? 0) > 0)
                           const visibleMessages = messages.filter(isVisibleMessage)
-                          // 只有最新一条 AI 回复显示重试按钮，历史回复不显示
-                          const lastAssistantId = [...visibleMessages]
-                            .reverse()
-                            .find((m) => m.role === 'assistant')?.id
+                          // 只有最新一条 AI 回复显示重试按钮，历史回复不显示：
+                          // 必须是可见消息的最后一条，且当前没有正在进行的生成（生成中的回复还没进入 messages）
+                          const lastVisible = visibleMessages[visibleMessages.length - 1]
+                          const lastAssistantId =
+                            !chatThinking && lastVisible?.role === 'assistant'
+                              ? lastVisible.id
+                              : undefined
                           const artifactsById = new Map(sessionArtifacts.map((art) => [art.id, art]))
                           // 产物卡片固定跟在它所在那一轮（同一条用户消息之后）的最后一条 AI 回复后面，不受后续新消息影响
                           const artifactsAfter = new Map<string, ArtifactDTO[]>()

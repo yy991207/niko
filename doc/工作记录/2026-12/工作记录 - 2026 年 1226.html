@@ -239,5 +239,12 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>未验证产物卡片在重生成后的展示位置（新回复 id 变化，原绑定的产物卡片不再跟在该轮后，产物仍在资料库中）。</li>
 </ul>
 
+<h3>补充修正（同日）：重试按钮仍出现在非最新回复上</h3>
+<ul>
+<li>现象：历史天气回复下方已有一条新用户提问且新回复正在生成时，历史回复仍显示重试 icon。</li>
+<li>原因：原判定只看「可见消息里最后一条 assistant」，正在生成的回复尚未进入 <code>messages</code>（只由实时思考面板展示），所以历史回复仍被当作最新。</li>
+<li>修正：<code>src/renderer/src/pages/StudyPage.tsx</code> 改为要求该 assistant 消息是可见消息的最后一条且 <code>chatThinking</code> 为假，否则不传 <code>onRetry</code>。<code>npx tsc --noEmit</code> 通过。</li>
+</ul>
+
 </body>
 </html>
