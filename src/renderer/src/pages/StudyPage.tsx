@@ -898,15 +898,17 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
       {/* 右侧：产物预览面板（可收起、可拖动调宽，可全屏预览） */}
       {artifactOpen && previewFullscreen && (
         <div className="fixed inset-0 z-50 flex min-h-0 min-w-0 flex-col bg-white">
+          {/* 全屏标题栏：不带 pr-36，操作图标保持在窗口右上角（与右侧面板标题栏位置一致）；
+              显式声明 drag，按钮单独 no-drag——否则底下对话区 header 的拖拽区域会吞掉这一条上的点击 */}
           <PanelHeader
-            className="pr-36"
+            className="[-webkit-app-region:drag]"
             title={<span className="min-w-0 truncate">{previewTitle}</span>}
             actions={
               <>
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  className="text-muted-foreground hover:text-foreground"
+                  className="text-muted-foreground hover:text-foreground [-webkit-app-region:no-drag]"
                   onClick={() => setPreviewFullscreen(false)}
                   aria-label="退出全屏"
                   title="退出全屏（Esc）"
@@ -916,7 +918,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  className="text-muted-foreground hover:text-foreground"
+                  className="text-muted-foreground hover:text-foreground [-webkit-app-region:no-drag]"
                   onClick={closePreview}
                   aria-label="收起预览框"
                   title="收起预览框"
@@ -926,7 +928,9 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
               </>
             }
           />
-          {previewBody}
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col [-webkit-app-region:no-drag]">
+            {previewBody}
+          </div>
         </div>
       )}
       {artifactOpen && !previewFullscreen && (
