@@ -80,5 +80,54 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>异步子 agent 卡死的原始场景未再次复现；1.5 秒强制收尾与丢弃重建分支仅代码走查与类型检查，未实测。</li>
 </ul>
 
+<h2>保存停止/异常终止的思考过程，并精简为仅保留主对话</h2>
+<h3>改动背景</h3>
+<ul>
+<li>普通对话在用户点击停止、模型报错、超时或强制打断时，已生成的部分正文与思考过程直接丢失，刷新后无法回看。</li>
+<li>课程生成、讲课、独立答题页、错题本、学情摸底、课堂互动事件、技能（Skill）与教学提示词等能力已不再是产品形态，代码与文档需要收敛为「主对话 + 产物与资料库 + 主对话语音朗读 + 设置 + 本地账户隔离」。</li>
+</ul>
+<h3>主要修改点</h3>
+<ul>
+<li><code>src/main/agent/client.ts</code>：<code>LessonError</code> 新增 <code>partialText</code> 字段，保存停止/报错/超时前已生成的部分正文。</li>
+<li><code>src/main/agent/chatSession.ts</code>：<code>promptChatSession</code> 在 catch 分支用 <code>composeFinalText()</code>（正文 + 末尾 <code>a2ui</code> 代码块）补齐 <code>partialText</code> 后抛出。</li>
+<li><code>src/main/agent/wsServer.ts</code>：<code>conversation:send</code> 的 catch 分支把 <code>partialText</code> 与 <code>trace.finish()</code> 快照通过 <code>appendChatMessage</code> 落库为助手消息，有消息 id 时广播 <code>session:updated</code>，随后返回 <code>response ok:false</code>。</li>
+<li><code>src/main/services/library.ts</code>：<code>appendChatMessage</code> 改为「正文为空但 trace 有 items 也落库，两者皆空才跳过」。</li>
+<li><code>src/renderer/src/stores/useLessonStore.ts</code>：<code>onSessionUpdated</code> 收到当前会话更新时调用 <code>listSessionMessages</code> 回拉消息并清空实时思考面板；<code>sendConversation</code> 的 catch 分支对停止/报错再兜底回拉一次，用户停止时静默不弹错误。</li>
+<li>删除仅服务旧功能的代码与资源：根目录 <code>diagnostic-assessment/</code>、<code>lecture/</code>、<code>quiz-authoring/</code>、<code>textbook-tutor-and-quiz/</code>、<code>skills-lock.json</code>；<code>shared/schemas/lesson.schema.ts</code>、<code>progress.schema.ts</code>；主进程 <code>services</code> 下 <code>skills</code> / <code>teaching</code> / <code>lesson</code> / <code>lessonState</code> / <code>lessonJson</code> / <code>courseAudio</code> / <code>audioPrebuild</code> / <code>speechScript</code> / <code>sessionProgress</code>、<code>agent/blockScanner.ts</code>、<code>teaching/prompt.ts</code>；前端 <code>components/textbook/</code>、<code>components/settings/SkillsPanel.tsx</code>、<code>components/tracker/SelectionPopover.tsx</code>、<code>pages/MistakeBookPage.tsx</code>。</li>
+<li>契约收敛：<code>agent.schema.ts</code> 只保留 5 个服务端事件（<code>hello</code> / <code>response</code> / <code>session:updated</code> / <code>session:created</code> / <code>chat:trace</code>）与 4 条客户端消息（<code>conversation:send</code> / <code>session:state</code> / <code>interrupt</code> / <code>ping</code>），<code>ConversationReply</code> 只有 <code>CHAT</code>，trace 去掉 skill 类型；<code>event.schema.ts</code> 只保留 <code>ChatImage</code>；<code>ipc.ts</code> 保留 37 个 invoke 通道；<code>settings.schema.ts</code> 删除 skill 配置；<code>loadChatConfig</code> / <code>loadChatConfigForSession</code> 从已删的 <code>teaching.ts</code> 迁到 <code>services/models.ts</code>。</li>
+<li><code>src/renderer/src/audio/audioQueue.ts</code> 只保留 <code>playChatReply</code> / <code>stopChatReply</code>，主对话语音朗读（<code>speech.ts</code> / <code>localSpeech.ts</code> / <code>ttsLimiter.ts</code>）保留。</li>
+<li>数据库旧表旧列原样保留不 DROP：<code>skill_configs</code> 旧表、<code>learning_sessions</code> 的答题与检查点旧列、<code>artifacts</code> 的 <code>blocks_json</code> / <code>narration_json</code> / <code>audio_ready</code> 与历史 <code>kind = 'lesson'</code> 记录（只读兼容展示）。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>落库失败时 <code>wsServer</code> 记录错误日志并继续返回原始错误应答，不吞掉原始异常。</li>
+<li><code>trace.finish()</code> 重复调用只返回快照、不再推送，正常路径与 catch/finally 路径均安全。</li>
+<li>正文为空且 trace 为空的失败（如未配置模型）不产生空消息记录。</li>
+<li>前端回拉失败时仍清空实时思考面板，避免界面卡在生成中；停止操作不显示错误提示。</li>
+</ul>
+<h3>涉及模块</h3>
+<ul>
+<li>主进程：<code>agent/wsServer.ts</code>、<code>agent/chatSession.ts</code>、<code>agent/client.ts</code>、<code>services/library.ts</code>、<code>services/models.ts</code>、<code>services/trace.ts</code>、<code>ipc/index.ts</code>、<code>database/schema.ts</code>、<code>database/index.ts</code>。</li>
+<li>共享契约：<code>shared/schemas/agent.schema.ts</code>、<code>event.schema.ts</code>、<code>ipc.ts</code>、<code>settings.schema.ts</code>。</li>
+<li>渲染进程：<code>stores/useLessonStore.ts</code>、<code>pages/StudyPage.tsx</code>、<code>pages/ArtifactsPage.tsx</code>、<code>pages/LibraryPage.tsx</code>、<code>components/settings/SettingsModal.tsx</code>、<code>audio/audioQueue.ts</code>。</li>
+<li>文档：<code>doc/开发手册/关键机制速查.html</code>、<code>doc/开发手册/项目开发必读手册.html</code>、<code>PRD.md</code>、<code>TDD.md</code>、本工作记录。</li>
+</ul>
+<h3>影响范围</h3>
+<ul>
+<li>普通对话：停止、模型报错、超时与强制打断后新增一条助手消息（可能只有思考过程）。</li>
+<li>设置页：移除 Skill 配置页签；模型、工具、插件、MCP、Agent、语音、账户管理保留。</li>
+<li>资料库：只保留产物列表与预览，移除错题本与「去上课」相关入口。</li>
+<li>数据库：旧表旧列不删除、不迁移；新数据只写当前字段。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过。</li>
+<li><code>npx electron-vite build</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未实际启动 Electron 手动验证界面与真实模型中断落库流程（包括停止、模型报错、超时、强制收尾与刷新后思考过程回看）。</li>
+</ul>
+
 </body>
 </html>
