@@ -55,6 +55,7 @@ export default function StudyPage({
   const clearError = useLessonStore((s) => s.clearError)
   const retryError = useLessonStore((s) => s.retryError)
   const sendConversation = useLessonStore((s) => s.sendConversation)
+  const regenerateReply = useLessonStore((s) => s.regenerateReply)
   const stopConversation = useLessonStore((s) => s.stopConversation)
   const chatThinking = useLessonStore((s) => s.chatThinking)
   const chatTrace = useLessonStore((s) => s.chatTrace)
@@ -165,10 +166,11 @@ export default function StudyPage({
     pendingEditRef.current = null
   }
 
-  // 重试 AI 回复：重新发送该回复之前最近的一条用户消息
-  const handleRetryReply = (promptText: string): void => {
+  // 重试 AI 回复：删除该条及其后历史，用该回复之前最近的一条用户消息重新生成
+  const handleRetryReply = (assistantMessageId: string, promptText: string): void => {
     if (chatThinking) return
-    void sendPromptText(promptText)
+    setEditingMessageId(null)
+    void regenerateReply(assistantMessageId, promptText)
   }
 
   // 编辑用户消息：回填原文并记录目标消息 id 与编辑态，发送时再确认截断范围
@@ -367,6 +369,10 @@ export default function StudyPage({
                             ((m.text.trim() !== '' && m.text !== '我来看看…') ||
                               (m.trace?.length ?? 0) > 0)
                           const visibleMessages = messages.filter(isVisibleMessage)
+                          // 只有最新一条 AI 回复显示重试按钮，历史回复不显示
+                          const lastAssistantId = [...visibleMessages]
+                            .reverse()
+                            .find((m) => m.role === 'assistant')?.id
                           const artifactsById = new Map(sessionArtifacts.map((art) => [art.id, art]))
                           // 产物卡片固定跟在它所在那一轮（同一条用户消息之后）的最后一条 AI 回复后面，不受后续新消息影响
                           const artifactsAfter = new Map<string, ArtifactDTO[]>()
@@ -430,6 +436,13 @@ export default function StudyPage({
                                         )?.text
                                     : undefined
                                 const turnArtifacts = artifactsAfter.get(message.id) ?? []
+                                // 重试仅对可见消息列表中最后一条 AI 回复开放
+                                const retryAction =
+                                  message.role === 'assistant' &&
+                                  message.id === lastAssistantId &&
+                                  previousUserText
+                                    ? () => handleRetryReply(message.id, previousUserText)
+                                    : undefined
                                 // 本轮带产物时：操作行（时间/复制/朗读/赞踩/重试）延后到产物卡片下方渲染
                                 const deferActions =
                                   message.role === 'assistant' && turnArtifacts.length > 0
@@ -450,11 +463,7 @@ export default function StudyPage({
                                         onEdit={
                                           message.role === 'user' ? handleEditMessage : undefined
                                         }
-                                        onRetry={
-                                          message.role === 'assistant' && previousUserText
-                                            ? () => handleRetryReply(previousUserText)
-                                            : undefined
-                                        }
+                                        onRetry={retryAction}
                                         onA2uiAction={
                                           message.role === 'assistant'
                                             ? handleA2uiAction
@@ -490,11 +499,7 @@ export default function StudyPage({
                                               onSpeak={() =>
                                                 void speakChatMessage(message.id, message.text)
                                               }
-                                              onRetry={
-                                                previousUserText
-                                                  ? () => handleRetryReply(previousUserText)
-                                                  : undefined
-                                              }
+                                              onRetry={retryAction}
                                               actionsBusy={chatThinking}
                                             />
                                           )}

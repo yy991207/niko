@@ -74,6 +74,8 @@ interface LessonState {
     images?: ChatImage[],
     editTargetMessageId?: string
   ) => Promise<void>
+  // 重新生成指定 AI 回复：删除该条及其后历史，用该回复之前的用户提问重新生成
+  regenerateReply: (assistantMessageId: string, promptText: string) => Promise<void>
   // 终止当前正在进行的 AI 回复
   stopConversation: () => void
 }
@@ -205,6 +207,85 @@ export const useLessonStore = create<LessonState>((set, get) => {
     chatSpeechToken++
     audioQueue.stopChatReply()
     if (get().chatSpeech) set({ chatSpeech: null })
+  }
+
+  // 发送/重新生成共用的成功收尾：挂载思考过程、按位置追加 AI 回复并刷新会话列表
+  const completeConversationReply = (
+    res: ConversationReply,
+    options: {
+      beforeAppend?: (messages: ChatMessage[]) => ChatMessage[]
+      traceFrom?: { messageId: string; trace?: TraceItem[] }
+    } = {}
+  ): void => {
+    rememberSession(res.sessionId)
+    // 把进行中的思考过程随这条 AI 回复一起挂到消息上，并清掉实时面板
+    const live = get().chatTrace
+    const replyId = res.assistant_message_id ?? nextMessageId()
+    // 重新生成时把被替换消息的思考面板展开态迁移到新消息 id
+    if (options.traceFrom) {
+      const { messageId, trace } = options.traceFrom
+      migrateTraceOpenState(
+        messageId,
+        replyId,
+        trace && trace.length > 0 ? trace : (live?.items ?? [])
+      )
+    }
+    // 实时面板展开态迁移到落库消息 id（成功路径已知消息 id，快照与当前面板二选一）
+    migrateLiveTraceToMessage(res.sessionId, replyId, live && live.items.length > 0 ? live : null)
+    set((state) => {
+      const base = options.beforeAppend ? options.beforeAppend(state.messages) : state.messages
+      // 若 session:updated 回拉已先拿到落库消息（含思考过程），不再重复追加
+      if (base.some((m) => m.id === replyId)) {
+        return { chatThinking: false, chatTrace: null, sessionId: res.sessionId }
+      }
+      return {
+        chatThinking: false,
+        chatTrace: null,
+        sessionId: res.sessionId,
+        messages: [
+          ...base,
+          {
+            id: replyId,
+            role: 'assistant',
+            kind: 'text',
+            text: res.reply,
+            createdAt: Date.now(),
+            ...(live && live.items.length > 0
+              ? { trace: live.items, traceMs: live.durationMs }
+              : {}),
+          },
+        ],
+      }
+    })
+    void get().loadSessions()
+  }
+
+  // 发送/重新生成共用的失败收尾：停止静默、否则提示错误，并回拉已落库的部分回复
+  const finalizeConversationFailure = (
+    err: unknown,
+    targetSessionId: string | null,
+    seq: number
+  ): void => {
+    const stopped = conversationStopped
+    conversationStopped = false
+    set({
+      chatThinking: false,
+      chatTrace: null,
+      // 用户主动停止：静默收尾，不弹错误提示
+      ...(stopped ? {} : { error: extractErrorMessage(err), errorCode: null }),
+    })
+    // 停止/报错后主进程会把已生成的部分正文与思考过程落库并广播 session:updated；
+    // 这里再兜底回拉一次消息，确保部分回复与思考过程展示出来
+    const sid = targetSessionId ?? get().sessionId
+    if (sid) {
+      void fetchSessionMessages(sid).then((dbMessages) => {
+        if (turnSeq !== seq || get().sessionId !== sid) return
+        if (dbMessages && dbMessages.length > 0) {
+          migrateLiveTraceToMessages(sid, dbMessages)
+          set({ messages: dbMessages })
+        }
+      })
+    }
   }
 
   return {
@@ -525,65 +606,56 @@ export const useLessonStore = create<LessonState>((set, get) => {
           },
           targetSessionId
         )
-        rememberSession(res.sessionId)
         // 服务端落库后的用户消息 id（隐藏消息不落库）：替换本地临时 id，消息被移除时说明已被历史截断
         const persistedUserId = hidden ? undefined : res.user_message_id
-        const withPersistedUserId = (list: ChatMessage[]): ChatMessage[] =>
-          persistedUserId
-            ? list.map((m) => (m.id === optimisticUserId ? { ...m, id: persistedUserId } : m))
-            : list
-        // 把进行中的思考过程随这条 AI 回复一起挂到消息上，并清掉实时面板
-        const live = get().chatTrace
-        const replyId = res.assistant_message_id ?? nextMessageId()
-        // 实时面板展开态迁移到落库消息 id（成功路径已知消息 id，快照与当前面板二选一）
-        migrateLiveTraceToMessage(res.sessionId, replyId, live && live.items.length > 0 ? live : null)
-        set((state) => {
-          const base = withPersistedUserId(state.messages)
-          // 若 session:updated 回拉已先拿到落库消息（含思考过程），不再重复追加
-          if (base.some((m) => m.id === replyId)) {
-            return { chatThinking: false, chatTrace: null, sessionId: res.sessionId }
-          }
-          return {
-            chatThinking: false,
-            chatTrace: null,
-            sessionId: res.sessionId,
-            messages: [
-              ...base,
-              {
-                id: replyId,
-                role: 'assistant',
-                kind: 'text',
-                text: res.reply,
-                createdAt: Date.now(),
-                ...(live && live.items.length > 0
-                  ? { trace: live.items, traceMs: live.durationMs }
-                  : {}),
-              },
-            ],
-          }
+        completeConversationReply(res, {
+          beforeAppend: (list) =>
+            persistedUserId
+              ? list.map((m) => (m.id === optimisticUserId ? { ...m, id: persistedUserId } : m))
+              : list,
         })
-        void get().loadSessions()
       } catch (err) {
-        const stopped = conversationStopped
-        conversationStopped = false
-        set({
-          chatThinking: false,
+        finalizeConversationFailure(err, targetSessionId, seq)
+      }
+    },
+
+    // 重新生成指定 AI 回复：删除该条及其后历史，用该回复之前的用户提问重新生成
+    regenerateReply: async (assistantMessageId, promptText) => {
+      const { sessionId, chatThinking } = get()
+      if (chatThinking) return
+      conversationStopped = false
+      turnSeq++
+      const seq = turnSeq
+      stopChatSpeech()
+      // 记录被替换消息的思考过程，删除后用于把展开态迁移到新消息 id
+      const retryTrace = get().messages.find((m) => m.id === assistantMessageId)?.trace
+      set((state) => {
+        const retryIndex = state.messages.findIndex((m) => m.id === assistantMessageId)
+        // 本地乐观：删除该条 AI 回复及其后全部消息，不新增用户气泡
+        const base = retryIndex >= 0 ? state.messages.slice(0, retryIndex) : state.messages
+        return {
+          chatThinking: true,
           chatTrace: null,
-          // 用户主动停止：静默收尾，不弹错误提示
-          ...(stopped ? {} : { error: extractErrorMessage(err), errorCode: null }),
-        })
-        // 停止/报错后主进程会把已生成的部分正文与思考过程落库并广播 session:updated；
-        // 这里再兜底回拉一次消息，确保部分回复与思考过程展示出来
-        const sid = targetSessionId ?? get().sessionId
-        if (sid) {
-          void fetchSessionMessages(sid).then((dbMessages) => {
-            if (turnSeq !== seq || get().sessionId !== sid) return
-            if (dbMessages && dbMessages.length > 0) {
-              migrateLiveTraceToMessages(sid, dbMessages)
-              set({ messages: dbMessages })
-            }
-          })
+          ...errorReset,
+          messages: base,
         }
+      })
+      const targetSessionId = sessionId
+      try {
+        const res = await agentSocket.request<ConversationReply>(
+          AgentClientMessage.conversationSend,
+          {
+            session_id: targetSessionId,
+            message: promptText,
+            regenerate_from_message_id: assistantMessageId,
+          },
+          targetSessionId
+        )
+        completeConversationReply(res, {
+          traceFrom: { messageId: assistantMessageId, trace: retryTrace },
+        })
+      } catch (err) {
+        finalizeConversationFailure(err, targetSessionId, seq)
       }
     },
   }
