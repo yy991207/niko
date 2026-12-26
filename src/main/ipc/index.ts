@@ -209,10 +209,12 @@ export function registerIpcHandlers(): void {
     return { success: true }
   })
 
-  // 工具开关：内置工具逐项启用状态
+  // 工具开关：内置工具逐项启用状态（powershell 仅 Windows 可用，其他平台不展示）
   handle(IpcInvoke.toolsGet, () => {
     const enabled = new Set(getEnabledTools())
-    return BUILTIN_TOOLS.map((tool) => ({
+    return BUILTIN_TOOLS.filter(
+      (tool) => tool.name !== 'powershell' || process.platform === 'win32'
+    ).map((tool) => ({
       name: tool.name,
       label: tool.label,
       enabled: enabled.has(tool.name),
