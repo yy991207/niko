@@ -1,12 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
 import type { LessonErrorCode } from '@shared/schemas/ipc'
 import type { ChatImage } from '@shared/schemas/event.schema'
-import { JsonValueScanner } from '@shared/utils/jsonScan'
 import { logger } from '../logger'
-import { syncEnabledSkillsToPi } from '../services/skills'
 import { syncMcpServersToPiAdapter } from '../services/mcp'
 import { resolveEnabledPluginExtensions } from './plugins'
 import { getAgentSettings, getEnabledTools } from '../services/settings'
@@ -14,11 +12,14 @@ import { BUILTIN_TOOLS, type AgentSettingsDTO } from '@shared/schemas/settings.s
 
 export class LessonError extends Error {
   code: LessonErrorCode
+  // 停止/报错/超时前已生成的部分正文，供调用方落库（正常返回时为空串）
+  partialText: string
 
-  constructor(code: LessonErrorCode, message: string) {
+  constructor(code: LessonErrorCode, message: string, partialText = '') {
     super(message)
     this.name = 'LessonError'
     this.code = code
+    this.partialText = partialText
   }
 }
 
@@ -43,8 +44,6 @@ export interface ChatOptions {
   onDelta?: (delta: string) => void
   // 模型思考内容增量回调（上游返回 reasoning/thinking 时才有；不改变请求参数）
   onThinking?: (delta: string) => void
-  // 需要强制加载的 Pi 技能名列表（如 textbook-tutor-and-quiz、quiz-authoring），通过技能块注入完整技能内容
-  skills?: string[]
   // 本轮随消息发送给模型的内联图片（base64）
   images?: ChatImage[]
 }
@@ -219,22 +218,15 @@ export function createPiSettingsManager(
   })
 }
 
-// 系统提示词：设置页自定义系统提示词在前，本次规则文本在后，非空用空行连接
-export function buildFinalSystemPrompt(systemPrompt: string): string {
-  // preamble 只取本次规则文本（来自启用的技能与代码内协议）；AGENTS.md 由 Pi 注入为 project_context 段
-  return systemPrompt.trim()
-}
-
-// 构造 Pi 资源加载器：技能来自数据库同步出的目录，AGENTS.md 来自数据库（agentsFilesOverride，不读磁盘、不向上扫描），
+// 构造 Pi 资源加载器：不加载任何技能与系统提示词（systemPromptOverride 返回空串），
+// AGENTS.md 来自数据库（agentsFilesOverride，不读磁盘、不向上扫描），
 // 扩展只加载设置页启用的插件入口（additionalExtensionPaths），不扫描磁盘上的其他扩展
 export function buildPiResourceLoader(params: {
   pi: PiSdk
   cwd: string
   agentDir: string
   settingsManager: PiSettingsManager
-  skillDirs: string[]
   extensionPaths: string[]
-  finalSystemPrompt: string
   agentsMd: string
 }): InstanceType<PiSdk['DefaultResourceLoader']> {
   const { pi } = params
@@ -242,7 +234,7 @@ export function buildPiResourceLoader(params: {
     cwd: params.cwd,
     agentDir: params.agentDir,
     settingsManager: params.settingsManager,
-    additionalSkillPaths: params.skillDirs,
+    additionalSkillPaths: [],
     additionalExtensionPaths: params.extensionPaths,
     noExtensions: true,
     noPromptTemplates: true,
@@ -254,7 +246,8 @@ export function buildPiResourceLoader(params: {
         ? [{ path: 'AGENTS.md', content: params.agentsMd }]
         : [],
     }),
-    systemPromptOverride: () => params.finalSystemPrompt,
+    // 主对话不设系统提示词
+    systemPromptOverride: () => '',
     appendSystemPromptOverride: () => [],
   })
 }
@@ -283,10 +276,6 @@ async function runPiAgent(
     throw new LessonError('NOT_CONFIGURED', '请先在设置中配置大模型接口地址、API Key 与模型名称')
   }
   const pi = await import('@earendil-works/pi-coding-agent')
-  const systemPrompt = messages
-    .filter((m) => m.role === 'system')
-    .map((m) => m.content)
-    .join('\n\n')
   const promptText = messages
     .filter((m) => m.role !== 'system')
     .map((m) => (m.role === 'user' ? m.content : `（此前回复）${m.content}`))
@@ -296,25 +285,18 @@ async function runPiAgent(
   const agentSettings = getAgentSettings()
   const { runtime, model } = await createPiModel(pi, config)
   const settingsManager = createPiSettingsManager(pi, agentSettings, config.contextWindow)
-  // 技能内容以数据库为唯一数据源：把启用的技能同步到 Pi 技能目录（内容没变不重写盘），再交给 Pi 原生技能加载
-  const skillDirs = syncEnabledSkillsToPi(agentDir)
   // 设置页配置的 MCP 服务器：每次调用前同步到 pi-mcp-adapter 的配置文件，保存后下一次调用自动生效
   await syncMcpServersToPiAdapter(agentDir)
   const extensionPaths = resolveEnabledPluginExtensions()
-  const finalSystemPrompt = buildFinalSystemPrompt(systemPrompt)
   const resourceLoader = buildPiResourceLoader({
     pi,
     cwd,
     agentDir,
     settingsManager,
-    skillDirs,
     extensionPaths,
-    finalSystemPrompt,
     agentsMd: agentSettings.agentsMd,
   })
   await resourceLoader.reload()
-  // 已加载的技能对象用于 options.skills 注入技能正文
-  const loadedSkills = resourceLoader.getSkills().skills
   const disabledTools = getDisabledTools()
   const { session } = await pi.createAgentSession({
     cwd,
@@ -380,22 +362,7 @@ async function runPiAgent(
   })
 
   try {
-    // 把 Pi DefaultResourceLoader 加载到的技能正文拼进提示词（支持多个技能同时加载）
-    const wantedSkills = options.skills ?? []
-    const skillBlocks = wantedSkills
-      .map((name) => {
-        const skill = loadedSkills.find((item) => item.name === name)
-        if (!skill) return ''
-        try {
-          const body = pi.stripFrontmatter(readFileSync(skill.filePath, 'utf-8')).trim()
-          return `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n${body}\n</skill>`
-        } catch {
-          return ''
-        }
-      })
-      .filter(Boolean)
-    const finalPrompt = skillBlocks.length ? `${skillBlocks.join('\n\n')}\n\n${promptText}` : promptText
-    await session.prompt(finalPrompt, {
+    await session.prompt(promptText, {
       expandPromptTemplates: false,
       images: toPiImages(options.images),
     })
@@ -440,42 +407,11 @@ async function runPiAgent(
   }
 }
 
-// 流式调用（通过 Pi Agent 会话逐段回调正文增量），返回完整正文
-export async function streamChat(
-  config: ChatConfig,
-  messages: ChatMessage[],
-  onDelta: (delta: string) => void,
-  options: ChatOptions = {}
-): Promise<string> {
-  return runPiAgent(config, messages, { ...options, onDelta })
-}
-
-// 非流式文本调用：不关心增量，只取完整正文
+// 非流式文本调用：不关心增量，只取完整正文（连通性测试用）
 export async function completeText(
   config: ChatConfig,
   messages: ChatMessage[],
   options: ChatOptions = {}
 ): Promise<string> {
   return runPiAgent(config, messages, options)
-}
-
-// 从模型输出中提取 JSON（容错处理代码块包裹与前后说明文字）
-export function extractJson(raw: string): string {
-  let text = raw.trim()
-  const fenceMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/i)
-  if (fenceMatch) {
-    text = fenceMatch[1].trim()
-  }
-  const completed = new JsonValueScanner().push(text)
-  if (completed.length > 0) return completed[0]
-  // 没扫到完整 JSON（例如被截断）：从第一个括号开始原样返回，交由调用方解析失败处理
-  const arrayStart = text.indexOf('[')
-  const objectStart = text.indexOf('{')
-  let start = -1
-  if (arrayStart >= 0 && (objectStart < 0 || arrayStart < objectStart)) {
-    start = arrayStart
-  } else if (objectStart >= 0) {
-    start = objectStart
-  }
-  return start < 0 ? text : text.slice(start)
 }

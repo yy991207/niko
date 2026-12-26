@@ -2,9 +2,7 @@
 
 // 正在生成课程的会话（sessionId -> artifactId）
 const generating = new Map<string, string>()
-// 进行中的交互问答请求数量（按会话）
-const pendingInteractions = new Map<string, number>()
-// 进行中的普通对话/摸底请求数量（按会话）
+// 进行中的普通对话请求数量（按会话）
 const pendingConversations = new Map<string, number>()
 
 export function markGenerating(sessionId: string, artifactId: string): void {
@@ -27,18 +25,6 @@ function dec(map: Map<string, number>, sessionId: string): void {
   const next = (map.get(sessionId) ?? 0) - 1
   if (next > 0) map.set(sessionId, next)
   else map.delete(sessionId)
-}
-
-export function incPendingInteraction(sessionId: string): void {
-  inc(pendingInteractions, sessionId)
-}
-
-export function decPendingInteraction(sessionId: string): void {
-  dec(pendingInteractions, sessionId)
-}
-
-export function getPendingInteractions(sessionId: string): number {
-  return pendingInteractions.get(sessionId) ?? 0
 }
 
 export function incPendingConversation(sessionId: string): void {

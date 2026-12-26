@@ -9,7 +9,6 @@ import {
 } from 'react'
 import {
   AlertTriangle,
-  BookOpen,
   Bot,
   Brain,
   CheckCircle2,
@@ -403,26 +402,18 @@ function ErrorRow({
   )
 }
 
-// 最近一条带进度的条目（进度项优先取最新的，技能进度折成“调用技能 xxx”），用于折叠状态下的进度条
+// 最近一条带进度的条目（进度项优先取最新的），用于折叠状态下的进度条
 function findActiveProgress(items: TraceItem[]): ActiveProgress | null {
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index]
     if (item.kind === 'progress') {
       return { index, label: item.text, current: item.current, total: item.total }
     }
-    if (item.kind === 'skill' && item.progress) {
-      return {
-        index,
-        label: `调用技能 ${item.label}`,
-        current: item.progress.current,
-        total: item.progress.total,
-      }
-    }
   }
   return null
 }
 
-// AI 回复的思考过程（AI Elements Reasoning/Trace 模式）：默认收起，点击标题展开步骤、技能进度与思考内容
+// AI 回复的思考过程（AI Elements Reasoning/Trace 模式）：默认收起，点击标题展开步骤与思考内容
 export default function ChatTrace({
   items,
   durationMs = 0,
@@ -597,31 +588,6 @@ export default function ChatTrace({
                 // 错误项无 id，用消息文本 + 序号标识，避免同类错误行串用展开态
                 const rowKey = `error-${index}-${item.message}`
                 return <ErrorRow key={rowKey} item={item} traceKey={traceKey} rowKey={rowKey} />
-              }
-              if (item.kind === 'skill') {
-                return (
-                  <div key={index} className="flex items-start gap-1.5">
-                    <BookOpen className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <span className="block min-w-0 leading-5">
-                        调用技能{' '}
-                        <span className="font-medium text-foreground">{item.label}</span>
-                        <span className="text-muted-foreground/70">（{item.name}）</span>
-                      </span>
-                      {item.progress && item.progress.total > 0 && (
-                        <div className="flex items-center gap-1.5">
-                          <ProgressBar
-                            current={item.progress.current}
-                            total={item.progress.total}
-                          />
-                          <span className="shrink-0 text-[11px] leading-4 tabular-nums">
-                            {item.progress.current}/{item.progress.total}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )
               }
               if (item.kind === 'step') {
                 return (

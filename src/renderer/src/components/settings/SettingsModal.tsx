@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react'
-import { AudioLines, Bot, Boxes, Brain, Plug, Puzzle, Search, UserRound, Wrench, type LucideIcon } from 'lucide-react'
+import { AudioLines, Bot, Boxes, Brain, Plug, Search, UserRound, Wrench, type LucideIcon } from 'lucide-react'
 import {
   DEFAULT_TTS_VOICE,
   TTS_VOICES,
@@ -28,14 +28,13 @@ import {
 } from '../ui/select'
 import { Switch } from '../ui/switch'
 import { ScrollArea } from '../ui/scroll-area'
-import SkillsPanel from './SkillsPanel'
 import McpPanel from './McpPanel'
 import AgentPanel from './AgentPanel'
 import ModelPanel from './ModelPanel'
 import ToolsPanel from './ToolsPanel'
 import PluginsPanel from './PluginsPanel'
 
-type SettingsTab = 'llm' | 'tts' | 'agent' | 'tools' | 'plugins' | 'skill' | 'mcp' | 'account'
+type SettingsTab = 'llm' | 'tts' | 'agent' | 'tools' | 'plugins' | 'mcp' | 'account'
 
 interface SettingsTabItem {
   value: SettingsTab
@@ -59,7 +58,6 @@ const SETTINGS_GROUPS: { title: string; tabs: SettingsTabItem[] }[] = [
       { value: 'agent', label: 'Agent', icon: Bot },
       { value: 'tools', label: '工具', icon: Wrench },
       { value: 'plugins', label: '插件配置', icon: Boxes },
-      { value: 'skill', label: 'Skill 配置', icon: Puzzle },
       { value: 'mcp', label: 'MCP 配置', icon: Plug },
     ],
   },
@@ -487,7 +485,6 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
             {tab === 'agent' && <AgentPanel open={open} />}
             {tab === 'tools' && <ToolsPanel open={open} />}
             {tab === 'plugins' && <PluginsPanel open={open} />}
-            {tab === 'skill' && <SkillsPanel open={open} />}
             {tab === 'mcp' && <McpPanel open={open} />}
           </ScrollArea>
         </div>

@@ -7,16 +7,9 @@ import LibraryPage from './pages/LibraryPage'
 import type { AuthState } from '@shared/schemas/ipc'
 import { useSettingsStore } from './stores/useSettingsStore'
 import { useLessonStore } from './stores/useLessonStore'
-import { audioQueue } from './audio/audioQueue'
 import { agentSocket } from './agent/agentSocket'
 import { AgentServerEvent } from '@shared/schemas/agent.schema'
-import type { ChatTracePayload, HumanRequestPayload, HumanResultPayload } from '@shared/schemas/agent.schema'
-import type {
-  AudioReadyPayload,
-  InteractionStagePayload,
-  LessonErrorPayload,
-} from '@shared/schemas/ipc'
-import type { LessonBlock } from '@shared/schemas/lesson.schema'
+import type { ChatTracePayload } from '@shared/schemas/agent.schema'
 import { TooltipProvider } from './components/ui/tooltip'
 
 // 应用外壳：登录门禁 + 侧栏导航 + 主工作区 + 设置弹窗
@@ -51,7 +44,7 @@ export default function App(): ReactElement {
     void loadSettings()
   }, [account, loadSettings])
 
-  // 未登录时断开教学服务连接；登录后带上本次登录签发的令牌重连
+  // 未登录时断开对话服务连接；登录后带上本次登录签发的令牌重连
   useEffect(() => {
     const base = window.tutorApi.agentWsUrl
     if (auth?.account && auth.ws_token) {
@@ -73,64 +66,8 @@ export default function App(): ReactElement {
     setAuth({ account: null, ws_token: '' })
   }
 
-  // 配置 Agent WebSocket 地址，注册流式事件监听与音频队列联动
+  // 注册主对话 WebSocket 事件监听
   useEffect(() => {
-    // 只处理当前打开会话的流式事件：切到其他会话时，后台会话的事件不能污染当前页面
-    const forCurrentSession =
-      (handler: (payload: unknown) => void) =>
-      (payload: unknown, msg: { session_id?: string | null }) => {
-        const payloadSid =
-          payload && typeof payload === 'object' && 'session_id' in payload
-            ? ((payload as { session_id?: string | null }).session_id ?? null)
-            : null
-        const sid = msg.session_id ?? payloadSid
-        if (sid && sid !== useLessonStore.getState().sessionId) return
-        handler(payload)
-      }
-    const offBlock = agentSocket.on(
-      AgentServerEvent.lessonBlockReady,
-      forCurrentSession((payload) => useLessonStore.getState().onBlockReady(payload as LessonBlock))
-    )
-    const offAudio = agentSocket.on(
-      AgentServerEvent.lessonAudioReady,
-      forCurrentSession((payload) =>
-        useLessonStore.getState().onAudioReady(payload as AudioReadyPayload)
-      )
-    )
-    const offEnd = agentSocket.on(
-      AgentServerEvent.lessonStreamEnd,
-      forCurrentSession(() => useLessonStore.getState().onStreamEnd())
-    )
-    const offError = agentSocket.on(
-      AgentServerEvent.lessonError,
-      forCurrentSession((payload) =>
-        useLessonStore.getState().onLessonError(payload as LessonErrorPayload)
-      )
-    )
-    const offStage = agentSocket.on(
-      AgentServerEvent.interactionStage,
-      forCurrentSession((payload) =>
-        useLessonStore.getState().onInteractionStage(payload as InteractionStagePayload)
-      )
-    )
-    const offHumanRequest = agentSocket.on(
-      AgentServerEvent.humanRequest,
-      forCurrentSession((payload) =>
-        useLessonStore.getState().onHumanRequest(payload as HumanRequestPayload)
-      )
-    )
-    const offHumanCancel = agentSocket.on(
-      AgentServerEvent.humanCancel,
-      forCurrentSession((payload) =>
-        useLessonStore.getState().onHumanCancel(payload as { request_id: string; reason?: string })
-      )
-    )
-    const offHumanResult = agentSocket.on(
-      AgentServerEvent.humanResult,
-      forCurrentSession((payload) =>
-        useLessonStore.getState().onHumanResult(payload as HumanResultPayload)
-      )
-    )
     const offSessionUpdated = agentSocket.on(AgentServerEvent.sessionUpdated, (payload) =>
       useLessonStore.getState().onSessionUpdated(payload as { session_id: string })
     )
@@ -140,38 +77,11 @@ export default function App(): ReactElement {
     const offChatTrace = agentSocket.on(AgentServerEvent.chatTrace, (payload) =>
       useLessonStore.getState().onChatTrace(payload as ChatTracePayload)
     )
-    audioQueue.onSegmentEnd = (payload) =>
-      useLessonStore.getState().onSegmentEnd(payload)
-    audioQueue.onActive = (blockId, section) => {
-      const state = useLessonStore.getState()
-      if (blockId) {
-        state.setActiveBlock(blockId)
-      }
-      // 检查点提问期间保留当前段落高亮，等继续播放时再更新
-      if (!section && state.checkpoint) return
-      // blockId 为 null 表示音频队列清空，只清除段落高亮，保留卡片选中状态
-      state.setActiveSection(section)
-    }
-    audioQueue.onStateChange = (state) => {
-      useLessonStore.setState({ audioPlaying: state.playing, audioPaused: state.paused })
-    }
-    audioQueue.onCourseReady = (ready) => {
-      useLessonStore.getState().setCanResumeCourse(ready)
-    }
     return () => {
-      offBlock()
-      offAudio()
-      offEnd()
-      offError()
-      offStage()
-      offHumanRequest()
-      offHumanCancel()
-      offHumanResult()
       offSessionUpdated()
       offSessionCreated()
       offChatTrace()
       useLessonStore.getState().stopChatSpeech()
-      audioQueue.stopAll()
     }
   }, [])
 
@@ -210,6 +120,7 @@ export default function App(): ReactElement {
             <StudyPage
               onOpenSettings={() => setModalOpen(true)}
               onToggleSidebar={toggleSidebar}
+              onOpenLibrary={() => setView('library')}
             />
           )}
           {view === 'library' && <LibraryPage onOpenConversation={() => setView('study')} />}

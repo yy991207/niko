@@ -4,7 +4,7 @@ import type {
   TraceToolStatus,
 } from '@shared/schemas/agent.schema'
 
-// AI 回复的“思考过程”记录器：收集步骤、技能调用、执行进度、模型思考内容、
+// AI 回复的“思考过程”记录器：收集步骤、执行进度、模型思考内容、
 // 工具/子 agent 执行与来源、错误，变化时节流把快照推给页面（chat:trace），
 // 结束时给出可落库的快照。
 
@@ -56,13 +56,6 @@ export interface TraceSnapshot {
   duration_ms: number
 }
 
-// Pi 技能目录名 -> 页面展示的中文名称
-export const SKILL_LABELS: Record<string, string> = {
-  'diagnostic-assessment': '开课学情摸底',
-  'textbook-tutor-and-quiz': '同步教辅内容生成',
-  'quiz-authoring': '统一出题规范',
-}
-
 export class TraceRecorder {
   private items: TraceItem[] = []
   private startedAt = Date.now()
@@ -79,28 +72,6 @@ export class TraceRecorder {
     if (last && last.kind === 'step' && last.text === value) return
     this.items.push({ kind: 'step', text: value })
     this.emit()
-  }
-
-  // 技能调用（name 为 Pi 技能目录名，label 为中文说明）；同一轮内同名技能只记一条
-  skill(name: string, label: string): void {
-    if (this.finished) return
-    const existing = this.items.find((item) => item.kind === 'skill' && item.name === name)
-    if (existing) return
-    this.items.push({ kind: 'skill', name, label })
-    this.emit()
-  }
-
-  // 更新某技能的执行进度（如生成课程产物时已产出卡片 / 目录卡片总数）
-  skillProgress(name: string, current: number, total: number): void {
-    if (this.finished) return
-    for (let index = this.items.length - 1; index >= 0; index--) {
-      const item = this.items[index]
-      if (item.kind !== 'skill' || item.name !== name) continue
-      if (item.progress && item.progress.current === current && item.progress.total === total) return
-      item.progress = { current, total }
-      this.emit()
-      return
-    }
   }
 
   // 带进度的执行项（如“生成「知识精讲」模块 1/2”“预生成讲解音频 5/12”）：
@@ -278,9 +249,6 @@ export class TraceRecorder {
   snapshot(): TraceSnapshot {
     return {
       items: this.items.map((item) => {
-        if (item.kind === 'skill' && item.progress) {
-          return { ...item, progress: { ...item.progress } }
-        }
         if (item.kind === 'subagent' && item.tools) {
           return { ...item, tools: item.tools.map((tool) => ({ ...tool })) }
         }
@@ -359,12 +327,5 @@ export class TraceRecorder {
       this.timer = null
       if (!this.finished) this.onEmit(this.snapshot(), true)
     }, 120)
-  }
-}
-
-// 记录本次模型调用注入的技能（与 client.ts 的 skills 参数对应）
-export function emitSkills(trace: TraceRecorder | undefined, skills: string[]): void {
-  for (const name of skills) {
-    trace?.skill(name, SKILL_LABELS[name] ?? name)
   }
 }

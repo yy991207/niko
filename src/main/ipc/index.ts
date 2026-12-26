@@ -1,4 +1,4 @@
-import { dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { IpcInvoke, IpcSchemas, type AuthState } from '@shared/schemas/ipc'
 import {
   getAgentSettings,
@@ -15,7 +15,6 @@ import { BUILTIN_TOOLS, PLUGIN_DEFINITIONS } from '@shared/schemas/settings.sche
 import { testConnection } from '../services/llm'
 import { synthesizeSpeech, testTts } from '../services/speech'
 import {
-  createSessionFromArtifact,
   deleteArtifact,
   deleteArtifacts,
   deleteSession,
@@ -27,7 +26,6 @@ import {
   listSessionMessages,
   listSessions,
   renameArtifact,
-  saveSessionQuizUi,
 } from '../services/library'
 import {
   createAccount,
@@ -40,8 +38,6 @@ import {
   requireAccountId,
 } from '../services/auth'
 import { disconnectAllClients } from '../agent/wsServer'
-import { getArtifactCourseAudio } from '../services/courseAudio'
-import { deleteSkill, importSkillZip, listSkills, saveSkill } from '../services/skills'
 import {
   deleteMcpServer,
   importMcpServers,
@@ -139,7 +135,7 @@ export function registerIpcHandlers(): void {
     return testTts(input.voice, input.rate)
   })
 
-  // 手动合成一段语音并返回给渲染层自行决定是否播放（检查点提示、重试语音等，避免过期音频打断播放）
+  // 手动合成一段语音并返回给渲染层自行决定是否播放（播完即止的临时语音）
   handle(IpcInvoke.speechSpeak, async (_event, raw) => {
     const input = IpcSchemas.speechSpeak.parse(raw)
     const settings = await getSettingsDTO()
@@ -152,29 +148,6 @@ export function registerIpcHandlers(): void {
       'temp'
     )
     return audio
-  })
-
-  // Skill 配置（保存后下一次模型调用自动加载）
-  handle(IpcInvoke.skillsList, () => listSkills())
-  handle(IpcInvoke.skillSave, (_event, raw) => saveSkill(IpcSchemas.skillSave.parse(raw)))
-  handle(IpcInvoke.skillDelete, (_event, id) => {
-    deleteSkill(String(id))
-    return { success: true }
-  })
-  // 导入技能压缩包：未指定路径时由主进程弹出文件选择框，解压到 Pi Agent 技能目录
-  handle(IpcInvoke.skillImport, async (_event, raw) => {
-    const input = IpcSchemas.skillImport.parse(raw ?? {})
-    let filePath = input.filePath
-    if (!filePath) {
-      const picked = await dialog.showOpenDialog({
-        properties: ['openFile'],
-        filters: [{ name: 'Skill 压缩包', extensions: ['zip'] }],
-      })
-      if (picked.canceled || picked.filePaths.length === 0) return { canceled: true, skill: null }
-      filePath = picked.filePaths[0]
-    }
-    const skill = await importSkillZip(filePath)
-    return { canceled: false, skill }
   })
 
   // MCP 配置（stdio 服务器由主进程拉起子进程，连接在模型调用会话内建立与回收）
@@ -242,15 +215,11 @@ export function registerIpcHandlers(): void {
     return { success: true }
   })
 
-  // 课程生成、交互问答、流式推送均走 Agent WebSocket 服务（见 main/agent/wsServer.ts），不再使用 IPC
+  // 对话与流式推送走 Agent WebSocket 服务（见 main/agent/wsServer.ts），不再使用 IPC
 
-  // 本地学情（均按当前登录账户隔离）
+  // 本地会话与产物（均按当前登录账户隔离）
   handle(IpcInvoke.sessionsList, () => listSessions())
   handle(IpcInvoke.sessionGet, (_event, id) => getSession(String(id)))
-  // 从产物创建一条绑定该产物 id 的新会话（去学习入口）
-  handle(IpcInvoke.sessionCreateFromArtifact, (_event, id) =>
-    createSessionFromArtifact(String(id))
-  )
   handle(IpcInvoke.sessionDelete, (_event, id) => {
     deleteSession(String(id))
     return { success: true }
@@ -261,11 +230,6 @@ export function registerIpcHandlers(): void {
     return { success: true }
   })
   handle(IpcInvoke.sessionMessages, (_event, id) => listSessionMessages(String(id)))
-  handle(IpcInvoke.sessionSaveQuizUi, (_event, raw) => {
-    const input = IpcSchemas.sessionSaveQuizUi.parse(raw)
-    saveSessionQuizUi(input)
-    return { success: true }
-  })
   handle(IpcInvoke.artifactsList, () => listArtifacts())
   handle(IpcInvoke.artifactGet, (_event, id) => getArtifact(String(id)))
   // 按库内虚拟路径读取产物内容
@@ -273,7 +237,6 @@ export function registerIpcHandlers(): void {
     const input = IpcSchemas.artifactPath.parse(raw)
     return getArtifactByPath(input.path)
   })
-  handle(IpcInvoke.artifactAudio, (_event, id) => getArtifactCourseAudio(String(id)))
   handle(IpcInvoke.artifactRename, (_event, raw) => {
     const input = IpcSchemas.artifactRename.parse(raw)
     renameArtifact(input.id, input.title)

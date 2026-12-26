@@ -49,38 +49,6 @@ export const TestTtsInputSchema = z.object({
 
 export type TestTtsInput = z.infer<typeof TestTtsInputSchema>
 
-// ========== Skill 配置（用户自定义技能目录，保存后下一次模型调用自动加载） ==========
-export const SkillConfigDTOSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  enabled: z.boolean(),
-  // 是否为随应用内置的技能（内置技能不能删除，只能关闭）
-  builtin: z.boolean(),
-  // 技能包含的文件数量（文件内容存数据库）
-  fileCount: z.number(),
-  createdAt: z.number(),
-})
-export type SkillConfigDTO = z.infer<typeof SkillConfigDTOSchema>
-
-// 切换技能启用状态（技能内容只通过压缩包导入写入数据库，不再手填目录）
-export const SaveSkillInputSchema = z.object({
-  id: z.string().trim().min(1),
-  enabled: z.boolean(),
-})
-export type SaveSkillInput = z.infer<typeof SaveSkillInputSchema>
-
-// Skill 压缩包导入：filePath 缺省时由主进程弹出文件选择框；导入到 Pi Agent 的技能目录
-export const SkillImportInputSchema = z.object({
-  filePath: z.string().trim().min(1).optional(),
-})
-export type SkillImportInput = z.infer<typeof SkillImportInputSchema>
-
-export const SkillImportResultSchema = z.object({
-  canceled: z.boolean(),
-  skill: SkillConfigDTOSchema.nullable(),
-})
-export type SkillImportResult = z.infer<typeof SkillImportResultSchema>
-
 // ========== MCP 配置（stdio 走命令 + 参数，http 走 URL + 请求头） ==========
 export const McpServerConfigDTOSchema = z.object({
   id: z.string(),

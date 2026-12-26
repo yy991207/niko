@@ -1,5 +1,5 @@
 import { promptChatSession } from '../agent/chatSession'
-import { loadChatConfigForSession } from './teaching'
+import { loadChatConfigForSession } from './models'
 import type { TraceRecorder } from './trace'
 import type { ChatImage } from '@shared/schemas/event.schema'
 

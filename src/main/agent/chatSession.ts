@@ -5,7 +5,6 @@ import { join } from 'node:path'
 import type { AgentSession } from '@earendil-works/pi-coding-agent'
 import {
   LessonError,
-  buildFinalSystemPrompt,
   buildPiResourceLoader,
   createPiModel,
   createPiSettingsManager,
@@ -18,11 +17,9 @@ import {
 import { getAgentSettings, getEnabledTools } from '../services/settings'
 import { a2uiTool } from './tools/a2ui'
 import { createSaveArtifactTool } from './tools/saveArtifact'
-import { syncEnabledSkillsToPi } from '../services/skills'
 import { syncMcpServersToPiAdapter } from '../services/mcp'
 import { resolveEnabledPluginExtensions } from './plugins'
 import { deletePiSessions, getPiSessionContent, savePiSessionContent } from '../services/piSessions'
-import { chatSystemPrompt } from '../teaching/prompt'
 import { logger } from '../logger'
 import { truncatePiSessionJsonl } from './piSessionTruncate'
 import type { TraceSubagentTool } from '@shared/schemas/agent.schema'
@@ -326,15 +323,6 @@ function extractWebSources(result: unknown): TraceSourceCandidate[] {
   return sources
 }
 
-// 读取技能同步清单（技能内容变化会导致清单变化，用于判断是否需要重建会话）
-async function readSkillManifest(agentDir: string): Promise<string> {
-  try {
-    return await readFile(join(agentDir, 'skills-manifest.json'), 'utf-8')
-  } catch {
-    return ''
-  }
-}
-
 // 把会话 JSONL 文件内容同步进数据库（库是唯一数据源，文件只是运行时缓存）。
 // 会话文件可能几百 KB，用异步读避免阻塞主进程事件循环。
 async function syncSessionFile(sessionId: string, entry: ChatSessionEntry): Promise<void> {
@@ -414,7 +402,7 @@ function dropStuckEntry(sessionId: string, entry: ChatSessionEntry): void {
 // 都会挂给模型，关闭的工具由 disabledTools 通过 excludeTools 排除；默认内置工具只含 read/bash/edit/write，
 // 这里把 grep/find/ls（Windows 另加 powershell）追加进默认选择，再由 excludeTools 按开关剔除
 
-// 构造（或复用）某个聊天会话的常驻 Pi 会话。模型/提示词/技能/MCP/工具/Agent 设置变化时重建，历史从数据库恢复
+// 构造（或复用）某个聊天会话的常驻 Pi 会话。模型/MCP/工具/Agent 设置变化时重建，历史从数据库恢复
 // 按设置页工具开关组装自定义工具：文档产物工具需要绑定当前会话 id，所以按会话创建
 function buildCustomTools(sessionId: string) {
   const enabledTools = getEnabledTools()
@@ -429,10 +417,8 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
   const pi = await import('@earendil-works/pi-coding-agent')
   const { agentDir, cwd } = getPiDirs()
   const agentSettings = getAgentSettings()
-  const skillDirs = syncEnabledSkillsToPi(agentDir)
   const mcpConfig = await syncMcpServersToPiAdapter(agentDir)
   const extensionPaths = resolveEnabledPluginExtensions()
-  const finalSystemPrompt = buildFinalSystemPrompt(chatSystemPrompt())
   const disabledTools = getDisabledTools()
   const signature = createHash('sha1')
     .update(
@@ -441,9 +427,6 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
         model: config.model,
         contextWindow: config.contextWindow,
         apiKey: createHash('sha1').update(config.apiKey).digest('hex'),
-        finalSystemPrompt,
-        skillDirs,
-        skillManifest: await readSkillManifest(agentDir),
         mcpConfig,
         extensionPaths,
         disabledTools,
@@ -463,9 +446,7 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
     cwd,
     agentDir,
     settingsManager,
-    skillDirs,
     extensionPaths,
-    finalSystemPrompt,
     agentsMd: agentSettings.agentsMd,
   })
   await resourceLoader.reload()
@@ -692,6 +673,13 @@ export async function promptChatSession(
     onThinking: options.onThinking,
     trace: options.trace,
   }
+  // 拼接本轮已生成的部分正文（含 a2ui 围栏），正常返回与中断/报错落库共用
+  const composeFinalText = (): string => {
+    const baseText = turn.text.trim() ? turn.text : turn.lastAssistantText
+    return turn.a2uiBlocks.length
+      ? `${baseText}${baseText.trim() ? '\n\n' : ''}\`\`\`a2ui\n${turn.a2uiBlocks.join('\n')}\n\`\`\``
+      : baseText
+  }
   entry.turn = turn
   entry.busy = true
 
@@ -758,11 +746,8 @@ export async function promptChatSession(
     await Promise.race([promptPromise, forceAbortPromise])
     if (abortedByUser) throw new LessonError('INTERRUPTED', '已打断当前回答')
     if (timedOut) throw new LessonError('TIMEOUT', '模型接口请求超时，请检查网络后重试')
-    const baseText = turn.text.trim() ? turn.text : turn.lastAssistantText
     // 工具产出的 A2UI 消息统一拼成 ```a2ui 围栏，复用现有前端解析与渲染链路
-    const finalText = turn.a2uiBlocks.length
-      ? `${baseText}${baseText.trim() ? '\n\n' : ''}\`\`\`a2ui\n${turn.a2uiBlocks.join('\n')}\n\`\`\``
-      : baseText
+    const finalText = composeFinalText()
     if (turn.lastAssistantError) {
       // 部分兼容接口不返回 finish_reason 但正文完整，这种情况以正文为准
       const recoverable =
@@ -782,7 +767,10 @@ export async function promptChatSession(
     }
     return finalText
   } catch (err) {
-    throw mapTurnError(err, abortedByUser, timedOut)
+    const mapped = mapTurnError(err, abortedByUser, timedOut)
+    // 中断/报错/超时时把已生成的部分正文带出去，供调用方落库
+    if (!mapped.partialText) mapped.partialText = composeFinalText()
+    throw mapped
   } finally {
     if (timer) clearTimeout(timer)
     if (entry.onActivity === armIdleTimer) entry.onActivity = undefined

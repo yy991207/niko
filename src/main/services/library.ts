@@ -15,15 +15,9 @@ import type {
   LearningSessionDTO,
   LearningSessionDetailDTO,
 } from '@shared/schemas/ipc'
-import type { SaveQuizUiInput } from '@shared/schemas/progress.schema'
-import type { LessonBlock } from '@shared/schemas/lesson.schema'
 import { requireAccountId } from './auth'
-import { removeArtifactAudioCache } from './audioPrebuild'
-import { accuracyFromQuizState, buildSessionQuizDetail, saveQuizUi } from './sessionProgress'
-import { parseBlocks, parseNarration } from './lessonJson'
 import { TraceItemSchema } from '@shared/schemas/agent.schema'
 import type { TraceItem } from '@shared/schemas/agent.schema'
-import { deleteRuntime } from './lessonState'
 import { disposeChatSession, truncateChatSession } from '../agent/chatSession'
 
 const SessionStatusSchema = z.enum(['IN_PROGRESS', 'MASTERED'])
@@ -44,13 +38,25 @@ export function listSessions(): LearningSessionDTO[] {
     artifact_id: row.artifactId,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
-    accuracy: accuracyFromQuizState(row.quizStateJson),
+    accuracy: null,
     modelId: row.modelId ?? '',
   }))
 }
 
+// 解析产物旧卡片 JSON（仅用于计算卡片数量，兼容旧数据）
+function parseBlocksLoose(blocksJson: string): { type?: string }[] {
+  if (!blocksJson) return []
+  try {
+    const parsed: unknown = JSON.parse(blocksJson)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((item): item is { type?: string } => !!item && typeof item === 'object')
+  } catch {
+    return []
+  }
+}
+
 // 课程目录卡片只作导航，不计入“N 张卡片”的正文卡片数量
-function countContentBlocks(blocks: LessonBlock[]): number {
+function countContentBlocks(blocks: { type?: string }[]): number {
   return blocks.filter((block) => block.type !== 'COURSE_OUTLINE').length
 }
 
@@ -63,7 +69,7 @@ function toArtifactDTO(row: typeof artifacts.$inferSelect): ArtifactDTO {
     kind: row.kind === 'document' ? 'document' : 'lesson',
     format: row.format || 'lesson',
     path: row.path,
-    block_count: countContentBlocks(parseBlocks(row.blocksJson)),
+    block_count: countContentBlocks(parseBlocksLoose(row.blocksJson)),
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   }
@@ -169,16 +175,6 @@ export function getSession(id: string): LearningSessionDetailDTO | null {
     row.artifactId && sessionArtifactList.some((item) => item.id === row.artifactId)
       ? row.artifactId
       : (sessionArtifactList[sessionArtifactList.length - 1]?.id ?? '')
-  const artifact = defaultArtifactId
-    ? getDb()
-        .select()
-        .from(artifacts)
-        .where(and(eq(artifacts.id, defaultArtifactId), eq(artifacts.ownerId, ownerId)))
-        .get()
-    : undefined
-  // 会话不保存卡片副本：按绑定的产物 id 查询产物表，产物已删除（或解绑）时查不到卡片与念白
-  const blocks: LessonBlock[] = artifact ? parseBlocks(artifact.blocksJson) : []
-  const quizDetail = buildSessionQuizDetail(id)
   return {
     id: row.id,
     subject: row.subject,
@@ -187,12 +183,9 @@ export function getSession(id: string): LearningSessionDetailDTO | null {
     artifact_id: defaultArtifactId,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
-    accuracy: accuracyFromQuizState(row.quizStateJson),
+    accuracy: null,
     modelId: row.modelId ?? '',
-    blocks,
-    narration: artifact ? parseNarration(artifact.narrationJson) : [],
     artifacts: sessionArtifactList,
-    ...quizDetail,
   }
 }
 
@@ -217,37 +210,6 @@ export function createChatSession(title: string): string {
   return id
 }
 
-// 从已有产物创建新会话并绑定产物 id：会话只存产物 id，卡片/念白/音频都按 id 读产物
-export function createSessionFromArtifact(artifactId: string): { sessionId: string } {
-  const ownerId = requireAccountId()
-  const artifact = getDb()
-    .select()
-    .from(artifacts)
-    .where(and(eq(artifacts.id, artifactId), eq(artifacts.ownerId, ownerId)))
-    .get()
-  if (!artifact) {
-    throw new Error('产物不存在，无法开始对话')
-  }
-  const id = randomUUID()
-  const now = Date.now()
-  getDb()
-    .insert(learningSessions)
-    .values({
-      id,
-      ownerId,
-      subject: '',
-      chapter: artifact.title || '继续对话',
-      status: 'IN_PROGRESS',
-      artifactId: artifact.id,
-      artifactPath: artifact.path,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .run()
-  linkArtifactToSession(id, artifact.id, now)
-  return { sessionId: id }
-}
-
 // AI 回复的思考过程（落库在 chat_messages.trace_json / trace_ms）
 export interface ChatTraceSnapshot {
   items: TraceItem[]
@@ -264,7 +226,7 @@ function parseTrace(traceJson: string): TraceItem[] {
   }
 }
 
-// 写入一条聊天消息并刷新会话最近学习时间（教学服务与普通对话共用）
+// 写入一条聊天消息并刷新会话最近学习时间（正文为空但有思考过程时也落库）
 export function appendChatMessage(
   sessionId: string,
   role: 'user' | 'assistant',
@@ -274,9 +236,9 @@ export function appendChatMessage(
   trace?: ChatTraceSnapshot | null,
   artifactPath = ''
 ): string {
-  if (!content.trim()) return ''
-  const now = Date.now()
   const traceItems = trace?.items ?? []
+  if (!content.trim() && traceItems.length === 0) return ''
+  const now = Date.now()
   const id = randomUUID()
   getDb()
     .insert(chatMessages)
@@ -398,16 +360,6 @@ export function listSessionMessages(sessionId: string): ChatMessageDTO[] {
   })
 }
 
-// 保存答题页 UI 进度（题号/队列/是否完成），供刷新后恢复
-export function saveSessionQuizUi(input: SaveQuizUiInput): void {
-  assertSessionOwned(input.sessionId)
-  saveQuizUi(input.sessionId, {
-    quiz_queue: input.quizQueue,
-    quiz_index: input.quizIndex,
-    quiz_finished: input.quizFinished,
-  })
-}
-
 export function listArtifacts(): ArtifactDTO[] {
   const ownerId = requireAccountId()
   const rows = getDb()
@@ -430,9 +382,8 @@ export function getArtifact(id: string): ArtifactDetailDTO | null {
   return toArtifactDetailDTO(row)
 }
 
-// 产物详情 DTO：讲义带卡片与讲稿，文档带正文
+// 产物详情 DTO：正文 + 音频就绪标记
 function toArtifactDetailDTO(row: typeof artifacts.$inferSelect): ArtifactDetailDTO {
-  const blocks = parseBlocks(row.blocksJson)
   return {
     id: row.id,
     session_id: row.sessionId || null,
@@ -440,11 +391,9 @@ function toArtifactDetailDTO(row: typeof artifacts.$inferSelect): ArtifactDetail
     kind: row.kind === 'document' ? 'document' : 'lesson',
     format: row.format || 'lesson',
     path: row.path,
-    block_count: countContentBlocks(blocks),
+    block_count: countContentBlocks(parseBlocksLoose(row.blocksJson)),
     created_at: row.createdAt,
     updated_at: row.updatedAt,
-    blocks,
-    narration: parseNarration(row.narrationJson),
     audio_ready: row.audioReady === 1,
     content: row.content,
   }
@@ -517,7 +466,7 @@ export function deleteArtifact(id: string): void {
   deleteArtifacts([id])
 }
 
-// 批量删除产物（同步清理会话关联与本地音频缓存，并把绑定了该产物的会话默认产物置空）
+// 批量删除产物（同步清理会话关联，并把绑定了该产物的会话默认产物置空）
 export function deleteArtifacts(ids: string[]): void {
   if (ids.length === 0) return
   const ownerId = requireAccountId()
@@ -529,23 +478,11 @@ export function deleteArtifacts(ids: string[]): void {
     .all()
     .map((row) => row.id)
   if (owned.length === 0) return
-  // 绑定这些产物作为默认产物的会话：删除产物后清空默认产物 id 与内存运行时，会话再查询时按 id 查不到产物
-  const boundSessions = db
-    .select({ id: learningSessions.id })
-    .from(learningSessions)
-    .where(inArray(learningSessions.artifactId, owned))
-    .all()
   db.delete(sessionArtifacts).where(inArray(sessionArtifacts.artifactId, owned)).run()
   db.update(learningSessions)
     .set({ artifactId: '', artifactPath: '', updatedAt: Date.now() })
     .where(inArray(learningSessions.artifactId, owned))
     .run()
-  for (const session of boundSessions) {
-    deleteRuntime(session.id)
-  }
   db.delete(artifacts).where(inArray(artifacts.id, owned)).run()
-  for (const artifactId of owned) {
-    removeArtifactAudioCache(artifactId)
-  }
 }
 

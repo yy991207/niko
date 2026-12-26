@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { WebSocketServer, WebSocket } from 'ws'
 import {
   AGENT_WS_DEFAULT_PORT,
@@ -6,42 +5,29 @@ import {
   AgentClientMessage,
   AgentEnvelopeSchema,
   AgentServerEvent,
-  CheckpointNotifyPayloadSchema,
   ConversationSendPayloadSchema,
-  HumanResponsePayloadSchema,
   SessionStateQuerySchema,
   type ConversationReply,
-  type HumanAnswer,
 } from '@shared/schemas/agent.schema'
-import { InteractionInputSchema, StartLessonInputSchema } from '@shared/schemas/ipc'
-import type { UserEvent } from '@shared/schemas/event.schema'
 import { LessonError } from './client'
-import type { AgentSender } from './sender'
-import { startLesson } from '../services/lesson'
-import { handleInteraction } from '../services/teaching'
 import { chatReply } from '../services/conversation'
 import {
   appendChatMessage,
   assertSessionOwned,
   createChatSession,
-  listSessionMessages,
   truncateChatHistoryFromMessage,
 } from '../services/library'
 import { verifyWsToken } from '../services/auth'
-import { clearSessionCheckpoint, getSessionCheckpoint, setSessionCheckpoint } from '../services/sessionProgress'
 import {
   decPendingConversation,
-  decPendingInteraction,
   getPendingConversations,
-  getPendingInteractions,
   incPendingConversation,
-  incPendingInteraction,
   isGenerating,
 } from '../services/sessionActivity'
 import { logger } from '../logger'
 import { TraceRecorder } from '../services/trace'
 
-// Agent WebSocket 服务：页面与 Agent 服务的统一通信通道（流式输出、human-in-loop、打断）
+// Agent WebSocket 服务：页面与 Agent 服务的统一通信通道（流式输出、打断）
 // 只监听本机回环地址，端口可用环境变量 AI_TUTOR_WS_PORT 覆盖
 
 let wss: WebSocketServer | null = null
@@ -53,16 +39,6 @@ const clients = new Set<WebSocket>()
 const clientTokens = new Map<WebSocket, string>()
 // 进行中的模型调用：按会话记录 AbortController，interrupt 时统一取消
 const activeControllers = new Map<string, Set<AbortController>>()
-
-interface HumanWaiter {
-  sessionId: string
-  resolve: (answer: HumanAnswer) => void
-  reject: (err: Error) => void
-}
-// human-in-loop：Agent 挂起等待学生回答的请求
-const humanWaiters = new Map<string, HumanWaiter>()
-
-const CHECKPOINT_PROMPT = '这部分听懂了吗？有哪里没懂，可以直接打字问我。'
 
 function sendJson(ws: WebSocket, message: unknown): void {
   if (ws.readyState === WebSocket.OPEN) {
@@ -96,7 +72,7 @@ function broadcastSessionCreated(sessionId: string): void {
   })
 }
 
-// 为一次 AI 回复创建“思考过程”记录器：步骤/技能/思考内容变化时把快照推给页面（chat:trace）
+// 为一次 AI 回复创建“思考过程”记录器：步骤/思考内容变化时把快照推给页面（chat:trace）
 function createTrace(sessionId: string): TraceRecorder {
   return new TraceRecorder((snapshot, running) => {
     broadcast({
@@ -110,16 +86,6 @@ function createTrace(sessionId: string): TraceRecorder {
       },
     })
   })
-}
-
-// 事件与流式输出广播给所有已连接页面，页面重连后仍能收到进行中的生成
-function createSender(): AgentSender {
-  return {
-    send: (channel, payload, sessionId) => {
-      broadcast({ type: channel, session_id: sessionId ?? null, payload })
-    },
-    isDestroyed: () => false,
-  }
 }
 
 function trackController(sessionId: string, controller: AbortController): () => void {
@@ -151,18 +117,6 @@ function abortControllers(sessionId: string | null): number {
   return count
 }
 
-function cancelAllHumans(): void {
-  for (const [requestId, waiter] of humanWaiters) {
-    humanWaiters.delete(requestId)
-    broadcast({
-      type: AgentServerEvent.humanCancel,
-      session_id: waiter.sessionId,
-      payload: { request_id: requestId, reason: '连接已断开' },
-    })
-    waiter.reject(new Error('连接已断开'))
-  }
-}
-
 function toErrorPayload(err: unknown): { code: string; message: string } {
   if (err instanceof LessonError) {
     return { code: err.code, message: err.message }
@@ -171,92 +125,6 @@ function toErrorPayload(err: unknown): { code: string; message: string } {
     return { code: 'UNKNOWN', message: err.message || '操作失败，请重试' }
   }
   return { code: 'UNKNOWN', message: '操作失败，请重试' }
-}
-
-// 取消某个会话已挂起的检查点（重新触发检查点或退出时避免重复挂起）
-function cancelSessionHumans(sessionId: string): void {
-  for (const [requestId, waiter] of humanWaiters) {
-    if (waiter.sessionId !== sessionId) continue
-    humanWaiters.delete(requestId)
-    broadcast({
-      type: AgentServerEvent.humanCancel,
-      session_id: sessionId,
-      payload: { request_id: requestId, reason: '检查点已重新开始' },
-    })
-    waiter.reject(new Error('检查点已重新开始'))
-  }
-}
-
-// human-in-loop 检查点：下发 human:request 并挂起，收到 human:response 后继续
-async function handleCheckpoint(sessionId: string, blockId: string): Promise<void> {
-  cancelSessionHumans(sessionId)
-  // 落库当前检查点卡片，页面刷新/重启后据此重新拉起检查点横幅
-  setSessionCheckpoint(sessionId, blockId)
-  const requestId = randomUUID()
-  broadcast({
-    type: AgentServerEvent.humanRequest,
-    session_id: sessionId,
-    payload: {
-      request_id: requestId,
-      kind: 'checkpoint',
-      block_id: blockId,
-      prompt: CHECKPOINT_PROMPT,
-      options: [
-        { key: 'CONTINUE', label: '听懂了，继续' },
-        { key: 'RETRY', label: '没听懂，再讲讲' },
-      ],
-    },
-  })
-  let answer: HumanAnswer
-  try {
-    answer = await new Promise<HumanAnswer>((resolve, reject) => {
-      humanWaiters.set(requestId, { sessionId, resolve, reject })
-    })
-  } catch {
-    // 请求被取消（连接断开或服务关闭）
-    return
-  }
-  if (answer === 'CONTINUE') {
-    // 用户选择继续也写入会话记录，刷新后聊天历史完整
-    appendChatMessage(sessionId, 'user', '听懂了，继续')
-    broadcastSessionUpdated(sessionId)
-    return
-  }
-  // RETRY：复用 CHECKPOINT_RETRY 交互（换说法重讲并写入聊天；语音由学生点消息下方喇叭按需播放）
-  appendChatMessage(sessionId, 'user', '这部分没听懂，换个说法再讲讲')
-  const controller = new AbortController()
-  const untrack = trackController(sessionId, controller)
-  incPendingInteraction(sessionId)
-  const trace = createTrace(sessionId)
-  try {
-    const event: UserEvent = {
-      session_id: sessionId,
-      chapter: '',
-      active_block_id: blockId,
-      event_type: 'CHECKPOINT_RETRY',
-      payload: {},
-    }
-    const result = await handleInteraction(event, createSender(), controller.signal, trace)
-    trace.finish()
-    broadcast({
-      type: AgentServerEvent.humanResult,
-      session_id: sessionId,
-      payload: { request_id: requestId, result },
-    })
-    broadcastSessionUpdated(sessionId)
-  } catch (err) {
-    trace.finish()
-    broadcast({
-      type: AgentServerEvent.humanResult,
-      session_id: sessionId,
-      payload: { request_id: requestId, error: toErrorPayload(err) },
-    })
-    broadcastSessionUpdated(sessionId)
-  } finally {
-    trace.finish()
-    decPendingInteraction(sessionId)
-    untrack()
-  }
 }
 
 async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
@@ -291,15 +159,8 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
       case AgentClientMessage.ping:
         reply({ pong: true })
         return
-      case AgentClientMessage.lessonStart: {
-        const input = StartLessonInputSchema.parse(payload)
-        const controller = new AbortController()
-        const result = await startLesson(input.chapter, createSender(), controller.signal)
-        trackController(result.sessionId, controller)
-        reply(result)
-        return
-      }      case AgentClientMessage.conversationSend: {
-        // 普通对话入口：不做意图分类，学生消息直接交给模型按讲课技能的对话规则回复
+      case AgentClientMessage.conversationSend: {
+        // 普通对话入口：学生消息直接交给模型回复
         const input = ConversationSendPayloadSchema.parse(payload)
         const controller = new AbortController()
         let untrack = trackController(input.session_id ?? '__new__', controller)
@@ -307,6 +168,9 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         if (trackedSessionId) incPendingConversation(trackedSessionId)
         // 本轮 AI 回复的思考过程（步骤 / 思考内容），变化时实时推给页面
         let trace: TraceRecorder | null = null
+        let sid: string | null = null
+        // 本轮 assistant 消息是否已落库（正常完成或中断兜底），避免重复写入
+        let assistantSaved = false
         try {
           const sessionId = input.session_id ?? null
           // 只能继续自己账户下的会话
@@ -319,7 +183,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           }
           // 已有会话：把本轮学生消息落库；新会话：先建会话并落库用户消息，立即通知页面刷新列表
           // 历史上下文由常驻 Pi 会话自己维护，这里不再拼接历史消息
-          const sid = sessionId ?? createChatSession(input.hidden ? '界面操作' : input.message)
+          sid = sessionId ?? createChatSession(input.hidden ? '界面操作' : input.message)
           // 新会话创建后把中止控制器改挂到真实会话 id 下，页面拿到会话 id 后点停止才能命中本轮请求
           if (sid !== sessionId) {
             untrack()
@@ -354,6 +218,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             'text',
             trace.snapshot()
           )
+          assistantSaved = true
           trace.finish()
           const response: ConversationReply = {
             intent: 'CHAT',
@@ -365,6 +230,19 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           }
           reply(response)
           broadcastSessionUpdated(sid)
+        } catch (err) {
+          // 停止/报错/超时/强制打断：把已生成的部分正文与思考过程快照落库为一条 assistant 消息
+          // （正文可为空，只有思考过程也保存）；落库完成后才广播 session:updated，页面此时回拉消息即可
+          if (sid && !assistantSaved) {
+            const partialText = err instanceof LessonError ? err.partialText : ''
+            const snapshot = trace ? trace.finish() : { items: [], duration_ms: 0 }
+            const messageId = appendChatMessage(sid, 'assistant', partialText, null, 'text', snapshot)
+            if (messageId) {
+              assistantSaved = true
+              broadcastSessionUpdated(sid)
+            }
+          }
+          throw err
         } finally {
           if (trace) trace.finish()
           if (trackedSessionId) decPendingConversation(trackedSessionId)
@@ -372,69 +250,20 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         }
         return
       }
-      case AgentClientMessage.interaction: {
-        const event = InteractionInputSchema.parse(payload) as UserEvent
-        assertSessionOwned(event.session_id)
-        const controller = new AbortController()
-        const untrack = trackController(event.session_id, controller)
-        incPendingInteraction(event.session_id)
-        const trace = createTrace(event.session_id)
-        try {
-          // 用户发言随请求带来，写入会话记录；刷新后问答成对恢复
-          if (event.user_text) appendChatMessage(event.session_id, 'user', event.user_text)
-          const result = await handleInteraction(event, createSender(), controller.signal, trace)
-          trace.finish()
-          reply(result)
-          broadcastSessionUpdated(event.session_id)
-        } finally {
-          trace.finish()
-          decPendingInteraction(event.session_id)
-          untrack()
-        }
-        return
-      }
       case AgentClientMessage.sessionState: {
-        // 页面刷新后查询会话进行中状态，用于恢复生成中/回复等待态
+        // 页面刷新后查询会话进行中状态，用于恢复回复生成中状态
         const input = SessionStateQuerySchema.parse(payload)
         assertSessionOwned(input.session_id)
         reply({
           session_id: input.session_id,
           streaming: isGenerating(input.session_id),
-          pendingInteractions: getPendingInteractions(input.session_id),
           pendingConversations: getPendingConversations(input.session_id),
-          checkpoint_block_id: getSessionCheckpoint(input.session_id),
         })
         return
       }
-      case AgentClientMessage.checkpoint: {
-        if (!session_id) throw new LessonError('UNKNOWN', '缺少会话 ID')
-        assertSessionOwned(session_id)
-        const input = CheckpointNotifyPayloadSchema.parse(payload)
-        void handleCheckpoint(session_id, input.block_id)
-        reply(null)
-        return
-      }
-      case AgentClientMessage.checkpointDone: {
-        if (session_id) {
-          assertSessionOwned(session_id)
-          clearSessionCheckpoint(session_id)
-        }
-        reply(null)
-        return
-      }
-      case AgentClientMessage.humanResponse: {
-        const input = HumanResponsePayloadSchema.parse(payload)
-        const waiter = humanWaiters.get(input.request_id)
-        if (!waiter) {
-          throw new LessonError('UNKNOWN', '提问已失效或已取消')
-        }
-        assertSessionOwned(waiter.sessionId)
-        humanWaiters.delete(input.request_id)
-        waiter.resolve(input.answer)
-        reply(null)
-        return
-      }
       case AgentClientMessage.interrupt: {
+        // 打断只负责触发 abort 并立即应答；conversationSend 的 catch 分支会异步完成部分正文落库，
+        // 落库后广播 session:updated（随后 conversationSend 的 response 也会返回），页面据此回拉消息
         if (session_id) assertSessionOwned(session_id)
         const count = abortControllers(session_id ?? null)
         reply({ interrupted: count })
@@ -501,7 +330,6 @@ export function startAgentWsServer(): void {
         disconnectTimer = setTimeout(() => {
           disconnectTimer = null
           if (clients.size > 0) return
-          cancelAllHumans()
           abortControllers(null)
         }, DISCONNECT_GRACE_MS)
       }
@@ -524,7 +352,6 @@ export function stopAgentWsServer(): void {
     clearTimeout(disconnectTimer)
     disconnectTimer = null
   }
-  cancelAllHumans()
   abortControllers(null)
   for (const ws of clients) {
     ws.close()

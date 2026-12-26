@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import {
   Check,
-  CircleHelp,
   Copy,
   FileText,
   ImageIcon,
@@ -39,14 +38,10 @@ interface ChatMessageProps {
   role: 'user' | 'assistant'
   text: string
   createdAt?: number
-  // 会话已绑定产物时，在每条 AI 回复下显示“换个更通俗的方式讲讲”
-  canSimplify?: boolean
-  simplifyBusy?: boolean
-  onSimplify?: (replyText: string) => void
   // AI 回复点读语音状态：loading=正在合成，playing=正在播放，空=未播放
   speakPhase?: 'loading' | 'playing' | null
   onSpeak?: () => void
-  // 这条 AI 回复的思考过程（步骤 / 技能调用 / 思考内容），在正文上方默认收起展示
+  // 这条 AI 回复的思考过程（步骤 / 思考内容），在正文上方默认收起展示
   trace?: TraceItem[]
   traceMs?: number
   traceRunning?: boolean
@@ -106,9 +101,6 @@ export default function ChatMessage({
   role,
   text,
   createdAt,
-  canSimplify = false,
-  simplifyBusy = false,
-  onSimplify,
   speakPhase = null,
   onSpeak,
   trace,
@@ -228,9 +220,6 @@ export default function ChatMessage({
             messageId={messageId}
             text={text}
             createdAt={createdAt}
-            canSimplify={canSimplify}
-            simplifyBusy={simplifyBusy}
-            onSimplify={onSimplify}
             speakPhase={speakPhase}
             onSpeak={onSpeak}
             onRetry={onRetry}
@@ -246,23 +235,17 @@ interface ChatMessageActionsProps {
   messageId: string
   text: string
   createdAt?: number
-  canSimplify?: boolean
-  simplifyBusy?: boolean
-  onSimplify?: (replyText: string) => void
   speakPhase?: 'loading' | 'playing' | null
   onSpeak?: () => void
   onRetry?: () => void
   actionsBusy?: boolean
 }
 
-// AI 回复底部操作行：时间 / 复制 / 朗读 / 换说法 / 赞踩 / 重试。单独导出，便于放到产物卡片下方渲染
+// AI 回复底部操作行：时间 / 复制 / 朗读 / 赞踩 / 重试。单独导出，便于放到产物卡片下方渲染
 export function ChatMessageActions({
   messageId,
   text,
   createdAt,
-  canSimplify = false,
-  simplifyBusy = false,
-  onSimplify,
   speakPhase = null,
   onSpeak,
   onRetry,
@@ -299,7 +282,6 @@ export function ChatMessageActions({
   }
 
   const isPendingReply = text.trim() === '' || text === '我来看看…'
-  const showSimplify = canSimplify && Boolean(onSimplify) && !isPendingReply
   const canSpeak = Boolean(onSpeak) && !isPendingReply
   const speakTitle =
     speakPhase === 'loading' ? '正在生成语音…' : speakPhase === 'playing' ? '停止播放' : '播放语音'
@@ -321,15 +303,6 @@ export function ChatMessageActions({
               ) : (
                 <Volume2 className={cn(speakPhase === 'playing' && 'animate-pulse')} />
               )}
-            </MessageAction>
-          )}
-          {showSimplify && (
-            <MessageAction
-              label="没听懂，换个更通俗的方式讲讲"
-              disabled={simplifyBusy}
-              onClick={() => onSimplify?.(text)}
-            >
-              <CircleHelp />
             </MessageAction>
           )}
           <MessageAction

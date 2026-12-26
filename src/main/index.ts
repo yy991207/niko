@@ -5,7 +5,6 @@ import { ensureDefaultAccount } from './services/auth'
 import { registerIpcHandlers } from './ipc'
 import { initLogger, logger } from './logger'
 import { startAgentWsServer, stopAgentWsServer } from './agent/wsServer'
-import { ensureBuiltinSkills } from './services/skills'
 import { ensureDefaultModels } from './services/models'
 import { disposeAllChatSessions } from './agent/chatSession'
 
@@ -63,14 +62,12 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     initLogger()
     initDatabase()
-    // 内置技能登记到技能配置表（可在设置页开关，不再写死在调用代码里）
-    ensureBuiltinSkills()
     // 旧版单条大模型配置迁移为 models 表记录，并确保有当前模型
     ensureDefaultModels()
     // 首次启动创建默认账号 root / 123456，并把历史数据回填给 root
     ensureDefaultAccount()
     registerIpcHandlers()
-    // Agent 服务与页面通过本地 WebSocket 通信（模型调用、流式输出、human-in-loop）
+    // Agent 服务与页面通过本地 WebSocket 通信（模型调用、流式输出、打断）
     startAgentWsServer()
     createWindow()
 

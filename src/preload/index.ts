@@ -24,11 +24,7 @@ const api: TutorBridgeApi = {
   speak: (text, blockId, section) =>
     ipcRenderer.invoke(IpcInvoke.speechSpeak, { text, blockId, section: section ?? null }),
 
-  // 1.1 Skill 与 MCP 配置
-  listSkills: () => ipcRenderer.invoke(IpcInvoke.skillsList),
-  saveSkill: (input) => ipcRenderer.invoke(IpcInvoke.skillSave, input),
-  deleteSkill: (id) => ipcRenderer.invoke(IpcInvoke.skillDelete, id),
-  importSkillZip: (input) => ipcRenderer.invoke(IpcInvoke.skillImport, input ?? {}),
+  // 1.1 MCP 配置
   listMcpServers: () => ipcRenderer.invoke(IpcInvoke.mcpList),
   saveMcpServer: (input) => ipcRenderer.invoke(IpcInvoke.mcpSave, input),
   deleteMcpServer: (id) => ipcRenderer.invoke(IpcInvoke.mcpDelete, id),
@@ -54,16 +50,12 @@ const api: TutorBridgeApi = {
   // 2. 本地学情与产物
   listSessions: () => ipcRenderer.invoke(IpcInvoke.sessionsList),
   getSession: (id) => ipcRenderer.invoke(IpcInvoke.sessionGet, id),
-  createSessionFromArtifact: (artifactId) =>
-    ipcRenderer.invoke(IpcInvoke.sessionCreateFromArtifact, artifactId),
   deleteSession: (id) => ipcRenderer.invoke(IpcInvoke.sessionDelete, id),
   deleteSessions: (ids) => ipcRenderer.invoke(IpcInvoke.sessionsDeleteMany, { ids }),
   listSessionMessages: (sessionId) => ipcRenderer.invoke(IpcInvoke.sessionMessages, sessionId),
-  saveSessionQuizUi: (input) => ipcRenderer.invoke(IpcInvoke.sessionSaveQuizUi, input),
   listArtifacts: () => ipcRenderer.invoke(IpcInvoke.artifactsList),
   getArtifact: (id) => ipcRenderer.invoke(IpcInvoke.artifactGet, id),
   readArtifactByPath: (path) => ipcRenderer.invoke(IpcInvoke.artifactReadByPath, { path }),
-  getArtifactAudio: (id) => ipcRenderer.invoke(IpcInvoke.artifactAudio, id),
   renameArtifact: (id, title) => ipcRenderer.invoke(IpcInvoke.artifactRename, { id, title }),
   deleteArtifact: (id) => ipcRenderer.invoke(IpcInvoke.artifactDelete, id),
   deleteArtifacts: (ids) => ipcRenderer.invoke(IpcInvoke.artifactsDeleteMany, { ids }),

@@ -9,6 +9,7 @@ import type {
   SaveModelInput,
   SelectModelInput,
 } from '@shared/schemas/settings.schema'
+import { LessonError, type ChatConfig } from '../agent/client'
 
 const SETTINGS_ROW_ID = 1
 
@@ -279,4 +280,34 @@ export async function getSessionModelConfig(sessionId: string): Promise<Resolved
     }
   }
   return getCurrentModelConfig()
+}
+
+// 主对话调用配置：取全局当前模型
+export async function loadChatConfig(): Promise<ChatConfig> {
+  try {
+    const model = await getCurrentModelConfig()
+    return {
+      baseUrl: model.baseUrl,
+      apiKey: model.apiKey,
+      model: model.model,
+      contextWindow: model.contextWindow,
+    }
+  } catch {
+    throw new LessonError('NOT_CONFIGURED', '请先在设置中配置模型（接口地址、API Key 与模型名称）')
+  }
+}
+
+// 普通对话按会话选中的模型取配置（会话没选则用全局当前模型）
+export async function loadChatConfigForSession(sessionId: string): Promise<ChatConfig> {
+  try {
+    const model = await getSessionModelConfig(sessionId)
+    return {
+      baseUrl: model.baseUrl,
+      apiKey: model.apiKey,
+      model: model.model,
+      contextWindow: model.contextWindow,
+    }
+  } catch {
+    throw new LessonError('NOT_CONFIGURED', '请先在设置中配置模型（接口地址、API Key 与模型名称）')
+  }
 }
