@@ -48,7 +48,7 @@ export default function ComposerAttachment({ file, onRemove, onPreview }: Props)
   const canPreview = isImage && Boolean(previewUrl) && Boolean(onPreview)
 
   return (
-    <Attachment size="sm" className="max-w-[240px]">
+    <Attachment size="sm" className={cn('max-w-[240px]', isImage && 'pr-1.5')}>
       <AttachmentMedia
         variant={isImage ? 'image' : 'icon'}
         className={cn(isImage && 'size-9', canPreview && 'cursor-zoom-in')}
@@ -74,27 +74,13 @@ export default function ComposerAttachment({ file, onRemove, onPreview }: Props)
           <FileText />
         )}
       </AttachmentMedia>
-      <AttachmentContent
-        className={cn(canPreview && 'cursor-zoom-in')}
-        role={canPreview ? 'button' : undefined}
-        tabIndex={canPreview ? 0 : undefined}
-        aria-label={canPreview ? `查看大图 ${file.name}` : undefined}
-        title={canPreview ? '点击查看大图' : undefined}
-        onClick={canPreview ? () => onPreview?.(file, previewUrl!) : undefined}
-        onKeyDown={
-          canPreview
-            ? (event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  onPreview?.(file, previewUrl!)
-                }
-              }
-            : undefined
-        }
-      >
-        <AttachmentTitle>{file.name}</AttachmentTitle>
-        <AttachmentDescription>{isImage ? `图片 · ${sizeLabel}` : sizeLabel}</AttachmentDescription>
-      </AttachmentContent>
+      {/* 图片附件只展示缩略图与移除按钮，不再显示文件名与大小等元信息 */}
+      {!isImage && (
+        <AttachmentContent>
+          <AttachmentTitle>{file.name}</AttachmentTitle>
+          <AttachmentDescription>{sizeLabel}</AttachmentDescription>
+        </AttachmentContent>
+      )}
       <AttachmentActions>
         <AttachmentAction
           aria-label={`移除 ${file.name}`}
