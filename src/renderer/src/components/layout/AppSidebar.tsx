@@ -120,8 +120,8 @@ export default function AppSidebar({
 
   return (
     <aside className="flex w-[240px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
-      {/* 导航区 */}
-      <nav className="space-y-0.5 px-2 pt-3">
+      {/* 导航区：顶部留出一行，避开窗口左上角的红黄绿控制按钮 */}
+      <nav className="space-y-0.5 px-2 pt-12">
         <button type="button" onClick={handleNewSession} className={navRowClass(false)}>
           <Plus className="h-4 w-4 shrink-0" />
           新建会话

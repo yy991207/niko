@@ -10,11 +10,10 @@ export const accounts = sqliteTable('accounts', {
 })
 
 // 用户偏好设置（单用户，固定 id = 1）
+// 注意：旧版单条大模型配置列（base_url / encrypted_api_key / model_name / context_window）已废弃并迁移到 models 表，
+// 不再出现在 schema 中（旧库里的残留列由 ensureDefaultModels 用原生 SQL 兜底读取，新库不存在这些列）
 export const appSettings = sqliteTable('app_settings', {
   id: integer('id').primaryKey(),
-  baseUrl: text('base_url').notNull().default(''),
-  encryptedApiKey: text('encrypted_api_key').notNull().default(''),
-  modelName: text('model_name').notNull().default(''),
   speechRate: real('speech_rate').notNull().default(1.0),
   autoPlayAudio: integer('auto_play_audio').notNull().default(1),
   ttsVoice: text('tts_voice').notNull().default('zh-CN-XiaoxiaoNeural'),

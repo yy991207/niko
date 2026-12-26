@@ -1,5 +1,5 @@
-import { useRef, useState, type ReactElement } from 'react'
-import { ArrowUp, Loader2, Paperclip, Plus, Square } from 'lucide-react'
+import { useCallback, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
+import { ArrowUp, Loader2, Maximize2, Minimize2, Paperclip, Plus, Square } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
 import { AttachmentGroup } from '../ui/attachment'
 import {
@@ -38,10 +38,18 @@ interface Props {
   hideHint?: boolean
 }
 
-const DEFAULT_MAX_LENGTH = 500
-const MAX_TEXTAREA_HEIGHT = 132
+const DEFAULT_MAX_LENGTH = 10000
 const MAX_FILES = 5
 const MAX_FILE_SIZE = 10 * 1024 * 1024
+
+// 输入框高度按行数控制：text-sm + leading-6 行高 24px，p-3 上下内边距合计 24px
+const LINE_HEIGHT = 24
+const VERTICAL_PADDING = 24
+// 默认展示两行，内容超出两行自动展开到四行，点击右上角放大按钮后展示十行
+const COLLAPSED_ROWS = 2
+const AUTO_ROWS = 4
+const EXPANDED_ROWS = 10
+const heightForRows = (rows: number): number => rows * LINE_HEIGHT + VERTICAL_PADDING
 
 // 剪贴板图片可能没有文件名，补一个带时间戳的默认名
 function normalizePastedFile(file: File, index: number): File {
@@ -95,19 +103,50 @@ export default function ChatComposer({
   const [files, setFiles] = useState<File[]>([])
   const [fileError, setFileError] = useState('')
   const [isDragging, setIsDragging] = useState(false)
+  // 右上角放大按钮：手动展开到十行 / 收起回默认高度
+  const [expanded, setExpanded] = useState(false)
+  const [rows, setRows] = useState(COLLAPSED_ROWS)
+  // 记录当前已应用的高度，用于在测量内容高度后从旧高度平滑过渡到新高度
+  const appliedHeightRef = useRef(heightForRows(COLLAPSED_ROWS))
 
-  // 输入框随内容自动增高，超过最大高度后内部滚动
-  const resize = (el: HTMLTextAreaElement): void => {
+  const setRefs = useCallback(
+    (el: HTMLTextAreaElement | null): void => {
+      innerRef.current = el
+      if (textareaRef) textareaRef.current = el
+    },
+    [textareaRef]
+  )
+
+  // 内容或展开状态变化时重新测量高度：两行内保持两行，超过两行自动展开四行，手动放大固定十行
+  useLayoutEffect(() => {
+    const el = innerRef.current
+    if (!el) return
+    const previousHeight = appliedHeightRef.current
+    // 暂时关闭过渡并置为 auto 测出内容真实高度
+    el.style.transition = 'none'
     el.style.height = 'auto'
-    const nextHeight = Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT)
-    el.style.height = `${nextHeight}px`
-    el.style.overflowY = el.scrollHeight > MAX_TEXTAREA_HEIGHT ? 'auto' : 'hidden'
-  }
+    const contentHeight = el.scrollHeight
+    // 还原到上一次高度并强制回流，使随后的高度变化能从旧值过渡到新值
+    el.style.height = `${previousHeight}px`
+    void el.offsetHeight
+    el.style.transition = ''
 
-  const setRefs = (el: HTMLTextAreaElement | null): void => {
-    innerRef.current = el
-    if (textareaRef) textareaRef.current = el
-    if (el) resize(el)
+    const nextRows = expanded
+      ? EXPANDED_ROWS
+      : contentHeight > heightForRows(COLLAPSED_ROWS) + 1
+        ? AUTO_ROWS
+        : COLLAPSED_ROWS
+    const nextHeight = heightForRows(nextRows)
+    appliedHeightRef.current = nextHeight
+    setRows(nextRows)
+    el.style.height = `${nextHeight}px`
+    el.style.overflowY = contentHeight > nextHeight ? 'auto' : 'hidden'
+  }, [value, expanded])
+
+  const toggleExpanded = (): void => {
+    setExpanded((prev) => !prev)
+    // 点击按钮后把焦点还给输入框，避免继续输入需要二次点击
+    requestAnimationFrame(() => innerRef.current?.focus({ preventScroll: true }))
   }
 
   const canSend = (Boolean(value.trim()) || files.length > 0) && !sending && !streaming
@@ -117,11 +156,18 @@ export default function ChatComposer({
     const snapshot = files
     setFiles([])
     setFileError('')
+    // 发送后回到默认两行高度
+    setExpanded(false)
     void onSend(snapshot)
     innerRef.current?.focus()
   }
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (event.key === 'Escape' && expanded) {
+      event.preventDefault()
+      setExpanded(false)
+      return
+    }
     if (event.key !== 'Enter' || event.shiftKey) return
     // 中文输入法组合态下回车用于选词，不触发发送
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
@@ -224,9 +270,9 @@ export default function ChatComposer({
           aria-hidden="true"
           onChange={handlePickFiles}
         />
-        <InputGroup className={cn(isDragging && 'border-primary bg-primary/5')}>
+        <InputGroup className={cn('relative', isDragging && 'border-primary bg-primary/5')}>
           {(files.length > 0 || isDragging) && (
-            <InputGroupAddon align="block-start" className="cursor-default">
+            <InputGroupAddon align="block-start" className="cursor-default pr-9">
               {isDragging && (
                 <div className="flex w-full items-center gap-1.5 text-xs text-muted-foreground">
                   <Paperclip />
@@ -249,16 +295,27 @@ export default function ChatComposer({
           <InputGroupTextarea
             ref={setRefs}
             value={value}
-            rows={1}
+            rows={COLLAPSED_ROWS}
             maxLength={maxLength}
+            data-rows={rows}
             onChange={(event) => onChange(event.target.value.slice(0, maxLength))}
             onKeyDown={handleKeyDown}
             placeholder={placeholder}
-            className={cn(
-              'max-h-[132px] p-3 text-sm leading-6',
-              variant === 'hero' ? 'min-h-[60px]' : 'min-h-[44px]'
-            )}
+            className="min-h-0 flex-none resize-none p-3 pr-10 text-sm leading-6 transition-[height] duration-200 ease-out will-change-[height]"
           />
+          {/* 右上角放大按钮：点击在十行高度与默认高度之间切换 */}
+          <InputGroupButton
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            onClick={toggleExpanded}
+            aria-label={expanded ? '收起输入框' : '放大输入框'}
+            aria-expanded={expanded}
+            title={expanded ? '收起输入框（Esc）' : '放大输入框'}
+            className="absolute right-2 top-2 z-10 rounded-md text-muted-foreground hover:bg-[#f2f2f2] hover:text-foreground"
+          >
+            {expanded ? <Minimize2 /> : <Maximize2 />}
+          </InputGroupButton>
           <InputGroupAddon align="block-end">
             {/* 加号菜单：上传文件 */}
             <DropdownMenu>

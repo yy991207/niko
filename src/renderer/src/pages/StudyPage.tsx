@@ -63,7 +63,7 @@ const EXAMPLES = [
   '七年级数学上册 1.1 正数和负数',
 ]
 
-const CHAT_MAX_LENGTH = 500
+const CHAT_MAX_LENGTH = 10000
 
 
 export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): ReactElement {
@@ -483,9 +483,9 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
         <div className="relative min-h-0 flex-1">
           {isDefaultPage ? (
             <ScrollArea className="h-full">
-              {/* 默认会话页：输入框 + 底部提示 */}
-              <div className="mx-auto flex min-h-full w-full max-w-[820px] flex-col px-6 pb-6 pt-[11vh]">
-                <div className="flex flex-1 flex-col items-center">
+              {/* 默认会话页：输入框垂直居中 + 底部提示 */}
+              <div className="mx-auto flex min-h-full w-full max-w-[820px] flex-col px-6 pb-6 pt-6">
+                <div className="flex flex-1 items-center justify-center">
                   <div className="w-full">
                     <ChatComposer
                       value={input}
@@ -503,10 +503,10 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                       sessionId={sessionId}
                     />
                   </div>
-                  <p className="mt-auto pt-10 text-center text-[11px] text-muted-foreground/70">
-                    内容由 AI 生成，请核实重要信息
-                  </p>
                 </div>
+                <p className="pt-10 text-center text-[11px] text-muted-foreground/70">
+                  内容由 AI 生成，请核实重要信息
+                </p>
               </div>
             </ScrollArea>
           ) : (

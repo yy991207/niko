@@ -48,6 +48,8 @@ interface ChatSessionEntry {
   unsubscribe: () => void
   turn: TurnState | null
   busy: boolean
+  // 会话产生任意活动事件（流式增量、工具开始/进度/结束、子 agent 进度等）时回调，用于重置本轮空闲超时
+  onActivity?: () => void
   // 运行时 JSONL 文件路径（会话结束后内容已同步进数据库，销毁时可删）
   filePath: string | null
 }
@@ -480,6 +482,8 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
   entry.unsubscribe = session.subscribe((event) => {
     const turn = entry.turn
     if (!turn) return
+    // 任何会话事件都说明本轮仍在推进：重置空闲超时计时器（子 agent 运行时会每秒推送进度）
+    entry.onActivity?.()
     if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
       const delta = event.assistantMessageEvent.delta
       if (delta) {
@@ -689,10 +693,20 @@ export async function promptChatSession(
     abortGraceTimer.unref?.()
   }
   const timeoutMs = options.timeoutMs ?? 180000
-  const timer = setTimeout(() => {
-    timedOut = true
-    requestAbort()
-  }, timeoutMs)
+  // 空闲超时：从本轮开始计时，模型流式输出、工具执行、子 agent 进度等任意会话事件都会重新计时。
+  // 不能用整轮固定超时：子 agent 可能连续运行数分钟（期间模型并未卡住），固定超时会在中途打断并误报超时。
+  let timer: NodeJS.Timeout | null = null
+  const armIdleTimer = (): void => {
+    if (timedOut || abortedByUser) return
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => {
+      timedOut = true
+      requestAbort()
+    }, timeoutMs)
+    timer.unref?.()
+  }
+  entry.onActivity = armIdleTimer
+  armIdleTimer()
   const handleAbort = (): void => {
     abortedByUser = true
     requestAbort()
@@ -741,7 +755,8 @@ export async function promptChatSession(
   } catch (err) {
     throw mapTurnError(err, abortedByUser, timedOut)
   } finally {
-    clearTimeout(timer)
+    if (timer) clearTimeout(timer)
+    if (entry.onActivity === armIdleTimer) entry.onActivity = undefined
     if (abortGraceTimer) clearTimeout(abortGraceTimer)
     options.signal?.removeEventListener('abort', handleAbort)
     entry.turn = null
