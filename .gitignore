@@ -13,3 +13,5 @@ audio-cache/
 logs/
 .claude/
 nul
+
+.workbuddy-ai/
