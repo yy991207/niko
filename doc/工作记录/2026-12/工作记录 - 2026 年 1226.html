@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>工作记录 - 2026 年 1226</title>
+<style>
+body{font-family:system-ui,"Microsoft YaHei",sans-serif;max-width:860px;margin:24px auto;padding:0 16px;line-height:1.7;color:#1f2937;background:#fff}
+h1{font-size:20px}h2{font-size:16px;margin-top:20px}h3{font-size:14px;margin-top:16px}li{margin:4px 0}
+code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
+</style>
+</head>
+<body>
+<h1>工作记录 - 2026 年 12 月 26 日</h1>
+
+<h2>对话流与思考过程自动贴底，支持用户滚动打断</h2>
+<h3>改动背景</h3>
+<p>用户反馈：对话页面和思考过程（执行详情）展开后，LLM 输出过程中滚动条不会自动向下跟随，需要手动滚动；同时希望用户能打断自动跟随。</p>
+<h3>原因</h3>
+<ul>
+<li>思考过程内容放在 <code>max-h-[360px]</code> 的 ScrollArea 里，外层消息容器高度固定后不再变化，MessageScroller 的自动跟随不再触发，内层滚动区域也没有任何自动滚动逻辑。</li>
+<li>消息列表在思考结束、回复消息插入时，库的锚点逻辑把滚动位置拉到用户消息处，回复落到视口外，表现为“不自动向下滚动”。</li>
+</ul>
+<h3>主要修改点</h3>
+<ul>
+<li><code>src/renderer/src/components/ui/trace.tsx</code>：<code>TraceCollapsibleContent</code> 增加 <code>viewportRef</code>，透传给 ScrollArea 滚动视口。</li>
+<li><code>src/renderer/src/components/chat/ChatTrace.tsx</code>：流式进行中（<code>running</code>）步骤/思考/工具输出增长时自动把内层视口滚到底部；展开或新一轮思考时恢复跟随并贴底（已结束的历史记录展开仍停在顶部）；监听滚轮上滑、触摸、上翻按键作为用户打断，暂停跟随，滚回底部（距底 ≤24px）后恢复。</li>
+<li>新增 <code>src/renderer/src/components/chat/ChatAutoScroll.tsx</code>：挂在 MessageScroller 内，根据内容指纹（消息文本长度、思考过程条目/长度、卡片与讲稿数量、答疑阶段、是否生成中）在变化后下一帧调用 <code>scrollToEnd({ behavior: 'auto' })</code>；向上滚轮/触摸/上翻键暂停跟随，滚回底部或发送新消息后恢复。</li>
+<li><code>src/renderer/src/pages/StudyPage.tsx</code>：计算 <code>followTick</code> 与用户消息条数并接入 <code>ChatAutoScroll</code>。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>自动滚动使用 rAF 等 DOM 高度稳定后再执行，避免滚到旧高度；用户滚动意图只由滚轮/触摸/按键触发，程序滚动不会误判为打断。</li>
+<li>停止生成按钮沿用现有 <code>stopConversation</code>：实测点击后服务端中止本轮模型调用，思考面板消失、无错误提示、不追加 AI 回复。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>渲染进程消息滚动容器、思考过程组件、Trace 基础组件、学习页。</p>
+<h3>影响范围</h3>
+<p>对话页消息列表自动贴底；思考过程展开后的内部滚动；用户手动上翻查看历史时不再被强制拉到底部。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过。</li>
+<li>CDP 实测流式对话：思考过程展开且内容超过 360px 后内层视口自动贴底（gap=0）；外层消息列表在思考与回复到达后 gap 保持 0。</li>
+<li>实测用户打断：滚轮向上滚动后内层停止跟随（gap 保持 124 且继续增长不跳动），滚轮滚回底部后恢复跟随（gap=0）。</li>
+<li>实测停止按钮：思考中点击「停止生成」，按钮恢复为发送、无错误提示、未追加 AI 回复。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>课程卡片流式生成（streaming）时的外层贴底只做了代码接入，未重新生成课程实测。</li>
+<li>触屏设备上的触摸打断未在真机验证。</li>
+</ul>
+
+</body>
+</html>
