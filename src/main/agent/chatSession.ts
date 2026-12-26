@@ -357,6 +357,29 @@ function disposeEntry(sessionId: string, entry: ChatSessionEntry): void {
   }
 }
 
+// 强制打断后丢弃卡死的 Pi 会话实例：不把半截会话写回数据库，下一轮按上次正常保存的内容重建
+function dropStuckEntry(sessionId: string, entry: ChatSessionEntry): void {
+  if (chatSessions.get(sessionId) === entry) chatSessions.delete(sessionId)
+  try {
+    entry.unsubscribe()
+  } catch {
+    // 忽略
+  }
+  try {
+    entry.session.dispose()
+  } catch {
+    // 会话已销毁时忽略
+  }
+  const filePath = entry.session.sessionFile ?? entry.filePath
+  if (filePath) {
+    try {
+      rmSync(filePath, { force: true })
+    } catch {
+      // 忽略
+    }
+  }
+}
+
 // 普通对话不向模型开放文件读写与命令行工具：生成文档只能走 save_artifact 落成资料库产物，
 // 避免模型像编码助手一样直接用 write/bash 把文件写到磁盘，导致会话里看不到产物
 const CHAT_EXCLUDED_TOOLS = ['read', 'write', 'edit', 'bash', 'powershell', 'grep', 'find', 'ls']
@@ -614,13 +637,16 @@ export async function promptChatSession(
   if (!config.baseUrl?.trim() || !config.model?.trim() || !config.apiKey?.trim()) {
     throw new LessonError('NOT_CONFIGURED', '请先在设置中配置大模型接口地址、API Key 与模型名称')
   }
-  const entry = await ensureChatSession(sessionId, config)
+  let entry = await ensureChatSession(sessionId, config)
   if (entry.busy) {
-    // 同一会话上一轮还在生成：先打断，再开始本轮
-    try {
-      await entry.session.abort()
-    } catch {
-      // 忽略
+    // 同一会话上一轮还在生成：先尝试打断；1 秒内仍未结束说明会话已卡死，丢弃后按数据库内容重建
+    await Promise.race([
+      entry.session.abort().catch(() => undefined),
+      new Promise((resolve) => setTimeout(resolve, 1000)),
+    ])
+    if (entry.busy) {
+      dropStuckEntry(sessionId, entry)
+      entry = await ensureChatSession(sessionId, config)
     }
   }
   const turn: TurnState = {
@@ -638,14 +664,38 @@ export async function promptChatSession(
 
   let abortedByUser = false
   let timedOut = false
+  // 强制结束标记：打断/超时后 Pi 会话迟迟不返回（如后台异步子 agent 仍在运行）时置为 true 并丢弃会话
+  let forceClosed = false
+  let rejectForce: ((err: LessonError) => void) | null = null
+  const forceAbortPromise = new Promise<never>((_, reject) => {
+    rejectForce = reject
+  })
+  // 打断/超时后等 Pi 正常收尾的宽限时间，超过就强制结束，避免界面一直卡在“正在思考”
+  const ABORT_GRACE_MS = 1500
+  let abortGraceTimer: NodeJS.Timeout | null = null
+  const requestAbort = (): void => {
+    void entry.session.abort().catch(() => undefined)
+    if (abortGraceTimer) return
+    abortGraceTimer = setTimeout(() => {
+      if (forceClosed) return
+      forceClosed = true
+      rejectForce?.(
+        new LessonError(
+          abortedByUser ? 'INTERRUPTED' : 'TIMEOUT',
+          abortedByUser ? '已打断当前回答' : '模型接口请求超时，请检查网络后重试'
+        )
+      )
+    }, ABORT_GRACE_MS)
+    abortGraceTimer.unref?.()
+  }
   const timeoutMs = options.timeoutMs ?? 180000
   const timer = setTimeout(() => {
     timedOut = true
-    void entry.session.abort()
+    requestAbort()
   }, timeoutMs)
   const handleAbort = (): void => {
     abortedByUser = true
-    void entry.session.abort()
+    requestAbort()
   }
   if (options.signal?.aborted) {
     // 请求在进入模型调用前就已被用户中止
@@ -656,10 +706,13 @@ export async function promptChatSession(
 
   try {
     if (abortedByUser) throw new LessonError('INTERRUPTED', '已打断当前回答')
-    await entry.session.prompt(message, {
+    const promptPromise = entry.session.prompt(message, {
       expandPromptTemplates: false,
       images: toPiImages(options.images),
     })
+    // 强制打断后迟到的 rejection 不再向外抛，避免未处理异常
+    promptPromise.catch(() => undefined)
+    await Promise.race([promptPromise, forceAbortPromise])
     if (abortedByUser) throw new LessonError('INTERRUPTED', '已打断当前回答')
     if (timedOut) throw new LessonError('TIMEOUT', '模型接口请求超时，请检查网络后重试')
     const baseText = turn.text.trim() ? turn.text : turn.lastAssistantText
@@ -689,15 +742,21 @@ export async function promptChatSession(
     throw mapTurnError(err, abortedByUser, timedOut)
   } finally {
     clearTimeout(timer)
+    if (abortGraceTimer) clearTimeout(abortGraceTimer)
     options.signal?.removeEventListener('abort', handleAbort)
     entry.turn = null
     entry.busy = false
-    await syncSessionFile(sessionId, entry)
-    // Pi 在 prompt 返回后可能还有尾部落盘，稍后再同步一次兜底
-    const delayed = setTimeout(() => {
-      if (chatSessions.get(sessionId) === entry) void syncSessionFile(sessionId, entry)
-    }, 1000)
-    delayed.unref?.()
+    if (forceClosed) {
+      // 会话卡死被强制结束：丢弃该实例，不把半截会话写回数据库
+      dropStuckEntry(sessionId, entry)
+    } else if (chatSessions.get(sessionId) === entry) {
+      await syncSessionFile(sessionId, entry)
+      // Pi 在 prompt 返回后可能还有尾部落盘，稍后再同步一次兜底
+      const delayed = setTimeout(() => {
+        if (chatSessions.get(sessionId) === entry) void syncSessionFile(sessionId, entry)
+      }, 1000)
+      delayed.unref?.()
+    }
   }
 }
 
