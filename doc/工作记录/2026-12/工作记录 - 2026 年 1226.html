@@ -347,6 +347,33 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>需重启开发实例（主进程代码有改动）后实测：发图 → 刷新会话 → 缩略图仍在、点击可看大图；旧数据里 <code>images_json</code> 为空的历史图片消息仍只能显示文件条目。</li>
 </ul>
+<h2>带图片的一轮：提示词不再把图片附件当成磁盘文件</h2>
+<h3>改动背景</h3>
+<ul>
+<li>用户反馈：发图后模型用 <code>read image.png</code> / <code>bash find … -name "image.png"</code> 去磁盘找图片，属于多余操作。</li>
+<li>核实：图片 base64 本身已随同一次请求内联传给模型（<code>conversation:send</code> 的 <code>images</code> → <code>toPiImages()</code> → <code>session.prompt(promptText, { images })</code>，<code>pi_sessions</code> 中有 image part）；触发多余动作的是落库文本里那段 <code>[附件]\n- image.png（294 KB）</code> 被原样当成提示词发给了模型。</li>
+</ul>
+<h3>主要修改点</h3>
+<ul>
+<li><code>src/main/services/conversation.ts</code>：新增 <code>buildModelPromptText(text, imageCount)</code>，本轮带图片时从 <code>[附件]</code> 清单里剔除图片类条目（保留非图片附件），并追加一句「（用户已随消息内联提供 N 张图片，可直接查看，无需在磁盘上查找文件）」；<code>chatReply()</code> 用它生成发给模型的文本，落库文本保持不变（气泡仍按附件名/大小展示）。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li><code>[附件]</code> 段格式不符合预期（缺文件名/大小）时保持原文不改，避免误删用户内容；<code>imageCount ≤ 0</code> 时直接返回原文。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>主进程对话服务（<code>src/main/services/conversation.ts</code>）。同时清理了临时诊断日志（<code>src/main/agent/wsServer.ts</code> 的 <code>[TRACE] emit</code>、<code>src/renderer/src/stores/useLessonStore.ts</code> 的 <code>TRACE-DEBUG</code>）。</p>
+<h3>影响范围</h3>
+<p>仅影响「本轮带图片」时发给模型的提示词文本；落库与页面展示的文本、图片持久化、图片请求参数均未变。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过；<code>buildModelPromptText</code> 用四组样例（纯图片附件 / 混合附件 / 仅非图片附件 / 无图片）验证输出符合预期。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未在应用内实测发图对话确认模型不再执行查找文件的操作（需重启开发实例后手测）。</li>
+<li>「重新生成」带图片的那条回复时本轮不重发图片，提示词仍保留原附件文本，模型可能仍会尝试找文件（既有行为，未处理）。</li>
+</ul>
 
 </body>
 </html>
