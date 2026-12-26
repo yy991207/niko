@@ -363,6 +363,10 @@ export default function ChatTrace({
 }: ChatTraceProps): ReactElement | null {
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
+  // 思考过程滚动视口：流式输出时自动跟随到底部
+  const viewportRef = useRef<HTMLDivElement | null>(null)
+  // 是否跟随到底部；用户手动向上滚动即暂停跟随，滚回底部后自动恢复
+  const followRef = useRef(true)
   // 展开/收起前记录标题相对视口的位置，内容变化后把滚动条补回差值，保证标题固定不动
   const pinRef = useRef<{ viewport: HTMLElement; top: number } | null>(null)
   const pinCleanupRef = useRef<(() => void) | null>(null)
@@ -435,6 +439,44 @@ export default function ChatTrace({
 
   useEffect(() => stopPin, [stopPin])
 
+  // 展开思考过程或开始新一轮思考时，恢复跟随并滚到底部（已结束的历史记录展开后仍停在顶部）
+  useEffect(() => {
+    if (!open) return
+    followRef.current = true
+    const el = viewportRef.current
+    if (el && running) el.scrollTop = el.scrollHeight
+  }, [open, running])
+
+  // 步骤、思考内容或工具输出增长时，仍在跟随就继续贴底
+  useEffect(() => {
+    if (!open || !running || !followRef.current) return
+    const el = viewportRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [open, running, items, durationMs])
+
+  // 用户打断自动跟随：向上滚轮或触摸即暂停，滚回底部后恢复
+  useEffect(() => {
+    const el = viewportRef.current
+    if (!open || !el) return
+    const onWheel = (event: WheelEvent): void => {
+      if (event.deltaY < 0) followRef.current = false
+    }
+    const onTouchMove = (): void => {
+      followRef.current = false
+    }
+    const onScroll = (): void => {
+      if (el.scrollHeight - el.scrollTop - el.clientHeight <= 24) followRef.current = true
+    }
+    el.addEventListener('wheel', onWheel, { passive: true })
+    el.addEventListener('touchmove', onTouchMove, { passive: true })
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('touchmove', onTouchMove)
+      el.removeEventListener('scroll', onScroll)
+    }
+  }, [open])
+
   // 进行中但快照还没到（items 为空）也渲染标题行，等待期间直接显示思考过程面板
   if (items.length === 0 && !running) return null
   const sourceItems = items.filter((item): item is SourceTraceItem => item.kind === 'source')
@@ -459,7 +501,7 @@ export default function ChatTrace({
             {meta && <TraceDescription>{meta}</TraceDescription>}
           </TraceLine>
         </TraceCollapsibleTrigger>
-        <TraceCollapsibleContent>
+        <TraceCollapsibleContent viewportRef={viewportRef}>
           <div className="space-y-2">
             {items.map((item, index) => {
               if (item.kind === 'source') {

@@ -109,10 +109,13 @@ function TraceCollapsibleContent({
   className,
   children,
   scrollable = true,
+  viewportRef,
   ...props
 }: React.ComponentProps<typeof CollapsibleContent> & {
   // 只有最外层思考过程需要限高滚动；内部子级折叠项直接铺开，避免嵌套滚动容器把滚轮卡在内部
   scrollable?: boolean
+  // 滚动视口引用，供外层在流式输出时自动滚到底部
+  viewportRef?: React.Ref<HTMLDivElement>
 }): React.ReactElement {
   if (!scrollable) {
     return (
@@ -142,6 +145,7 @@ function TraceCollapsibleContent({
         data-slot="trace-collapsible-content-inner"
         className={cn('mb-1 ml-[3px] mt-2 max-h-[360px] min-w-0 border-l border-border', className)}
         viewportClassName="overscroll-contain break-words py-0.5 pl-4 pr-4 text-xs leading-relaxed text-muted-foreground"
+        viewportRef={viewportRef}
       >
         {children}
       </ScrollArea>

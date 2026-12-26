@@ -43,6 +43,7 @@ import {
 import LessonPreview from '../components/textbook/LessonPreview'
 import ArtifactCard from '../components/artifacts/ArtifactCard'
 import ArtifactViewer from '../components/artifacts/ArtifactViewer'
+import ChatAutoScroll from '../components/chat/ChatAutoScroll'
 import { Message, MessageContent } from '../components/ui/message'
 import QuizPage from '../components/textbook/QuizPage'
 import SelectionPopover from '../components/tracker/SelectionPopover'
@@ -338,6 +339,20 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
   const sessionTitle = sessionId ? chapterInput || '同步教辅' : '同步教辅'
   // 默认会话页：无会话、无消息且未在生成中，展示居中的引导首页（参考 WorkBuddy 默认页）
   const isDefaultPage = !sessionId && messages.length === 0 && !streaming && !chatThinking
+  // 自动贴底的内容指纹：消息文本、思考过程、课程卡片或答疑流式输出变化时都会改变
+  const lastMessage = messages[messages.length - 1]
+  const lastTraceItem = chatTrace?.items[chatTrace.items.length - 1]
+  const followTick = [
+    messages.length,
+    lastMessage?.text.length ?? 0,
+    chatTrace?.items.length ?? 0,
+    lastTraceItem ? JSON.stringify(lastTraceItem).length : 0,
+    blocks.length,
+    narration.length,
+    interactionStage ?? '',
+    streaming ? 'streaming' : '',
+  ].join(':')
+  const userMessageCount = messages.reduce((count, item) => count + (item.role === 'user' ? 1 : 0), 0)
 
   // 右侧产物面板标题、收起动作与内容体（普通右侧面板与全屏预览共用）
   const previewTitle = quizMode
@@ -497,6 +512,11 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
           ) : (
             <MessageScrollerProvider autoScroll defaultScrollPosition="end">
               <MessageScroller>
+                <ChatAutoScroll
+                  tick={followTick}
+                  userMessageCount={userMessageCount}
+                  active={!isDefaultPage}
+                />
                 <MessageScrollerViewport>
                   <MessageScrollerContent className="mx-auto w-full max-w-[760px] gap-6 px-6 py-6">
               {/* 学习流程提示条：倒计时 / 检查点 / 错误 */}
