@@ -241,4 +241,7 @@ class AgentSocket {
   }
 }
 
-export const agentSocket = new AgentSocket()
+// 开发态 HMR 会重新求值本模块：复用同一实例，避免出现第二个连接与监听丢失
+const hotData = import.meta.hot?.data as { agentSocket?: AgentSocket } | undefined
+export const agentSocket: AgentSocket = hotData?.agentSocket ?? new AgentSocket()
+if (import.meta.hot) import.meta.hot.data.agentSocket = agentSocket

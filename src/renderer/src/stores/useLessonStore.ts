@@ -205,7 +205,7 @@ let conversationStopped = false
 // 对话轮次序号：发送新消息后让上一轮迟到的消息回拉失效
 let turnSeq = 0
 
-export const useLessonStore = create<LessonState>((set, get) => {
+const buildLessonStore = () => create<LessonState>((set, get) => {
   // 对话区点读语音的请求序号：重复点击/切换消息时让过期的合成结果失效
   let chatSpeechToken = 0
   const stopChatSpeech = (): void => {
@@ -706,3 +706,9 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
   }
 })
+
+// 开发态 HMR 会重新求值本模块：复用同一 store 实例，避免旧监听闭包写旧 store、界面读新 store 导致实时思考过程不更新
+type LessonStore = ReturnType<typeof buildLessonStore>
+const hotData = import.meta.hot?.data as { useLessonStore?: LessonStore } | undefined
+export const useLessonStore: LessonStore = hotData?.useLessonStore ?? buildLessonStore()
+if (import.meta.hot) import.meta.hot.data.useLessonStore = useLessonStore
