@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { ArrowUp, Loader2, Maximize2, Minimize2, Paperclip, Plus, Square } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
+import { Button } from '../ui/button'
 import { AttachmentGroup } from '../ui/attachment'
 import {
   InputGroup,
@@ -36,6 +37,9 @@ interface Props {
   variant?: 'default' | 'hero'
   // 是否隐藏底部提示文字（默认会话页只保留操作按钮）
   hideHint?: boolean
+  // 编辑历史消息态：提示发送会截断后续对话，并提供取消入口
+  editing?: boolean
+  onCancelEdit?: () => void
 }
 
 const DEFAULT_MAX_LENGTH = 10000
@@ -96,6 +100,8 @@ export default function ChatComposer({
   sessionId = null,
   variant = 'default',
   hideHint = false,
+  editing = false,
+  onCancelEdit,
 }: Props): ReactElement {
   const innerRef = useRef<HTMLTextAreaElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -250,6 +256,17 @@ export default function ChatComposer({
 
   return (
     <div className={cn('mx-auto w-full', variant === 'hero' ? 'max-w-[780px]' : 'max-w-[760px]')}>
+      {/* 编辑态提示条：明确告知发送后将替换目标消息并删除其后对话，可随时取消 */}
+      {editing && (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-border bg-[#f7f7f7] px-3 py-1.5 text-[12px] text-muted-foreground">
+          <span className="min-w-0 truncate">正在编辑历史消息，发送后将替换该条并删除后续对话</span>
+          {onCancelEdit && (
+            <Button type="button" variant="ghost" size="xs" className="shrink-0" onClick={onCancelEdit}>
+              取消编辑
+            </Button>
+          )}
+        </div>
+      )}
       <form
         onSubmit={(event) => {
           event.preventDefault()
@@ -300,7 +317,7 @@ export default function ChatComposer({
             data-rows={rows}
             onChange={(event) => onChange(event.target.value.slice(0, maxLength))}
             onKeyDown={handleKeyDown}
-            placeholder={placeholder}
+            placeholder={editing ? '输入修改后的内容' : placeholder}
             className="min-h-0 flex-none resize-none p-3 pr-10 text-sm leading-6 transition-[height] duration-200 ease-out will-change-[height]"
           />
           {/* 右上角放大按钮：点击在十行高度与默认高度之间切换 */}

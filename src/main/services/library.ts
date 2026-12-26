@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, asc, desc, eq, inArray } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../database'
 import {
@@ -24,7 +24,7 @@ import { parseBlocks, parseNarration } from './lessonJson'
 import { TraceItemSchema } from '@shared/schemas/agent.schema'
 import type { TraceItem } from '@shared/schemas/agent.schema'
 import { deleteRuntime } from './lessonState'
-import { disposeChatSession } from '../agent/chatSession'
+import { disposeChatSession, truncateChatSession } from '../agent/chatSession'
 
 const SessionStatusSchema = z.enum(['IN_PROGRESS', 'MASTERED'])
 
@@ -273,14 +273,15 @@ export function appendChatMessage(
   kind: 'text' | 'artifact' = 'text',
   trace?: ChatTraceSnapshot | null,
   artifactPath = ''
-): void {
-  if (!content.trim()) return
+): string {
+  if (!content.trim()) return ''
   const now = Date.now()
   const traceItems = trace?.items ?? []
+  const id = randomUUID()
   getDb()
     .insert(chatMessages)
     .values({
-      id: randomUUID(),
+      id,
       sessionId,
       role,
       kind,
@@ -297,6 +298,46 @@ export function appendChatMessage(
     .set({ updatedAt: now })
     .where(eq(learningSessions.id, sessionId))
     .run()
+  return id
+}
+
+// 编辑历史用户消息后重发：校验目标消息属于当前会话且为 user，
+// 再按数据库行顺序原子截断该条及其后所有消息，并重置该会话的 Pi 上下文。
+// 校验失败时不删除任何消息或 Pi 会话状态。
+export function truncateChatHistoryFromMessage(sessionId: string, targetMessageId: string): void {
+  assertSessionOwned(sessionId)
+  const db = getDb()
+  const target = db.transaction((tx) => {
+    const row = tx
+      .select({
+        id: chatMessages.id,
+        role: chatMessages.role,
+        content: chatMessages.content,
+        createdAt: chatMessages.createdAt,
+      })
+      .from(chatMessages)
+      .where(and(eq(chatMessages.id, targetMessageId), eq(chatMessages.sessionId, sessionId)))
+      .get()
+    if (!row) throw new Error('目标消息不存在或不属于当前会话')
+    if (row.role !== 'user') throw new Error('只能编辑自己发送的用户消息')
+    // 按 rowid 确定插入顺序：目标消息及其后（含同一毫秒写入的消息）全部删除
+    tx.delete(chatMessages)
+      .where(
+        and(
+          eq(chatMessages.sessionId, sessionId),
+          sql`rowid >= (SELECT rowid FROM chat_messages WHERE id = ${targetMessageId})`
+        )
+      )
+      .run()
+    tx.update(learningSessions)
+      .set({ updatedAt: Date.now() })
+      .where(eq(learningSessions.id, sessionId))
+      .run()
+    return row
+  })
+  // 数据库截断完成后同步截断 Pi 会话上下文：保留目标消息之前的历史，丢弃目标及其后的全部内容，
+  // 下一轮 ensureChatSession 会以截断后的上下文重建，再只追加本次修改后的新消息
+  truncateChatSession(sessionId, { content: target.content, createdAt: target.createdAt })
 }
 
 // 只删除属于当前账户的会话，返回实际删除的会话 id

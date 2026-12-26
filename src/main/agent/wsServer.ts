@@ -20,7 +20,13 @@ import type { AgentSender } from './sender'
 import { startLesson } from '../services/lesson'
 import { handleInteraction } from '../services/teaching'
 import { chatReply } from '../services/conversation'
-import { appendChatMessage, assertSessionOwned, createChatSession, listSessionMessages } from '../services/library'
+import {
+  appendChatMessage,
+  assertSessionOwned,
+  createChatSession,
+  listSessionMessages,
+  truncateChatHistoryFromMessage,
+} from '../services/library'
 import { verifyWsToken } from '../services/auth'
 import { clearSessionCheckpoint, getSessionCheckpoint, setSessionCheckpoint } from '../services/sessionProgress'
 import {
@@ -305,6 +311,12 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           const sessionId = input.session_id ?? null
           // 只能继续自己账户下的会话
           if (sessionId) assertSessionOwned(sessionId)
+          // 编辑历史用户消息重发：先校验并截断该条及其后所有历史、重置 Pi 会话上下文，
+          // 再按原有流程写入新消息并调用 chatReply（校验失败会直接抛出，不删除任何数据）
+          if (input.edit_target_message_id) {
+            if (!sessionId) throw new LessonError('UNKNOWN', '编辑历史消息需要指定会话 ID')
+            truncateChatHistoryFromMessage(sessionId, input.edit_target_message_id)
+          }
           // 已有会话：把本轮学生消息落库；新会话：先建会话并落库用户消息，立即通知页面刷新列表
           // 历史上下文由常驻 Pi 会话自己维护，这里不再拼接历史消息
           const sid = sessionId ?? createChatSession(input.hidden ? '界面操作' : input.message)
@@ -313,12 +325,13 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             untrack()
             untrack = trackController(sid, controller)
           }
+          let userMessageId = ''
           if (input.hidden && sessionId) {
             // 内部消息不落库为用户消息，避免刷新后仍出现操作气泡
           } else if (sessionId) {
-            appendChatMessage(sessionId, 'user', input.message)
+            userMessageId = appendChatMessage(sessionId, 'user', input.message)
           } else {
-            appendChatMessage(sid, 'user', input.message)
+            userMessageId = appendChatMessage(sid, 'user', input.message)
             trackedSessionId = sid
             incPendingConversation(sid)
             broadcastSessionCreated(sid)
@@ -333,12 +346,22 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             trace,
             input.images
           )
-          appendChatMessage(sid, 'assistant', replyText, null, 'text', trace.snapshot())
+          const assistantMessageId = appendChatMessage(
+            sid,
+            'assistant',
+            replyText,
+            null,
+            'text',
+            trace.snapshot()
+          )
           trace.finish()
           const response: ConversationReply = {
             intent: 'CHAT',
             sessionId: sid,
             reply: replyText,
+            // 返回落库后的消息 id，页面用它替换本地临时 id，后续编辑历史消息才能定位到库内记录
+            ...(userMessageId ? { user_message_id: userMessageId } : {}),
+            ...(assistantMessageId ? { assistant_message_id: assistantMessageId } : {}),
           }
           reply(response)
           broadcastSessionUpdated(sid)

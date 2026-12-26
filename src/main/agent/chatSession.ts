@@ -23,6 +23,7 @@ import { resolveEnabledPluginExtensions } from './plugins'
 import { deletePiSessions, getPiSessionContent, savePiSessionContent } from '../services/piSessions'
 import { chatSystemPrompt } from '../teaching/prompt'
 import { logger } from '../logger'
+import { truncatePiSessionJsonl } from './piSessionTruncate'
 import type { TraceSubagentTool } from '@shared/schemas/agent.schema'
 import type { ChatImage } from '@shared/schemas/event.schema'
 import type { SubagentTracePatch, TraceRecorder } from '../services/trace'
@@ -808,6 +809,32 @@ export function disposeChatSession(sessionId: string): void {
   const entry = chatSessions.get(sessionId)
   if (entry) disposeEntry(sessionId, entry)
   deletePiSessions([sessionId])
+}
+
+// 编辑历史用户消息后重发：销毁常驻 Pi 会话，把库内会话 JSONL 截断到目标消息之前（保留更早的上下文），
+// 再删除运行时文件；下一轮 ensureChatSession 会用截断后的内容重建，只追加修改后的新消息。
+export function truncateChatSession(
+  sessionId: string,
+  target: { content: string; createdAt: number }
+): void {
+  const entry = chatSessions.get(sessionId)
+  if (entry) {
+    // 先把常驻会话的最新内容同步进库，再丢弃实例（不能把截断前的完整内容再写回）
+    syncSessionFileSync(sessionId, entry)
+    dropStuckEntry(sessionId, entry)
+  }
+  const saved = getPiSessionContent(sessionId)
+  const truncated = saved.trim() ? truncatePiSessionJsonl(saved, target) : null
+  if (truncated) {
+    savePiSessionContent(sessionId, truncated)
+  } else {
+    deletePiSessions([sessionId])
+  }
+  try {
+    rmSync(join(getPiDirs().agentDir, 'sessions', `${sessionId}.jsonl`), { force: true })
+  } catch {
+    // 忽略
+  }
 }
 
 // 应用退出时销毁全部常驻会话（回收 MCP 子进程）

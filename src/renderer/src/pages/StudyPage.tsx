@@ -27,6 +27,7 @@ import { Button } from '../components/ui/button'
 import { Switch } from '../components/ui/switch'
 import { ScrollArea } from '../components/ui/scroll-area'
 import PanelHeader from '../components/common/PanelHeader'
+import ConfirmDialog from '../components/common/ConfirmDialog'
 import StatusBanner from '../components/chat/StatusBanner'
 import ChatMessage, { ChatMessageActions, ChatTyping } from '../components/chat/ChatMessage'
 import ChatTrace from '../components/chat/ChatTrace'
@@ -130,6 +131,11 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     () => localStorage.getItem('study.followPlayback') === '1'
   )
   const [input, setInput] = useState('')
+  // 正在编辑的历史用户消息 id；非空时发送会走编辑重发确认流程
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
+  const [confirmEditOpen, setConfirmEditOpen] = useState(false)
+  // 待确认的编辑内容与附件：确认弹窗期间保留，取消后可继续修改
+  const pendingEditRef = useRef<{ value: string; images: ChatImage[] } | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const cardPanelRef = useRef<HTMLDivElement>(null)
   const panelScrollRef = useRef<HTMLDivElement>(null)
@@ -156,8 +162,11 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     return () => observer.disconnect()
   }, [])
 
-  // 切换会话后聚焦输入框（消息滚动跟随由 MessageScroller 处理）
+  // 切换会话后退出编辑态并聚焦输入框（消息滚动跟随由 MessageScroller 处理）
   useEffect(() => {
+    setEditingMessageId(null)
+    setConfirmEditOpen(false)
+    pendingEditRef.current = null
     inputRef.current?.focus()
   }, [sessionId])
 
@@ -204,6 +213,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
   // 统一发送入口：所有用户发言都走普通对话（Pi Agent，带 save_artifact 等工具），已有会话直接续在当前会话里
   const sendPromptText = async (value: string, images?: ChatImage[]): Promise<void> => {
     if (!value.trim() || streaming || chatThinking) return
+    setEditingMessageId(null)
     await sendConversation(value, false, images)
   }
 
@@ -218,7 +228,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
       console.error('读取图片附件失败', err)
       return
     }
-    setInput('')
     const attachmentText =
       files.length === 0
         ? ''
@@ -226,7 +235,42 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
             .map((file) => `- ${file.name}（${Math.max(1, Math.round(file.size / 1024))} KB）`)
             .join('\n')}`
     const value = (raw || '请查看我上传的附件。') + attachmentText
+    const editTargetId = editingMessageId
+    if (editTargetId) {
+      // 编辑历史消息重发：目标消息之后还有历史时先弹确认框提示将删除后续对话；
+      // 目标就是最后一条（后面没有历史）时直接发送替换，不需要删除确认
+      const editIndex = messages.findIndex((m) => m.id === editTargetId)
+      const hasLaterHistory = editIndex >= 0 && editIndex < messages.length - 1
+      if (hasLaterHistory) {
+        pendingEditRef.current = { value, images }
+        setConfirmEditOpen(true)
+        return
+      }
+      setEditingMessageId(null)
+      setInput('')
+      await sendConversation(value, false, images, editTargetId)
+      return
+    }
+    setInput('')
     await sendPromptText(value, images)
+  }
+
+  // 确认编辑重发：按目标消息 id 截断该条及其后历史并发送，随后退出编辑态
+  const handleConfirmEdit = (): void => {
+    const pending = pendingEditRef.current
+    const targetId = editingMessageId
+    pendingEditRef.current = null
+    setConfirmEditOpen(false)
+    setEditingMessageId(null)
+    if (!pending || !targetId) return
+    setInput('')
+    void sendConversation(pending.value, false, pending.images, targetId)
+  }
+
+  // 取消编辑：清除编辑态，保留输入框内已修改的文案供继续调整
+  const handleCancelEdit = (): void => {
+    setEditingMessageId(null)
+    pendingEditRef.current = null
   }
 
   // 重试 AI 回复：重新发送该回复之前最近的一条用户消息
@@ -235,9 +279,10 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     void sendPromptText(promptText)
   }
 
-  // 编辑用户消息：把原文回填到输入框并聚焦，修改后按正常流程发送
-  const handleEditMessage = (text: string): void => {
+  // 编辑用户消息：回填原文并记录目标消息 id 与编辑态，发送时再确认截断范围
+  const handleEditMessage = (text: string, messageId: string): void => {
     setInput(text)
+    setEditingMessageId(messageId)
     inputRef.current?.focus()
   }
 
@@ -246,6 +291,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     if (streaming || chatThinking) return
     const text = formatA2uiActionMessage(action)
     if (!text.trim()) return
+    setEditingMessageId(null)
     // 界面操作直接作为内部消息回传给模型，不在聊天区显示用户气泡
     void sendConversation(text, true)
   }
@@ -253,6 +299,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
   const handleQuickStart = (text: string): void => {
     // 示例胶囊也走对话入口：意图识别后先摸底再开课
     if (streaming || chatThinking) return
+    setEditingMessageId(null)
     void sendConversation(text)
   }
 
@@ -501,6 +548,8 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                       maxLength={CHAT_MAX_LENGTH}
                       textareaRef={inputRef}
                       sessionId={sessionId}
+                      editing={Boolean(editingMessageId)}
+                      onCancelEdit={handleCancelEdit}
                     />
                   </div>
                 </div>
@@ -786,6 +835,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                         items={chatTrace?.items ?? []}
                         durationMs={chatTrace?.durationMs ?? 0}
                         running={chatTrace ? chatTrace.running : true}
+                        traceKey={chatTrace?.traceKey}
                         className="min-w-0 flex-1"
                       />
                     </MessageScrollerItem>
@@ -833,6 +883,8 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
               maxLength={CHAT_MAX_LENGTH}
               textareaRef={inputRef}
               sessionId={sessionId}
+              editing={Boolean(editingMessageId)}
+              onCancelEdit={handleCancelEdit}
             />
           </div>
         )}
@@ -932,6 +984,16 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
       <SelectionPopover
         containerRef={cardPanelRef}
         onAsk={(text) => void askSelection(activeBlockId, text)}
+      />
+      <ConfirmDialog
+        open={confirmEditOpen}
+        onOpenChange={setConfirmEditOpen}
+        destructive
+        title="编辑并重新发送"
+        description="发送后将删除该条消息及其后的全部对话记录，且无法恢复。"
+        confirmText="确认发送"
+        cancelText="取消"
+        onConfirm={handleConfirmEdit}
       />
     </div>
   )

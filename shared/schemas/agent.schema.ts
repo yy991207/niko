@@ -174,6 +174,8 @@ export const ConversationSendPayloadSchema = z.object({
   hidden: z.boolean().optional(),
   // 随消息发送给模型的内联图片（base64，不落库）
   images: z.array(ChatImageSchema).max(5).optional(),
+  // 编辑历史用户消息后重发：截断该条及其后所有历史，并重置 Pi 会话上下文
+  edit_target_message_id: z.string().optional(),
 })
 export type ConversationSendPayload = z.infer<typeof ConversationSendPayloadSchema>
 
@@ -186,8 +188,18 @@ export const ConversationReplySchema = z.discriminatedUnion('intent', [
     chapter: z.string().optional(),
     // 摸底完成时的确认语（可选），课程开始前先展示在学生消息之后
     reply: z.string().optional(),
+    // 本轮用户消息与 AI 回复在数据库里的消息 id：页面用它替换本地临时 id，后续编辑历史消息才能定位到库内记录
+    user_message_id: z.string().optional(),
+    assistant_message_id: z.string().optional(),
   }),
-  z.object({ intent: z.literal('CHAT'), sessionId: z.string(), reply: z.string() }),
+  z.object({
+    intent: z.literal('CHAT'),
+    sessionId: z.string(),
+    reply: z.string(),
+    // 同 LESSON：落库后的消息 id，用于页面同步本地消息 id
+    user_message_id: z.string().optional(),
+    assistant_message_id: z.string().optional(),
+  }),
 ])
 export type ConversationReply = z.infer<typeof ConversationReplySchema>
 

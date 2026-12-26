@@ -52,7 +52,8 @@ interface ChatMessageProps {
   traceRunning?: boolean
   // 消息操作：编辑用户消息 / 重试 AI 回复 / 生成中禁用操作
   actionsBusy?: boolean
-  onEdit?: (text: string) => void
+  // 编辑时连同消息 id 一起交给上层，用于按目标消息截断并重发
+  onEdit?: (text: string, messageId: string) => void
   onRetry?: () => void
   // A2UI 界面交互（如点击提交按钮）：把动作交给上层发送给模型
   onA2uiAction?: (action: A2uiActionPayload) => void
@@ -186,7 +187,7 @@ export default function ChatMessage({
               {copied ? <Check /> : <Copy />}
             </MessageAction>
             {onEdit && (
-              <MessageAction label="编辑" onClick={() => onEdit(text)}>
+              <MessageAction label="编辑" onClick={() => onEdit(text, messageId)}>
                 <Pencil />
               </MessageAction>
             )}
@@ -200,7 +201,13 @@ export default function ChatMessage({
     <Message>
       <MessageContent className="gap-2">
         {trace && trace.length > 0 && (
-          <ChatTrace items={trace} durationMs={traceMs} running={traceRunning} className="mb-1" />
+          <ChatTrace
+            items={trace}
+            durationMs={traceMs}
+            running={traceRunning}
+            traceKey={messageId}
+            className="mb-1"
+          />
         )}
         <div className="min-w-0 text-sm leading-relaxed text-foreground">
           {/* 正文按 a2ui 围栏分段：普通文本走 markdown，A2UI 块走原生组件渲染 */}

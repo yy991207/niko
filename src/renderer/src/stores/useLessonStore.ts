@@ -14,6 +14,12 @@ import type {
 import { firstContentBlockId, type InteractiveQuizBlock } from '@shared/schemas/lesson.schema'
 import type { ChatImage } from '@shared/schemas/event.schema'
 import { audioQueue } from '../audio/audioQueue'
+import {
+  readTraceOpen,
+  writeTraceOpen,
+  readTraceRowOpen,
+  writeTraceRowOpen,
+} from '../utils/chatTraceOpenState'
 import type { NarrationSegment } from '@shared/schemas/lesson.schema'
 import { useSettingsStore } from './useSettingsStore'
 import { agentSocket } from '../agent/agentSocket'
@@ -107,7 +113,7 @@ interface LessonState {
   // 普通对话意图识别/回复中
   chatThinking: boolean
   // 当前进行中 AI 回复的思考过程（步骤 / 技能调用 / 思考内容），进行中实时刷新，结束随消息落库
-  chatTrace: { items: TraceItem[]; durationMs: number; running: boolean } | null
+  chatTrace: { items: TraceItem[]; durationMs: number; running: boolean; traceKey: string } | null
   // 对话区 AI 回复点读状态：loading=正在合成语音，playing=正在播放
   chatSpeech: { messageId: string; phase: 'loading' | 'playing' } | null
   speakChatMessage: (messageId: string, text: string) => Promise<void>
@@ -159,7 +165,13 @@ interface LessonState {
   clickChip: (blockId: string, question: string) => Promise<void>
   simplifyReply: (replyText: string, blockId?: string | null) => Promise<void>
   adjustPace: (direction: 'SLOWER' | 'FASTER') => Promise<void>
-  sendConversation: (message: string, hidden?: boolean, images?: ChatImage[]) => Promise<void>
+  sendConversation: (
+    message: string,
+    hidden?: boolean,
+    images?: ChatImage[],
+    // 编辑历史用户消息时传入目标消息 id，服务端会删除该条及其后的对话再写入新消息
+    editTargetMessageId?: string
+  ) => Promise<void>
   // 终止当前正在进行的 AI 回复
   stopConversation: () => void
   onBlockReady: (block: LessonBlock) => void
@@ -225,6 +237,51 @@ function nextMessageId(): string {
   return `m-${++messageSeq}`
 }
 
+// 进行中实时思考过程的稳定 key：进程内递增，落库后由消息 UUID 接管并迁移展开态
+let liveTraceSeq = 0
+function nextLiveTraceKey(): string {
+  return `live-${++liveTraceSeq}`
+}
+
+// 折叠行 key 规则与 ChatTrace 保持一致，供实时面板向落库消息迁移展开态
+function traceRowKey(item: TraceItem, index: number, items: TraceItem[]): string | null {
+  if (item.kind === 'tool') return `tool-${item.id}`
+  if (item.kind === 'subagent') return `subagent-${item.id}`
+  if (item.kind === 'error') return `error-${index}-${item.message}`
+  if (item.kind === 'source' && items.findIndex((i) => i.kind === 'source') === index) {
+    return `source-${index}`
+  }
+  return null
+}
+
+// 实时面板的展开态（外层与内层行）迁移到落库消息 id 对应的 key 下，保持同一轮展开状态连续
+function migrateTraceOpenState(fromKey: string, toKey: string, items: TraceItem[]): void {
+  if (!readTraceOpen(fromKey)) return
+  writeTraceOpen(toKey, true)
+  items.forEach((item, index) => {
+    const rowKey = traceRowKey(item, index, items)
+    if (rowKey && readTraceRowOpen(fromKey, rowKey)) writeTraceRowOpen(toKey, rowKey, true)
+  })
+}
+
+// 从数据库读取会话消息并转换成页面消息结构（消息 id 为库内 id）
+async function fetchSessionMessages(sessionId: string): Promise<ChatMessage[] | null> {
+  try {
+    const dbMessages = await window.tutorApi.listSessionMessages(sessionId)
+    return dbMessages.map((m) => ({
+      id: m.id,
+      role: m.role,
+      kind: m.kind,
+      text: m.content,
+      artifactId: m.artifact_id ?? undefined,
+      createdAt: m.created_at,
+      ...(m.trace && m.trace.length > 0 ? { trace: m.trace, traceMs: m.trace_ms } : {}),
+    }))
+  } catch {
+    return null
+  }
+}
+
 // 生成完成后的开播倒计时，给用户留出看内容的时间
 let autoPlayTimer: ReturnType<typeof setInterval> | null = null
 function stopAutoPlayTimer(): void {
@@ -273,32 +330,36 @@ export const useLessonStore = create<LessonState>((set, get) => {
     set((state) => {
       const nextVariants = { ...state.variants }
       const nextMessages = [...state.messages]
-      // 这轮回复的思考过程：随回复挂到消息上（默认收起），进行中的实时面板随后清掉
+      // 这轮回复的思考过程：随回复挂到消息上，进行中的实时面板随后清掉
       const liveTrace = state.chatTrace
-      const traceFields =
+      const hasTrace = Boolean(
         liveTrace && liveTrace.items.length > 0 && result.text && CHAT_KINDS.has(result.kind)
-          ? { trace: liveTrace.items, traceMs: liveTrace.durationMs }
-          : {}
+      )
       // 用正式回复替换“我来看看…”占位
       const placeholderIndex = nextMessages.findIndex((m) => m.text === '我来看看…')
+      const targetMessageId =
+        placeholderIndex >= 0 ? nextMessages[placeholderIndex].id : nextMessageId()
+      if (hasTrace && liveTrace) {
+        migrateTraceOpenState(liveTrace.traceKey, targetMessageId, liveTrace.items)
+      }
       if (placeholderIndex >= 0) {
         nextMessages[placeholderIndex] = {
-          id: nextMessages[placeholderIndex].id,
+          id: targetMessageId,
           role: 'assistant',
           kind: 'text',
           text: result.text,
           createdAt: Date.now(),
-          ...traceFields,
+          ...(hasTrace && liveTrace ? { trace: liveTrace.items, traceMs: liveTrace.durationMs } : {}),
         }
       } else if (result.text && CHAT_KINDS.has(result.kind)) {
         // 只有讲解类回复进聊天区；重听/提示/节奏等卡片操作只在右侧生效
         nextMessages.push({
-          id: nextMessageId(),
+          id: targetMessageId,
           role: 'assistant',
           kind: 'text',
           text: result.text,
           createdAt: Date.now(),
-          ...traceFields,
+          ...(hasTrace && liveTrace ? { trace: liveTrace.items, traceMs: liveTrace.durationMs } : {}),
         })
       }
       if (result.variant_quiz) {
@@ -817,6 +878,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
           items: payload.items,
           durationMs: payload.duration_ms,
           running: payload.running,
+          traceKey: state.chatTrace?.traceKey ?? nextLiveTraceKey(),
         },
       })
     },
@@ -1283,52 +1345,79 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     // 普通对话入口：由 Agent 判断意图，开课则进入课程生成，否则展示普通对话回复
-    sendConversation: async (message, hidden = false, images) => {
+    sendConversation: async (message, hidden = false, images, editTargetMessageId) => {
       const { sessionId, chatThinking, streaming } = get()
       if (chatThinking || streaming) return
       conversationStopped = false
       const prevSessionId = sessionId
       if (prevSessionId && get().interactionStage) agentSocket.interrupt(prevSessionId)
       stopChatSpeech()
-      set((state) => ({
-        chatThinking: true,
-        chatTrace: null,
-        error: null,
-        errorCode: null,
-        errorBlockId: null,
-        errorRetryText: null,
-        messages: hidden
-          ? state.messages
-          : [
-              ...state.messages,
-              { id: nextMessageId(), role: 'user', kind: 'text', text: message, createdAt: Date.now() },
-            ],
-      }))
+      // 本地乐观用户消息的临时 id：拿到服务端返回的落库消息 id 后替换，后续编辑历史消息才能定位到库内记录
+      const optimisticUserId = nextMessageId()
+      set((state) => {
+        // 编辑重发时先本地截断目标消息及其后历史，乐观展示替换后的用户发言
+        const editIndex = editTargetMessageId
+          ? state.messages.findIndex((m) => m.id === editTargetMessageId)
+          : -1
+        const base = editIndex >= 0 ? state.messages.slice(0, editIndex) : state.messages
+        return {
+          chatThinking: true,
+          chatTrace: null,
+          error: null,
+          errorCode: null,
+          errorBlockId: null,
+          errorRetryText: null,
+          messages: hidden
+            ? state.messages
+            : [
+                ...base,
+                {
+                  id: optimisticUserId,
+                  role: 'user',
+                  kind: 'text',
+                  text: message,
+                  createdAt: Date.now(),
+                },
+              ],
+        }
+      })
+      // 已有会话（含讲义会话）都续在当前会话的模型上下文里，新会话不传由服务端新建
+      const targetSessionId = sessionId
       try {
-        // 已有会话（含讲义会话）都续在当前会话的模型上下文里，新会话不传由服务端新建
-        const targetSessionId = sessionId
         const res = await agentSocket.request<ConversationReply>(
           AgentClientMessage.conversationSend,
-          { session_id: targetSessionId, message, hidden, ...(images?.length ? { images } : {}) },
+          {
+            session_id: targetSessionId,
+            message,
+            hidden,
+            ...(images?.length ? { images } : {}),
+            ...(editTargetMessageId ? { edit_target_message_id: editTargetMessageId } : {}),
+          },
           targetSessionId
         )
         rememberSession(res.sessionId)
+        // 服务端落库后的用户消息 id（隐藏消息不落库）：替换本地临时 id，消息被移除时说明已被历史截断
+        const persistedUserId = hidden ? undefined : res.user_message_id
+        const withPersistedUserId = (list: ChatMessage[]): ChatMessage[] =>
+          persistedUserId
+            ? list.map((m) => (m.id === optimisticUserId ? { ...m, id: persistedUserId } : m))
+            : list
         if (res.intent === 'LESSON') {
           stopChatSpeech()
           stopAutoPlayTimer()
           audioQueue.stopAll()
           const ackMessages = res.reply
             ? [
-                ...get().messages,
+                ...withPersistedUserId(get().messages),
                 {
-                  id: nextMessageId(),
+                  id: res.assistant_message_id ?? nextMessageId(),
                   role: 'assistant' as const,
                   kind: 'text' as const,
                   text: res.reply,
                   createdAt: Date.now(),
                 },
               ]
-            : get().messages
+            : withPersistedUserId(get().messages)
           set({
             ...playbackReset(true),
             ...lessonContentReset(),
@@ -1344,17 +1433,21 @@ export const useLessonStore = create<LessonState>((set, get) => {
           void get().refreshSessionArtifacts()
           void get().loadSessions()
         } else {
-          // 把进行中的思考过程随这条 AI 回复一起挂到消息上（默认收起），并清掉实时面板
+          // 把进行中的思考过程随这条 AI 回复一起挂到消息上，并清掉实时面板
           const live = get().chatTrace
+          const replyId = res.assistant_message_id ?? nextMessageId()
+          if (live && live.items.length > 0) {
+            migrateTraceOpenState(live.traceKey, replyId, live.items)
+          }
           set((state) => ({
             chatThinking: false,
             chatOnly: true,
             chatTrace: null,
             sessionId: res.sessionId,
             messages: [
-              ...state.messages,
+              ...withPersistedUserId(state.messages),
               {
-                id: nextMessageId(),
+                id: replyId,
                 role: 'assistant',
                 kind: 'text',
                 text: res.reply,
@@ -1376,6 +1469,16 @@ export const useLessonStore = create<LessonState>((set, get) => {
           // 用户主动停止：静默收尾，不弹错误提示
           ...(stopped ? {} : { error: extractErrorMessage(err), errorCode: null }),
         })
+        // 服务端已受理本轮（错误带 code）时以数据库为准回同步消息：
+        // 编辑重发可能已截断并写入新消息，普通发送也需拿到落库后的消息 id 才能再次编辑
+        const serverHandled = Boolean((err as { code?: string } | null)?.code)
+        if (serverHandled && targetSessionId) {
+          void fetchSessionMessages(targetSessionId).then((dbMessages) => {
+            if (dbMessages && dbMessages.length > 0 && get().sessionId === targetSessionId) {
+              set({ messages: dbMessages })
+            }
+          })
+        }
       }
     },
 

@@ -22,6 +22,12 @@ import {
 import type { TraceItem } from '@shared/schemas/agent.schema'
 import { cn } from '@renderer/lib/utils'
 import {
+  readTraceOpen,
+  readTraceRowOpen,
+  writeTraceOpen,
+  writeTraceRowOpen,
+} from '@renderer/utils/chatTraceOpenState'
+import {
   Trace,
   TraceCollapsible,
   TraceCollapsibleContent,
@@ -37,6 +43,8 @@ interface ChatTraceProps {
   durationMs?: number
   // 进行中：标题显示“正在思考…”，结束后显示总用时
   running?: boolean
+  // 展开态持久化 key：落库消息用 messageId，实时面板用会话内轮次 key
+  traceKey?: string
   className?: string
 }
 
@@ -118,8 +126,17 @@ function DetailBlock({
   )
 }
 
-// 普通工具调用：折叠行按状态展示图标，展开显示参数与输出/错误
-function ToolRow({ item }: { item: ToolTraceItem }): ReactElement {
+// 普通工具调用：折叠行按状态展示图标，展开显示参数与输出/错误；展开态按稳定行 key 持久化
+function ToolRow({
+  item,
+  traceKey,
+  rowKey,
+}: {
+  item: ToolTraceItem
+  traceKey?: string
+  rowKey: string
+}): ReactElement {
+  const [open, setOpen] = useState(() => (traceKey ? readTraceRowOpen(traceKey, rowKey) : false))
   const running = item.status === 'running'
   const failed = item.status === 'error'
   const title = failed
@@ -129,7 +146,13 @@ function ToolRow({ item }: { item: ToolTraceItem }): ReactElement {
       : `调用工具 ${item.name}`
   const hasDetail = !!(item.args || item.output || item.error)
   return (
-    <TraceCollapsible>
+    <TraceCollapsible
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (traceKey) writeTraceRowOpen(traceKey, rowKey, next)
+      }}
+    >
       <TraceCollapsibleTrigger>
         <TraceLine status={lineStatus(item.status)}>
           <TraceIcon>
@@ -176,14 +199,29 @@ function ToolRow({ item }: { item: ToolTraceItem }): ReactElement {
   )
 }
 
-// 子 agent：展开显示任务、模型、状态、内部工具调用与最终结果/错误
-function SubagentRow({ item }: { item: SubagentTraceItem }): ReactElement {
+// 子 agent：展开显示任务、模型、状态、内部工具调用与最终结果/错误；展开态按稳定行 key 持久化
+function SubagentRow({
+  item,
+  traceKey,
+  rowKey,
+}: {
+  item: SubagentTraceItem
+  traceKey?: string
+  rowKey: string
+}): ReactElement {
+  const [open, setOpen] = useState(() => (traceKey ? readTraceRowOpen(traceKey, rowKey) : false))
   const running = item.status === 'running'
   const failed = item.status === 'error'
   const label = item.agent || '子 agent'
   const title = failed ? `运行 ${label} 失败` : running ? `运行 ${label}` : `已运行 ${label}`
   return (
-    <TraceCollapsible>
+    <TraceCollapsible
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (traceKey) writeTraceRowOpen(traceKey, rowKey, next)
+      }}
+    >
       <TraceCollapsibleTrigger>
         <TraceLine status={lineStatus(item.status)}>
           <TraceIcon>
@@ -276,10 +314,25 @@ function SubagentRow({ item }: { item: SubagentTraceItem }): ReactElement {
   )
 }
 
-// 来源列表：同轮多个 source 项合并为一行，展开后可点击跳转
-function SourcesRow({ items }: { items: SourceTraceItem[] }): ReactElement {
+// 来源列表：同轮多个 source 项合并为一行，展开后可点击跳转；展开态按稳定行 key 持久化
+function SourcesRow({
+  items,
+  traceKey,
+  rowKey,
+}: {
+  items: SourceTraceItem[]
+  traceKey?: string
+  rowKey: string
+}): ReactElement {
+  const [open, setOpen] = useState(() => (traceKey ? readTraceRowOpen(traceKey, rowKey) : false))
   return (
-    <TraceCollapsible>
+    <TraceCollapsible
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (traceKey) writeTraceRowOpen(traceKey, rowKey, next)
+      }}
+    >
       <TraceCollapsibleTrigger>
         <TraceLine>
           <TraceIcon>
@@ -309,10 +362,25 @@ function SourcesRow({ items }: { items: SourceTraceItem[] }): ReactElement {
   )
 }
 
-// 错误项：失败行，展开显示完整错误详情
-function ErrorRow({ item }: { item: ErrorTraceItem }): ReactElement {
+// 错误项：失败行，展开显示完整错误详情；展开态按稳定行 key 持久化
+function ErrorRow({
+  item,
+  traceKey,
+  rowKey,
+}: {
+  item: ErrorTraceItem
+  traceKey?: string
+  rowKey: string
+}): ReactElement {
+  const [open, setOpen] = useState(() => (traceKey ? readTraceRowOpen(traceKey, rowKey) : false))
   return (
-    <TraceCollapsible>
+    <TraceCollapsible
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (traceKey) writeTraceRowOpen(traceKey, rowKey, next)
+      }}
+    >
       <TraceCollapsibleTrigger>
         <TraceLine status="error">
           <TraceIcon>
@@ -359,9 +427,15 @@ export default function ChatTrace({
   items,
   durationMs = 0,
   running = false,
+  traceKey,
   className,
 }: ChatTraceProps): ReactElement | null {
-  const [open, setOpen] = useState(false)
+  // 外层展开态按 traceKey 从 localStorage 恢复，未操作过仍默认收起
+  const [open, setOpen] = useState(() => (traceKey ? readTraceOpen(traceKey) : false))
+  // 会话内切换不同思考过程时，同步切换到对应 key 的展开态
+  useEffect(() => {
+    setOpen(traceKey ? readTraceOpen(traceKey) : false)
+  }, [traceKey])
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   // 思考过程滚动视口：流式输出时自动跟随到底部
   const viewportRef = useRef<HTMLDivElement | null>(null)
@@ -429,6 +503,8 @@ export default function ChatTrace({
     pinRef.current =
       trigger && viewport ? { viewport, top: trigger.getBoundingClientRect().top } : null
     setOpen(next)
+    // 用户显式点开/收起后写入 localStorage，切换会话再回来仍保留展开态
+    if (traceKey) writeTraceOpen(traceKey, next)
   }
 
   useLayoutEffect(() => {
@@ -506,16 +582,21 @@ export default function ChatTrace({
             {items.map((item, index) => {
               if (item.kind === 'source') {
                 if (index !== firstSourceIndex) return null
-                return <SourcesRow key="sources" items={sourceItems} />
+                // 来源合并为一行，按首次出现位置作为稳定行 key
+                return <SourcesRow key="sources" items={sourceItems} traceKey={traceKey} rowKey={`source-${firstSourceIndex}`} />
               }
               if (item.kind === 'tool') {
-                return <ToolRow key={`tool-${item.id}-${index}`} item={item} />
+                const rowKey = `tool-${item.id}`
+                return <ToolRow key={rowKey} item={item} traceKey={traceKey} rowKey={rowKey} />
               }
               if (item.kind === 'subagent') {
-                return <SubagentRow key={`subagent-${item.id}-${index}`} item={item} />
+                const rowKey = `subagent-${item.id}`
+                return <SubagentRow key={rowKey} item={item} traceKey={traceKey} rowKey={rowKey} />
               }
               if (item.kind === 'error') {
-                return <ErrorRow key={`error-${index}`} item={item} />
+                // 错误项无 id，用消息文本 + 序号标识，避免同类错误行串用展开态
+                const rowKey = `error-${index}-${item.message}`
+                return <ErrorRow key={rowKey} item={item} traceKey={traceKey} rowKey={rowKey} />
               }
               if (item.kind === 'skill') {
                 return (
