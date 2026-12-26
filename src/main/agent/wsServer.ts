@@ -15,6 +15,7 @@ import {
   appendChatMessage,
   assertSessionOwned,
   createChatSession,
+  saveMessageImages,
   truncateChatHistoryFromAssistantMessage,
   truncateChatHistoryFromMessage,
 } from '../services/library'
@@ -213,6 +214,14 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             trackedSessionId = sid
             incPendingConversation(sid)
             broadcastSessionCreated(sid)
+          }
+          // 用户消息图片随消息一并落库，失败只记日志（不打印 base64），不影响对话主流程
+          if (userMessageId && input.images?.length) {
+            try {
+              saveMessageImages(userMessageId, input.images)
+            } catch (err) {
+              logger.error('LLM', '保存用户消息图片失败', err)
+            }
           }
           trace = createTrace(sid)
           trace.step('组织回复内容')

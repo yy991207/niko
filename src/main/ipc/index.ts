@@ -22,7 +22,6 @@ import {
   getArtifact,
   getArtifactByPath,
   getChatImage,
-  saveChatImage,
   getSession,
   listArtifacts,
   listSessionMessages,
@@ -253,10 +252,6 @@ export function registerIpcHandlers(): void {
     deleteArtifacts(input.ids)
     return { success: true }
   })
-  // 用户消息图片：保存原图供已发送图片点击查看大图
-  handle(IpcInvoke.chatImageSave, (_event, raw) => {
-    const input = IpcSchemas.saveChatImage.parse(raw)
-    return saveChatImage(input)
-  })
+  // 用户消息图片：读取原图供已发送图片点击查看大图
   handle(IpcInvoke.chatImageGet, (_event, id) => getChatImage(String(id)))
 }

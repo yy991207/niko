@@ -103,7 +103,6 @@ export const IpcInvoke = {
   artifactDelete: 'artifacts:delete',
   artifactsDeleteMany: 'artifacts:delete-many',
   // 对话图片（data URL 存本地 SQLite，按消息 id 读取用于查看大图）
-  chatImageSave: 'chat:image:save',
   chatImageGet: 'chat:image:get',
 } as const
 
@@ -308,17 +307,9 @@ export interface TutorBridgeApi {
   renameArtifact: (id: string, title: string) => Promise<{ success: boolean }>
   deleteArtifact: (id: string) => Promise<{ success: boolean }>
   deleteArtifacts: (ids: string[]) => Promise<{ success: boolean }>
-  // 保存/读取用户消息图片（大图查看）
-  saveChatImage: (input: SaveChatImageInput) => Promise<ChatImageMeta>
+  // 读取用户消息图片（大图查看）
   getChatImage: (imageId: string) => Promise<string | null>
 }
-
-export const SaveChatImageInputSchema = z.object({
-  message_id: z.string().min(1),
-  name: z.string().min(1).max(200),
-  data_url: z.string().startsWith('data:image/').max(8_000_000),
-})
-export type SaveChatImageInput = z.infer<typeof SaveChatImageInputSchema>
 
 // 运行时校验用的输入 Schema（主进程 IPC 入口统一用它们校验）
 export const SpeakInputSchema = z.object({
@@ -360,6 +351,5 @@ export const IpcSchemas = {
   artifactRename: RenameArtifactInputSchema,
   artifactPath: ArtifactPathInputSchema,
   batchDelete: BatchDeleteInputSchema,
-  saveChatImage: SaveChatImageInputSchema,
   appSettingsDTO: AppSettingsDTOSchema,
 }

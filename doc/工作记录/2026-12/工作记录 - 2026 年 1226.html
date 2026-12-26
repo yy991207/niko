@@ -313,5 +313,40 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>未在应用内手测：缩略图渲染尺寸、点击打开大图、乐观消息发送前后缩略图切换、历史会话切换时图片缓存复用。</li>
 </ul>
 
+<h2>修复已发送图片未落库导致刷新后缩略图退回文件条目</h2>
+<h3>改动背景</h3>
+<ul>
+<li>用户反馈：发图后刷新会话，图片又变回「image.png 图片 · 305 KB」文件条目。</li>
+<li>排查：<code>chat_images</code> 表 0 行，<code>chat_messages.images_json</code> 全是 <code>[]</code>，说明图片从未落库；原实现由渲染进程在回复完成后单独调 IPC <code>chat:image:save</code>，实际未生效（主进程日志无 IPC 报错，属于调用未发生/静默失败）。同时确认图片本身已通过 <code>conversation:send</code> 的 <code>images</code> 字段以 base64 传给模型（<code>pi_sessions</code> 中有对应 image part）。</li>
+</ul>
+<h3>主要修改点</h3>
+<ul>
+<li><code>src/main/services/library.ts</code>：删除 <code>saveChatImage</code>，新增 <code>saveMessageImages(messageId, images)</code>，在主进程落库用户消息后把随消息发送的图片（base64 + mimeType）转成 data URL 写入 <code>chat_images</code>，并把 <code>{ id, name }</code> 追加进 <code>chat_messages.images_json</code>（同一事务）。</li>
+<li><code>src/main/agent/wsServer.ts</code>：用户消息落库后（已有会话与新会话两条分支统一处理）调用 <code>saveMessageImages</code>，失败仅记日志不影响对话。</li>
+<li>移除失效的 <code>chat:image:save</code> IPC 链路：<code>shared/schemas/ipc.ts</code>、<code>src/preload/index.ts</code>、<code>src/main/ipc/index.ts</code>；保留 <code>chat:image:get</code>。</li>
+<li><code>src/renderer/src/stores/useLessonStore.ts</code>：删除渲染进程的落库调用；新增模块级 <code>optimisticImageIds</code>，在 <code>onSessionUpdated</code> 回拉落库消息后释放本轮乐观预览缓存。</li>
+<li><code>src/renderer/src/pages/StudyPage.tsx</code>：编辑重发的两处 <code>sendConversation</code> 补传 <code>imagePreviewUrls</code>。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li><code>saveMessageImages</code> 对不存在或非 user 的消息静默跳过；调用处 try/catch 只记日志（不打印 base64）。</li>
+</ul>
+<h3>涉及模块</h3>
+<ul>
+<li>主进程：<code>src/main/services/library.ts</code>、<code>src/main/agent/wsServer.ts</code>、<code>src/main/ipc/index.ts</code>；共享/预加载：<code>shared/schemas/ipc.ts</code>、<code>src/preload/index.ts</code>；渲染进程：<code>src/renderer/src/stores/useLessonStore.ts</code>、<code>src/renderer/src/pages/StudyPage.tsx</code>。</li>
+</ul>
+<h3>影响范围</h3>
+<ul>
+<li>用户消息图片的持久化路径改为随消息落库；数据库表结构未变；落库的是随模型请求发送的压缩 JPEG（长边 ≤1568px），不是原始文件字节。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>需重启开发实例（主进程代码有改动）后实测：发图 → 刷新会话 → 缩略图仍在、点击可看大图；旧数据里 <code>images_json</code> 为空的历史图片消息仍只能显示文件条目。</li>
+</ul>
+
 </body>
 </html>

@@ -1,12 +1,11 @@
 import { create } from 'zustand'
 import { textToSpeech } from '@shared/utils/text'
-import { parseChatMessageAttachments } from '../utils/chatAttachments'
 import {
   releaseChatImagePreview,
   setChatImagePreview,
   type ChatImageItem,
 } from '../utils/chatImageCache'
-import type { ArtifactDTO, ChatImageMeta, LearningSessionDTO } from '@shared/schemas/ipc'
+import type { ArtifactDTO, LearningSessionDTO } from '@shared/schemas/ipc'
 import type { ChatImage } from '@shared/schemas/event.schema'
 import { audioQueue } from '../audio/audioQueue'
 import {
@@ -209,6 +208,8 @@ function artifactMessage(artifactId: string, title: string): ChatMessage {
 let conversationStopped = false
 // 对话轮次序号：发送新消息后让上一轮迟到的消息回拉失效
 let turnSeq = 0
+// 本轮乐观图片 id：主进程广播 session:updated、回拉落库消息后逐个释放本地预览缓存
+let optimisticImageIds: string[] = []
 
 const buildLessonStore = () => create<LessonState>((set, get) => {
   // 对话区点读语音的请求序号：重复点击/切换消息时让过期的合成结果失效
@@ -400,6 +401,9 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
           // 停止/异常终止时 chatTrace 已清空，靠模块级快照把展开态迁移到本轮落库消息
           migrateLiveTraceToMessages(sid, dbMessages)
           set({ messages: dbMessages, chatThinking: false, chatTrace: null })
+          // 落库消息里的 images 已带持久化 id，释放本轮乐观图片的本地预览缓存
+          for (const id of optimisticImageIds) releaseChatImagePreview(id)
+          optimisticImageIds = []
         } else {
           set({ chatThinking: false, chatTrace: null })
         }
@@ -593,6 +597,9 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
             return { id, name: `图片 ${index + 1}`, previewUrl: url }
           })
         : undefined
+      if (optimisticImages) {
+        optimisticImageIds.push(...optimisticImages.map((image) => image.id))
+      }
       set((state) => {
         // 编辑重发时先本地截断目标消息及其后历史，乐观展示替换后的用户发言
         const editIndex = editTargetMessageId
@@ -634,40 +641,12 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         )
         // 服务端落库后的用户消息 id（隐藏消息不落库）：替换本地临时 id，消息被移除时说明已被历史截断
         const persistedUserId = hidden ? undefined : res.user_message_id
-        // 图片原图落库并返回图片 id，完成乐观图片到持久化图片的替换
         completeConversationReply(res, {
           beforeAppend: (list) =>
             persistedUserId
               ? list.map((m) => (m.id === optimisticUserId ? { ...m, id: persistedUserId } : m))
               : list,
         })
-        // 图片原图落库：完成后把乐观占位图片替换为持久化图片 id，之后点开可查看大图
-        if (persistedUserId && imagePreviewUrls?.length) {
-          const attachmentNames = parseChatMessageAttachments(message).attachments
-          const savedImageMetas: ChatImageMeta[] = []
-          for (let index = 0; index < imagePreviewUrls.length; index += 1) {
-            try {
-              savedImageMetas.push(
-                await window.tutorApi.saveChatImage({
-                  message_id: persistedUserId,
-                  name: attachmentNames[index]?.name || `图片 ${index + 1}`,
-                  data_url: imagePreviewUrls[index],
-                })
-              )
-            } catch (err) {
-              console.warn('保存对话图片失败', err)
-            }
-          }
-          if (savedImageMetas.length > 0) {
-            set((state) => ({
-              messages: state.messages.map((m) =>
-                m.id === persistedUserId ? { ...m, images: savedImageMetas } : m
-              ),
-            }))
-            // 乐观图片已被落库图片替换，清理旧预览缓存并释放对应的本地 object URL
-            optimisticImages?.forEach((image) => releaseChatImagePreview(image.id))
-          }
-        }
       } catch (err) {
         finalizeConversationFailure(err, targetSessionId, seq)
       }

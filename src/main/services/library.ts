@@ -16,8 +16,8 @@ import type {
   ChatMessageDTO,
   LearningSessionDTO,
   LearningSessionDetailDTO,
-  SaveChatImageInput,
 } from '@shared/schemas/ipc'
+import type { ChatImage } from '@shared/schemas/event.schema'
 import { requireAccountId } from './auth'
 import { TraceItemSchema } from '@shared/schemas/agent.schema'
 import type { TraceItem } from '@shared/schemas/agent.schema'
@@ -241,42 +241,43 @@ function parseImages(imagesJson: string): ChatImageMeta[] {
   }
 }
 
-// 保存用户消息图片原图并挂到对应消息（发送前由渲染进程上传，消息落库后即可点开查看大图）
-export function saveChatImage(input: SaveChatImageInput): ChatImageMeta {
+// 随用户消息一起保存图片原图：原图写入 chat_images，并把 { id, name } 追加到该消息的 images_json
+// 主进程落库用户消息后调用，消息不存在或不是用户消息时静默跳过
+export function saveMessageImages(messageId: string, images: ChatImage[]): void {
   const row = getDb()
     .select({ sessionId: chatMessages.sessionId, role: chatMessages.role })
     .from(chatMessages)
-    .where(eq(chatMessages.id, input.message_id))
+    .where(eq(chatMessages.id, messageId))
     .get()
-  if (!row || row.role !== 'user') throw new Error('目标用户消息不存在')
-  assertSessionOwned(row.sessionId)
-  const id = randomUUID()
-  const now = Date.now()
+  if (!row || row.role !== 'user') return
   const db = getDb()
-  const meta: ChatImageMeta = { id, name: input.name }
   db.transaction((tx) => {
-    tx.insert(chatImages)
-      .values({
-        id,
-        sessionId: row.sessionId,
-        messageId: input.message_id,
-        name: input.name,
-        dataUrl: input.data_url,
-        createdAt: now,
-      })
-      .run()
     const msg = tx
       .select({ imagesJson: chatMessages.imagesJson })
       .from(chatMessages)
-      .where(eq(chatMessages.id, input.message_id))
+      .where(eq(chatMessages.id, messageId))
       .get()
-    const images = [...parseImages(msg?.imagesJson ?? ''), meta]
+    const metas: ChatImageMeta[] = images.map((image, index) => {
+      const id = randomUUID()
+      const name = `图片 ${index + 1}`
+      tx.insert(chatImages)
+        .values({
+          id,
+          sessionId: row.sessionId,
+          messageId,
+          name,
+          dataUrl: `data:${image.mimeType};base64,${image.data}`,
+          createdAt: Date.now(),
+        })
+        .run()
+      return { id, name }
+    })
+    const merged = [...parseImages(msg?.imagesJson ?? ''), ...metas]
     tx.update(chatMessages)
-      .set({ imagesJson: JSON.stringify(images) })
-      .where(eq(chatMessages.id, input.message_id))
+      .set({ imagesJson: JSON.stringify(merged) })
+      .where(eq(chatMessages.id, messageId))
       .run()
   })
-  return meta
 }
 
 // 按图片 id 读取原图（需校验所属会话归属当前账户）

@@ -151,7 +151,7 @@ export default function StudyPage({
       }
       setEditingMessageId(null)
       setInput('')
-      await sendConversation(value, false, images, editTargetId)
+      await sendConversation(value, false, images, editTargetId, imagePreviewUrls)
       return
     }
     setInput('')
@@ -167,7 +167,7 @@ export default function StudyPage({
     setEditingMessageId(null)
     if (!pending || !targetId) return
     setInput('')
-    void sendConversation(pending.value, false, pending.images, targetId)
+    void sendConversation(pending.value, false, pending.images, targetId, pending.imagePreviewUrls)
   }
 
   // 取消编辑：清除编辑态，保留输入框内已修改的文案供继续调整
