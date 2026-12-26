@@ -265,6 +265,14 @@ export function getDisabledTools(): string[] {
   return BUILTIN_TOOLS.map((tool) => tool.name).filter((name) => !enabledToolSet.has(name))
 }
 
+// 追加到 Pi 默认内置工具（read/bash/edit/write）之外的平台工具：
+// powershell 只在 Windows 上可用，macOS/Linux 挂上它模型会误调用并报「only available on Windows」
+export function getPlatformExtraTools(): string[] {
+  return process.platform === 'win32'
+    ? ['+grep', '+find', '+ls', '+powershell']
+    : ['+grep', '+find', '+ls']
+}
+
 // 单次模型调用的 Pi Agent 会话：内存会话、用完即销毁（课程生成、摸底、出题等一次性流程用）
 async function runPiAgent(
   config: ChatConfig,
@@ -317,7 +325,7 @@ async function runPiAgent(
     sessionManager: pi.SessionManager.inMemory(cwd),
     settingsManager,
     resourceLoader,
-    tools: ['+grep', '+find', '+ls', '+powershell'],
+    tools: getPlatformExtraTools(),
     excludeTools: disabledTools,
   })
   // 触发 session_start，让 MCP 扩展按配置连接服务器（stdio 子进程由主进程拉起，会话销毁时一并回收）
