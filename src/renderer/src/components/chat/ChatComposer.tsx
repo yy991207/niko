@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { ArrowUp, Loader2, Maximize2, Minimize2, Paperclip, Plus, Square } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
 import { Button } from '../ui/button'
@@ -41,6 +41,8 @@ interface Props {
   // 编辑历史消息态：提示发送会截断后续对话，并提供取消入口
   editing?: boolean
   onCancelEdit?: () => void
+  // 父组件注入的待发送附件（复制/编辑历史带图消息时从 sqlite 取回的原图）：token 变化时追加到待发送列表
+  injectedFiles?: { token: number; files: File[] } | null
 }
 
 const DEFAULT_MAX_LENGTH = 10000
@@ -103,6 +105,7 @@ export default function ChatComposer({
   hideHint = false,
   editing = false,
   onCancelEdit,
+  injectedFiles = null,
 }: Props): ReactElement {
   const innerRef = useRef<HTMLTextAreaElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -202,6 +205,13 @@ export default function ChatComposer({
     if (accepted.length > 0) setFiles((prev) => [...prev, ...accepted])
     setFileError(error)
   }
+
+  // 父组件注入附件（历史消息图片回填）：与手动上传走同一套数量/大小校验，token 不变时不重复追加
+  useEffect(() => {
+    if (!injectedFiles || injectedFiles.files.length === 0) return
+    addFiles(injectedFiles.files)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [injectedFiles?.token])
 
   // 选择文件：最多 5 个、单个不超过 10MB，超出时给出提示
   const handlePickFiles = (event: React.ChangeEvent<HTMLInputElement>): void => {

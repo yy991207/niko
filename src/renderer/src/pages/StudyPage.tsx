@@ -22,7 +22,8 @@ import ArtifactCard from '../components/artifacts/ArtifactCard'
 import ChatAutoScroll from '../components/chat/ChatAutoScroll'
 import { Message, MessageContent } from '../components/ui/message'
 import { formatA2uiActionMessage, type A2uiActionPayload } from '@renderer/utils/a2ui'
-import { prepareChatImages } from '@renderer/utils/chatAttachments'
+import { parseChatMessageAttachments, prepareChatImages } from '@renderer/utils/chatAttachments'
+import { loadChatImage } from '@renderer/utils/chatImageCache'
 import type { ChatImage } from '@shared/schemas/event.schema'
 
 interface Props {
@@ -72,6 +73,8 @@ export default function StudyPage({
     images: ChatImage[]
     imagePreviewUrls: string[]
   } | null>(null)
+  // 注入输入框的待发送图片（复制/编辑历史带图消息时从 sqlite 取回原图）：token 自增触发输入框追加
+  const [injectedFiles, setInjectedFiles] = useState<{ token: number; files: File[] } | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   // 对话区当前宽度：只有够宽时才显示右侧悬浮的用户发言目录，避免盖住消息正文
   const chatSectionRef = useRef<HTMLElement>(null)
@@ -183,11 +186,46 @@ export default function StudyPage({
     void regenerateReply(assistantMessageId, promptText)
   }
 
-  // 编辑用户消息：回填原文并记录目标消息 id 与编辑态，发送时再确认截断范围
-  const handleEditMessage = (text: string, messageId: string): void => {
-    setInput(text)
-    setEditingMessageId(messageId)
+  // 把历史消息里的图片按 imageId 从 sqlite 取回 data URL 并转成 File，发送时复用上传图片的同一套流程
+  const loadMessageImageFiles = async (images?: ChatImageMeta[]): Promise<File[]> => {
+    if (!images || images.length === 0) return []
+    const files = await Promise.all(
+      images.map(async (image) => {
+        const dataUrl = await loadChatImage(image.id)
+        if (!dataUrl) return null
+        try {
+          const blob = await (await fetch(dataUrl)).blob()
+          return new File([blob], image.name, { type: blob.type || 'image/png' })
+        } catch (err) {
+          console.warn('历史消息图片回填失败', image.name, err)
+          return null
+        }
+      })
+    )
+    return files.filter((file): file is File => file !== null)
+  }
+
+  // 回填输入框：正文去掉附件清单（发送时会按当前附件重新生成），图片注入待发送附件区渲染原图
+  const fillComposer = async (text: string, images?: ChatImageMeta[]): Promise<void> => {
+    const { body } = parseChatMessageAttachments(text)
+    setInput(body)
+    const files = await loadMessageImageFiles(images)
+    if (files.length > 0) {
+      setInjectedFiles((prev) => ({ token: (prev?.token ?? 0) + 1, files }))
+    }
     inputRef.current?.focus()
+  }
+
+  // 编辑用户消息：回填原文与图片并记录目标消息 id 与编辑态，发送时再确认截断范围
+  const handleEditMessage = (text: string, messageId: string, images?: ChatImageMeta[]): void => {
+    setEditingMessageId(messageId)
+    void fillComposer(text, images)
+  }
+
+  // 复制用户消息：不进入编辑态，把正文与图片回填到输入框作为新消息草稿
+  const handleCopyFill = (text: string, _messageId: string, images?: ChatImageMeta[]): void => {
+    setEditingMessageId(null)
+    void fillComposer(text, images)
   }
 
   // A2UI 界面交互：把用户填写/选择的内容拼成一条用户发言发给模型
@@ -293,6 +331,7 @@ export default function StudyPage({
                       hint={composerHint}
                       hideHint
                       variant="hero"
+                      injectedFiles={injectedFiles}
                       maxLength={CHAT_MAX_LENGTH}
                       textareaRef={inputRef}
                       sessionId={sessionId}
@@ -477,6 +516,9 @@ export default function StudyPage({
                                         onEdit={
                                           message.role === 'user' ? handleEditMessage : undefined
                                         }
+                                        onCopyFill={
+                                          message.role === 'user' ? handleCopyFill : undefined
+                                        }
                                         onRetry={retryAction}
                                         onA2uiAction={
                                           message.role === 'assistant'
@@ -572,6 +614,7 @@ export default function StudyPage({
               sessionId={sessionId}
               editing={Boolean(editingMessageId)}
               onCancelEdit={handleCancelEdit}
+              injectedFiles={injectedFiles}
             />
           </div>
         )}

@@ -51,8 +51,10 @@ interface ChatMessageProps {
   traceRunning?: boolean
   // 消息操作：编辑用户消息 / 重试 AI 回复 / 生成中禁用操作
   actionsBusy?: boolean
-  // 编辑时连同消息 id 一起交给上层，用于按目标消息截断并重发
-  onEdit?: (text: string, messageId: string) => void
+  // 编辑时连同消息 id 与图片一起交给上层，用于回填输入框并按目标消息截断重发
+  onEdit?: (text: string, messageId: string, images?: ChatImageItem[]) => void
+  // 复制时把消息正文与图片回填到输入框（不进入编辑态），图片按 sqlite 的 imageId 取回
+  onCopyFill?: (text: string, messageId: string, images?: ChatImageItem[]) => void
   onRetry?: () => void
   // A2UI 界面交互（如点击提交按钮）：把动作交给上层发送给模型
   onA2uiAction?: (action: A2uiActionPayload) => void
@@ -163,6 +165,7 @@ export default function ChatMessage({
   traceRunning = false,
   actionsBusy = false,
   onEdit,
+  onCopyFill,
   onRetry,
   onA2uiAction,
   deferActions = false,
@@ -177,7 +180,7 @@ export default function ChatMessage({
     }
   }, [])
 
-  // 复制消息正文到剪贴板，图标短暂变为勾选态
+  // 复制消息正文到剪贴板，图标短暂变为勾选态；同时把正文与图片回填到输入框便于直接重发
   const handleCopy = async (): Promise<void> => {
     try {
       await navigator.clipboard.writeText(text)
@@ -187,6 +190,7 @@ export default function ChatMessage({
     } catch {
       // 剪贴板不可用时忽略
     }
+    onCopyFill?.(text, messageId, images)
   }
 
   if (role === 'user') {
@@ -261,7 +265,7 @@ export default function ChatMessage({
               {copied ? <Check /> : <Copy />}
             </MessageAction>
             {onEdit && (
-              <MessageAction label="编辑" onClick={() => onEdit(text, messageId)}>
+              <MessageAction label="编辑" onClick={() => onEdit(text, messageId, images)}>
                 <Pencil />
               </MessageAction>
             )}

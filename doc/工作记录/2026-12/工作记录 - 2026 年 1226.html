@@ -374,6 +374,37 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>未在应用内实测发图对话确认模型不再执行查找文件的操作（需重启开发实例后手测）。</li>
 <li>「重新生成」带图片的那条回复时本轮不重发图片，提示词仍保留原附件文本，模型可能仍会尝试找文件（既有行为，未处理）。</li>
 </ul>
+<h2>复制/编辑历史带图消息：图片回填输入框并复用上传流程</h2>
+<h3>改动背景</h3>
+<ul>
+<li>历史用户消息点「编辑」只回填正文，图片丢失；点「复制」也只写剪贴板，带图消息无法直接重发。</li>
+<li>要求：复制/编辑时按消息在 sqlite 里的图片 id 取回图片，在输入框待发送附件区渲染原图，发送时仍走上传图片的同一套流程。</li>
+</ul>
+<h3>主要修改点</h3>
+<ul>
+<li><code>src/renderer/src/pages/StudyPage.tsx</code>：新增 <code>loadMessageImageFiles(images)</code>（用 <code>loadChatImage(image.id)</code> 取 data URL → <code>fetch</code> 转 Blob → <code>File</code>）、<code>fillComposer(text, images)</code>（用 <code>parseChatMessageAttachments</code> 去掉正文末尾的附件清单后回填，再把图片写入 <code>injectedFiles</code> 状态）；<code>handleEditMessage</code> 改为带 images 并进入编辑态；新增 <code>handleCopyFill</code>（不进入编辑态，作为新消息草稿回填）。两个 ChatComposer 均传入 <code>injectedFiles</code>。</li>
+<li><code>src/renderer/src/components/chat/ChatMessage.tsx</code>：<code>onEdit</code> 签名加 <code>images</code>；新增 <code>onCopyFill</code>，复制按钮在写剪贴板后同时调用它回填输入框。</li>
+<li><code>src/renderer/src/components/chat/ChatComposer.tsx</code>：新增 <code>injectedFiles?: { token: number; files: File[] }</code> 属性，token 变化时通过 <code>addFiles</code> 追加到待发送列表（与选择/粘贴/拖拽共用 5 个文件、10MB 上限校验）。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>图片取回为空或 data URL 转 Blob 失败时跳过该张并 <code>console.warn</code>，其余图片照常回填。</li>
+<li>附件清单解析不通过时正文保持原文；图片列表为空时不注入，不产生空 token。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>渲染进程：主对话页面（<code>StudyPage</code>）、消息气泡（<code>ChatMessage</code>）、输入框（<code>ChatComposer</code>）；图片读取复用 <code>utils/chatImageCache.ts</code>。未改主进程、IPC、数据库结构。</p>
+<h3>影响范围</h3>
+<p>仅影响历史用户消息的复制/编辑回填；发送路径（<code>prepareChatImages</code> → <code>sendConversation</code>）与消息渲染未改。按方案复用上传流程，回填的图片重发时会再经一次 JPEG 压缩。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未在应用内手测带图消息的复制/编辑回填、待发送区渲染与重发（需重启渲染进程后验证）。</li>
+<li>非图片附件（如 pdf/doc）不回填待发送区（需求只要求图片）。</li>
+<li>「复制」按钮现在除写剪贴板外还会覆盖输入框内容，如需只写剪贴板可去掉 <code>onCopyFill</code> 调用。</li>
+</ul>
 
 </body>
 </html>
