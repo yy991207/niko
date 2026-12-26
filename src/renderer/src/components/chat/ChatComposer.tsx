@@ -17,6 +17,7 @@ import {
 } from '../ui/dropdown-menu'
 import ChatModelMenu from './ChatModelMenu'
 import ComposerAttachment from './ComposerAttachment'
+import ImageLightbox from './ImageLightbox'
 
 interface Props {
   value: string
@@ -107,6 +108,7 @@ export default function ChatComposer({
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const dragDepthRef = useRef(0)
   const [files, setFiles] = useState<File[]>([])
+  const [previewImage, setPreviewImage] = useState<{ src: string; title: string } | null>(null)
   const [fileError, setFileError] = useState('')
   const [isDragging, setIsDragging] = useState(false)
   // 右上角放大按钮：手动展开到十行 / 收起回默认高度
@@ -303,6 +305,7 @@ export default function ChatComposer({
                       key={`${file.name}-${file.lastModified}-${index}`}
                       file={file}
                       onRemove={() => removeFile(index)}
+                      onPreview={(picked, src) => setPreviewImage({ src, title: picked.name })}
                     />
                   ))}
                 </AttachmentGroup>
@@ -384,6 +387,14 @@ export default function ChatComposer({
           </InputGroupAddon>
         </InputGroup>
       </form>
+      {previewImage && (
+        <ImageLightbox
+          src={previewImage.src}
+          title={previewImage.title}
+          open
+          onOpenChange={(open) => !open && setPreviewImage(null)}
+        />
+      )}
       {(!hideHint || showCounter || fileError) && (
         <div className="mt-1 flex items-center justify-between gap-2 px-2 text-[11px] leading-4 text-muted-foreground">
           <span className="min-w-0 truncate">{hideHint ? '' : hintText}</span>

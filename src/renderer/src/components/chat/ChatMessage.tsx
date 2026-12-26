@@ -17,6 +17,8 @@ import { splitA2uiSegments, type A2uiActionPayload } from '@renderer/utils/a2ui'
 import ChatTrace from './ChatTrace'
 import { cn } from '@renderer/lib/utils'
 import { parseChatMessageAttachments } from '@renderer/utils/chatAttachments'
+import ImageLightbox from './ImageLightbox'
+import type { ChatImageMeta } from '@shared/schemas/ipc'
 import {
   Attachment,
   AttachmentContent,
@@ -38,6 +40,8 @@ interface ChatMessageProps {
   role: 'user' | 'assistant'
   text: string
   createdAt?: number
+  // 用户消息附带的图片（点击查看大图）
+  images?: ChatImageMeta[]
   // AI 回复点读语音状态：loading=正在合成，playing=正在播放，空=未播放
   speakPhase?: 'loading' | 'playing' | null
   onSpeak?: () => void
@@ -101,6 +105,7 @@ export default function ChatMessage({
   role,
   text,
   createdAt,
+  images,
   speakPhase = null,
   onSpeak,
   trace,
@@ -113,6 +118,7 @@ export default function ChatMessage({
   deferActions = false,
 }: ChatMessageProps): ReactElement {
   const [copied, setCopied] = useState(false)
+  const [previewImage, setPreviewImage] = useState<{ src: string; title: string } | null>(null)
   const copiedTimer = useRef<number | null>(null)
 
   useEffect(() => {
@@ -133,6 +139,16 @@ export default function ChatMessage({
     }
   }
 
+  // 从本地数据库读取已发送图片原图并打开大图查看器
+  const handleOpenImage = async (image: ChatImageMeta): Promise<void> => {
+    try {
+      const src = await window.tutorApi.getChatImage(image.id)
+      if (src) setPreviewImage({ src, title: image.name })
+    } catch {
+      // 读取失败时忽略
+    }
+  }
+
   if (role === 'user') {
     const { body, attachments } = parseChatMessageAttachments(text)
     return (
@@ -148,27 +164,76 @@ export default function ChatMessage({
               )}
               {attachments.length > 0 && (
                 <div className={cn('flex max-w-full flex-wrap gap-2', body && 'mt-2')}>
-                  {attachments.map((attachment, index) => (
-                    <Attachment
-                      key={`${attachment.name}-${index}`}
-                      size="sm"
-                      className="max-w-[240px] bg-background/60"
-                    >
-                      <AttachmentMedia variant={attachment.isImage ? 'image' : 'icon'}>
-                        {attachment.isImage ? <ImageIcon /> : <FileText />}
-                      </AttachmentMedia>
-                      <AttachmentContent>
-                        <AttachmentTitle>{attachment.name}</AttachmentTitle>
-                        <AttachmentDescription>
-                          {attachment.isImage ? `图片 · ${attachment.sizeLabel}` : attachment.sizeLabel}
-                        </AttachmentDescription>
-                      </AttachmentContent>
-                    </Attachment>
-                  ))}
+                  {attachments.map((attachment, index) => {
+                    const imageMeta = attachment.isImage
+                      ? images?.find((meta) => meta.name === attachment.name)
+                      : undefined
+                    const canPreview = Boolean(imageMeta)
+                    return (
+                      <Attachment
+                        key={`${attachment.name}-${index}`}
+                        size="sm"
+                        className="max-w-[240px] bg-background/60"
+                      >
+                        <AttachmentMedia
+                          variant={attachment.isImage ? 'image' : 'icon'}
+                          className={cn(canPreview && 'cursor-zoom-in')}
+                          role={canPreview ? 'button' : undefined}
+                          tabIndex={canPreview ? 0 : undefined}
+                          aria-label={canPreview ? `查看大图 ${attachment.name}` : undefined}
+                          title={canPreview ? '点击查看大图' : undefined}
+                          onClick={imageMeta ? () => void handleOpenImage(imageMeta) : undefined}
+                          onKeyDown={
+                            imageMeta
+                              ? (event) => {
+                                  if (event.key === 'Enter' || event.key === ' ') {
+                                    event.preventDefault()
+                                    void handleOpenImage(imageMeta)
+                                  }
+                                }
+                              : undefined
+                          }
+                        >
+                          {attachment.isImage ? <ImageIcon /> : <FileText />}
+                        </AttachmentMedia>
+                        <AttachmentContent
+                          className={cn(canPreview && 'cursor-zoom-in')}
+                          role={canPreview ? 'button' : undefined}
+                          tabIndex={canPreview ? 0 : undefined}
+                          aria-label={canPreview ? `查看大图 ${attachment.name}` : undefined}
+                          title={canPreview ? '点击查看大图' : undefined}
+                          onClick={imageMeta ? () => void handleOpenImage(imageMeta) : undefined}
+                          onKeyDown={
+                            imageMeta
+                              ? (event) => {
+                                  if (event.key === 'Enter' || event.key === ' ') {
+                                    event.preventDefault()
+                                    void handleOpenImage(imageMeta)
+                                  }
+                                }
+                              : undefined
+                          }
+                        >
+                          <AttachmentTitle>{attachment.name}</AttachmentTitle>
+                          <AttachmentDescription>
+                            {attachment.isImage ? `图片 · ${attachment.sizeLabel}` : attachment.sizeLabel}
+                          </AttachmentDescription>
+                        </AttachmentContent>
+                      </Attachment>
+                    )
+                  })}
                 </div>
               )}
             </BubbleContent>
           </Bubble>
+          {previewImage && (
+            <ImageLightbox
+              src={previewImage.src}
+              title={previewImage.title}
+              open
+              onOpenChange={(open) => !open && setPreviewImage(null)}
+            />
+          )}
           <MessageFooter className="justify-end">
             {createdAt && (
               <span className="px-1 text-xs tabular-nums text-muted-foreground">

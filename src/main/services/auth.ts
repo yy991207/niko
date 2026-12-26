@@ -8,6 +8,7 @@ import {
   accounts,
   appSettings,
   artifacts,
+  chatImages,
   chatMessages,
   learningSessions,
   sessionArtifacts,
@@ -161,6 +162,7 @@ export function deleteAccount(accountId: string): void {
     .all()
   for (const session of ownedSessions) {
     db.delete(sessionArtifacts).where(eq(sessionArtifacts.sessionId, session.id)).run()
+    db.delete(chatImages).where(eq(chatImages.sessionId, session.id)).run()
     db.delete(chatMessages).where(eq(chatMessages.sessionId, session.id)).run()
   }
   db.delete(learningSessions).where(eq(learningSessions.ownerId, accountId)).run()

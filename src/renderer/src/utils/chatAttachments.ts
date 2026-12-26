@@ -28,7 +28,7 @@ function isImageName(name: string): boolean {
   return IMAGE_EXTENSIONS.includes(fileExtension(name))
 }
 
-function isImageFile(file: File): boolean {
+export function isImageFile(file: File): boolean {
   return file.type.startsWith('image/') || isImageName(file.name)
 }
 
@@ -41,8 +41,8 @@ function mimeTypeOf(file: File): string | null {
 const MAX_IMAGE_SIDE = 1568
 const JPEG_QUALITY = 0.85
 
-// 把 Blob/File 读成 base64（去掉 data URL 前缀），用于随模型请求内联发送，不保存文件
-function readBase64(blob: Blob): Promise<string> {
+// 把 Blob/File 读成完整 data URL（含前缀），用于本地保存原图供点击查看大图
+function readDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => {
@@ -50,27 +50,31 @@ function readBase64(blob: Blob): Promise<string> {
         reject(new Error('图片读取失败'))
         return
       }
-      const comma = reader.result.indexOf(',')
-      if (comma < 0) {
-        reject(new Error('图片读取失败'))
-        return
-      }
-      resolve(reader.result.slice(comma + 1))
+      resolve(reader.result)
     }
     reader.onerror = () => reject(reader.error ?? new Error('图片读取失败'))
     reader.readAsDataURL(blob)
   })
 }
 
-// 单张图片转成模型可读的内联图片：解码后缩放到长边上限并统一转 JPEG（动图也只取首帧）
-async function fileToChatImage(file: File): Promise<ChatImage | null> {
+// 图片查看大图时允许的最大原图体积（超过则退回压缩后的 JPEG 预览），避免单条消息撑爆数据库
+const MAX_STORED_IMAGE_SIZE = 4 * 1024 * 1024
+
+export interface PreparedChatImage {
+  // 随模型请求发送的内联压缩图
+  chatImage: ChatImage
+  // 点击查看大图的 data URL（原图或压缩兜底）
+  dataUrl: string
+}
+
+// 图片原图另存一份 data URL 供查看大图：decode 不了的格式（heic/svg）不提供大图
+async function prepareChatImage(file: File): Promise<PreparedChatImage | null> {
   const mimeType = mimeTypeOf(file)
   if (!mimeType) return null
   let bitmap: ImageBitmap
   try {
     bitmap = await createImageBitmap(file)
   } catch (err) {
-    // 浏览器解不了的格式（如 heic、svg）不发图，避免模型侧静默丢弃，仍保留附件名提示
     console.warn('图片无法解码，已跳过发送', file.name, err)
     return null
   }
@@ -94,19 +98,31 @@ async function fileToChatImage(file: File): Promise<ChatImage | null> {
         JPEG_QUALITY
       )
     })
-    return { mimeType: 'image/jpeg', data: await readBase64(blob) }
+    const compressedDataUrl = await readDataUrl(blob)
+    // 原图可直接解码且体积可控时保留原图，否则用压缩后的 JPEG 作为大图
+    const dataUrl =
+      file.size <= MAX_STORED_IMAGE_SIZE && file.type.startsWith('image/')
+        ? await readDataUrl(file)
+        : compressedDataUrl
+    return {
+      chatImage: {
+        mimeType: 'image/jpeg',
+        data: compressedDataUrl.slice(compressedDataUrl.indexOf(',') + 1),
+      },
+      dataUrl,
+    }
   } finally {
     bitmap.close()
   }
 }
 
 // 仅图片文件会转成模型可读的 base64 图片，其它文件继续以文件名文本形式展示
-export async function filesToChatImages(files: File[]): Promise<ChatImage[]> {
-  const images: ChatImage[] = []
+export async function prepareChatImages(files: File[]): Promise<PreparedChatImage[]> {
+  const images: PreparedChatImage[] = []
   for (const file of files) {
     if (!isImageFile(file)) continue
     try {
-      const image = await fileToChatImage(file)
+      const image = await prepareChatImage(file)
       if (image) images.push(image)
     } catch (err) {
       console.warn('图片处理失败，已跳过发送', file.name, err)

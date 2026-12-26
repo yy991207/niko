@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { FileText, X } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
+import { isImageFile } from '@renderer/utils/chatAttachments'
 import {
   Attachment,
   AttachmentAction,
@@ -14,15 +15,7 @@ import {
 interface Props {
   file: File
   onRemove: () => void
-}
-
-const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'heic', 'avif']
-
-// 兼容 macOS 拖入图片时 file.type 可能为空的情况，按扩展名兜底判断图片
-function isImageFile(file: File): boolean {
-  if (file.type.startsWith('image/')) return true
-  const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
-  return IMAGE_EXTENSIONS.includes(extension)
+  onPreview?: (file: File, previewUrl: string) => void
 }
 
 // 图片附件使用本地 object URL 预览，卸载时释放，避免内存泄漏
@@ -48,21 +41,57 @@ function formatFileSize(size: number): string {
 }
 
 // 待发送附件：复用 shadcn Attachment 展示图片缩略图或文档图标
-export default function ComposerAttachment({ file, onRemove }: Props): ReactElement {
+export default function ComposerAttachment({ file, onRemove, onPreview }: Props): ReactElement {
   const isImage = isImageFile(file)
   const previewUrl = useImagePreview(file, isImage)
   const sizeLabel = formatFileSize(file.size)
+  const canPreview = isImage && Boolean(previewUrl) && Boolean(onPreview)
 
   return (
     <Attachment size="sm" className="max-w-[240px]">
-      <AttachmentMedia variant={isImage ? 'image' : 'icon'} className={cn(isImage && 'size-9')}>
+      <AttachmentMedia
+        variant={isImage ? 'image' : 'icon'}
+        className={cn(isImage && 'size-9', canPreview && 'cursor-zoom-in')}
+        role={canPreview ? 'button' : undefined}
+        tabIndex={canPreview ? 0 : undefined}
+        aria-label={canPreview ? `查看大图 ${file.name}` : undefined}
+        title={canPreview ? '点击查看大图' : undefined}
+        onClick={canPreview ? () => onPreview?.(file, previewUrl!) : undefined}
+        onKeyDown={
+          canPreview
+            ? (event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  onPreview?.(file, previewUrl!)
+                }
+              }
+            : undefined
+        }
+      >
         {isImage && previewUrl ? (
           <img src={previewUrl} alt={file.name} className="size-full object-cover" />
         ) : (
           <FileText />
         )}
       </AttachmentMedia>
-      <AttachmentContent>
+      <AttachmentContent
+        className={cn(canPreview && 'cursor-zoom-in')}
+        role={canPreview ? 'button' : undefined}
+        tabIndex={canPreview ? 0 : undefined}
+        aria-label={canPreview ? `查看大图 ${file.name}` : undefined}
+        title={canPreview ? '点击查看大图' : undefined}
+        onClick={canPreview ? () => onPreview?.(file, previewUrl!) : undefined}
+        onKeyDown={
+          canPreview
+            ? (event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  onPreview?.(file, previewUrl!)
+                }
+              }
+            : undefined
+        }
+      >
         <AttachmentTitle>{file.name}</AttachmentTitle>
         <AttachmentDescription>{isImage ? `图片 · ${sizeLabel}` : sizeLabel}</AttachmentDescription>
       </AttachmentContent>

@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { getDb } from '../database'
 import {
   artifacts,
+  chatImages,
   chatMessages,
   learningSessions,
   sessionArtifacts,
@@ -11,9 +12,11 @@ import {
 import type {
   ArtifactDetailDTO,
   ArtifactDTO,
+  ChatImageMeta,
   ChatMessageDTO,
   LearningSessionDTO,
   LearningSessionDetailDTO,
+  SaveChatImageInput,
 } from '@shared/schemas/ipc'
 import { requireAccountId } from './auth'
 import { TraceItemSchema } from '@shared/schemas/agent.schema'
@@ -226,6 +229,67 @@ function parseTrace(traceJson: string): TraceItem[] {
   }
 }
 
+const ChatImageMetaSchema = z.object({ id: z.string(), name: z.string() })
+
+function parseImages(imagesJson: string): ChatImageMeta[] {
+  if (!imagesJson) return []
+  try {
+    const parsed = z.array(ChatImageMetaSchema).safeParse(JSON.parse(imagesJson))
+    return parsed.success ? parsed.data : []
+  } catch {
+    return []
+  }
+}
+
+// 保存用户消息图片原图并挂到对应消息（发送前由渲染进程上传，消息落库后即可点开查看大图）
+export function saveChatImage(input: SaveChatImageInput): ChatImageMeta {
+  const row = getDb()
+    .select({ sessionId: chatMessages.sessionId, role: chatMessages.role })
+    .from(chatMessages)
+    .where(eq(chatMessages.id, input.message_id))
+    .get()
+  if (!row || row.role !== 'user') throw new Error('目标用户消息不存在')
+  assertSessionOwned(row.sessionId)
+  const id = randomUUID()
+  const now = Date.now()
+  const db = getDb()
+  const meta: ChatImageMeta = { id, name: input.name }
+  db.transaction((tx) => {
+    tx.insert(chatImages)
+      .values({
+        id,
+        sessionId: row.sessionId,
+        messageId: input.message_id,
+        name: input.name,
+        dataUrl: input.data_url,
+        createdAt: now,
+      })
+      .run()
+    const msg = tx
+      .select({ imagesJson: chatMessages.imagesJson })
+      .from(chatMessages)
+      .where(eq(chatMessages.id, input.message_id))
+      .get()
+    const images = [...parseImages(msg?.imagesJson ?? ''), meta]
+    tx.update(chatMessages)
+      .set({ imagesJson: JSON.stringify(images) })
+      .where(eq(chatMessages.id, input.message_id))
+      .run()
+  })
+  return meta
+}
+
+// 按图片 id 读取原图（需校验所属会话归属当前账户）
+export function getChatImage(imageId: string): string | null {
+  const row = getDb()
+    .select({ sessionId: chatImages.sessionId, dataUrl: chatImages.dataUrl })
+    .from(chatImages)
+    .where(eq(chatImages.id, imageId))
+    .get()
+  if (!row || !isSessionOwned(row.sessionId)) return null
+  return row.dataUrl
+}
+
 // 写入一条聊天消息并刷新会话最近学习时间（正文为空但有思考过程时也落库）
 export function appendChatMessage(
   sessionId: string,
@@ -252,6 +316,7 @@ export function appendChatMessage(
       artifactPath,
       traceJson: traceItems.length > 0 ? JSON.stringify(traceItems) : '',
       traceMs: trace && traceItems.length > 0 ? Math.max(0, Math.round(trace.duration_ms)) : 0,
+      imagesJson: '[]',
       createdAt: now,
     })
     .run()
@@ -294,6 +359,15 @@ export function truncateChatHistoryFromMessage(sessionId: string, targetMessageI
     tx.update(learningSessions)
       .set({ updatedAt: Date.now() })
       .where(eq(learningSessions.id, sessionId))
+      .run()
+    // 同步删除目标消息及其后用户消息的图片原图
+    tx.delete(chatImages)
+      .where(
+        and(
+          eq(chatImages.sessionId, sessionId),
+          sql`chat_images.message_id IN (SELECT id FROM chat_messages WHERE session_id = ${sessionId} AND rowid >= (SELECT rowid FROM chat_messages WHERE id = ${targetMessageId}))`
+        )
+      )
       .run()
     return row
   })
@@ -343,6 +417,15 @@ export function truncateChatHistoryFromAssistantMessage(
         )
       )
       .run()
+    // 同步删除目标 assistant 及其后用户消息的图片原图
+    tx.delete(chatImages)
+      .where(
+        and(
+          eq(chatImages.sessionId, sessionId),
+          sql`chat_images.message_id IN (SELECT id FROM chat_messages WHERE session_id = ${sessionId} AND rowid >= (SELECT rowid FROM chat_messages WHERE id = ${targetMessageId}))`
+        )
+      )
+      .run()
     tx.update(learningSessions)
       .set({ updatedAt: Date.now() })
       .where(eq(learningSessions.id, sessionId))
@@ -368,6 +451,7 @@ function deleteOwnedSessions(ids: string[]): string[] {
     .map((row) => row.id)
   if (owned.length === 0) return []
   db.delete(sessionArtifacts).where(inArray(sessionArtifacts.sessionId, owned)).run()
+  db.delete(chatImages).where(inArray(chatImages.sessionId, owned)).run()
   db.delete(chatMessages).where(inArray(chatMessages.sessionId, owned)).run()
   // 产物保留但解除源会话绑定，资料库据此显示「源对话已删除」
   db.update(artifacts).set({ sessionId: '' }).where(inArray(artifacts.sessionId, owned)).run()
@@ -397,6 +481,7 @@ export function listSessionMessages(sessionId: string): ChatMessageDTO[] {
     .all()
   return rows.map((row) => {
     const trace = parseTrace(row.traceJson)
+    const images = parseImages(row.imagesJson)
     return {
       id: row.id,
       session_id: row.sessionId,
@@ -409,6 +494,7 @@ export function listSessionMessages(sessionId: string): ChatMessageDTO[] {
       ...(trace.length > 0
         ? { trace, trace_ms: row.traceMs > 0 ? row.traceMs : undefined }
         : {}),
+      ...(images.length > 0 ? { images } : {}),
     }
   })
 }

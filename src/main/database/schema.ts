@@ -124,6 +124,18 @@ export const chatMessages = sqliteTable('chat_messages', {
   traceJson: text('trace_json').notNull().default(''),
   // 思考过程耗时（毫秒）
   traceMs: integer('trace_ms').notNull().default(0),
+  // 用户消息附带的图片清单（[{ id, name }]，原图存 chat_images 表）
+  imagesJson: text('images_json').notNull().default('[]'),
+  createdAt: integer('created_at').notNull(),
+})
+
+// 对话图片原图（data URL，按消息 id 归属，供已发送图片点击查看大图）
+export const chatImages = sqliteTable('chat_images', {
+  id: text('id').primaryKey(),
+  sessionId: text('session_id').notNull(),
+  messageId: text('message_id').notNull(),
+  name: text('name').notNull().default(''),
+  dataUrl: text('data_url').notNull(),
   createdAt: integer('created_at').notNull(),
 })
 

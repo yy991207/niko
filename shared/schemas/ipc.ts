@@ -102,6 +102,9 @@ export const IpcInvoke = {
   artifactRename: 'artifacts:rename',
   artifactDelete: 'artifacts:delete',
   artifactsDeleteMany: 'artifacts:delete-many',
+  // 对话图片（data URL 存本地 SQLite，按消息 id 读取用于查看大图）
+  chatImageSave: 'chat:image:save',
+  chatImageGet: 'chat:image:get',
 } as const
 
 // ========== 下行语音载荷（主对话朗读） ==========
@@ -177,6 +180,13 @@ export const LearningSessionDetailDTOSchema = LearningSessionDTOSchema.extend({
 export type LearningSessionDetailDTO = z.infer<typeof LearningSessionDetailDTOSchema>
 
 // 会话聊天消息（持久化在本地数据库）
+// 消息附带的图片缩略图/原图标识：id 对应 chat_images 表的数据 URL
+const ChatImageMetaSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+})
+export type ChatImageMeta = z.infer<typeof ChatImageMetaSchema>
+
 export const ChatMessageDTOSchema = z.object({
   id: z.string(),
   session_id: z.string(),
@@ -186,6 +196,8 @@ export const ChatMessageDTOSchema = z.object({
   artifact_id: z.string().nullable(),
   // 产物卡片消息对应的产物虚拟路径，点击卡片按路径打开
   artifact_path: z.string().optional(),
+  // 用户消息附带的图片（可点击查看大图）
+  images: z.array(ChatImageMetaSchema).optional(),
   created_at: z.number(),
   // AI 回复的思考过程（步骤 / 思考内容 / 工具调用等），默认在前端收起展示
   trace: z.array(TraceItemSchema).optional(),
@@ -296,7 +308,17 @@ export interface TutorBridgeApi {
   renameArtifact: (id: string, title: string) => Promise<{ success: boolean }>
   deleteArtifact: (id: string) => Promise<{ success: boolean }>
   deleteArtifacts: (ids: string[]) => Promise<{ success: boolean }>
+  // 保存/读取用户消息图片（大图查看）
+  saveChatImage: (input: SaveChatImageInput) => Promise<ChatImageMeta>
+  getChatImage: (imageId: string) => Promise<string | null>
 }
+
+export const SaveChatImageInputSchema = z.object({
+  message_id: z.string().min(1),
+  name: z.string().min(1).max(200),
+  data_url: z.string().startsWith('data:image/').max(8_000_000),
+})
+export type SaveChatImageInput = z.infer<typeof SaveChatImageInputSchema>
 
 // 运行时校验用的输入 Schema（主进程 IPC 入口统一用它们校验）
 export const SpeakInputSchema = z.object({
@@ -338,5 +360,6 @@ export const IpcSchemas = {
   artifactRename: RenameArtifactInputSchema,
   artifactPath: ArtifactPathInputSchema,
   batchDelete: BatchDeleteInputSchema,
+  saveChatImage: SaveChatImageInputSchema,
   appSettingsDTO: AppSettingsDTOSchema,
 }

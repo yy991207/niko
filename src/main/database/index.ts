@@ -96,6 +96,15 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   artifact_path TEXT NOT NULL DEFAULT '',
   trace_json TEXT NOT NULL DEFAULT '',
   trace_ms INTEGER NOT NULL DEFAULT 0,
+  images_json TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_images (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  data_url TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS skill_configs (
@@ -160,6 +169,8 @@ export function initDatabase(): AppDb {
   // 旧库补列：AI 回复的思考过程（步骤 / 技能调用 / 思考内容）与耗时
   ensureColumn(sqlite, 'chat_messages', 'trace_json', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'chat_messages', 'trace_ms', 'INTEGER NOT NULL DEFAULT 0')
+  // 旧库补列：用户消息附带的图片清单（原图存 chat_images 表）
+  ensureColumn(sqlite, 'chat_messages', 'images_json', "TEXT NOT NULL DEFAULT '[]'")
   // 旧库补列：技能文件内容（相对路径 -> 文本内容的 JSON），数据源从磁盘目录改为数据库
   ensureColumn(sqlite, 'skill_configs', 'files', "TEXT NOT NULL DEFAULT '{}'")
   // 旧库补列：设置页「Agent」的 AGENTS.md、思考强度、压缩与重试开关

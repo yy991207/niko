@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { CircleAlert, PanelLeft, TriangleAlert } from 'lucide-react'
-import type { ArtifactDTO } from '@shared/schemas/ipc'
+import type { ArtifactDTO, ChatImageMeta } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
 import { Button } from '../components/ui/button'
 import { ScrollArea } from '../components/ui/scroll-area'
@@ -22,7 +22,7 @@ import ArtifactCard from '../components/artifacts/ArtifactCard'
 import ChatAutoScroll from '../components/chat/ChatAutoScroll'
 import { Message, MessageContent } from '../components/ui/message'
 import { formatA2uiActionMessage, type A2uiActionPayload } from '@renderer/utils/a2ui'
-import { filesToChatImages } from '@renderer/utils/chatAttachments'
+import { prepareChatImages } from '@renderer/utils/chatAttachments'
 import type { ChatImage } from '@shared/schemas/event.schema'
 
 interface Props {
@@ -67,7 +67,11 @@ export default function StudyPage({
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [confirmEditOpen, setConfirmEditOpen] = useState(false)
   // 待确认的编辑内容与附件：确认弹窗期间保留，取消后可继续修改
-  const pendingEditRef = useRef<{ value: string; images: ChatImage[] } | null>(null)
+  const pendingEditRef = useRef<{
+    value: string
+    images: ChatImage[]
+    imagePreviewUrls: string[]
+  } | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   // 对话区当前宽度：只有够宽时才显示右侧悬浮的用户发言目录，避免盖住消息正文
   const chatSectionRef = useRef<HTMLElement>(null)
@@ -99,23 +103,29 @@ export default function StudyPage({
   }, [sessionId])
 
   // 统一发送入口：所有用户发言都走普通对话（Pi Agent，带 save_artifact 等工具），已有会话直接续在当前会话里
-  const sendPromptText = async (value: string, images?: ChatImage[]): Promise<void> => {
+  const sendPromptText = async (
+    value: string,
+    images?: ChatImage[],
+    imagePreviewUrls?: string[]
+  ): Promise<void> => {
     if (!value.trim() || chatThinking) return
     setEditingMessageId(null)
-    await sendConversation(value, false, images)
+    await sendConversation(value, false, images, undefined, imagePreviewUrls)
   }
 
-  // 发送消息：正文附带文件名与大小清单；图片额外转 base64 随模型请求发送
+  // 发送消息：正文附带文件名与大小清单；图片额外转 base64 随模型请求发送，并保存原图供查看大图
   const handleSend = async (files: File[] = []): Promise<void> => {
     const raw = input.trim()
     if ((!raw && files.length === 0) || chatThinking) return
-    let images: ChatImage[] = []
+    let prepared: Awaited<ReturnType<typeof prepareChatImages>> = []
     try {
-      images = await filesToChatImages(files)
+      prepared = await prepareChatImages(files)
     } catch (err) {
       console.error('读取图片附件失败', err)
       return
     }
+    const images = prepared.map((item) => item.chatImage)
+    const imagePreviewUrls = prepared.map((item) => item.dataUrl)
     const attachmentText =
       files.length === 0
         ? ''
@@ -135,7 +145,7 @@ export default function StudyPage({
           .slice(editIndex + 1)
           .some((m) => m.kind === 'artifact' || (m.text.trim() !== '' && m.text !== '我来看看…'))
       if (hasLaterHistory) {
-        pendingEditRef.current = { value, images }
+        pendingEditRef.current = { value, images, imagePreviewUrls }
         setConfirmEditOpen(true)
         return
       }
@@ -145,7 +155,7 @@ export default function StudyPage({
       return
     }
     setInput('')
-    await sendPromptText(value, images)
+    await sendPromptText(value, images, imagePreviewUrls)
   }
 
   // 确认编辑重发：按目标消息 id 截断该条及其后历史并发送，随后退出编辑态
@@ -460,6 +470,7 @@ export default function StudyPage({
                                         role={message.role}
                                         text={message.text}
                                         createdAt={message.createdAt}
+                                        images={message.images}
                                         trace={message.trace}
                                         traceMs={message.traceMs}
                                         actionsBusy={chatThinking}

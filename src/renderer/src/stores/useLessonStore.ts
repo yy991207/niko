@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { textToSpeech } from '@shared/utils/text'
-import type { ArtifactDTO, LearningSessionDTO } from '@shared/schemas/ipc'
+import { parseChatMessageAttachments } from '../utils/chatAttachments'
+import type { ArtifactDTO, ChatImageMeta, LearningSessionDTO } from '@shared/schemas/ipc'
 import type { ChatImage } from '@shared/schemas/event.schema'
 import { audioQueue } from '../audio/audioQueue'
 import {
@@ -29,6 +30,8 @@ export interface ChatMessage {
   trace?: TraceItem[]
   // 本轮思考过程耗时（毫秒）
   traceMs?: number
+  // 用户消息附带的图片（点击可查看大图）
+  images?: ChatImageMeta[]
 }
 
 interface LessonState {
@@ -72,7 +75,8 @@ interface LessonState {
     message: string,
     hidden?: boolean,
     images?: ChatImage[],
-    editTargetMessageId?: string
+    editTargetMessageId?: string,
+    imagePreviewUrls?: string[]
   ) => Promise<void>
   // 重新生成指定 AI 回复：删除该条及其后历史，用该回复之前的用户提问重新生成
   regenerateReply: (assistantMessageId: string, promptText: string) => Promise<void>
@@ -167,6 +171,7 @@ async function fetchSessionMessages(sessionId: string): Promise<ChatMessage[] | 
       artifactId: m.artifact_id ?? undefined,
       createdAt: m.created_at,
       ...(m.trace && m.trace.length > 0 ? { trace: m.trace, traceMs: m.trace_ms } : {}),
+      ...(m.images && m.images.length > 0 ? { images: m.images } : {}),
     }))
   } catch {
     return null
@@ -451,6 +456,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
                 ...(m.trace && m.trace.length > 0
                   ? { trace: m.trace, traceMs: m.trace_ms }
                   : {}),
+                ...(m.images && m.images.length > 0 ? { images: m.images } : {}),
               }))
             : detail.artifact_id
               ? [artifactMessage(detail.artifact_id, chapterText)]
@@ -559,7 +565,13 @@ export const useLessonStore = create<LessonState>((set, get) => {
     },
 
     // 普通对话入口：发送消息并等待回复，回复完成后把思考过程挂到消息上
-    sendConversation: async (message, hidden = false, images, editTargetMessageId) => {
+    sendConversation: async (
+      message,
+      hidden = false,
+      images,
+      editTargetMessageId,
+      imagePreviewUrls
+    ) => {
       const { sessionId, chatThinking } = get()
       if (chatThinking) return
       conversationStopped = false
@@ -587,6 +599,14 @@ export const useLessonStore = create<LessonState>((set, get) => {
                   role: 'user',
                   kind: 'text',
                   text: message,
+                  ...(imagePreviewUrls?.length
+                    ? {
+                        images: imagePreviewUrls.map((_, index) => ({
+                          id: `pending-${optimisticUserId}-${index}`,
+                          name: `图片 ${index + 1}`,
+                        })),
+                      }
+                    : {}),
                   createdAt: Date.now(),
                 },
               ],
@@ -608,12 +628,38 @@ export const useLessonStore = create<LessonState>((set, get) => {
         )
         // 服务端落库后的用户消息 id（隐藏消息不落库）：替换本地临时 id，消息被移除时说明已被历史截断
         const persistedUserId = hidden ? undefined : res.user_message_id
+        // 图片原图落库并返回图片 id，完成乐观图片到持久化图片的替换
         completeConversationReply(res, {
           beforeAppend: (list) =>
             persistedUserId
               ? list.map((m) => (m.id === optimisticUserId ? { ...m, id: persistedUserId } : m))
               : list,
         })
+        // 图片原图落库：完成后把乐观占位图片替换为持久化图片 id，之后点开可查看大图
+        if (persistedUserId && imagePreviewUrls?.length) {
+          const attachmentNames = parseChatMessageAttachments(message).attachments
+          const savedImageMetas: ChatImageMeta[] = []
+          for (let index = 0; index < imagePreviewUrls.length; index += 1) {
+            try {
+              savedImageMetas.push(
+                await window.tutorApi.saveChatImage({
+                  message_id: persistedUserId,
+                  name: attachmentNames[index]?.name || `图片 ${index + 1}`,
+                  data_url: imagePreviewUrls[index],
+                })
+              )
+            } catch (err) {
+              console.warn('保存对话图片失败', err)
+            }
+          }
+          if (savedImageMetas.length > 0) {
+            set((state) => ({
+              messages: state.messages.map((m) =>
+                m.id === persistedUserId ? { ...m, images: savedImageMetas } : m
+              ),
+            }))
+          }
+        }
       } catch (err) {
         finalizeConversationFailure(err, targetSessionId, seq)
       }
