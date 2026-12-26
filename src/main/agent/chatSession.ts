@@ -129,6 +129,30 @@ function extractSubagentTools(progressRecords: UnknownRecord[]): TraceSubagentTo
   return tools.length > 0 ? tools : undefined
 }
 
+// 思考强度英文值 -> 设置页使用的中文标签
+const THINKING_LEVEL_LABELS: Record<string, string> = {
+  off: '关闭',
+  minimal: '最小',
+  low: '低',
+  medium: '中',
+  high: '高',
+  xhigh: '极高',
+  max: '最大',
+}
+
+// 子 agent 不单独配置模型提供商，直接沿用主 agent 的模型配置。
+// pi 内部把模型记为「provider/模型名:思考强度」（如 ai-tutor/hy4.1-flash:low），
+// 展示时去掉内部 provider 前缀，只保留模型名与思考强度
+function normalizeSubagentModel(raw: string | undefined): string | undefined {
+  const value = raw?.trim()
+  if (!value || /^inherit$/i.test(value)) return undefined
+  let name = value.replace(/^ai-tutor\//, '')
+  const match = /^(.*):([a-z]+)$/i.exec(name)
+  const label = match ? THINKING_LEVEL_LABELS[match[2].toLowerCase()] : undefined
+  if (match && label) name = `${match[1]} · ${label}`
+  return name
+}
+
 // 解析 pi-subagents 的 details（results / progress / async 启动信息），缺失字段不伪造
 function parseSubagentDetails(
   details: UnknownRecord | undefined,
@@ -150,7 +174,9 @@ function parseSubagentDetails(
   const task =
     fallback.task ?? (isRedactedTask(taskFromResult) ? undefined : taskFromResult)
   if (task) patch.task = task
-  const model = asString(firstResult?.model) ?? asString(firstProgress?.model) ?? fallback.model
+  const model = normalizeSubagentModel(
+    asString(firstResult?.model) ?? asString(firstProgress?.model) ?? fallback.model
+  )
   if (model) patch.model = model
   const runId = asString(details.runId) ?? asString(details.asyncId) ?? asString(firstResult?.runId)
   if (runId) patch.runId = runId
@@ -502,7 +528,7 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
         turn.trace?.subagentStart(event.toolCallId, {
           agent: asString(args?.agent),
           task: asString(args?.task),
-          model: asString(args?.model),
+          model: normalizeSubagentModel(asString(args?.model)),
         })
       } else {
         turn.trace?.toolStart(event.toolCallId, event.toolName, event.args)
@@ -515,7 +541,7 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
         const patch = parseSubagentDetails(details, {
           agent: asString(args?.agent),
           task: asString(args?.task),
-          model: asString(args?.model),
+          model: normalizeSubagentModel(asString(args?.model)),
         })
         const output = patch.output ?? cleanSubagentOutput(extractToolOutput(event.partialResult))
         if (output !== undefined) patch.output = output
