@@ -302,6 +302,59 @@ export function truncateChatHistoryFromMessage(sessionId: string, targetMessageI
   truncateChatSession(sessionId, { content: target.content, createdAt: target.createdAt })
 }
 
+// 重新生成/重试 AI 回复：校验目标消息属于当前会话且为 assistant，
+// 按数据库行顺序删除该条及其后所有消息，并用该 assistant 之前最近一条用户消息作为 Pi 上下文截断点
+// （Pi 会话只保留该用户消息之前的历史，随后重发该用户文本时不会重复）。
+// 返回被重试的用户消息文本，供调用方作为新的 prompt。校验失败时不删除任何数据。
+export function truncateChatHistoryFromAssistantMessage(
+  sessionId: string,
+  targetMessageId: string
+): string {
+  assertSessionOwned(sessionId)
+  const db = getDb()
+  const result = db.transaction((tx) => {
+    const row = tx
+      .select({ id: chatMessages.id, role: chatMessages.role })
+      .from(chatMessages)
+      .where(and(eq(chatMessages.id, targetMessageId), eq(chatMessages.sessionId, sessionId)))
+      .get()
+    if (!row) throw new Error('目标消息不存在或不属于当前会话')
+    if (row.role !== 'assistant') throw new Error('只能重新生成 AI 回复')
+    // 找到目标 assistant 之前最近的一条用户消息，作为重发文本与 Pi 上下文截断点
+    const userRow = tx
+      .select({ content: chatMessages.content, createdAt: chatMessages.createdAt })
+      .from(chatMessages)
+      .where(
+        and(
+          eq(chatMessages.sessionId, sessionId),
+          eq(chatMessages.role, 'user'),
+          sql`rowid < (SELECT rowid FROM chat_messages WHERE id = ${targetMessageId})`
+        )
+      )
+      .orderBy(desc(sql`rowid`))
+      .get()
+    if (!userRow) throw new Error('未找到可重新生成的用户消息')
+    // 按 rowid 删除目标 assistant 及其后（含同一毫秒写入的消息）的全部消息
+    tx.delete(chatMessages)
+      .where(
+        and(
+          eq(chatMessages.sessionId, sessionId),
+          sql`rowid >= (SELECT rowid FROM chat_messages WHERE id = ${targetMessageId})`
+        )
+      )
+      .run()
+    tx.update(learningSessions)
+      .set({ updatedAt: Date.now() })
+      .where(eq(learningSessions.id, sessionId))
+      .run()
+    return userRow
+  })
+  // Pi 会话截断语义为「保留目标用户消息之前的历史，丢弃目标及其后内容」，
+  // 因此传入该用户消息即得到「不含该用户消息」的上下文，随后重发不会重复
+  truncateChatSession(sessionId, { content: result.content, createdAt: result.createdAt })
+  return result.content
+}
+
 // 只删除属于当前账户的会话，返回实际删除的会话 id
 function deleteOwnedSessions(ids: string[]): string[] {
   if (ids.length === 0) return []

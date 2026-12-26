@@ -15,6 +15,7 @@ import {
   appendChatMessage,
   assertSessionOwned,
   createChatSession,
+  truncateChatHistoryFromAssistantMessage,
   truncateChatHistoryFromMessage,
 } from '../services/library'
 import { verifyWsToken } from '../services/auth'
@@ -175,9 +176,20 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           const sessionId = input.session_id ?? null
           // 只能继续自己账户下的会话
           if (sessionId) assertSessionOwned(sessionId)
-          // 编辑历史用户消息重发：先校验并截断该条及其后所有历史、重置 Pi 会话上下文，
-          // 再按原有流程写入新消息并调用 chatReply（校验失败会直接抛出，不删除任何数据）
-          if (input.edit_target_message_id) {
+          // 重新生成/重试指定 AI 回复：删除目标 assistant 及其后消息，不落库新用户消息，
+          // 直接用目标之前的用户消息文本重新调用模型（与 edit_target_message_id 互斥，同时传入时以 regenerate 为准）
+          let promptText = input.message
+          let regenerating = false
+          if (input.regenerate_from_message_id) {
+            if (!sessionId) throw new LessonError('UNKNOWN', '重新生成回复需要指定会话 ID')
+            promptText = truncateChatHistoryFromAssistantMessage(
+              sessionId,
+              input.regenerate_from_message_id
+            )
+            regenerating = true
+          } else if (input.edit_target_message_id) {
+            // 编辑历史用户消息重发：先校验并截断该条及其后所有历史、重置 Pi 会话上下文，
+            // 再按原有流程写入新消息并调用 chatReply（校验失败会直接抛出，不删除任何数据）
             if (!sessionId) throw new LessonError('UNKNOWN', '编辑历史消息需要指定会话 ID')
             truncateChatHistoryFromMessage(sessionId, input.edit_target_message_id)
           }
@@ -190,7 +202,9 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             untrack = trackController(sid, controller)
           }
           let userMessageId = ''
-          if (input.hidden && sessionId) {
+          if (regenerating) {
+            // 重新生成不新增用户消息，userMessageId 保持为空
+          } else if (input.hidden && sessionId) {
             // 内部消息不落库为用户消息，避免刷新后仍出现操作气泡
           } else if (sessionId) {
             userMessageId = appendChatMessage(sessionId, 'user', input.message)
@@ -204,7 +218,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           trace.step('组织回复内容')
           const replyText = await chatReply(
             sid,
-            input.message,
+            promptText,
             controller.signal,
             (delta) => trace?.thinking(delta),
             trace,
