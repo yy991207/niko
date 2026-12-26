@@ -49,5 +49,36 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>触屏设备上的触摸打断未在真机验证。</li>
 </ul>
 
+<h2>修复停止按钮无响应：Pi 会话卡住时强制收尾并重建</h2>
+<h3>改动背景</h3>
+<p>用户反馈对话任务卡在「正在思考…」，点击停止按钮无响应。现场：模型调用异步子 agent 后，wait 工具报 <code>Wait aborted after 10.3s. Still active: ... (running)</code>，之后 Pi 的 <code>session.prompt()</code> 一直不返回。</p>
+<h3>原因</h3>
+<ul>
+<li>打断只调用 <code>session.abort()</code>，随后仍 <code>await session.prompt()</code>；当 Pi 因后台异步子 agent 仍在运行等原因不返回时，prompt 永远不结束，既不会抛出「已打断」也不会清理 <code>busy</code>，页面一直停在思考态，停止按钮再点也没用。</li>
+<li>上一轮 <code>busy</code> 未结束时，新消息进来会在 <code>await session.abort()</code> 上同样卡住。</li>
+</ul>
+<h3>主要修改点</h3>
+<ul>
+<li><code>src/main/agent/chatSession.ts</code>：新增 <code>dropStuckEntry</code>，丢弃卡死的 Pi 会话实例且不把半截会话写回数据库（下一轮按上次正常保存的内容重建）。</li>
+<li>打断/超时后 <code>requestAbort</code> 先调 <code>session.abort()</code>，最多等 1.5 秒；仍不返回则强制拒绝本轮（用户打断报「已打断当前回答」，超时报超时），在 finally 里丢弃卡死会话。正常收尾的打断行为不变。</li>
+<li>同一会话上一轮 <code>busy</code> 时，新消息最多等 1 秒，仍未结束就丢弃旧会话重建后再开始本轮。</li>
+<li>finally 里同步会话前校验会话实例仍是当前实例，避免被替换后旧回调覆盖数据库。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>强制打断后迟到的 <code>session.prompt()</code> rejection 已挂空 catch，不会产生未处理异常；强制丢弃的会话不持久化，半截上下文不会污染下一轮。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>主进程普通对话常驻会话（chatSession.ts）。工作区里另有用户并行开发的用量显示改动（ChatUsage、sessionUsage 等），本次未触碰也未提交。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过。</li>
+<li>重启实例后实测正常打断：发送长问题后点击停止，按钮恢复为发送、无错误提示、日志记录「已打断当前回答」，耗时正常（未触发 1.5 秒强制收尾）。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>异步子 agent 卡死的原始场景未再次复现；1.5 秒强制收尾与丢弃重建分支仅代码走查与类型检查，未实测。</li>
+</ul>
+
 </body>
 </html>
