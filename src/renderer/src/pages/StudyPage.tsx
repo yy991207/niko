@@ -240,7 +240,12 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
       // 编辑历史消息重发：目标消息之后还有历史时先弹确认框提示将删除后续对话；
       // 目标就是最后一条（后面没有历史）时直接发送替换，不需要删除确认
       const editIndex = messages.findIndex((m) => m.id === editTargetId)
-      const hasLaterHistory = editIndex >= 0 && editIndex < messages.length - 1
+      // 后续历史只算真实对话与产物卡片，忽略「我来看看…」等仅用于加载态的占位消息
+      const hasLaterHistory =
+        editIndex >= 0 &&
+        messages
+          .slice(editIndex + 1)
+          .some((m) => m.kind === 'artifact' || (m.text.trim() !== '' && m.text !== '我来看看…'))
       if (hasLaterHistory) {
         pendingEditRef.current = { value, images }
         setConfirmEditOpen(true)
