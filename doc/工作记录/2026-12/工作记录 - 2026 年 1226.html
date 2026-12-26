@@ -489,6 +489,35 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>未在应用内手测粘贴/上传图片后的待发送芯片外观与移除操作（需刷新渲染进程后验证）。</li>
 </ul>
+<h2>附件按文件格式渲染图标与类型名</h2>
+<h3>改动背景</h3>
+<ul>
+<li>用户反馈：上传的非图片附件（如 PDF/文档）在输入框里只显示通用文件图标与大小，看不出格式。</li>
+<li>要求：附件按格式用不同样式渲染，继续使用 shadcn Attachment 组件。</li>
+</ul>
+<h3>主要修改点</h3>
+<ul>
+<li><code>src/renderer/src/utils/attachmentKind.ts</code>（新建）：<code>attachmentKindOf(name)</code> 按扩展名归类为 pdf/word/sheet/slides/archive/code/text/audio/video/image/other，返回中文类型名、lucide 图标与强调色（不用紫色）。</li>
+<li><code>src/renderer/src/components/chat/ComposerAttachment.tsx</code>：非图片附件使用对应格式图标（带强调色），描述改为「类型 · 大小」（如 PDF · 34 KB）；图片附件仍只显示缩略图与移除按钮。</li>
+<li><code>src/renderer/src/components/chat/ChatMessage.tsx</code>：已发送消息气泡里未拿到元数据的图片附件与普通附件同样按格式渲染图标与「类型 · 大小」描述；移除不再使用的 <code>FileText</code> 导入。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>无扩展名或未识别的扩展名归为 other（「文件」+ 灰色图标），不报错。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>渲染进程：附件工具（新增 <code>attachmentKind.ts</code>）、输入框附件芯片（<code>ComposerAttachment</code>）、消息气泡（<code>ChatMessage</code>）。均基于现有 shadcn <code>Attachment</code> 组件，未改主进程与数据库。</p>
+<h3>影响范围</h3>
+<p>仅影响非图片附件的图标与描述文案；上传、发送、附件清单与提示词未变。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未在应用内手测各格式附件图标与文案（需刷新渲染进程后上传 PDF/Excel 等验证）。</li>
+<li>本次只区分图标与类型文案，未做 PDF/文档内容预览。</li>
+</ul>
 
 </body>
 </html>

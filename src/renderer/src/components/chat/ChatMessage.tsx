@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type ReactElement } from 'react'
 import {
   Check,
   Copy,
-  FileText,
   ImageIcon,
   Loader2,
   Pencil,
@@ -18,6 +17,7 @@ import ChatTrace from './ChatTrace'
 import { cn } from '@renderer/lib/utils'
 import { parseChatMessageAttachments } from '@renderer/utils/chatAttachments'
 import ImageLightbox from './ImageLightbox'
+import { attachmentKindOf } from '@renderer/utils/attachmentKind'
 import { loadChatImage, type ChatImageItem } from '@renderer/utils/chatImageCache'
 import {
   Attachment,
@@ -231,23 +231,34 @@ export default function ChatMessage({
                       onOpen={openPreview}
                     />
                   ))}
-                  {fallbackAttachments.map((attachment, index) => (
-                    <Attachment
-                      key={`${attachment.name}-${index}`}
-                      size="sm"
-                      className="w-[200px] shrink-0 bg-background/60"
-                    >
-                      <AttachmentMedia variant={attachment.isImage ? 'image' : 'icon'}>
-                        {attachment.isImage ? <ImageIcon /> : <FileText />}
-                      </AttachmentMedia>
-                      <AttachmentContent>
-                        <AttachmentTitle>{attachment.name}</AttachmentTitle>
-                        <AttachmentDescription>
-                          {attachment.isImage ? `图片 · ${attachment.sizeLabel}` : attachment.sizeLabel}
-                        </AttachmentDescription>
-                      </AttachmentContent>
-                    </Attachment>
-                  ))}
+                  {fallbackAttachments.map((attachment, index) => {
+                    // 非图片附件按格式渲染对应图标与类型名（PDF / Word / 表格等）
+                    const kind = attachmentKindOf(attachment.name)
+                    const KindIcon = kind.icon
+                    return (
+                      <Attachment
+                        key={`${attachment.name}-${index}`}
+                        size="sm"
+                        className="w-[200px] shrink-0 bg-background/60"
+                      >
+                        <AttachmentMedia variant={attachment.isImage ? 'image' : 'icon'}>
+                          {attachment.isImage ? (
+                            <ImageIcon />
+                          ) : (
+                            <KindIcon className={kind.accentClass} />
+                          )}
+                        </AttachmentMedia>
+                        <AttachmentContent>
+                          <AttachmentTitle>{attachment.name}</AttachmentTitle>
+                          <AttachmentDescription>
+                            {attachment.isImage
+                              ? `图片 · ${attachment.sizeLabel}`
+                              : `${kind.label} · ${attachment.sizeLabel}`}
+                          </AttachmentDescription>
+                        </AttachmentContent>
+                      </Attachment>
+                    )
+                  })}
                 </div>
               )}
             </BubbleContent>

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react'
-import { FileText, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
+import { attachmentKindOf } from '@renderer/utils/attachmentKind'
 import { isImageFile } from '@renderer/utils/chatAttachments'
 import {
   Attachment,
@@ -46,6 +47,9 @@ export default function ComposerAttachment({ file, onRemove, onPreview }: Props)
   const previewUrl = useImagePreview(file, isImage)
   const sizeLabel = formatFileSize(file.size)
   const canPreview = isImage && Boolean(previewUrl) && Boolean(onPreview)
+  // 非图片附件按格式渲染对应图标与类型名（PDF / Word / 表格等）
+  const kind = attachmentKindOf(file.name)
+  const KindIcon = kind.icon
 
   return (
     <Attachment size="sm" className={cn('max-w-[240px]', isImage && 'pr-1.5')}>
@@ -71,14 +75,16 @@ export default function ComposerAttachment({ file, onRemove, onPreview }: Props)
         {isImage && previewUrl ? (
           <img src={previewUrl} alt={file.name} className="size-full object-cover" />
         ) : (
-          <FileText />
+          <KindIcon className={kind.accentClass} />
         )}
       </AttachmentMedia>
       {/* 图片附件只展示缩略图与移除按钮，不再显示文件名与大小等元信息 */}
       {!isImage && (
         <AttachmentContent>
           <AttachmentTitle>{file.name}</AttachmentTitle>
-          <AttachmentDescription>{sizeLabel}</AttachmentDescription>
+          <AttachmentDescription>
+            {kind.label} · {sizeLabel}
+          </AttachmentDescription>
         </AttachmentContent>
       )}
       <AttachmentActions>
