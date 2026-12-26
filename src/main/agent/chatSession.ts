@@ -408,9 +408,10 @@ function dropStuckEntry(sessionId: string, entry: ChatSessionEntry): void {
   }
 }
 
-// 普通对话不向模型开放文件读写与命令行工具：生成文档只能走 save_artifact 落成资料库产物，
-// 避免模型像编码助手一样直接用 write/bash 把文件写到磁盘，导致会话里看不到产物
-const CHAT_EXCLUDED_TOOLS = ['read', 'write', 'edit', 'bash', 'powershell', 'grep', 'find', 'ls']
+// 对话会话的读写/命令工具完全遵循设置页「工具」开关：开启的工具（含 read/write/edit/bash/grep/find/ls 等）
+// 都会挂给模型，关闭的工具由 disabledTools 通过 excludeTools 排除；默认内置工具只含 read/bash/edit/write，
+// 这里把 grep/find/ls/powershell 追加进默认选择，再由 excludeTools 按开关剔除
+const CHAT_EXTRA_TOOLS = ['+grep', '+find', '+ls', '+powershell']
 
 // 构造（或复用）某个聊天会话的常驻 Pi 会话。模型/提示词/技能/MCP/工具/Agent 设置变化时重建，历史从数据库恢复
 // 按设置页工具开关组装自定义工具：文档产物工具需要绑定当前会话 id，所以按会话创建
@@ -490,7 +491,8 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
     sessionManager,
     settingsManager,
     resourceLoader,
-    excludeTools: [...new Set([...disabledTools, ...CHAT_EXCLUDED_TOOLS])],
+    tools: CHAT_EXTRA_TOOLS,
+    excludeTools: disabledTools,
     // 自定义工具按设置页开关注册：关闭后模型无法调用（A2UI 界面、生成文档产物）
     customTools: buildCustomTools(sessionId),
   })
