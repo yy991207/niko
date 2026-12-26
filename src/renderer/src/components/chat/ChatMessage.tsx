@@ -18,7 +18,7 @@ import ChatTrace from './ChatTrace'
 import { cn } from '@renderer/lib/utils'
 import { parseChatMessageAttachments } from '@renderer/utils/chatAttachments'
 import ImageLightbox from './ImageLightbox'
-import type { ChatImageMeta } from '@shared/schemas/ipc'
+import { loadChatImage, type ChatImageItem } from '@renderer/utils/chatImageCache'
 import {
   Attachment,
   AttachmentContent,
@@ -40,8 +40,8 @@ interface ChatMessageProps {
   role: 'user' | 'assistant'
   text: string
   createdAt?: number
-  // 用户消息附带的图片（点击查看大图）
-  images?: ChatImageMeta[]
+  // 用户消息附带的图片（点击查看大图），与附件清单中的图片项按出现顺序对应
+  images?: ChatImageItem[]
   // AI 回复点读语音状态：loading=正在合成，playing=正在播放，空=未播放
   speakPhase?: 'loading' | 'playing' | null
   onSpeak?: () => void
@@ -99,6 +99,56 @@ function readFeedback(messageId: string): FeedbackValue {
   return saved === 'like' || saved === 'dislike' ? saved : null
 }
 
+// 已发送用户消息中的图片缩略图：优先用本地预览地址，否则从图片缓存异步加载原图
+function ChatImageThumbnail({
+  image,
+  fallbackName,
+  onOpen,
+}: {
+  image?: ChatImageItem
+  fallbackName: string
+  onOpen: (src: string, title: string) => void
+}): ReactElement {
+  const directSrc = image?.previewUrl ?? null
+  const imageId = image?.id
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (directSrc || !imageId) return
+    let cancelled = false
+    setLoadedSrc(null)
+    void loadChatImage(imageId).then((url) => {
+      if (!cancelled) setLoadedSrc(url)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [imageId, directSrc])
+
+  const src = directSrc ?? loadedSrc
+  // 加载中（或图片缺失）显示固定尺寸占位块，避免缩略图出现时布局跳动
+  if (!src) {
+    return <div className="h-[120px] w-[160px] shrink-0 rounded-lg bg-muted" aria-hidden="true" />
+  }
+  const title = fallbackName || image?.name || '查看图片'
+  return (
+    <button
+      type="button"
+      title="点击查看大图"
+      aria-label="点击查看大图"
+      className="shrink-0 cursor-zoom-in overflow-hidden rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={() => onOpen(src, title)}
+    >
+      <img
+        src={src}
+        alt={title}
+        draggable={false}
+        className="block max-h-[200px] max-w-[260px] rounded-lg object-contain"
+      />
+    </button>
+  )
+}
+
 // 单条对话消息（AI Elements Message + Bubble 模式）：用户靠右浅灰气泡，AI 为无气泡正文 + 底部操作栏
 export default function ChatMessage({
   messageId,
@@ -139,18 +189,9 @@ export default function ChatMessage({
     }
   }
 
-  // 从本地数据库读取已发送图片原图并打开大图查看器
-  const handleOpenImage = async (image: ChatImageMeta): Promise<void> => {
-    try {
-      const src = await window.tutorApi.getChatImage(image.id)
-      if (src) setPreviewImage({ src, title: image.name })
-    } catch {
-      // 读取失败时忽略
-    }
-  }
-
   if (role === 'user') {
     const { body, attachments } = parseChatMessageAttachments(text)
+    const openPreview = (src: string, title: string): void => setPreviewImage({ src, title })
     return (
       <Message align="end">
         <MessageContent className="items-end gap-1.5">
@@ -165,55 +206,31 @@ export default function ChatMessage({
               {attachments.length > 0 && (
                 <div className={cn('flex max-w-full flex-wrap gap-2', body && 'mt-2')}>
                   {attachments.map((attachment, index) => {
+                    // 图片附件按出现顺序对应 images 数组中的同序号图片
                     const imageMeta = attachment.isImage
-                      ? images?.find((meta) => meta.name === attachment.name)
+                      ? images?.[attachments.slice(0, index).filter((item) => item.isImage).length]
                       : undefined
-                    const canPreview = Boolean(imageMeta)
+                    if (imageMeta) {
+                      return (
+                        <ChatImageThumbnail
+                          key={`${attachment.name}-${index}`}
+                          image={imageMeta}
+                          fallbackName={attachment.name}
+                          onOpen={openPreview}
+                        />
+                      )
+                    }
+                    // 非图片附件或缺少图片元数据时保留原文件条目样式
                     return (
                       <Attachment
                         key={`${attachment.name}-${index}`}
                         size="sm"
                         className="max-w-[240px] bg-background/60"
                       >
-                        <AttachmentMedia
-                          variant={attachment.isImage ? 'image' : 'icon'}
-                          className={cn(canPreview && 'cursor-zoom-in')}
-                          role={canPreview ? 'button' : undefined}
-                          tabIndex={canPreview ? 0 : undefined}
-                          aria-label={canPreview ? `查看大图 ${attachment.name}` : undefined}
-                          title={canPreview ? '点击查看大图' : undefined}
-                          onClick={imageMeta ? () => void handleOpenImage(imageMeta) : undefined}
-                          onKeyDown={
-                            imageMeta
-                              ? (event) => {
-                                  if (event.key === 'Enter' || event.key === ' ') {
-                                    event.preventDefault()
-                                    void handleOpenImage(imageMeta)
-                                  }
-                                }
-                              : undefined
-                          }
-                        >
+                        <AttachmentMedia variant={attachment.isImage ? 'image' : 'icon'}>
                           {attachment.isImage ? <ImageIcon /> : <FileText />}
                         </AttachmentMedia>
-                        <AttachmentContent
-                          className={cn(canPreview && 'cursor-zoom-in')}
-                          role={canPreview ? 'button' : undefined}
-                          tabIndex={canPreview ? 0 : undefined}
-                          aria-label={canPreview ? `查看大图 ${attachment.name}` : undefined}
-                          title={canPreview ? '点击查看大图' : undefined}
-                          onClick={imageMeta ? () => void handleOpenImage(imageMeta) : undefined}
-                          onKeyDown={
-                            imageMeta
-                              ? (event) => {
-                                  if (event.key === 'Enter' || event.key === ' ') {
-                                    event.preventDefault()
-                                    void handleOpenImage(imageMeta)
-                                  }
-                                }
-                              : undefined
-                          }
-                        >
+                        <AttachmentContent>
                           <AttachmentTitle>{attachment.name}</AttachmentTitle>
                           <AttachmentDescription>
                             {attachment.isImage ? `图片 · ${attachment.sizeLabel}` : attachment.sizeLabel}

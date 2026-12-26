@@ -280,5 +280,38 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>未验证 HMR 后旧的在途请求（<code>turnSeq</code>、<code>conversationStopped</code> 仍为模块级变量）与新请求并发时的边界行为。</li>
 </ul>
 
+<h2>已发送用户消息图片改为缩略图展示（点击查看大图）</h2>
+<h3>改动背景</h3>
+<ul>
+<li>用户反馈：已发送的用户消息里，图片只显示成文件条目（图标 + 文件名 + 「图片 · 大小」），要点一下才能看到图；希望像参考产品那样直接显示缩略图，点击再看大图。</li>
+</ul>
+<h3>主要修改点</h3>
+<ul>
+<li>新增 <code>src/renderer/src/utils/chatImageCache.ts</code>：按 <code>imageId</code> 缓存原图 data URL 的 Promise（合并同图并发读取，失败不缓存）；提供 <code>setChatImagePreview</code> 登记乐观消息的本地预览 URL、<code>releaseChatImagePreview</code> 清理缓存并释放 <code>blob:</code> URL；导出 <code>ChatImageItem = ChatImageMeta &amp; { previewUrl?: string }</code>。</li>
+<li><code>src/renderer/src/components/chat/ChatMessage.tsx</code>：新增 <code>ChatImageThumbnail</code> 子组件，图片附件渲染为圆角缩略图（等比不裁切，最大 260x200，<code>cursor-zoom-in</code>），点击打开现有 <code>ImageLightbox</code>；加载中显示 160x120 占位块避免布局跳动；图片与附件改为按出现顺序对应（不再按 <code>name</code> 匹配）；缺少图片元数据的旧消息仍回退为原文件条目样式；非图片附件样式不变。</li>
+<li><code>src/renderer/src/stores/useLessonStore.ts</code>：乐观用户消息的 <code>images</code> 带上 <code>previewUrl</code>（取自输入框 object URL），发送后立即显示缩略图；落库替换为数据库图片后清理旧预览缓存并释放 object URL。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li><code>getChatImage</code> 返回空或抛错时不写缓存并返回 <code>null</code>，缩略图保持占位块，不抛错、不重试。</li>
+<li>组件卸载时取消异步 setState（<code>cancelled</code> 标记），避免更新已卸载组件。</li>
+</ul>
+<h3>涉及模块</h3>
+<ul>
+<li>渲染进程：<code>src/renderer/src/components/chat/ChatMessage.tsx</code>、<code>src/renderer/src/stores/useLessonStore.ts</code>、<code>src/renderer/src/utils/chatImageCache.ts</code>。</li>
+</ul>
+<h3>影响范围</h3>
+<ul>
+<li>仅影响用户消息中图片附件的展示与点击预览；主进程、数据库结构、<code>shared/schemas</code>、输入框待发送图片区、AI 回复气泡、<code>ImageLightbox</code> 均未改动。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未在应用内手测：缩略图渲染尺寸、点击打开大图、乐观消息发送前后缩略图切换、历史会话切换时图片缓存复用。</li>
+</ul>
+
 </body>
 </html>

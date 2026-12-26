@@ -1,6 +1,11 @@
 import { create } from 'zustand'
 import { textToSpeech } from '@shared/utils/text'
 import { parseChatMessageAttachments } from '../utils/chatAttachments'
+import {
+  releaseChatImagePreview,
+  setChatImagePreview,
+  type ChatImageItem,
+} from '../utils/chatImageCache'
 import type { ArtifactDTO, ChatImageMeta, LearningSessionDTO } from '@shared/schemas/ipc'
 import type { ChatImage } from '@shared/schemas/event.schema'
 import { audioQueue } from '../audio/audioQueue'
@@ -30,8 +35,8 @@ export interface ChatMessage {
   trace?: TraceItem[]
   // 本轮思考过程耗时（毫秒）
   traceMs?: number
-  // 用户消息附带的图片（点击可查看大图）
-  images?: ChatImageMeta[]
+  // 用户消息附带的图片（点击可查看大图），previewUrl 仅用于乐观消息本地缩略图
+  images?: ChatImageItem[]
 }
 
 interface LessonState {
@@ -580,6 +585,14 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       stopChatSpeech()
       // 本地乐观用户消息的临时 id：拿到服务端返回的落库消息 id 后替换，后续编辑历史消息才能定位到库内记录
       const optimisticUserId = nextMessageId()
+      // 乐观图片：登记本地预览 URL，让刚发出的消息立即显示缩略图
+      const optimisticImages: ChatImageItem[] | undefined = imagePreviewUrls?.length
+        ? imagePreviewUrls.map((url, index) => {
+            const id = `pending-${optimisticUserId}-${index}`
+            setChatImagePreview(id, url)
+            return { id, name: `图片 ${index + 1}`, previewUrl: url }
+          })
+        : undefined
       set((state) => {
         // 编辑重发时先本地截断目标消息及其后历史，乐观展示替换后的用户发言
         const editIndex = editTargetMessageId
@@ -599,14 +612,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
                   role: 'user',
                   kind: 'text',
                   text: message,
-                  ...(imagePreviewUrls?.length
-                    ? {
-                        images: imagePreviewUrls.map((_, index) => ({
-                          id: `pending-${optimisticUserId}-${index}`,
-                          name: `图片 ${index + 1}`,
-                        })),
-                      }
-                    : {}),
+                  ...(optimisticImages ? { images: optimisticImages } : {}),
                   createdAt: Date.now(),
                 },
               ],
@@ -658,6 +664,8 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
                 m.id === persistedUserId ? { ...m, images: savedImageMetas } : m
               ),
             }))
+            // 乐观图片已被落库图片替换，清理旧预览缓存并释放对应的本地 object URL
+            optimisticImages?.forEach((image) => releaseChatImagePreview(image.id))
           }
         }
       } catch (err) {
