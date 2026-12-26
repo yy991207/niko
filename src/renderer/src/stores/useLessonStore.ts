@@ -88,6 +88,9 @@ interface LessonState {
   stopConversation: () => void
 }
 
+// TEMP-DEBUG: 限制实时思考过程调试日志条数
+let traceDebugCount = 0
+
 const errorReset = {
   error: null,
   errorCode: null,
@@ -423,6 +426,15 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
 
     onChatTrace: (payload) => {
       const state = get()
+      // TEMP-DEBUG: 把接收情况转发到主进程日志，定位实时思考面板不更新
+      if (traceDebugCount < 6) {
+        traceDebugCount++
+        window.dispatchEvent(
+          new ErrorEvent('error', {
+            message: `TRACE-DEBUG recv payload=${payload.session_id} state=${state.sessionId} items=${payload.items?.length ?? -1} running=${payload.running}`,
+          })
+        )
+      }
       if (!state.sessionId || payload.session_id !== state.sessionId) return
       const traceKey = state.chatTrace?.traceKey ?? liveTraceKey(payload.session_id)
       // 同步记录本轮实时面板快照，供落库后迁移展开态

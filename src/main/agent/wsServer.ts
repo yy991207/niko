@@ -76,7 +76,14 @@ function broadcastSessionCreated(sessionId: string): void {
 
 // 为一次 AI 回复创建“思考过程”记录器：步骤/思考内容变化时把快照推给页面（chat:trace）
 function createTrace(sessionId: string): TraceRecorder {
+  let lastLogAt = 0
   return new TraceRecorder((snapshot, running) => {
+    // TEMP-DEBUG: 确认主进程是否把 chat:trace 推给页面
+    const now = Date.now()
+    if (now - lastLogAt > 1000) {
+      lastLogAt = now
+      logger.info('TRACE', `emit sid=${sessionId} items=${snapshot.items.length} running=${running} clients=${clients.size}`)
+    }
     broadcast({
       type: AgentServerEvent.chatTrace,
       session_id: sessionId,
