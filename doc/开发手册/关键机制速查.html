@@ -83,7 +83,7 @@ th{background:#f9fafb}
 <li><code>npx electron-vite build</code> 通过（<code>npm run build</code> 等价）。</li>
 <li>手动回归要点：启动与登录（默认 <code>root</code> / <code>123456</code>）；设置页配置模型并测试连通性；发送普通对话看流式正文与思考过程；点击停止与触发模型报错，确认部分正文和思考过程落库并在刷新后仍可见；编辑历史用户消息重发；上传图片附件；触发 <code>save_artifact</code> 与 <code>a2ui</code> 并查看资料库；点击消息朗读与停止；切换账户确认数据隔离。</li>
 <li>开发态开放 CDP 9222，可用 <code>http://127.0.0.1:9222</code> 检查渲染进程（若 9222 已被本机 Chrome 占用，渲染进程实际没有 CDP，需改用日志）；WS 可用 <code>ws://127.0.0.1:17321?token=...</code> 验证 <code>ping</code>。</li>
-<li><strong>改完非组件模块必须整页重载再验</strong>：改 <code>stores/useLessonStore.ts</code>、<code>agent/agentSocket.ts</code> 这类模块时，Vite 热替换会生成新的模块实例，但已挂载组件仍持有旧实例（旧 zustand store / 旧监听），表现就是「代码改了页面行为完全没变」，很容易误判成功能 bug。验证前改一下 <code>src/renderer/index.html</code> 触发 full-reload，或重启 <code>npm run dev</code>；主进程改动若没自动重建，删掉 <code>out</code> 再重跑。临时排查可把渲染进程日志回传本机端口或经主进程 <code>console-message</code> 转发到 <code>logs/app.log</code>，验完务必删净。</li>
+<li><strong>开发态 HMR 与渲染层单例</strong>：<code>stores/useLessonStore.ts</code> 与 <code>agent/agentSocket.ts</code> 已用 <code>import.meta.hot.data</code> 复用同一实例，HMR 更新后旧监听闭包与新组件读写同一份 store，不会再出现「实时思考过程不更新 / 连接重复」。新增模块级单例（store、socket、缓存）时同样要挂到 <code>import.meta.hot.data</code>，否则热替换会生成第二份实例：表现为代码改了行为不变、或事件写进旧实例界面读新实例（如长任务中实时思考过程空白）。排查时先看 <code>logs/app.log</code> 有无重连/重启记录，再确认页面是否真的重载；需要强刷时改一下 <code>src/renderer/index.html</code> 触发 full-reload，或重启 <code>npm run dev</code>；主进程改动若没自动重建，删掉 <code>out</code> 再重跑。临时排查可把渲染进程日志回传本机端口或经主进程 <code>console-message</code> 转发到 <code>logs/app.log</code>，验完务必删净。</li>
 <li>验证 MCP / 插件时注意：用 <code>ELECTRON_RUN_AS_NODE=1</code> 单独运行脚本核对；Radix 下拉/弹层在自动化点击时优先派发 <code>pointerdown</code>。</li>
 </ul>
 
