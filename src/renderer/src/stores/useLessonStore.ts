@@ -97,10 +97,9 @@ function nextMessageId(): string {
   return `m-${++messageSeq}`
 }
 
-// 进行中实时思考过程的稳定 key：进程内递增，落库后由消息 UUID 接管并迁移展开态
-let liveTraceSeq = 0
-function nextLiveTraceKey(): string {
-  return `live-${++liveTraceSeq}`
+// 会话内实时思考过程的稳定 key：按会话固定，切走再切回来仍能恢复展开态；落库后由消息 UUID 接管并迁移展开态
+function liveTraceKey(sessionId: string): string {
+  return `live-${sessionId}`
 }
 
 // 折叠行 key 规则与 ChatTrace 保持一致，供实时面板向落库消息迁移展开态
@@ -118,10 +117,40 @@ function traceRowKey(item: TraceItem, index: number, items: TraceItem[]): string
 function migrateTraceOpenState(fromKey: string, toKey: string, items: TraceItem[]): void {
   if (!readTraceOpen(fromKey)) return
   writeTraceOpen(toKey, true)
+  // 清掉实时 key，避免下一轮实时面板沜用同一会话 key 时误展开
+  writeTraceOpen(fromKey, false)
   items.forEach((item, index) => {
     const rowKey = traceRowKey(item, index, items)
-    if (rowKey && readTraceRowOpen(fromKey, rowKey)) writeTraceRowOpen(toKey, rowKey, true)
+    if (rowKey && readTraceRowOpen(fromKey, rowKey)) {
+      writeTraceRowOpen(toKey, rowKey, true)
+      writeTraceRowOpen(fromKey, rowKey, false)
+    }
   })
+}
+
+// 本轮实时面板快照：session:updated 回拉会先清空 chatTrace，这里保留 key 与条目用于后续迁移
+let liveTraceSnapshot: { traceKey: string; items: TraceItem[] } | null = null
+
+// 把实时面板展开态迁移到落库消息 id，迁移后清空快照，保证幂等
+function migrateLiveTraceToMessage(
+  sessionId: string,
+  messageId: string,
+  fallback?: { traceKey: string; items: TraceItem[] } | null
+): void {
+  const fromKey = liveTraceSnapshot?.traceKey ?? fallback?.traceKey ?? liveTraceKey(sessionId)
+  const items = liveTraceSnapshot?.items ?? fallback?.items ?? []
+  migrateTraceOpenState(fromKey, messageId, items)
+  liveTraceSnapshot = null
+}
+
+// 回拉消息后，把实时面板展开态迁移到最后一条带思考过程的 assistant 消息（本轮落库消息）
+function migrateLiveTraceToMessages(sessionId: string, messages: ChatMessage[]): void {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (message.role !== 'assistant' || !message.trace || message.trace.length === 0) continue
+    migrateLiveTraceToMessage(sessionId, message.id)
+    return
+  }
 }
 
 // 从数据库读取会话消息并转换成页面消息结构（消息 id 为库内 id）
@@ -277,6 +306,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
         const dbMessages = await fetchSessionMessages(sid)
         if (turnSeq !== seq || get().sessionId !== sid) return
         if (dbMessages) {
+          // 停止/异常终止时 chatTrace 已清空，靠模块级快照把展开态迁移到本轮落库消息
+          migrateLiveTraceToMessages(sid, dbMessages)
           set({ messages: dbMessages, chatThinking: false, chatTrace: null })
         } else {
           set({ chatThinking: false, chatTrace: null })
@@ -298,12 +329,15 @@ export const useLessonStore = create<LessonState>((set, get) => {
     onChatTrace: (payload) => {
       const state = get()
       if (!state.sessionId || payload.session_id !== state.sessionId) return
+      const traceKey = state.chatTrace?.traceKey ?? liveTraceKey(payload.session_id)
+      // 同步记录本轮实时面板快照，供落库后迁移展开态
+      liveTraceSnapshot = { traceKey, items: payload.items }
       set({
         chatTrace: {
           items: payload.items,
           durationMs: payload.duration_ms,
           running: payload.running,
-          traceKey: state.chatTrace?.traceKey ?? nextLiveTraceKey(),
+          traceKey,
         },
       })
     },
@@ -312,6 +346,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
       // 切会话只停止本地播放，不中断后台会话的生成任务（否则切回来生成状态就没了）
       stopChatSpeech()
       turnSeq++
+      liveTraceSnapshot = null
       try {
         const detail = await window.tutorApi.getSession(id)
         if (!detail) {
@@ -395,6 +430,7 @@ export const useLessonStore = create<LessonState>((set, get) => {
       rememberSession(null)
       stopChatSpeech()
       turnSeq++
+      liveTraceSnapshot = null
       set({
         ...errorReset,
         sessionId: null,
@@ -499,9 +535,8 @@ export const useLessonStore = create<LessonState>((set, get) => {
         // 把进行中的思考过程随这条 AI 回复一起挂到消息上，并清掉实时面板
         const live = get().chatTrace
         const replyId = res.assistant_message_id ?? nextMessageId()
-        if (live && live.items.length > 0) {
-          migrateTraceOpenState(live.traceKey, replyId, live.items)
-        }
+        // 实时面板展开态迁移到落库消息 id（成功路径已知消息 id，快照与当前面板二选一）
+        migrateLiveTraceToMessage(res.sessionId, replyId, live && live.items.length > 0 ? live : null)
         set((state) => {
           const base = withPersistedUserId(state.messages)
           // 若 session:updated 回拉已先拿到落库消息（含思考过程），不再重复追加
@@ -543,7 +578,10 @@ export const useLessonStore = create<LessonState>((set, get) => {
         if (sid) {
           void fetchSessionMessages(sid).then((dbMessages) => {
             if (turnSeq !== seq || get().sessionId !== sid) return
-            if (dbMessages && dbMessages.length > 0) set({ messages: dbMessages })
+            if (dbMessages && dbMessages.length > 0) {
+              migrateLiveTraceToMessages(sid, dbMessages)
+              set({ messages: dbMessages })
+            }
           })
         }
       }

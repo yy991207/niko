@@ -361,11 +361,12 @@ export default function StudyPage({
                     ) : (
                       <>
                         {(() => {
-                          // 占位消息（“我来看看…”与空文本）只在等待期间由加载提示承担，不进入消息列表
-                          const visibleMessages = messages.filter(
-                            (m) =>
-                              m.kind !== 'artifact' && m.text.trim() !== '' && m.text !== '我来看看…'
-                          )
+                          // 占位消息（“我来看看…”与空文本）只在等待期间由加载提示承担；带思考过程的消息即使正文为空也要展示
+                          const isVisibleMessage = (m: (typeof messages)[number]): boolean =>
+                            m.kind !== 'artifact' &&
+                            ((m.text.trim() !== '' && m.text !== '我来看看…') ||
+                              (m.trace?.length ?? 0) > 0)
+                          const visibleMessages = messages.filter(isVisibleMessage)
                           const artifactsById = new Map(sessionArtifacts.map((art) => [art.id, art]))
                           // 产物卡片固定跟在它所在那一轮（同一条用户消息之后）的最后一条 AI 回复后面，不受后续新消息影响
                           const artifactsAfter = new Map<string, ArtifactDTO[]>()
@@ -379,11 +380,7 @@ export default function StudyPage({
                             for (let j = i + 1; j < messages.length; j += 1) {
                               const next = messages[j]
                               if (next.role === 'user') break
-                              if (
-                                next.kind !== 'artifact' &&
-                                next.text.trim() !== '' &&
-                                next.text !== '我来看看…'
-                              ) {
+                              if (isVisibleMessage(next)) {
                                 anchorId = next.id
                               }
                             }
