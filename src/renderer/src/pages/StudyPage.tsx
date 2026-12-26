@@ -22,7 +22,11 @@ import ArtifactCard from '../components/artifacts/ArtifactCard'
 import ChatAutoScroll from '../components/chat/ChatAutoScroll'
 import { Message, MessageContent } from '../components/ui/message'
 import { formatA2uiActionMessage, type A2uiActionPayload } from '@renderer/utils/a2ui'
-import { parseChatMessageAttachments, prepareChatImages } from '@renderer/utils/chatAttachments'
+import {
+  normalizeAttachmentFile,
+  parseChatMessageAttachments,
+  prepareChatImages,
+} from '@renderer/utils/chatAttachments'
 import { loadChatImage } from '@renderer/utils/chatImageCache'
 import type { ChatImage } from '@shared/schemas/event.schema'
 
@@ -195,7 +199,10 @@ export default function StudyPage({
         if (!dataUrl) return null
         try {
           const blob = await (await fetch(dataUrl)).blob()
-          return new File([blob], image.name, { type: blob.type || 'image/png' })
+          // 旧消息里的图片名可能缺扩展名，回填时补上，保证重发后仍按图片渲染
+          return normalizeAttachmentFile(
+            new File([blob], image.name, { type: blob.type || 'image/png' })
+          )
         } catch (err) {
           console.warn('历史消息图片回填失败', image.name, err)
           return null

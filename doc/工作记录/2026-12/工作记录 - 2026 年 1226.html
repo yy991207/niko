@@ -405,6 +405,36 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>非图片附件（如 pdf/doc）不回填待发送区（需求只要求图片）。</li>
 <li>「复制」按钮现在除写剪贴板外还会覆盖输入框内容，如需只写剪贴板可去掉 <code>onCopyFill</code> 调用。</li>
 </ul>
+<h2>粘贴图片（名无扩展名）发送后显示为普通文件条目</h2>
+<h3>改动背景</h3>
+<ul>
+<li>用户反馈：粘贴发送的图片在消息气泡里显示成「图片 1 · 35 KB」文件条目而非缩略图。</li>
+<li>根因：macOS 截图粘贴得到的文件名是「图片 1」（无扩展名），<code>parseChatMessageAttachments</code> 只按扩展名判定图片，于是该附件被当成普通文件，对应的 <code>images</code> 元数据也没被用上。</li>
+</ul>
+<h3>主要修改点</h3>
+<ul>
+<li><code>src/renderer/src/utils/chatAttachments.ts</code>：新增导出 <code>normalizeAttachmentFile(file)</code>，图片文件缺扩展名时按 MIME 补上（「图片 1」→「图片 1.png」）。</li>
+<li><code>src/renderer/src/components/chat/ChatComposer.tsx</code>：<code>addFiles</code> 入口统一过 <code>normalizeAttachmentFile</code>（选择/粘贴/拖拽/注入均生效），后续附件清单与落库名字都带扩展名。</li>
+<li><code>src/renderer/src/pages/StudyPage.tsx</code>：<code>loadMessageImageFiles</code> 回填旧消息图片时同样补扩展名，重发后仍按图片渲染。</li>
+<li><code>src/renderer/src/components/chat/ChatMessage.tsx</code>：用户气泡改以 <code>images</code> 元数据为准渲染缩略图（不再依赖附件名判图片），未拿到元数据的图片附件与非图片附件仍按文件条目展示，同时兼容已发送的旧消息。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>非图片文件或已有图片扩展名的文件原样返回；名称为空时用「图片-时间戳」兑底。</li>
+<li>images 数量少于图片附件时，多出的图片附件保留文件条目样式。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>渲染进程：附件工具（<code>chatAttachments.ts</code>）、输入框（<code>ChatComposer</code>）、消息气泡（<code>ChatMessage</code>）、主对话页面（<code>StudyPage</code>）。未改主进程与数据库结构。</p>
+<h3>影响范围</h3>
+<p>新粘贴/上传的图片文件名会带扩展名；已发送的旧消息（图片名无扩展名）也能直接显示缩略图，无需重发。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未在应用内手测粘贴图片后的气泡缩略图与旧消息回溯显示（需刷新渲染进程后验证）。</li>
+</ul>
 
 </body>
 </html>

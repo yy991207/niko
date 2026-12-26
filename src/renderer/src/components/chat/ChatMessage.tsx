@@ -196,6 +196,14 @@ export default function ChatMessage({
   if (role === 'user') {
     const { body, attachments } = parseChatMessageAttachments(text)
     const openPreview = (src: string, title: string): void => setPreviewImage({ src, title })
+    // 图片元数据为准：有 images 就渲染缩略图（兼容旧消息里图片名缺扩展名、清单识别不到图片的情况）；
+    // 没拿到元数据的图片附件与非图片附件仍按文件条目展示
+    const imageMetas = images ?? []
+    const imageAttachments = attachments.filter((item) => item.isImage)
+    const fallbackAttachments = [
+      ...imageAttachments.slice(imageMetas.length),
+      ...attachments.filter((item) => !item.isImage),
+    ]
     return (
       <Message align="end">
         <MessageContent className="items-end gap-1.5">
@@ -207,42 +215,33 @@ export default function ChatMessage({
                   className="[&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_blockquote]:my-1.5 [&_blockquote]:max-h-40 [&_blockquote]:overflow-y-auto [&_blockquote]:rounded-md [&_blockquote]:bg-background/60 [&_blockquote]:px-2.5 [&_blockquote]:py-1.5 [&_blockquote]:text-xs [&_blockquote]:text-muted-foreground"
                 />
               )}
-              {attachments.length > 0 && (
+              {(imageMetas.length > 0 || fallbackAttachments.length > 0) && (
                 <div className={cn('flex max-w-full flex-wrap gap-2', body && 'mt-2')}>
-                  {attachments.map((attachment, index) => {
-                    // 图片附件按出现顺序对应 images 数组中的同序号图片
-                    const imageMeta = attachment.isImage
-                      ? images?.[attachments.slice(0, index).filter((item) => item.isImage).length]
-                      : undefined
-                    if (imageMeta) {
-                      return (
-                        <ChatImageThumbnail
-                          key={`${attachment.name}-${index}`}
-                          image={imageMeta}
-                          fallbackName={attachment.name}
-                          onOpen={openPreview}
-                        />
-                      )
-                    }
-                    // 非图片附件或缺少图片元数据时保留原文件条目样式
-                    return (
-                      <Attachment
-                        key={`${attachment.name}-${index}`}
-                        size="sm"
-                        className="max-w-[240px] bg-background/60"
-                      >
-                        <AttachmentMedia variant={attachment.isImage ? 'image' : 'icon'}>
-                          {attachment.isImage ? <ImageIcon /> : <FileText />}
-                        </AttachmentMedia>
-                        <AttachmentContent>
-                          <AttachmentTitle>{attachment.name}</AttachmentTitle>
-                          <AttachmentDescription>
-                            {attachment.isImage ? `图片 · ${attachment.sizeLabel}` : attachment.sizeLabel}
-                          </AttachmentDescription>
-                        </AttachmentContent>
-                      </Attachment>
-                    )
-                  })}
+                  {imageMetas.map((imageMeta, index) => (
+                    <ChatImageThumbnail
+                      key={`${imageMeta.id}-${index}`}
+                      image={imageMeta}
+                      fallbackName={imageAttachments[index]?.name ?? imageMeta.name}
+                      onOpen={openPreview}
+                    />
+                  ))}
+                  {fallbackAttachments.map((attachment, index) => (
+                    <Attachment
+                      key={`${attachment.name}-${index}`}
+                      size="sm"
+                      className="max-w-[240px] bg-background/60"
+                    >
+                      <AttachmentMedia variant={attachment.isImage ? 'image' : 'icon'}>
+                        {attachment.isImage ? <ImageIcon /> : <FileText />}
+                      </AttachmentMedia>
+                      <AttachmentContent>
+                        <AttachmentTitle>{attachment.name}</AttachmentTitle>
+                        <AttachmentDescription>
+                          {attachment.isImage ? `图片 · ${attachment.sizeLabel}` : attachment.sizeLabel}
+                        </AttachmentDescription>
+                      </AttachmentContent>
+                    </Attachment>
+                  ))}
                 </div>
               )}
             </BubbleContent>

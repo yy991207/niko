@@ -18,6 +18,7 @@ import {
 import ChatModelMenu from './ChatModelMenu'
 import ComposerAttachment from './ComposerAttachment'
 import ImageLightbox from './ImageLightbox'
+import { normalizeAttachmentFile } from '@renderer/utils/chatAttachments'
 
 interface Props {
   value: string
@@ -191,7 +192,7 @@ export default function ChatComposer({
     if (incoming.length === 0) return
     const accepted: File[] = []
     let error = ''
-    for (const file of incoming) {
+    for (const file of incoming.map(normalizeAttachmentFile)) {
       if (file.size > MAX_FILE_SIZE) {
         error = `「${file.name}」超过 10MB，已跳过`
         continue

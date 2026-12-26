@@ -116,6 +116,18 @@ async function prepareChatImage(file: File): Promise<PreparedChatImage | null> {
   }
 }
 
+// 图片文件名缺扩展名时按 MIME 补上（如 macOS 截图粘贴得到的「图片 1」），否则附件清单无法识别为图片；
+// 收进待发送区前统一调用，后续渲染与附件清单都按同一份名字处理
+export function normalizeAttachmentFile(file: File): File {
+  if (!isImageFile(file) || isImageName(file.name)) return file
+  const extension = file.type.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'png'
+  const baseName = file.name || `图片-${Date.now()}`
+  return new File([file], `${baseName}.${extension}`, {
+    type: file.type,
+    lastModified: file.lastModified,
+  })
+}
+
 // 仅图片文件会转成模型可读的 base64 图片，其它文件继续以文件名文本形式展示
 export async function prepareChatImages(files: File[]): Promise<PreparedChatImage[]> {
   const images: PreparedChatImage[] = []
