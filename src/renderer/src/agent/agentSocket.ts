@@ -3,7 +3,6 @@ import {
   AgentClientMessage,
   AgentServerEvent,
 } from '@shared/schemas/agent.schema'
-import { dbgTrace } from '../debugTrace'
 
 // 页面与 Agent 服务之间的 WebSocket 客户端：负责请求/响应、事件订阅与断线重连
 
@@ -179,9 +178,6 @@ class AgentSocket {
       return
     }
     if (!msg.type) return
-    if (msg.type === 'chat:trace') {
-      dbgTrace('recv chat:trace', msg)
-    }
     const set = this.listeners.get(msg.type)
     if (!set) return
     for (const cb of set) {

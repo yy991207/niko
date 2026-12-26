@@ -3,7 +3,6 @@ import { textToSpeech } from '@shared/utils/text'
 import type { ArtifactDTO, LearningSessionDTO } from '@shared/schemas/ipc'
 import type { ChatImage } from '@shared/schemas/event.schema'
 import { audioQueue } from '../audio/audioQueue'
-import { dbgTrace } from '../debugTrace'
 import {
   readTraceOpen,
   writeTraceOpen,
@@ -299,12 +298,6 @@ export const useLessonStore = create<LessonState>((set, get) => {
 
     onSessionUpdated: (payload) => {
       const state = get()
-      dbgTrace('onSessionUpdated', {
-        sid: payload?.session_id,
-        storeSession: state.sessionId,
-        thinking: state.chatThinking,
-        traceItems: state.chatTrace?.items.length ?? -1,
-      })
       if (!state.sessionId || payload.session_id !== state.sessionId) return
       const sid = payload.session_id
       const seq = turnSeq
@@ -326,7 +319,6 @@ export const useLessonStore = create<LessonState>((set, get) => {
 
     onSessionCreated: (payload) => {
       const state = get()
-      dbgTrace('onSessionCreated', { sid: payload?.session_id, storeSession: state.sessionId })
       // 只接收仍在“新会话”页时创建的会话；已打开其他会话或又点了新建会话则忽略
       if (state.sessionId) return
       rememberSession(payload.session_id)
@@ -336,13 +328,6 @@ export const useLessonStore = create<LessonState>((set, get) => {
 
     onChatTrace: (payload) => {
       const state = get()
-      dbgTrace('onChatTrace', {
-        sid: payload?.session_id,
-        items: payload?.items?.length,
-        running: payload?.running,
-        storeSession: state.sessionId,
-        thinking: state.chatThinking,
-      })
       if (!state.sessionId || payload.session_id !== state.sessionId) return
       const traceKey = state.chatTrace?.traceKey ?? liveTraceKey(payload.session_id)
       // 同步记录本轮实时面板快照，供落库后迁移展开态
@@ -496,7 +481,6 @@ export const useLessonStore = create<LessonState>((set, get) => {
     sendConversation: async (message, hidden = false, images, editTargetMessageId) => {
       const { sessionId, chatThinking } = get()
       if (chatThinking) return
-      dbgTrace('sendConversation start', { sessionId, message: message.slice(0, 20) })
       conversationStopped = false
       turnSeq++
       const seq = turnSeq
