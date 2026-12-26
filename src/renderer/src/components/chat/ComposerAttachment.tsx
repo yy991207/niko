@@ -52,7 +52,7 @@ export default function ComposerAttachment({ file, onRemove, onPreview }: Props)
   const KindIcon = kind.icon
 
   return (
-    <Attachment size="sm" className={cn('max-w-[240px]', isImage && 'pr-1.5')}>
+    <Attachment size="sm" className={cn('max-w-[320px]', isImage && 'pr-1.5')}>
       <AttachmentMedia
         variant={isImage ? 'image' : 'icon'}
         className={cn(isImage && 'size-9', canPreview && 'cursor-zoom-in')}
@@ -81,7 +81,7 @@ export default function ComposerAttachment({ file, onRemove, onPreview }: Props)
       {/* 图片附件只展示缩略图与移除按钮，不再显示文件名与大小等元信息 */}
       {!isImage && (
         <AttachmentContent>
-          <AttachmentTitle>{file.name}</AttachmentTitle>
+          <AttachmentTitle title={file.name}>{file.name}</AttachmentTitle>
           <AttachmentDescription>
             {kind.label} · {sizeLabel}
           </AttachmentDescription>

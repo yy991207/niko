@@ -519,5 +519,39 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>本次只区分图标与类型文案，未做 PDF/文档内容预览。</li>
 </ul>
 
+<h2>资料库文档复用会话 Markdown 渲染 + 窗口级拖拽上传附件</h2>
+<h3>改动背景</h3>
+<ul>
+<li>用户要求：资料库文档详情与会话消息正文使用同一套渲染组件，且不保留面包屑和文档标题。</li>
+<li>用户要求：附件除加号选择外，还要支持拖动文件上传；markdown 附件格式名显示为 Markdown。</li>
+</ul>
+<h3>主要修改点</h3>
+<ul>
+<li><code>src/renderer/src/components/artifacts/MarkdownDocument.tsx</code>：正文改用会话同一个 <code>Markdown</code> 组件（<code>src/renderer/src/components/Markdown.tsx</code>），删除自写的 marked 解析、面包屑、大标题与分隔线。</li>
+<li><code>src/renderer/src/index.css</code>：删除只服务于文档预览的 <code>.doc-prose</code> 整套样式，避免维护两套排版。</li>
+<li><code>src/renderer/src/components/artifacts/ArtifactViewer.tsx</code>：不再向 <code>MarkdownDocument</code> 传面包屑参数。</li>
+<li><code>src/renderer/src/components/chat/ChatComposer.tsx</code>：拖拽事件从表单级提升到 <code>window</code> 级（dragenter/dragover/dragleave/drop），拖到窗口任意位置都能添加文件，并阻止 Electron 默认打开文件；<code>addFiles</code> 用 <code>useCallback</code> 固定引用供监听复用。</li>
+<li><code>src/renderer/src/utils/attachmentKind.ts</code>：新增 markdown 类型，md/markdown/mdx 显示为「Markdown」。</li>
+<li><code>src/renderer/src/components/chat/ComposerAttachment.tsx</code>：附件芯片最大宽度放宽到 320px，文件名加 title 悬浮显示全名。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>拖入非文件内容（纯文本拖拽）不拦截，交给浏览器默认行为。</li>
+<li>拖入文件仍走原有数量（5 个）与大小（10MB）校验与提示。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>渲染进程：资料库文档预览（<code>MarkdownDocument</code>、<code>ArtifactViewer</code>）、全局样式（<code>index.css</code>）、聊天输入框（<code>ChatComposer</code>、<code>ComposerAttachment</code>）、附件类型工具（<code>attachmentKind.ts</code>）。未改主进程与数据库。</p>
+<h3>影响范围</h3>
+<p>资料库 md 文档正文排版改为与会话一致；输入框拖拽上传范围扩大到整个窗口；附件格式标签新增 Markdown。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未在应用内手测资料库文档新排版与窗口级拖拽上传。</li>
+<li>附件显示名仍取自系统提供的文件名；用户反馈的「显示成数字 id」需确认磁盘上的真实文件名。</li>
+</ul>
+
 </body>
 </html>

@@ -20,6 +20,7 @@ export type AttachmentKind =
   | 'slides'
   | 'archive'
   | 'code'
+  | 'markdown'
   | 'text'
   | 'audio'
   | 'video'
@@ -42,6 +43,7 @@ const KIND_META: Record<AttachmentKind, Omit<AttachmentKindMeta, 'kind'>> = {
   slides: { label: '演示', icon: Presentation, accentClass: 'text-orange-500' },
   archive: { label: '压缩包', icon: FileArchive, accentClass: 'text-amber-600' },
   code: { label: '代码', icon: FileCode, accentClass: 'text-sky-500' },
+  markdown: { label: 'Markdown', icon: FileType, accentClass: 'text-slate-600' },
   text: { label: '文本', icon: FileText, accentClass: 'text-slate-500' },
   audio: { label: '音频', icon: FileAudio, accentClass: 'text-pink-500' },
   video: { label: '视频', icon: FileVideo, accentClass: 'text-cyan-600' },
@@ -81,7 +83,9 @@ const KIND_BY_EXTENSION: Record<string, AttachmentKind> = {
   yml: 'code',
   yaml: 'code',
   txt: 'text',
-  md: 'text',
+  md: 'markdown',
+  markdown: 'markdown',
+  mdx: 'markdown',
   log: 'text',
   mp3: 'audio',
   wav: 'audio',

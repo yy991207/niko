@@ -60,15 +60,9 @@ export default function ArtifactViewer({
   showHeader = true,
   className,
 }: Props): ReactElement {
-  // md 文档按阅读页渲染：白底文档、面包屑 + 大标题 + 正文，不套卡片外壳
+  // md 文档按阅读页渲染：白底文档 + 与会话一致的 Markdown 正文，不套卡片外壳
   if (detail?.format === 'md') {
-    return (
-      <MarkdownDocument
-        detail={detail}
-        breadcrumbRoot={showHeader ? '资料库' : undefined}
-        className={className}
-      />
-    )
+    return <MarkdownDocument detail={detail} className={className} />
   }
   return (
     <Artifact className={cn('min-h-0 min-w-0 flex-1', className)}>

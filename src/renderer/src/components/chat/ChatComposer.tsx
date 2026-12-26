@@ -86,8 +86,9 @@ function getClipboardImages(clipboard: DataTransfer): File[] {
 }
 
 // 仅处理从桌面/资源管理器拖入的文件，普通文本拖拽仍交给浏览器默认行为
-function hasDraggedFiles(event: React.DragEvent<HTMLFormElement>): boolean {
-  return Array.from(event.dataTransfer.types).includes('Files') || event.dataTransfer.files.length > 0
+function hasDraggedFiles(event: DragEvent): boolean {
+  const types = event.dataTransfer ? Array.from(event.dataTransfer.types) : []
+  return types.includes('Files')
 }
 // AI Elements Prompt Input 模式：InputGroup + 附件标签 + 模型/思考强度菜单 + 圆形发送键
 export default function ChatComposer({
@@ -188,24 +189,27 @@ export default function ChatComposer({
   }
 
   // 统一添加附件：文件选择、粘贴图片、桌面拖入共用同一套数量和大小限制
-  const addFiles = (incoming: File[]): void => {
-    if (incoming.length === 0) return
-    const accepted: File[] = []
-    let error = ''
-    for (const file of incoming.map(normalizeAttachmentFile)) {
-      if (file.size > MAX_FILE_SIZE) {
-        error = `「${file.name}」超过 10MB，已跳过`
-        continue
+  const addFiles = useCallback(
+    (incoming: File[]): void => {
+      if (incoming.length === 0) return
+      const accepted: File[] = []
+      let error = ''
+      for (const file of incoming.map(normalizeAttachmentFile)) {
+        if (file.size > MAX_FILE_SIZE) {
+          error = `「${file.name}」超过 10MB，已跳过`
+          continue
+        }
+        if (files.length + accepted.length >= MAX_FILES) {
+          error = `最多上传 ${MAX_FILES} 个文件`
+          break
+        }
+        accepted.push(file)
       }
-      if (files.length + accepted.length >= MAX_FILES) {
-        error = `最多上传 ${MAX_FILES} 个文件`
-        break
-      }
-      accepted.push(file)
-    }
-    if (accepted.length > 0) setFiles((prev) => [...prev, ...accepted])
-    setFileError(error)
-  }
+      if (accepted.length > 0) setFiles((prev) => [...prev, ...accepted])
+      setFileError(error)
+    },
+    [files.length]
+  )
 
   // 父组件注入附件（历史消息图片回填）：与手动上传走同一套数量/大小校验，token 不变时不重复追加
   useEffect(() => {
@@ -213,6 +217,43 @@ export default function ChatComposer({
     addFiles(injectedFiles.files)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [injectedFiles?.token])
+
+  // 窗口级拖拽：整个窗口都接收拖入的文件，并阻止 Electron 默认打开文件的行为
+  useEffect(() => {
+    const handleWindowDragEnter = (event: DragEvent): void => {
+      if (!hasDraggedFiles(event)) return
+      event.preventDefault()
+      dragDepthRef.current += 1
+      setIsDragging(true)
+    }
+    const handleWindowDragOver = (event: DragEvent): void => {
+      if (!hasDraggedFiles(event)) return
+      event.preventDefault()
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+    }
+    const handleWindowDragLeave = (): void => {
+      if (dragDepthRef.current === 0) return
+      dragDepthRef.current -= 1
+      if (dragDepthRef.current === 0) setIsDragging(false)
+    }
+    const handleWindowDrop = (event: DragEvent): void => {
+      if (!hasDraggedFiles(event)) return
+      event.preventDefault()
+      dragDepthRef.current = 0
+      setIsDragging(false)
+      addFiles(Array.from(event.dataTransfer?.files ?? []))
+    }
+    window.addEventListener('dragenter', handleWindowDragEnter)
+    window.addEventListener('dragover', handleWindowDragOver)
+    window.addEventListener('dragleave', handleWindowDragLeave)
+    window.addEventListener('drop', handleWindowDrop)
+    return () => {
+      window.removeEventListener('dragenter', handleWindowDragEnter)
+      window.removeEventListener('dragover', handleWindowDragOver)
+      window.removeEventListener('dragleave', handleWindowDragLeave)
+      window.removeEventListener('drop', handleWindowDrop)
+    }
+  }, [addFiles])
 
   // 选择文件：最多 5 个、单个不超过 10MB，超出时给出提示
   const handlePickFiles = (event: React.ChangeEvent<HTMLInputElement>): void => {
@@ -229,34 +270,6 @@ export default function ChatComposer({
     if (images.length === 0) return
     event.preventDefault()
     addFiles(images.map(normalizePastedFile))
-  }
-
-  // 桌面/资源管理器拖入：用进入计数避免子元素间移动时高亮闪烁
-  const handleDragEnter = (event: React.DragEvent<HTMLFormElement>): void => {
-    if (!hasDraggedFiles(event)) return
-    event.preventDefault()
-    dragDepthRef.current += 1
-    setIsDragging(true)
-  }
-
-  const handleDragOver = (event: React.DragEvent<HTMLFormElement>): void => {
-    if (!hasDraggedFiles(event)) return
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'copy'
-  }
-
-  const handleDragLeave = (): void => {
-    if (dragDepthRef.current === 0) return
-    dragDepthRef.current -= 1
-    if (dragDepthRef.current === 0) setIsDragging(false)
-  }
-
-  const handleDrop = (event: React.DragEvent<HTMLFormElement>): void => {
-    if (!hasDraggedFiles(event)) return
-    event.preventDefault()
-    dragDepthRef.current = 0
-    setIsDragging(false)
-    addFiles(Array.from(event.dataTransfer.files))
   }
 
   const removeFile = (index: number): void => {
@@ -286,10 +299,6 @@ export default function ChatComposer({
           triggerSend()
         }}
         onPaste={handlePaste}
-        onDragEnter={handleDragEnter}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
       >
         <input
           ref={fileInputRef}
