@@ -199,5 +199,45 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <li>未在干净重启后再手工回归一次「停止 → 切换对话 → 切回」的展开态保持（逻辑与上一轮一致）。</li>
 </ul>
 
+<h2>重试改为「重新生成」：删除最新 AI 回复并原地重生成</h2>
+<h3>改动背景</h3>
+<ul>
+<li>原「重试」实现是把该回复之前的用户提问再发送一遍，导致对话里多出一条重复提问和一条新回复，历史越滚越长。</li>
+<li>需求：重试即删除对应的 AI 回复并用新生成内容覆盖；且只有最新一条 AI 回复显示重试按钮，历史回复不显示。</li>
+</ul>
+<h3>主要修改点</h3>
+<ul>
+<li>后端 <code>shared/schemas/agent.schema.ts</code>：<code>ConversationSendPayloadSchema</code> 新增可选字段 <code>regenerate_from_message_id</code>（与 <code>edit_target_message_id</code> 互斥，同时传入时以 regenerate 为准）。</li>
+<li>后端 <code>src/main/services/library.ts</code>：新增 <code>truncateChatHistoryFromAssistantMessage(sessionId, targetMessageId)</code>，校验归属且目标为 assistant，按 rowid 删除该条及其后全部消息，找到其前最近一条 user 消息作为 Pi 上下文截断点并返回该用户文本。</li>
+<li>后端 <code>src/main/agent/wsServer.ts</code>：<code>conversationSend</code> 收到 <code>regenerate_from_message_id</code> 时先截断并取回用户提问文本，跳过用户消息落库，直接用该文本调 <code>chatReply</code>，新回复落库（含思考过程）并返回 <code>assistant_message_id</code>（无 <code>user_message_id</code>）。</li>
+<li>前端 <code>src/renderer/src/stores/useLessonStore.ts</code>：新增 <code>regenerateReply(assistantMessageId, promptText)</code>；抽取 <code>completeConversationReply</code> / <code>finalizeConversationFailure</code> 供发送与重生成共用；重生成本地先移除该回复及之后消息、进入生成中，成功后把新回复填回并迁移思考过程展开态，失败/停止沿用原兜底回拉。</li>
+<li>前端 <code>src/renderer/src/pages/StudyPage.tsx</code>：只有可见消息列表中最后一条 assistant 消息传 <code>onRetry</code>（含产物卡片延后渲染的操作行），<code>handleRetryReply</code> 改调 <code>regenerateReply</code> 并退出编辑态。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>目标消息不存在/不属于当前会话/不是 assistant/找不到前置用户消息时抛中文错误，校验失败不删除任何数据。</li>
+<li>重新生成请求失败或用户停止时，沿用原有 <code>finalizeConversationFailure</code>：停止静默、否则提示错误，并回拉数据库消息（含部分回复与思考过程）兜底。</li>
+</ul>
+<h3>涉及模块</h3>
+<ul>
+<li>共享 schema：<code>shared/schemas/agent.schema.ts</code>。</li>
+<li>主进程：<code>src/main/services/library.ts</code>、<code>src/main/agent/wsServer.ts</code>。</li>
+<li>渲染进程：<code>src/renderer/src/stores/useLessonStore.ts</code>、<code>src/renderer/src/pages/StudyPage.tsx</code>。</li>
+</ul>
+<h3>影响范围</h3>
+<ul>
+<li>仅影响「重试/重新生成」链路与重试按钮的显示条件；编辑用户消息重发、普通发送、停止/落库逻辑未改。</li>
+<li>产物按 <code>sessionId</code> 归属，不绑定消息 id，重生成不会删除已生成产物。</li>
+</ul>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未启动应用手工回归：重试后历史中是否只剩一条用户提问 + 一条新回复、思考过程展开态是否迁移、停止后是否正常回拉。</li>
+<li>未验证产物卡片在重生成后的展示位置（新回复 id 变化，原绑定的产物卡片不再跟在该轮后，产物仍在资料库中）。</li>
+</ul>
+
 </body>
 </html>
