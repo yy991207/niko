@@ -130,7 +130,7 @@ function ChatImageThumbnail({
   const src = directSrc ?? loadedSrc
   // 加载中（或图片缺失）显示固定尺寸占位块，避免缩略图出现时布局跳动
   if (!src) {
-    return <div className="h-[120px] w-[160px] shrink-0 rounded-lg bg-muted" aria-hidden="true" />
+    return <div className="size-[120px] shrink-0 rounded-lg bg-muted" aria-hidden="true" />
   }
   const title = fallbackName || image?.name || '查看图片'
   return (
@@ -138,14 +138,14 @@ function ChatImageThumbnail({
       type="button"
       title="点击查看大图"
       aria-label="点击查看大图"
-      className="shrink-0 cursor-zoom-in overflow-hidden rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="size-[120px] shrink-0 cursor-zoom-in overflow-hidden rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       onClick={() => onOpen(src, title)}
     >
       <img
         src={src}
         alt={title}
         draggable={false}
-        className="block max-h-[200px] max-w-[260px] rounded-lg object-contain"
+        className="block size-full rounded-lg object-cover"
       />
     </button>
   )
@@ -216,7 +216,13 @@ export default function ChatMessage({
                 />
               )}
               {(imageMetas.length > 0 || fallbackAttachments.length > 0) && (
-                <div className={cn('flex max-w-full flex-wrap gap-2', body && 'mt-2')}>
+                // 图片/附件统一单行横向滚动：多图不换行，超出时可左右滑动查看
+                <div
+                  className={cn(
+                    'flex max-w-full flex-nowrap items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]',
+                    body && 'mt-2'
+                  )}
+                >
                   {imageMetas.map((imageMeta, index) => (
                     <ChatImageThumbnail
                       key={`${imageMeta.id}-${index}`}
@@ -229,7 +235,7 @@ export default function ChatMessage({
                     <Attachment
                       key={`${attachment.name}-${index}`}
                       size="sm"
-                      className="max-w-[240px] bg-background/60"
+                      className="w-[200px] shrink-0 bg-background/60"
                     >
                       <AttachmentMedia variant={attachment.isImage ? 'image' : 'icon'}>
                         {attachment.isImage ? <ImageIcon /> : <FileText />}

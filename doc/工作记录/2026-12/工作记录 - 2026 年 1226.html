@@ -435,6 +435,34 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:4px}
 <ul>
 <li>未在应用内手测粘贴图片后的气泡缩略图与旧消息回溯显示（需刷新渲染进程后验证）。</li>
 </ul>
+<h2>多图/附件消息气泡改为单行横向滑动布局</h2>
+<h3>改动背景</h3>
+<ul>
+<li>用户反馈：多条图片发送后气泡内图片按各自尺寸换行排列，大小不一、占高很大。</li>
+<li>要求：图片/附件统一单行展示，一行内可横向滑动查看全部已上传文件。</li>
+</ul>
+<h3>主要修改点</h3>
+<ul>
+<li><code>src/renderer/src/components/chat/ChatMessage.tsx</code>：<code>ChatImageThumbnail</code> 改为固定 120×120 方形缩略图（<code>object-cover</code>，点击看大图）；用户气泡附件区由 <code>flex-wrap</code> 改为单行 <code>flex-nowrap + overflow-x-auto</code>（细滚动条），未拿到元数据的图片附件与非图片附件固定宽 200px 且 <code>shrink-0</code>，与缩略图同行。</li>
+</ul>
+<h3>异常处理</h3>
+<ul>
+<li>图片加载中仍为同尺寸占位块（120×120），不产生布局跳动。</li>
+<li>输入框待发送附件区原本就是 <code>AttachmentGroup</code> 横向 ScrollArea，无需改动。</li>
+</ul>
+<h3>涉及模块</h3>
+<p>渲染进程消息气泡组件（<code>ChatMessage.tsx</code>）。未改主进程、数据与其它页面。</p>
+<h3>影响范围</h3>
+<p>仅影响用户消息气泡内图片/附件的展示样式：单图也从自适应尺寸变为 120×120 方形缩略图（点击仍可看原图）。</p>
+<h3>测试或检查情况</h3>
+<ul>
+<li><code>npx tsc --noEmit</code> 通过。</li>
+</ul>
+<h3>未验证项</h3>
+<ul>
+<li>未在应用内手测多图气泡的横向滑动、缩略图裁切与点击看大图（需刷新渲染进程后验证）。</li>
+<li>若希望单图保持大尺寸、仅多图时用滑动行，可再调。</li>
+</ul>
 
 </body>
 </html>
