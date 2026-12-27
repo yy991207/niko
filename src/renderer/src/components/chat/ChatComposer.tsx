@@ -224,6 +224,9 @@ export default function ChatComposer({
   const appliedHeightRef = useRef(heightForRows(COLLAPSED_ROWS))
   // 资料库产物列表：展开加号菜单时拉取，支持子菜单里单/多选后作为附件发送
   const [libraryArtifacts, setLibraryArtifacts] = useState<ArtifactDTO[]>([])
+  // “资料库”子菜单开合状态：勾选后附件区高度变化会使菜单上移，短暂忽略布局位移引发的关闭
+  const [libraryMenuOpen, setLibraryMenuOpen] = useState(false)
+  const suppressLibraryMenuCloseRef = useRef(false)
   // 当前已选中的资料库产物 id：从待发送附件里的资料库标记反推
   const selectedLibraryIds = new Set(
     files
@@ -473,6 +476,12 @@ export default function ChatComposer({
 
   // 资料库产物勾选：选中时从 SQLite 读取正文转成待发送附件（发送时只传路径），再点取消
   const toggleLibraryArtifact = async (artifact: ArtifactDTO): Promise<void> => {
+    // 添加/移除附件会改变输入框高度并推动菜单上移，避免指针离开导致子菜单被关闭
+    suppressLibraryMenuCloseRef.current = true
+    window.setTimeout(() => {
+      suppressLibraryMenuCloseRef.current = false
+    }, 400)
+    setLibraryMenuOpen(true)
     if (selectedLibraryIds.has(artifact.id)) {
       setFiles((prev) => prev.filter((file) => getLibraryAttachment(file)?.id !== artifact.id))
       setFileError('')
@@ -715,7 +724,13 @@ export default function ChatComposer({
                   <Paperclip />
                   本地文件
                 </DropdownMenuItem>
-                <DropdownMenuSub>
+                <DropdownMenuSub
+                  open={libraryMenuOpen}
+                  onOpenChange={(open) => {
+                    if (!open && suppressLibraryMenuCloseRef.current) return
+                    setLibraryMenuOpen(open)
+                  }}
+                >
                   <DropdownMenuSubTrigger>
                     <Library />
                     资料库
