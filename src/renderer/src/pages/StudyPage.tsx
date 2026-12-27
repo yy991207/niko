@@ -284,8 +284,20 @@ export default function StudyPage({
         .map((m) => ({ id: m.id, text: m.text.replace(/\s+/g, ' ').trim() })),
     [messages]
   )
-  // 会话标题取当前会话章节（chapterInput 已拼接「学科 章节」），无会话时显示“同步教辅”
-  const sessionTitle = sessionId ? chapterInput || '同步教辅' : '同步教辅'
+  // 新会话创建前后还没有写入章节字段时，用首条有效用户发言作为标题兜底
+  const firstUserTitle = useMemo(() => {
+    const firstUser = messages.find(
+      (m) =>
+        m.role === 'user' &&
+        m.kind !== 'artifact' &&
+        m.text.trim() !== '' &&
+        m.text !== '我来看看…'
+    )
+    if (!firstUser) return ''
+    return parseChatMessageAttachments(firstUser.text).body.replace(/\s+/g, ' ').trim().slice(0, 60)
+  }, [messages])
+  // 会话标题优先用已加载会话的学科章节，新会话用首条用户发言，均无数据时回退默认文案
+  const sessionTitle = chapterInput || firstUserTitle || '同步教辅'
   // 默认会话页：无会话、无消息且未在生成中，展示居中的引导首页
   const isDefaultPage = !sessionId && messages.length === 0 && !chatThinking
   // 自动贴底的内容指纹：消息文本、思考过程变化时都会改变

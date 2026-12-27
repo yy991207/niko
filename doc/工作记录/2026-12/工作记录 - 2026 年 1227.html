@@ -303,5 +303,40 @@
     <h2>提交文案</h2>
     <p><code>feat(markdown): 规范主对话 Markdown 输出并统一渲染排版</code></p>
 
+
+    <hr />
+    <h1>追加：新开对话顶部标题固定显示“同步教辅”修复</h1>
+
+    <h2>改动背景</h2>
+    <p>问题：新开对话发出首条消息后，顶部标题仍显示“同步教辅”，只有切换到历史会话后才显示正常的用户发言标题。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：新增 <code>firstUserTitle</code>，当会话尚未写入 <code>chapterInput</code> 时，从当前消息中取首条有效用户发言（跳过占位与产物消息），去掉附件清单、压缩空白并截断 60 字作为标题兜底。</li>
+      <li>标题计算调整为 <code>chapterInput || firstUserTitle || '同步教辅'</code>，已有会话仍优先使用详情里的学科章节。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>没有有效用户发言时回退显示“同步教辅”，不改动默认空会话页布局。</li>
+      <li>只解析展示标题，不修改消息内容、附件块或后端会话标题存储。</li>
+    </ul>
+
+    <h2>涉及模块</h2>
+    <p>渲染进程：StudyPage 标题展示。</p>
+
+    <h2>影响范围</h2>
+    <p>仅影响对话页顶部标题的取值与显示，不影响会话创建、切换、消息发送与历史加载逻辑。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li><code>npm run build</code> 通过。</li>
+      <li>未验证项：未在 Electron 中实机新建对话确认首条消息发出瞬间标题即显示用户发言。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>fix(study): 修复新开对话标题未显示用户发言</code></p>
+
   </body>
 </html>
