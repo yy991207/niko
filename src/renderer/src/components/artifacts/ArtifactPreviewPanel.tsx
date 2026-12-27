@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu'
 import ArtifactViewer from './ArtifactViewer'
+import ArtifactFormatIcon from './ArtifactFormatIcon'
 import MarkdownDocument from './MarkdownDocument'
 
 interface Props {
@@ -157,9 +158,15 @@ export default function ArtifactPreviewPanel({
                 title={title}
                 aria-current={active ? 'true' : undefined}
                 onClick={() => onActiveChange(item.id)}
-                className="min-w-0 flex-1 truncate py-1 text-left"
+                className="flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left"
               >
-                {title}
+                <ArtifactFormatIcon
+                  format={item.format}
+                  kind={item.kind}
+                  path={item.path}
+                  className="h-3.5 w-3.5 shrink-0 opacity-70"
+                />
+                <span className="min-w-0 flex-1 truncate">{title}</span>
               </button>
               <button
                 type="button"
@@ -190,6 +197,12 @@ export default function ArtifactPreviewPanel({
           <DropdownMenuContent align="start" side="bottom" className="max-h-[320px] w-56 overflow-y-auto">
             {addable.map((item) => (
               <DropdownMenuItem key={item.id} onSelect={() => onActiveChange(item.id)}>
+                <ArtifactFormatIcon
+                  format={item.format}
+                  kind={item.kind}
+                  path={item.path}
+                  className="h-4 w-4 shrink-0"
+                />
                 <span className="min-w-0 flex-1 truncate">{item.title || '未命名产物'}</span>
               </DropdownMenuItem>
             ))}

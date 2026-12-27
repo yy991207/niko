@@ -34,6 +34,7 @@ import ActionButton from '../components/common/ActionButton'
 import ListItem from '../components/common/ListItem'
 import EmptyState from '../components/common/EmptyState'
 import ConfirmDialog from '../components/common/ConfirmDialog'
+import ArtifactFormatIcon from '../components/artifacts/ArtifactFormatIcon'
 import ArtifactPreviewPanel from '../components/artifacts/ArtifactPreviewPanel'
 import { formatLabel } from '../components/artifacts/ArtifactViewer'
 import { formatDateTime } from '../utils/time'
@@ -264,7 +265,14 @@ export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props
                         ? () => toggleSelectArtifact(artifact.id)
                         : () => void open(artifact.id)
                     }
-                    icon={<Package className="h-4 w-4 text-[#15803d]" />}
+                    icon={
+                      <ArtifactFormatIcon
+                        format={artifact.format}
+                        kind={artifact.kind}
+                        path={artifact.path}
+                        className="h-4 w-4 text-[#15803d]"
+                      />
+                    }
                     title={artifact.title}
                     meta={
                       <span className="tabular-nums">

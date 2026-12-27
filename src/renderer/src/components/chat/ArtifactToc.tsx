@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState, type ReactElement } from 'react'
-import { FileCode, FileText } from 'lucide-react'
 import type { ArtifactDTO } from '@shared/schemas/ipc'
 import { cn } from '@renderer/lib/utils'
 import { Button } from '../ui/button'
 import { ScrollArea } from '../ui/scroll-area'
+import ArtifactFormatIcon from '../artifacts/ArtifactFormatIcon'
 import { MESSAGE_SCROLLER_PEEK, useMessageScroller } from '../ui/message-scroller'
 
 interface Props {
@@ -118,11 +118,12 @@ export default function ArtifactToc({ items, activeId }: Props): ReactElement | 
                         : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
                     )}
                   >
-                    {item.format === 'html' ? (
-                      <FileCode className="h-3.5 w-3.5 shrink-0" />
-                    ) : (
-                      <FileText className="h-3.5 w-3.5 shrink-0" />
-                    )}
+                    <ArtifactFormatIcon
+                      format={item.format}
+                      kind={item.kind}
+                      path={item.path}
+                      className="h-3.5 w-3.5 shrink-0"
+                    />
                     <span className="min-w-0 flex-1 truncate text-left">{title}</span>
                   </Button>
                 )

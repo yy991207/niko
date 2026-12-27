@@ -11,6 +11,7 @@ import {
   ArtifactTitle,
 } from '../ai-elements/artifact'
 import MarkdownDocument from './MarkdownDocument'
+import ArtifactFormatIcon from './ArtifactFormatIcon'
 
 interface Props {
   detail: ArtifactDetailDTO | null
@@ -69,7 +70,15 @@ export default function ArtifactViewer({
       {showHeader && (
         <ArtifactHeader className="shrink-0">
           <div className="min-w-0">
-            <ArtifactTitle className="truncate">{detail?.title || '未命名产物'}</ArtifactTitle>
+            <ArtifactTitle className="flex min-w-0 items-center gap-1.5">
+              <ArtifactFormatIcon
+                format={detail?.format}
+                kind={detail?.kind}
+                path={detail?.path}
+                className="h-4 w-4 shrink-0"
+              />
+              <span className="truncate">{detail?.title || '未命名产物'}</span>
+            </ArtifactTitle>
             {detail && (
               <ArtifactDescription className="truncate text-xs">
                 {formatLabel(detail.format)}

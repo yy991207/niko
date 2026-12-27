@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactElement } from 'react'
-import { ArrowUpRight, BookOpen, FileCode, FileText } from 'lucide-react'
+import { ArrowUpRight } from 'lucide-react'
 import type { ArtifactDTO } from '@shared/schemas/ipc'
 import { cn } from '@renderer/lib/utils'
 import { formatClock, formatMonthDayTime } from '@renderer/utils/time'
+import ArtifactFormatIcon from './ArtifactFormatIcon'
 
 interface Props {
   artifact: ArtifactDTO
@@ -44,14 +45,6 @@ function htmlToSnippet(html: string): string {
     .replace(/&quot;/g, '"')
     .replace(/\s+/g, ' ')
     .trim()
-}
-
-// 按格式取卡片图标：md 文档、html 网页、讲义
-function FormatIcon({ artifact }: { artifact: ArtifactDTO }): ReactElement {
-  const className = 'h-4 w-4'
-  if (artifact.kind === 'lesson') return <BookOpen className={className} />
-  if (artifact.format === 'html') return <FileCode className={className} />
-  return <FileText className={className} />
 }
 
 // 产物卡片：对话流里的文档入口（文件名 + 正文摘要 + 创建时间），点击在右侧打开预览
@@ -117,7 +110,12 @@ export default function ArtifactCard({ artifact, open, onOpen }: Props): ReactEl
     >
       <span className="flex items-center gap-2.5">
         <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
-          <FormatIcon artifact={artifact} />
+          <ArtifactFormatIcon
+            format={artifact.format}
+            kind={artifact.kind}
+            path={artifact.path}
+            className="h-4 w-4"
+          />
         </span>
         <span className="min-w-0 flex-1 truncate text-[13px] font-semibold leading-5 text-foreground">
           {fileName}
