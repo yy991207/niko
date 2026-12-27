@@ -19,6 +19,8 @@ export const AgentServerEvent = {
   sessionUsage: 'session:usage',
   // 旁路问答（/btw）消息新增或状态变化（pending / done / error）时推送
   btwUpdated: 'btw:updated',
+  // 旁路问答流式正文增量
+  btwDelta: 'btw:delta',
 } as const
 
 // 客户端 -> 服务端
@@ -198,6 +200,14 @@ export const BtwMessageSchema = z.object({
   created_at: z.number(),
 })
 export type BtwMessage = z.infer<typeof BtwMessageSchema>
+
+// 旁路问答流式正文增量：按消息 id 增量推送，页面拼接展示
+export const BtwDeltaPayloadSchema = z.object({
+  id: z.string(),
+  session_id: z.string(),
+  delta: z.string(),
+})
+export type BtwDeltaPayload = z.infer<typeof BtwDeltaPayloadSchema>
 
 // 查询某会话的旁路问答历史
 export const BtwListQuerySchema = z.object({

@@ -9,6 +9,7 @@ import {
   BtwSendPayloadSchema,
   ConversationSendPayloadSchema,
   SessionStateQuerySchema,
+  type BtwDeltaPayload,
   type BtwMessage,
   type ConversationReply,
 } from '@shared/schemas/agent.schema'
@@ -126,6 +127,15 @@ function broadcastBtwUpdated(message: BtwMessage): void {
     type: AgentServerEvent.btwUpdated,
     session_id: message.session_id,
     payload: message,
+  })
+}
+
+// 向所有页面广播旁路问答流式正文增量
+function broadcastBtwDelta(payload: BtwDeltaPayload): void {
+  broadcast({
+    type: AgentServerEvent.btwDelta,
+    session_id: payload.session_id,
+    payload,
   })
 }
 
@@ -351,6 +361,8 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           sessionId: input.session_id,
           question: input.question,
           onUpdated: broadcastBtwUpdated,
+          onDelta: (id, delta) =>
+            broadcastBtwDelta({ id, session_id: input.session_id, delta }),
         })
         reply({ message })
         return

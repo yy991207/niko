@@ -1,8 +1,8 @@
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, eq } from 'drizzle-orm'
 import { randomUUID } from 'node:crypto'
 import { getDb } from '../database'
 import { btwMessages, chatMessages } from '../database/schema'
-import { completeText } from '../agent/client'
+import { completeText, LessonError } from '../agent/client'
 import { loadChatConfigForSession } from './models'
 import { isSessionOwned } from './library'
 import type { BtwMessage } from '@shared/schemas/agent.schema'
@@ -12,6 +12,12 @@ import type { BtwMessage } from '@shared/schemas/agent.schema'
 
 // 主会话最近 3 轮历史中参与旁路上下文的条数上限
 const BTW_CONTEXT_TURNS = 3
+
+// 流式正文增量合并间隔（毫秒），避免高频广播
+const BTW_DELTA_THROTTLE_MS = 50
+
+// 同一会话同一时间只允许一个旁路提问进行中：sessionId -> 当前进行中的消息 id
+const activeBtwBySession = new Map<string, string>()
 
 // 组装旁路系统提示：明确只基于主会话上下文做文本回答，不调用工具
 const BTW_SYSTEM_PROMPT =
@@ -103,19 +109,34 @@ function buildBtwMessages(
 }
 
 // 发起旁路提问：先落库 pending 消息并立即返回，后台调用纯文本模型后更新为 done/error
+// 同一会话同一时间只允许一个旁路提问进行中
 export function startBtwQuestion(params: {
   sessionId: string
   question: string
   onUpdated: (message: BtwMessage) => void
+  onDelta?: (id: string, delta: string) => void
 }): BtwMessage {
-  const { sessionId, question, onUpdated } = params
+  const { sessionId, question, onUpdated, onDelta } = params
   if (!isSessionOwned(sessionId)) throw new Error('会话不存在或无权访问')
   const db = getDb()
+  // 内存占用或数据库遗留的 pending 记录都视为进行中
+  const hasPendingInDb = Boolean(
+    db
+      .select({ id: btwMessages.id })
+      .from(btwMessages)
+      .where(and(eq(btwMessages.sessionId, sessionId), eq(btwMessages.status, 'pending')))
+      .get()
+  )
+  if (activeBtwBySession.has(sessionId) || hasPendingInDb) {
+    throw new Error('当前会话已有旁路提问正在进行，请等待回答完成')
+  }
   const id = randomUUID()
   const now = Date.now()
   db.insert(btwMessages)
     .values({ id, sessionId, question, answer: '', status: 'pending', createdAt: now })
     .run()
+  // 占位成功后再启动后台回答，避免并发请求同时通过检查
+  activeBtwBySession.set(sessionId, id)
   const pending: BtwMessage = {
     id,
     session_id: sessionId,
@@ -125,8 +146,8 @@ export function startBtwQuestion(params: {
     created_at: now,
   }
   onUpdated(pending)
-  // 后台执行：允许同一会话同时发起多条旁路请求，互不阻塞
-  void answerBtwQuestion({ id, sessionId, question, onUpdated })
+  // 后台执行：不阻塞当前请求，完成后通过 onUpdated 推送状态
+  void answerBtwQuestion({ id, sessionId, question, onUpdated, onDelta })
   return pending
 }
 
@@ -136,8 +157,22 @@ async function answerBtwQuestion(params: {
   sessionId: string
   question: string
   onUpdated: (message: BtwMessage) => void
+  onDelta?: (id: string, delta: string) => void
 }): Promise<void> {
-  const { id, sessionId, question, onUpdated } = params
+  const { id, sessionId, question, onUpdated, onDelta } = params
+  // 节流合并正文增量：约 50ms 回调一次，结束/失败时补发剩余内容
+  let pendingDelta = ''
+  let flushTimer: ReturnType<typeof setTimeout> | null = null
+  const flushDelta = (): void => {
+    if (flushTimer) {
+      clearTimeout(flushTimer)
+      flushTimer = null
+    }
+    if (!pendingDelta) return
+    const delta = pendingDelta
+    pendingDelta = ''
+    onDelta?.(id, delta)
+  }
   try {
     if (!isSessionOwned(sessionId)) throw new Error('会话不存在或无权访问')
     const config = await loadChatConfigForSession(sessionId)
@@ -153,14 +188,31 @@ async function answerBtwQuestion(params: {
     const rawAnswer = await completeText(config, buildBtwMessages(recentTurns, rows, question), {
       // 旁路只做文本回答：禁用所有工具，不加载扩展与 MCP
       noTools: 'all',
+      onDelta: (delta) => {
+        pendingDelta += delta
+        if (!flushTimer) {
+          flushTimer = setTimeout(() => {
+            flushTimer = null
+            flushDelta()
+          }, BTW_DELTA_THROTTLE_MS)
+        }
+      },
     })
+    // 先补发剩余增量，再推送 done 状态，保证前端拼接顺序
+    flushDelta()
     const answer = rawAnswer.trim()
     const updated = updateBtwMessage(id, { answer, status: 'done' })
     if (updated) onUpdated(updated)
   } catch (err) {
-    const message = err instanceof Error ? err.message : '操作失败，请重试'
+    flushDelta()
+    // 只对业务错误回显文案，原始异常细节不暴露给页面
+    const message = err instanceof LessonError ? err.message : '操作失败，请重试'
     const updated = updateBtwMessage(id, { answer: message, status: 'error' })
     if (updated) onUpdated(updated)
+  } finally {
+    // 兜底清理定时器与剩余增量，并释放该会话的旁路占用
+    flushDelta()
+    if (activeBtwBySession.get(sessionId) === id) activeBtwBySession.delete(sessionId)
   }
 }
 
