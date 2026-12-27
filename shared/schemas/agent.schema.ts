@@ -114,6 +114,16 @@ export const ConversationSendPayloadSchema = z.object({
   hidden: z.boolean().optional(),
   // 随消息发送给模型的内联图片（base64，不落库）
   images: z.array(ChatImageSchema).max(5).optional(),
+  // 非图片附件：主进程保存到本机绝对路径，并把路径与读取方式写进消息文本
+  attachments: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        data_base64: z.string().min(1),
+      })
+    )
+    .max(5)
+    .optional(),
   // 编辑历史用户消息后重发：截断该条及其后所有历史，并重置 Pi 会话上下文
   edit_target_message_id: z.string().optional(),
   // 重新生成/重试指定 assistant 消息：删除该条及其后消息，不新增用户消息，直接用之前的用户消息文本重发

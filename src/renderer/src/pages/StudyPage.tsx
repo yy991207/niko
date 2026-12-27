@@ -23,9 +23,12 @@ import ChatAutoScroll from '../components/chat/ChatAutoScroll'
 import { Message, MessageContent } from '../components/ui/message'
 import { formatA2uiActionMessage, type A2uiActionPayload } from '@renderer/utils/a2ui'
 import {
+  isImageFile,
   normalizeAttachmentFile,
   parseChatMessageAttachments,
+  prepareChatAttachments,
   prepareChatImages,
+  type ChatAttachmentPayload,
 } from '@renderer/utils/chatAttachments'
 import { loadChatImage } from '@renderer/utils/chatImageCache'
 import type { ChatImage } from '@shared/schemas/event.schema'
@@ -76,6 +79,7 @@ export default function StudyPage({
     value: string
     images: ChatImage[]
     imagePreviewUrls: string[]
+    attachments: ChatAttachmentPayload[]
   } | null>(null)
   // 注入输入框的待发送图片（复制/编辑历史带图消息时从 sqlite 取回原图）：token 自增触发输入框追加
   const [injectedFiles, setInjectedFiles] = useState<{ token: number; files: File[] } | null>(null)
@@ -113,11 +117,12 @@ export default function StudyPage({
   const sendPromptText = async (
     value: string,
     images?: ChatImage[],
-    imagePreviewUrls?: string[]
+    imagePreviewUrls?: string[],
+    attachments?: ChatAttachmentPayload[]
   ): Promise<void> => {
     if (!value.trim() || chatThinking) return
     setEditingMessageId(null)
-    await sendConversation(value, false, images, undefined, imagePreviewUrls)
+    await sendConversation(value, false, images, undefined, imagePreviewUrls, attachments)
   }
 
   // 发送消息：正文附带文件名与大小清单；图片额外转 base64 随模型请求发送，并保存原图供查看大图
@@ -125,10 +130,14 @@ export default function StudyPage({
     const raw = input.trim()
     if ((!raw && files.length === 0) || chatThinking) return
     let prepared: Awaited<ReturnType<typeof prepareChatImages>> = []
+    let preparedAttachments: ChatAttachmentPayload[] = []
     try {
-      prepared = await prepareChatImages(files)
+      // 图片走内联 base64；非图片附件转 base64 交给主进程落盘，由模型按清单读取
+      prepared = await prepareChatImages(files.filter((file) => isImageFile(file)))
+      const nonImageFiles = files.filter((file) => !isImageFile(file))
+      preparedAttachments = (await prepareChatAttachments(nonImageFiles)).attachments
     } catch (err) {
-      console.error('读取图片附件失败', err)
+      console.error('读取附件失败', err)
       return
     }
     const images = prepared.map((item) => item.chatImage)
@@ -152,17 +161,17 @@ export default function StudyPage({
           .slice(editIndex + 1)
           .some((m) => m.kind === 'artifact' || (m.text.trim() !== '' && m.text !== '我来看看…'))
       if (hasLaterHistory) {
-        pendingEditRef.current = { value, images, imagePreviewUrls }
+        pendingEditRef.current = { value, images, imagePreviewUrls, attachments: preparedAttachments }
         setConfirmEditOpen(true)
         return
       }
       setEditingMessageId(null)
       setInput('')
-      await sendConversation(value, false, images, editTargetId, imagePreviewUrls)
+      await sendConversation(value, false, images, editTargetId, imagePreviewUrls, preparedAttachments)
       return
     }
     setInput('')
-    await sendPromptText(value, images, imagePreviewUrls)
+    await sendPromptText(value, images, imagePreviewUrls, preparedAttachments)
   }
 
   // 确认编辑重发：按目标消息 id 截断该条及其后历史并发送，随后退出编辑态
@@ -174,7 +183,14 @@ export default function StudyPage({
     setEditingMessageId(null)
     if (!pending || !targetId) return
     setInput('')
-    void sendConversation(pending.value, false, pending.images, targetId, pending.imagePreviewUrls)
+    void sendConversation(
+      pending.value,
+      false,
+      pending.images,
+      targetId,
+      pending.imagePreviewUrls,
+      pending.attachments
+    )
   }
 
   // 取消编辑：清除编辑态，保留输入框内已修改的文案供继续调整

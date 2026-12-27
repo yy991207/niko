@@ -1,0 +1,6 @@
+pypdf
+pdfplumber
+python-docx
+openpyxl
+pandas
+xlrd

@@ -16,6 +16,7 @@ import {
 } from './client'
 import { getAgentSettings, getEnabledTools } from '../services/settings'
 import { a2uiTool } from './tools/a2ui'
+import { officeReadTool } from './tools/officeRead'
 import { createSaveArtifactTool } from './tools/saveArtifact'
 import { syncMcpServersToPiAdapter } from '../services/mcp'
 import { resolveEnabledPluginExtensions } from './plugins'
@@ -409,6 +410,7 @@ function buildCustomTools(sessionId: string) {
   const tools = [
     ...(enabledTools.includes('a2ui') ? [a2uiTool] : []),
     ...(enabledTools.includes('save_artifact') ? [createSaveArtifactTool(sessionId)] : []),
+    ...(enabledTools.includes('office_read') ? [officeReadTool] : []),
   ]
   return tools.length > 0 ? tools : undefined
 }

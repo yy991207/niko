@@ -143,6 +143,54 @@ export async function prepareChatImages(files: File[]): Promise<PreparedChatImag
   return images
 }
 
+// 非图片附件（随消息发给主进程落盘）：文件名 + base64 内容
+// 与主进程约定一致：单条消息最多 5 个附件，单个附件不超过 20MB
+export interface ChatAttachmentPayload {
+  name: string
+  data_base64: string
+}
+
+const MAX_ATTACHMENT_FILES = 5
+const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+
+function readBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        reject(new Error('文件读取失败'))
+        return
+      }
+      resolve(reader.result)
+    }
+    reader.onerror = () => reject(reader.error ?? new Error('文件读取失败'))
+    reader.readAsDataURL(blob)
+  })
+}
+
+// 把非图片附件读成 base64 载荷；超过数量或体积上限的文件跳过并返回提示名
+export async function prepareChatAttachments(
+  files: File[]
+): Promise<{ attachments: ChatAttachmentPayload[]; skipped: string[] }> {
+  const attachments: ChatAttachmentPayload[] = []
+  const skipped: string[] = []
+  for (const file of files) {
+    if (attachments.length >= MAX_ATTACHMENT_FILES) break
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      skipped.push(file.name)
+      continue
+    }
+    try {
+      const dataUrl = await readBase64(file)
+      attachments.push({ name: file.name, data_base64: dataUrl.slice(dataUrl.indexOf(',') + 1) })
+    } catch (err) {
+      console.warn('附件读取失败，已跳过发送', file.name, err)
+      skipped.push(file.name)
+    }
+  }
+  return { attachments, skipped }
+}
+
 // 解析发送消息末尾的附件清单，供已发送用户气泡用 shadcn Attachment 渲染
 export function parseChatMessageAttachments(text: string): {
   body: string
@@ -159,7 +207,7 @@ export function parseChatMessageAttachments(text: string): {
     .filter((line) => line.trim().length > 0)
   const attachments: ChatAttachmentMeta[] = []
   for (const line of lines) {
-    const match = line.match(/^- (.+)（(\d+(?:\.\d+)? (?:KB|MB))）$/)
+    const match = line.match(/^- (.+?)（(\d+(?:\.\d+)? (?:KB|MB))）(?: 路径：.+)?$/)
     if (!match) return { body: text, attachments: [] }
     const name = match[1]
     attachments.push({ name, sizeLabel: match[2], isImage: isImageName(name) })

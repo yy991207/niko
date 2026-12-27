@@ -7,6 +7,7 @@ import {
 } from '../utils/chatImageCache'
 import type { ArtifactDTO, LearningSessionDTO } from '@shared/schemas/ipc'
 import type { ChatImage } from '@shared/schemas/event.schema'
+import type { ChatAttachmentPayload } from '../utils/chatAttachments'
 import { audioQueue } from '../audio/audioQueue'
 import {
   readTraceOpen,
@@ -80,7 +81,8 @@ interface LessonState {
     hidden?: boolean,
     images?: ChatImage[],
     editTargetMessageId?: string,
-    imagePreviewUrls?: string[]
+    imagePreviewUrls?: string[],
+    attachments?: ChatAttachmentPayload[]
   ) => Promise<void>
   // 重新生成指定 AI 回复：删除该条及其后历史，用该回复之前的用户提问重新生成
   regenerateReply: (assistantMessageId: string, promptText: string) => Promise<void>
@@ -579,7 +581,8 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       hidden = false,
       images,
       editTargetMessageId,
-      imagePreviewUrls
+      imagePreviewUrls,
+      attachments
     ) => {
       const { sessionId, chatThinking } = get()
       if (chatThinking) return
@@ -635,6 +638,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
             message,
             hidden,
             ...(images?.length ? { images } : {}),
+            ...(attachments?.length ? { attachments } : {}),
             ...(editTargetMessageId ? { edit_target_message_id: editTargetMessageId } : {}),
           },
           targetSessionId

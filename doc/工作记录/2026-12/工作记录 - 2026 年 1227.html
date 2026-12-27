@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>工作记录 - 2026 年 1227</title>
+    <style>
+      body { font-family: -apple-system, "PingFang SC", sans-serif; max-width: 880px; margin: 32px auto; padding: 0 20px; line-height: 1.7; color: #222; }
+      h1 { font-size: 22px; }
+      h2 { font-size: 16px; margin-top: 24px; }
+      code { background: #f4f4f4; padding: 1px 4px; border-radius: 4px; }
+      ul { padding-left: 20px; }
+    </style>
+  </head>
+  <body>
+    <h1>工作记录 - 2026 年 1227</h1>
+
+    <h2>改动背景</h2>
+    <p>非图片附件原先只把文件名与大小拼进消息文本，文件不落盘，模型拿不到内容。本次让非图片附件保存到本机绝对路径，并把路径与建议读取方式写入 <code>[附件]</code> 清单；同时内置 python 文件读取工具「office文件读写」。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li>新增 <code>tools/office/read_office.py</code>、<code>tools/office/requirements.txt</code>，并建立 <code>tools/office/venv</code>（pypdf、pdfplumber、python-docx、openpyxl、pandas、xlrd），venv 已加入 .gitignore。</li>
+      <li>新增自定义工具 <code>src/main/agent/tools/officeRead.ts</code>（<code>office_read</code>，label「office文件读写」），调用 venv python 执行脚本读取 pdf/doc/docx/xls/xlsx/csv。</li>
+      <li><code>shared/schemas/settings.schema.ts</code> 的 <code>BUILTIN_TOOLS</code> 新增 office_read；<code>src/main/agent/chatSession.ts</code> 按开关注册 <code>officeReadTool</code>。已保存过工具开关的旧数据不会自动打开该开关，需在设置页手动开启。</li>
+      <li><code>shared/schemas/agent.schema.ts</code> 的 conversationSend 载荷新增 <code>attachments</code>（≤5，name + data_base64）。</li>
+      <li>新增 <code>src/main/services/chatAttachments.ts</code>：保存附件到 <code>userData/chat-attachments/&lt;会话id&gt;/</code>，生成带「路径 + 读取方式」的清单，提供 stripAttachmentBlock 与 deleteChatAttachments。</li>
+      <li><code>src/main/agent/wsServer.ts</code>：会话 id 确定后落盘附件并把清单拼进消息文本，落库与模型提示词都用拼好的文本，标题去掉附件块。</li>
+      <li><code>src/main/services/library.ts</code> 删除会话时同步删除附件目录。</li>
+      <li>放宽附件行正则：<code>src/main/services/conversation.ts</code>、<code>src/renderer/src/utils/chatAttachments.ts</code>。</li>
+      <li>渲染层：<code>chatAttachments.ts</code> 新增 prepareChatAttachments；<code>StudyPage.tsx</code> 区分为图片/非图片后发送；<code>useLessonStore.ts</code> 的 sendConversation 追加 attachments 参数。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>单个附件超过 20MB 或读取失败时跳过并告警；文件名做路径分隔符清洗，同名自动加序号。</li>
+      <li>python 脚本解析失败通过退出码与 stderr 返回，工具以文本形式回给模型。</li>
+      <li>重新生成回复时不重复落盘附件。</li>
+    </ul>
+
+    <h2>涉及模块</h2>
+    <p>tools/office、agent 工具注册、设置页工具开关、主进程对话发送链路、会话删除、渲染层发送与附件解析。</p>
+
+    <h2>影响范围</h2>
+    <p>仅影响普通对话中非图片附件的发送、展示与模型读取；纯文本消息与图片发送逻辑不变。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>venv python 实际运行 <code>read_office.py</code> 读取临时 csv/xlsx/docx 均输出正常。</li>
+      <li>未验证项：Electron 界面端到端发送附件、pdf/doc/xls 实文件读取、设置页开关点击效果。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>feat(Agent): 支持非图片附件落盘按路径读取并新增 office 文件读取工具</code></p>
+  </body>
+</html>

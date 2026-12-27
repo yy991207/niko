@@ -162,6 +162,7 @@ export const BUILTIN_TOOLS = [
   { name: 'ls', label: '列出目录' },
   { name: 'a2ui', label: 'A2UI 界面' },
   { name: 'save_artifact', label: '生成文档产物' },
+  { name: 'office_read', label: 'office文件读写' },
 ] as const
 
 export const ToolConfigDTOSchema = z.object({

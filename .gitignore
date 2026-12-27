@@ -15,3 +15,4 @@ logs/
 nul
 
 .workbuddy-ai/
+tools/office/venv/

@@ -28,6 +28,7 @@ import {
 } from '../services/sessionActivity'
 import { logger } from '../logger'
 import { TraceRecorder } from '../services/trace'
+import { saveChatAttachments, stripAttachmentBlock } from '../services/chatAttachments'
 
 // Agent WebSocket 服务：页面与 Agent 服务的统一通信通道（流式输出、打断）
 // 只监听本机回环地址，端口可用环境变量 AI_TUTOR_WS_PORT 覆盖
@@ -196,7 +197,14 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           }
           // 已有会话：把本轮学生消息落库；新会话：先建会话并落库用户消息，立即通知页面刷新列表
           // 历史上下文由常驻 Pi 会话自己维护，这里不再拼接历史消息
-          sid = sessionId ?? createChatSession(input.hidden ? '界面操作' : input.message)
+          const titleText = stripAttachmentBlock(input.message).trim()
+          sid = sessionId ?? createChatSession(input.hidden ? '界面操作' : titleText || '新对话')
+          // 非图片附件落盘：把含绝对路径与读取方式的清单拼回消息末尾（重新生成不重复落盘）
+          let messageText = input.message
+          if (!regenerating && input.attachments?.length) {
+            messageText = `${stripAttachmentBlock(input.message)}${saveChatAttachments(sid, input.attachments)}`
+          }
+          if (!regenerating) promptText = messageText
           // 新会话创建后把中止控制器改挂到真实会话 id 下，页面拿到会话 id 后点停止才能命中本轮请求
           if (sid !== sessionId) {
             untrack()
@@ -208,9 +216,9 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           } else if (input.hidden && sessionId) {
             // 内部消息不落库为用户消息，避免刷新后仍出现操作气泡
           } else if (sessionId) {
-            userMessageId = appendChatMessage(sessionId, 'user', input.message)
+            userMessageId = appendChatMessage(sessionId, 'user', messageText)
           } else {
-            userMessageId = appendChatMessage(sid, 'user', input.message)
+            userMessageId = appendChatMessage(sid, 'user', messageText)
             trackedSessionId = sid
             incPendingConversation(sid)
             broadcastSessionCreated(sid)
