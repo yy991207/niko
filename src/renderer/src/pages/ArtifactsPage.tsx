@@ -198,10 +198,10 @@ export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props
   }
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 bg-white">
+    <div className="flex min-h-0 min-w-0 flex-1 bg-card">
       <aside
         className={cn(
-          'flex shrink-0 flex-col border-r border-sidebar-border bg-[#fafafa]',
+          'flex shrink-0 flex-col border-r border-sidebar-border bg-muted',
           !sidebarOpen && 'pt-12'
         )}
         style={{ width: listWidth }}
@@ -237,8 +237,8 @@ export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props
             <div className="space-y-0.5">
               {[0, 1, 2].map((index) => (
                 <div key={index} className="animate-pulse rounded-lg px-2.5 py-3">
-                  <div className="h-3.5 w-2/3 rounded bg-[#ededed]" />
-                  <div className="mt-2 h-3 w-1/2 rounded bg-[#f2f2f2]" />
+                  <div className="h-3.5 w-2/3 rounded bg-accent" />
+                  <div className="mt-2 h-3 w-1/2 rounded bg-accent" />
                 </div>
               ))}
             </div>
@@ -344,7 +344,7 @@ export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props
         onMouseDown={beginResizeList}
         className="group relative w-[5px] shrink-0 cursor-col-resize"
       >
-        <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-[#c9c9c9] group-active:bg-[#c9c9c9]" />
+        <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-muted-foreground/40 group-active:bg-muted-foreground/60" />
       </div>
 
       <section className="flex min-w-0 flex-1 flex-col">

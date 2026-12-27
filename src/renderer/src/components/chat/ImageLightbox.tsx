@@ -105,7 +105,7 @@ export default function ImageLightbox({ src, title, open, onOpenChange }: Props)
           </div>
         </div>
         <div
-          className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[#f7f7f7] p-6"
+          className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-muted p-6"
           onWheel={handleWheel}
           onClick={(event) => {
             if (event.target === event.currentTarget) onOpenChange(false)

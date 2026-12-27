@@ -46,7 +46,7 @@ export default function PluginsPanel({ open }: Props): ReactElement {
   }
 
   return (
-    <Card className="rounded-[14px] border-[#ececec]">
+    <Card className="rounded-[14px] border-border">
       <div className="p-5 pb-3">
         <h3 className="text-[14px] font-medium">插件配置</h3>
         <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
@@ -54,7 +54,7 @@ export default function PluginsPanel({ open }: Props): ReactElement {
         </p>
       </div>
 
-      <ul className="divide-y divide-[#f0f0f0] border-t border-[#f0f0f0]">
+      <ul className="divide-y divide-border border-t border-border">
         {plugins.map((item) => (
           <li key={item.id} className="flex items-center justify-between gap-4 px-5 py-3">
             <div className="min-w-0 flex-1">
@@ -77,7 +77,7 @@ export default function PluginsPanel({ open }: Props): ReactElement {
       </ul>
 
       {msg && (
-        <div className="border-t border-[#f0f0f0] px-5 py-3">
+        <div className="border-t border-border px-5 py-3">
           <p className={`text-[12px] ${msg.ok ? 'text-success' : 'text-destructive'}`}>
             {msg.text}
           </p>

@@ -408,7 +408,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
 
   return (
     <div className="space-y-3">
-      <Card className="rounded-[14px] border-[#ececec]">
+      <Card className="rounded-[14px] border-border">
         <div className="flex items-start justify-between gap-4 p-5 pb-3">
           <div className="min-w-0">
             <h3 className="text-[14px] font-medium">大模型</h3>
@@ -433,12 +433,12 @@ export default function ModelPanel({ open }: Props): ReactElement {
         </div>
 
         {providers.length === 0 ? (
-          <div className="border-t border-[#f0f0f0] px-5 py-3 text-[12px] text-muted-foreground">
+          <div className="border-t border-border px-5 py-3 text-[12px] text-muted-foreground">
             暂无接口配置，请在下方添加
           </div>
         ) : (
-          <ScrollArea className="max-h-[300px] border-t border-[#f0f0f0]">
-            <ul className="divide-y divide-[#f0f0f0]">
+          <ScrollArea className="max-h-[300px] border-t border-border">
+            <ul className="divide-y divide-border">
               {providers.map((provider) => {
                 const formatLabel =
                   API_FORMATS.find((item) => item.value === provider.apiFormat)?.label ??
@@ -495,7 +495,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
         )}
       </Card>
 
-      <Card className="rounded-[14px] border-[#ececec]">
+      <Card className="rounded-[14px] border-border">
         <div className="p-5 pb-3">
           <h3 className="text-[14px] font-medium">{editingId ? '编辑接口配置' : '添加接口配置'}</h3>
           <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
@@ -505,7 +505,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
           </p>
         </div>
 
-        <div className="space-y-3 border-t border-[#f0f0f0] px-5 py-4">
+        <div className="space-y-3 border-t border-border px-5 py-4">
           <div className="grid grid-cols-2 gap-3">
             <div className="min-w-0 space-y-1">
               <Label htmlFor="model-api-format" className="text-[12px] font-normal text-muted-foreground">
@@ -602,7 +602,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
           </div>
         </div>
 
-        <div className="border-t border-[#f0f0f0] px-5 py-4">
+        <div className="border-t border-border px-5 py-4">
           <div className="flex items-center justify-between gap-3">
             <div>
               <h4 className="text-[13px] font-medium">模型配置</h4>
@@ -637,12 +637,12 @@ export default function ModelPanel({ open }: Props): ReactElement {
           <ScrollArea className="mt-3 max-h-[480px]">
             <div className="space-y-3 pr-2">
               {entries.length === 0 ? (
-                <div className="rounded-[10px] border border-dashed border-[#e5e5e5] px-3 py-6 text-center text-[12px] text-muted-foreground">
+                <div className="rounded-[10px] border border-dashed border-border px-3 py-6 text-center text-[12px] text-muted-foreground">
                   暂无模型，点击「添加模型」或「获取模型列表」
                 </div>
               ) : (
                 entries.map((entry, index) => (
-                  <div key={entry.key} className="rounded-[12px] border border-[#ececec]">
+                  <div key={entry.key} className="rounded-[12px] border border-border">
                     <div className="flex items-end gap-2 p-3">
                       <button
                         type="button"
@@ -717,7 +717,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
                     </div>
 
                     {entry.expanded && (
-                      <div className="border-t border-[#f4f4f4] px-3 py-3">
+                      <div className="border-t border-border px-3 py-3">
                         <div className="flex flex-wrap items-center gap-5">
                           <div className="flex items-center gap-2">
                             <span className="text-[12px] text-muted-foreground">支持扩展思考</span>
@@ -809,7 +809,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
                             </span>
                           </div>
                           {entry.thinkingExpanded && (
-                            <div className="mt-2 max-h-[220px] space-y-1.5 overflow-y-auto rounded-[10px] border border-[#f0f0f0] p-2">
+                            <div className="mt-2 max-h-[220px] space-y-1.5 overflow-y-auto rounded-[10px] border border-border p-2">
                               <div className="flex items-center justify-between rounded px-1.5 py-1">
                                 <span className="text-[12px]">关闭</span>
                                 <span className="text-[11px] text-muted-foreground">Pi 默认</span>
@@ -911,7 +911,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
                 {selectedModels.size === availableModels.length ? '取消全选' : '全选'}
               </Button>
             </div>
-            <ScrollArea className="max-h-[320px] rounded-[10px] border border-[#ececec] p-1">
+            <ScrollArea className="max-h-[320px] rounded-[10px] border border-border p-1">
               <div className="space-y-0.5">
                 {availableModels.map((modelId) => (
                   <label

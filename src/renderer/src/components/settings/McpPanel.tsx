@@ -134,7 +134,7 @@ export default function McpPanel({ open }: Props): ReactElement {
   }
 
   return (
-    <Card className="w-full min-w-0 overflow-hidden rounded-[14px] border-[#ececec]">
+    <Card className="w-full min-w-0 overflow-hidden rounded-[14px] border-border">
       <div className="p-5 pb-3">
         <h3 className="text-[14px] font-medium">MCP 配置</h3>
         <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
@@ -142,7 +142,7 @@ export default function McpPanel({ open }: Props): ReactElement {
         </p>
       </div>
 
-      <ul className="divide-y divide-[#f0f0f0] border-t border-[#f0f0f0]">
+      <ul className="divide-y divide-border border-t border-border">
         {servers.map((item) => (
           <li key={item.id} className="flex min-w-0 items-center justify-between gap-3 px-5 py-3">
             <div className="min-w-0 flex-1">
@@ -195,7 +195,7 @@ export default function McpPanel({ open }: Props): ReactElement {
         )}
       </ul>
 
-      <div className="border-t border-[#f0f0f0] px-5 py-3">
+      <div className="border-t border-border px-5 py-3">
         <div className="text-[13px] font-medium">JSON 导入</div>
         <p className="mt-0.5 text-[12px] text-muted-foreground">
           粘贴 mcp.json 内容，导入成功后自动加入上方列表。

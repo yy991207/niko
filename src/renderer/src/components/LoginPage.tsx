@@ -47,13 +47,13 @@ export default function LoginPage({ onLoggedIn }: Props): ReactElement {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#f7f7f7] px-6 py-10">
+    <div className="flex min-h-screen items-center justify-center bg-muted px-6 py-10">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-[380px] rounded-[16px] border border-border bg-white p-7 shadow-[0_2px_12px_rgba(0,0,0,0.04)]"
+        className="w-full max-w-[380px] rounded-[16px] border border-border bg-card p-7 shadow-[0_2px_12px_rgba(0,0,0,0.04)]"
       >
         <div className="flex flex-col items-center text-center">
-          <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-[12px] bg-[#1a1a1a] text-white">
+          <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-[12px] bg-primary text-primary-foreground">
             <GraduationCap className="h-5 w-5" />
           </span>
           <h1 className="text-[18px] font-semibold tracking-tight">登录 AI 同步教辅伴学</h1>

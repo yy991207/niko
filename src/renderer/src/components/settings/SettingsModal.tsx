@@ -222,13 +222,13 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
 
         <div className="flex h-full min-h-0 min-w-0 w-full">
           {/* 左侧分类栏：顶部搜索 + 分组标签 + 分类项 */}
-          <aside className="flex w-[220px] shrink-0 flex-col border-r border-border bg-[#f7f7f7] p-3">
+          <aside className="flex w-[220px] shrink-0 flex-col border-r border-border bg-muted p-3">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#999]" />
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                className="h-8 rounded-lg border-transparent bg-[#ededed] pl-8 pr-2 text-[13px] placeholder:text-[#999] focus-visible:border-[#dcdcdc] focus-visible:bg-white"
+                className="h-8 rounded-lg border-transparent bg-accent pl-8 pr-2 text-[13px] placeholder:text-muted-foreground focus-visible:border-input focus-visible:bg-card"
                 placeholder="搜索设置项"
                 aria-label="搜索设置项"
               />
@@ -237,7 +237,7 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
             <ScrollArea className="min-h-0 flex-1" aria-label="设置分类">
               {visibleGroups.map((group) => (
                 <div key={group.title}>
-                  <div className="px-2 pb-1 pt-3 text-[11px] text-[#999]">{group.title}</div>
+                  <div className="px-2 pb-1 pt-3 text-[11px] text-muted-foreground">{group.title}</div>
                   <div className="space-y-0.5">
                     {group.tabs.map((item) => {
                       const Icon = item.icon
@@ -251,14 +251,14 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
                           className={cn(
                             'flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] transition-colors',
                             active
-                              ? 'bg-[#e8e8e8] font-medium text-foreground'
-                              : 'text-[#3a3a3a] hover:bg-[#ececec]'
+                              ? 'bg-accent font-medium text-foreground'
+                              : 'text-sidebar-foreground hover:bg-accent'
                           )}
                         >
                           <Icon
                             className={cn(
                               'h-4 w-4 shrink-0',
-                              active ? 'text-foreground' : 'text-[#666]'
+                              active ? 'text-foreground' : 'text-muted-foreground'
                             )}
                           />
                           <span className="truncate">{item.label}</span>
@@ -275,18 +275,18 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
           </aside>
 
           {/* 右侧内容区：每张卡片独立滚动 */}
-          <ScrollArea className="min-h-0 min-w-0 flex-1 bg-white" viewportClassName="p-5 pr-10">
+          <ScrollArea className="min-h-0 min-w-0 flex-1 bg-card" viewportClassName="p-5 pr-10">
             {tab === 'llm' && <ModelPanel open={open} />}
 
             {tab === 'tts' && (
-              <Card className="rounded-[14px] border-[#ececec]">
+              <Card className="rounded-[14px] border-border">
                 <div className="p-5 pb-3">
                   <h3 className="text-[14px] font-medium">语音</h3>
                   <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
                     设置回复朗读使用的音色与播放方式，保存后立即生效。
                   </p>
                 </div>
-                <div className="divide-y divide-[#f0f0f0] border-t border-[#f0f0f0]">
+                <div className="divide-y divide-border border-t border-border">
                   <div className="flex items-center justify-between gap-4 px-5 py-3">
                     <div className="min-w-0">
                       <div className="text-[13px]">音色</div>
@@ -353,7 +353,7 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
                     </Button>
                   </div>
                 </div>
-                <div className="flex items-center justify-end gap-3 border-t border-[#f0f0f0] px-5 py-3">
+                <div className="flex items-center justify-end gap-3 border-t border-border px-5 py-3">
                   {error && <p className="mr-auto text-[12px] text-destructive">{error}</p>}
                   <Button
                     type="button"
@@ -367,7 +367,7 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
             )}
 
             {tab === 'account' && (
-              <Card className="rounded-[14px] border-[#ececec]">
+              <Card className="rounded-[14px] border-border">
                 <div className="p-5 pb-3">
                   <h3 className="text-[14px] font-medium">账户管理</h3>
                   <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
@@ -375,11 +375,11 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
                   </p>
                 </div>
                 {accounts.length === 0 ? (
-                  <div className="border-t border-[#f0f0f0] px-5 py-3 text-[12px] text-muted-foreground">
+                  <div className="border-t border-border px-5 py-3 text-[12px] text-muted-foreground">
                     暂无账号
                   </div>
                 ) : (
-                  <ul className="divide-y divide-[#f0f0f0] border-t border-[#f0f0f0]">
+                  <ul className="divide-y divide-border border-t border-border">
                     {accounts.map((item) => {
                       const isRoot = item.username === 'root'
                       const isCurrent = account?.id === item.id
@@ -424,7 +424,7 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
                     })}
                   </ul>
                 )}
-                <div className="border-t border-[#f0f0f0] px-5 py-3">
+                <div className="border-t border-border px-5 py-3">
                   <div className="flex flex-wrap items-end gap-3">
                     <div className="min-w-0 flex-1 space-y-1">
                       <Label

@@ -40,7 +40,7 @@ function ArtifactBody({ detail }: { detail: ArtifactDetailDTO }): ReactElement {
         title={detail.title || '产物预览'}
         sandbox=""
         srcDoc={detail.content}
-        className="h-full min-h-[360px] w-full flex-1 border-0 bg-white"
+        className="h-full min-h-[360px] w-full flex-1 border-0 bg-card"
       />
     )
   }

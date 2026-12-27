@@ -1,11 +1,14 @@
 import { useEffect, useState, type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode } from 'react'
 import {
+  Check,
+  ChevronRight,
   ChevronsUpDown,
   EllipsisVertical,
   ListChecks,
   LogOut,
   Library,
   MessageCircleQuestion,
+  Palette,
   Plus,
   Settings,
   Trash2,
@@ -25,7 +28,7 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
-import { Separator } from '../ui/separator'
+import { useThemeStore, type ThemeMode } from '../../stores/useThemeStore'
 import ConfirmDialog from '../common/ConfirmDialog'
 import EmptyState from '../common/EmptyState'
 
@@ -42,6 +45,11 @@ interface Props {
 const SIDEBAR_MIN_WIDTH = 200
 const SIDEBAR_MAX_WIDTH = 420
 
+const THEME_OPTIONS: { value: ThemeMode; label: string; swatchClass: string }[] = [
+  { value: 'dark', label: '黑色', swatchClass: 'bg-[#1f1f1f] border-[#4a4a4a]' },
+  { value: 'light', label: '白色', swatchClass: 'bg-white border-border' },
+]
+
 const NAV_ITEMS: { value: AppView; label: string; icon: ReactNode }[] = [
   { value: 'library', label: '资料库', icon: <Library className="h-4 w-4 shrink-0" /> },
 ]
@@ -50,7 +58,7 @@ const NAV_ITEMS: { value: AppView; label: string; icon: ReactNode }[] = [
 function navRowClass(active: boolean): string {
   return cn(
     'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors',
-    active ? 'bg-[#e8e8e8] font-medium text-foreground' : 'text-[#3a3a3a] hover:bg-[#efefef]'
+    active ? 'bg-accent font-medium text-foreground' : 'text-sidebar-foreground hover:bg-accent'
   )
 }
 
@@ -79,6 +87,9 @@ export default function AppSidebar({
   const [batchMode, setBatchMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false)
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false)
+  const theme = useThemeStore((s) => s.theme)
+  const setTheme = useThemeStore((s) => s.setTheme)
   // 侧栏宽度：可左右拖动调整（200~420），持久化到 localStorage
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem('app.sidebarWidth'))
@@ -176,10 +187,10 @@ export default function AppSidebar({
       </nav>
 
       {/* 最近会话 */}
-      <div className="px-3 pb-1.5 pt-4 text-[11px] text-[#999]">最近</div>
+      <div className="px-3 pb-1.5 pt-4 text-[11px] text-muted-foreground">最近</div>
       {batchMode && (
         <div className="flex flex-wrap items-center gap-1 px-2.5 pb-1.5">
-          <span className="mr-auto truncate text-[11px] text-[#999]">
+          <span className="mr-auto truncate text-[11px] text-muted-foreground">
             已选 {selectedIds.size} 项
           </span>
           <Button variant="ghost" size="xs" onClick={toggleSelectAll}>
@@ -216,7 +227,7 @@ export default function AppSidebar({
                 onClick={batchMode ? () => toggleSelect(session.id) : undefined}
                 className={cn(
                   'group relative flex items-center rounded-lg',
-                  active ? 'bg-[#e8e8e8]' : 'hover:bg-[#efefef]'
+                  active ? 'bg-accent' : 'hover:bg-accent'
                 )}
               >
                 {batchMode && (
@@ -241,7 +252,7 @@ export default function AppSidebar({
                   >
                     {sessionTitle(session)}
                   </span>
-                  <span className="truncate text-[11px] leading-4 text-[#999]">
+                  <span className="truncate text-[11px] leading-4 text-muted-foreground">
                     {formatMonthDayTime(session.updated_at)}
                   </span>
                 </button>
@@ -279,30 +290,26 @@ export default function AppSidebar({
 
       {/* 底部账户区 */}
       <div className="border-t border-sidebar-border p-2">
-        <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+        <Popover
+          open={menuOpen}
+          onOpenChange={(open) => {
+            setMenuOpen(open)
+            if (!open) setThemeMenuOpen(false)
+          }}
+        >
           <PopoverTrigger asChild>
             <button
               type="button"
-              className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors hover:bg-[#ececec]"
+              className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors hover:bg-accent"
             >
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#dff3e6] text-[12px] font-medium text-[#15803d]">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#dff3e6] text-[12px] font-medium text-[#15803d] dark:bg-success/20 dark:text-success">
                 {avatarInitial}
               </span>
               <span className="min-w-0 flex-1 truncate text-[13px]">{account.username}</span>
-              <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-[#999]" />
+              <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             </button>
           </PopoverTrigger>
           <PopoverContent side="top" align="start" className="w-[236px] p-0">
-            <div className="flex items-center gap-3 p-4">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#dff3e6] text-[13px] font-medium text-[#15803d]">
-                {avatarInitial}
-              </span>
-              <div className="min-w-0">
-                <div className="truncate text-[14px] font-medium">{account.username}</div>
-                <div className="text-[11px] text-muted-foreground">当前账号</div>
-              </div>
-            </div>
-            <Separator />
             <div className="p-1">
               <button
                 type="button"
@@ -310,18 +317,63 @@ export default function AppSidebar({
                   setMenuOpen(false)
                   onOpenSettings()
                 }}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition-colors hover:bg-[#f2f2f2]"
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition-colors hover:bg-accent"
               >
                 <Settings className="h-4 w-4 shrink-0" />
                 设置
               </button>
               <button
                 type="button"
+                aria-expanded={themeMenuOpen}
+                onClick={() => setThemeMenuOpen((prev) => !prev)}
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition-colors hover:bg-accent"
+              >
+                <Palette className="h-4 w-4 shrink-0" />
+                <span className="flex-1 text-left">主题色</span>
+                <ChevronRight
+                  className={cn(
+                    'h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform',
+                    themeMenuOpen && 'rotate-90'
+                  )}
+                />
+              </button>
+              {themeMenuOpen && (
+                <div className="mb-1 ml-6 mt-0.5 flex flex-col gap-0.5 border-l border-border pl-2">
+                  {THEME_OPTIONS.map((option) => {
+                    const active = theme === option.value
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-current={active ? 'true' : undefined}
+                        onClick={() => setTheme(option.value)}
+                        className={cn(
+                          'flex items-center gap-2 rounded-lg px-2 py-1.5 text-[12px] transition-colors hover:bg-accent',
+                          active
+                            ? 'bg-accent font-medium text-foreground'
+                            : 'text-muted-foreground'
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            'h-3.5 w-3.5 shrink-0 rounded-full border',
+                            option.swatchClass
+                          )}
+                        />
+                        <span className="flex-1 text-left">{option.label}</span>
+                        {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+              <button
+                type="button"
                 onClick={() => {
                   setMenuOpen(false)
                   void onLogout()
                 }}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition-colors hover:bg-[#f2f2f2]"
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition-colors hover:bg-accent"
               >
                 <LogOut className="h-4 w-4 shrink-0" />
                 退出登录
@@ -374,7 +426,7 @@ export default function AppSidebar({
         onMouseDown={beginResize}
         className="group absolute inset-y-0 -right-[3px] z-20 w-[6px] cursor-col-resize"
       >
-        <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition-colors group-hover:bg-[#c9c9c9] group-active:bg-[#c9c9c9]" />
+        <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition-colors group-hover:bg-muted-foreground/40 group-active:bg-muted-foreground/60" />
       </div>
     </aside>
   )

@@ -123,7 +123,7 @@ export default function App(): ReactElement {
   if (!account) {
     return (
       <TooltipProvider delayDuration={350}>
-        <div className="h-screen w-screen bg-[#f7f7f7]">
+        <div className="h-screen w-screen bg-muted">
           <LoginPage onLoggedIn={setAuth} />
         </div>
       </TooltipProvider>
@@ -132,7 +132,7 @@ export default function App(): ReactElement {
 
   return (
     <TooltipProvider delayDuration={350}>
-      <div className="flex h-screen w-screen overflow-hidden bg-white text-foreground">
+      <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
         {sidebarOpen && (
           <AppSidebar
             view={view}
@@ -142,7 +142,7 @@ export default function App(): ReactElement {
             onLogout={handleLogout}
           />
         )}
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-white">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
           {view === 'study' && (
             <StudyPage
               onOpenSettings={() => setModalOpen(true)}

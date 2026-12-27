@@ -65,7 +65,7 @@ export default function AgentPanel({ open }: Props): ReactElement {
   }
 
   return (
-    <Card className="rounded-[14px] border-[#ececec]">
+    <Card className="rounded-[14px] border-border">
       <div className="p-5 pb-3">
         <h3 className="text-[14px] font-medium">Agent</h3>
         <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
@@ -73,7 +73,7 @@ export default function AgentPanel({ open }: Props): ReactElement {
         </p>
       </div>
 
-      <div className="border-t border-[#f0f0f0] px-5 py-3">
+      <div className="border-t border-border px-5 py-3">
         <div className="space-y-1">
           <Label
             htmlFor="agent-agents-md"
@@ -109,7 +109,7 @@ export default function AgentPanel({ open }: Props): ReactElement {
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-4 border-t border-[#f0f0f0] px-5 py-3">
+      <div className="flex items-center justify-between gap-4 border-t border-border px-5 py-3">
         <div className="min-w-0">
           <div className="text-[13px]">失败重试</div>
           <div className="mt-0.5 text-[12px] text-muted-foreground">请求失败时自动重试</div>
@@ -126,7 +126,7 @@ export default function AgentPanel({ open }: Props): ReactElement {
         />
       </div>
 
-      <div className="flex items-center gap-3 border-t border-[#f0f0f0] px-5 py-3">
+      <div className="flex items-center gap-3 border-t border-border px-5 py-3">
         <Button type="button" size="sm" onClick={() => void save({})} disabled={busy}>
           {busy ? '保存中…' : '保存'}
         </Button>

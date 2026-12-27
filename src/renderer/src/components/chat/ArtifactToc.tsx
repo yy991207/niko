@@ -96,7 +96,7 @@ export default function ArtifactToc({ items, activeId }: Props): ReactElement | 
       )}
     >
       {expanded ? (
-        <div className="w-full overflow-hidden rounded-[14px] border border-border bg-white/90 shadow-[0_6px_24px_rgba(0,0,0,0.06)] backdrop-blur-md duration-150 animate-in fade-in-0 zoom-in-95">
+        <div className="w-full overflow-hidden rounded-[14px] border border-border bg-card/90 shadow-[0_6px_24px_rgba(0,0,0,0.06)] backdrop-blur-md duration-150 animate-in fade-in-0 zoom-in-95">
           <ScrollArea className="max-h-[46vh]" viewportClassName="max-h-[46vh]">
             <div className="flex flex-col gap-0.5 p-1.5">
               {items.map((item) => {

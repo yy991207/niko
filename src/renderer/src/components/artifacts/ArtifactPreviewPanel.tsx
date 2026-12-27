@@ -50,7 +50,7 @@ export default function ArtifactPreviewPanel({ artifact, width, onClose }: Props
 
   return (
     <aside
-      className="flex min-h-0 w-[min(720px,46%)] min-w-[360px] shrink-0 flex-col bg-white"
+      className="flex min-h-0 w-[min(720px,46%)] min-w-[360px] shrink-0 flex-col bg-card"
       style={width ? { width } : undefined}
     >
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border px-4">

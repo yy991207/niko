@@ -4,6 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AI 同步教辅伴学</title>
+    <script>
+      // 首帧前根据本地设置恢复主题，避免深色模式下白色闪烁
+      try {
+        var savedTheme = localStorage.getItem('app.theme')
+        if (savedTheme === 'dark' || savedTheme === 'light') {
+          document.documentElement.dataset.theme = savedTheme
+          document.documentElement.classList.toggle('dark', savedTheme === 'dark')
+        }
+      } catch (error) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

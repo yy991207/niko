@@ -454,7 +454,7 @@ export default function ChatComposer({
     <div className={cn('mx-auto w-full', variant === 'hero' ? 'max-w-[780px]' : 'max-w-[760px]')}>
       {/* 编辑态提示条：明确告知发送后将替换目标消息并删除其后对话，可随时取消 */}
       {editing && (
-        <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-border bg-[#f7f7f7] px-3 py-1.5 text-[12px] text-muted-foreground">
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-border bg-muted px-3 py-1.5 text-[12px] text-muted-foreground">
           <span className="min-w-0 truncate">正在编辑历史消息，发送后将替换该条并删除后续对话</span>
           {onCancelEdit && (
             <Button type="button" variant="ghost" size="xs" className="shrink-0" onClick={onCancelEdit}>
@@ -465,7 +465,7 @@ export default function ChatComposer({
       )}
       {/* 排队发言列表：回复进行中追加的消息，送达模型前可单条删除或整条清空 */}
       {queue.length > 0 && (
-        <div className="mb-2 rounded-xl border border-border bg-[#fafafa] p-2">
+        <div className="mb-2 rounded-xl border border-border bg-muted p-2">
           <div className="mb-1 flex items-center justify-between gap-2 px-1 text-[12px] text-muted-foreground">
             <span className="min-w-0 truncate">
               排队发言（{queue.length}/{MAX_QUEUE_SIZE}）：当前回复告一段落后依次送达
@@ -486,9 +486,9 @@ export default function ChatComposer({
             {queue.map((item, index) => (
               <div
                 key={item.id}
-                className="flex items-center gap-2 rounded-lg bg-white px-2 py-1.5 text-[13px] text-foreground"
+                className="flex items-center gap-2 rounded-lg bg-card px-2 py-1.5 text-[13px] text-foreground"
               >
-                <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[#eef0f3] text-[11px] text-muted-foreground">
+                <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] text-muted-foreground">
                   {index + 1}
                 </span>
                 <span className="min-w-0 flex-1 truncate" title={item.text}>
@@ -561,7 +561,7 @@ export default function ChatComposer({
               {activeCommand ? (
                 <>
                   <span className="text-transparent">/</span>
-                  <span className="rounded bg-[#e6e9ee]">{activeCommand[1]}</span>
+                  <span className="rounded bg-muted">{activeCommand[1]}</span>
                   {value.slice(activeCommand[1].length + 1)}
                 </>
               ) : (
@@ -582,7 +582,7 @@ export default function ChatComposer({
                 if (highlightRef.current) highlightRef.current.scrollTop = event.currentTarget.scrollTop
               }}
               placeholder={editing ? '输入修改后的内容' : placeholder}
-              className="relative min-h-0 flex-none resize-none p-3 pr-10 text-sm leading-6 text-transparent caret-[#222222] transition-[height] duration-200 ease-out will-change-[height]"
+              className="relative min-h-0 flex-none resize-none p-3 pr-10 text-sm leading-6 text-transparent caret-foreground transition-[height] duration-200 ease-out will-change-[height]"
             />
           </div>
           {/* 斜杠命令菜单：浮在输入框上方，支持键盘选择与鼠标点击 */}
@@ -590,7 +590,7 @@ export default function ChatComposer({
             <div
               role="listbox"
               aria-label="命令菜单"
-              className="absolute bottom-full left-0 z-20 mb-2 w-full max-w-[440px] overflow-hidden rounded-xl border border-border bg-white p-1 shadow-[0_8px_24px_rgba(0,0,0,0.08)]"
+              className="absolute bottom-full left-0 z-20 mb-2 w-full max-w-[440px] overflow-hidden rounded-xl border border-border bg-card p-1 shadow-[0_8px_24px_rgba(0,0,0,0.08)]"
             >
               <div className="max-h-[264px] overflow-y-auto">
                 {commandCandidates.map((command, index) => (
@@ -604,7 +604,7 @@ export default function ChatComposer({
                     onClick={() => applyCommand(command.name)}
                     className={cn(
                       'flex w-full flex-col items-start gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors',
-                      index === commandIndex ? 'bg-[#f2f2f2]' : 'bg-transparent'
+                      index === commandIndex ? 'bg-accent' : 'bg-transparent'
                     )}
                   >
                     <span className="text-[13px] font-medium text-foreground">{command.name}</span>
@@ -625,7 +625,7 @@ export default function ChatComposer({
             aria-label={expanded ? '收起输入框' : '放大输入框'}
             aria-expanded={expanded}
             title={expanded ? '收起输入框（Esc）' : '放大输入框'}
-            className="absolute right-2 top-2 z-10 rounded-md text-muted-foreground hover:bg-[#f2f2f2] hover:text-foreground"
+            className="absolute right-2 top-2 z-10 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
           >
             {expanded ? <Minimize2 /> : <Maximize2 />}
           </InputGroupButton>

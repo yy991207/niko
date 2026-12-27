@@ -420,7 +420,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
   return (
     <div className="flex min-h-0 flex-1">
       {/* 对话区：消息列表 + 底部输入框 */}
-      <section ref={chatSectionRef} className="relative flex min-w-0 flex-1 flex-col bg-white">
+      <section ref={chatSectionRef} className="relative flex min-w-0 flex-1 flex-col bg-background">
         {/* 顶部标题栏：默认会话页只保留左上角侧栏按钮，其余状态显示会话标题 */}
         {isDefaultPage ? (
           <header
@@ -559,7 +559,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
                                 type="button"
                                 disabled={chatThinking}
                                 onClick={() => handleQuickStart(example)}
-                                className="rounded-full border border-border bg-white px-3 py-1.5 text-[13px] text-foreground transition-colors hover:bg-[#f7f7f7] disabled:pointer-events-none disabled:opacity-50"
+                                className="rounded-full border border-border bg-card px-3 py-1.5 text-[13px] text-foreground transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
                               >
                                 {example}
                               </button>
@@ -848,7 +848,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
           onMouseDown={beginResizePreview}
           className="group relative w-[5px] shrink-0 cursor-col-resize"
         >
-          <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-[#c9c9c9] group-active:bg-[#c9c9c9]" />
+          <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-muted-foreground/40 group-active:bg-muted-foreground/60" />
         </div>
       )}
 

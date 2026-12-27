@@ -11,7 +11,7 @@ interface Props {
 // 资料库页：只保留产物页签
 export default function LibraryPage({ onOpenConversation, sidebarOpen }: Props): ReactElement {
   return (
-    <main className="flex min-h-0 flex-1 bg-white">
+    <main className="flex min-h-0 flex-1 bg-background">
       <ArtifactsPage onOpenConversation={onOpenConversation} sidebarOpen={sidebarOpen} />
     </main>
   )

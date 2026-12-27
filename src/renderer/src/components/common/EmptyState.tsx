@@ -30,7 +30,7 @@ export default function EmptyState({
       {icon && (
         <div
           className={cn(
-            'mb-1 flex items-center justify-center bg-[#f2f2f2] text-[#737373] [&_svg]:shrink-0',
+            'mb-1 flex items-center justify-center bg-accent text-muted-foreground [&_svg]:shrink-0',
             compact
               ? 'h-9 w-9 rounded-[10px] [&_svg]:h-4 [&_svg]:w-4'
               : 'h-11 w-11 rounded-[12px] [&_svg]:h-[18px] [&_svg]:w-[18px]'

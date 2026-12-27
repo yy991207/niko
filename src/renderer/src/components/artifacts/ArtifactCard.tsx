@@ -109,10 +109,10 @@ export default function ArtifactCard({ artifact, open, onOpen }: Props): ReactEl
       aria-label={`打开产物：${title}`}
       title={open ? '正在预览这份产物' : '点击预览产物'}
       className={cn(
-        'group flex w-full max-w-[320px] flex-col rounded-2xl border bg-white p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30',
+        'group flex w-full max-w-[320px] flex-col rounded-2xl border bg-card p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30',
         open
-          ? 'border-[#d0d0d0] bg-[#fafafa]'
-          : 'border-border hover:border-[#d0d0d0] hover:bg-[#fafafa]'
+          ? 'border-input bg-muted'
+          : 'border-border hover:border-input hover:bg-accent'
       )}
     >
       <span className="flex items-center gap-2.5">

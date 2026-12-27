@@ -27,7 +27,7 @@ export default function ListItem({
     <div
       className={cn(
         'group relative flex items-center rounded-lg transition-colors',
-        active ? 'bg-[#e8e8e8]' : 'hover:bg-[#efefef]'
+        active ? 'bg-accent' : 'hover:bg-accent'
       )}
     >
       {selection && (
@@ -61,14 +61,14 @@ export default function ListItem({
             {title}
           </span>
           {meta && (
-            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-4 text-[#999]">
+            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-4 text-muted-foreground">
               {meta}
             </span>
           )}
         </span>
       </button>
       {!selectable && actions && (
-        <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-1 rounded-lg bg-[#e8e8e8] p-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+        <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-1 rounded-lg bg-accent p-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
           {actions}
         </div>
       )}

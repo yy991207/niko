@@ -64,7 +64,7 @@ export default function BtwPanel(): ReactElement | null {
       <button
         type="button"
         onClick={openBtwPanel}
-        className="absolute right-4 top-14 z-30 flex items-center gap-1.5 rounded-full border border-border bg-white px-3 py-1.5 text-[12px] font-medium text-foreground shadow-[0_2px_10px_rgba(0,0,0,0.06)] transition-colors hover:bg-[#f7f7f7]"
+        className="absolute right-4 top-14 z-30 flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-[12px] font-medium text-foreground shadow-[0_2px_10px_rgba(0,0,0,0.06)] transition-colors hover:bg-accent"
       >
         <MessageCircleQuestion className="size-3.5 text-muted-foreground" />
         旁路问答 {btwMessages.length}
@@ -73,7 +73,7 @@ export default function BtwPanel(): ReactElement | null {
   }
 
   return (
-    <div className="absolute right-4 top-14 z-30 flex max-h-[60vh] w-[360px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-xl border border-border bg-white shadow-[0_8px_28px_rgba(0,0,0,0.10)]">
+    <div className="absolute right-4 top-14 z-30 flex max-h-[60vh] w-[360px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-[0_8px_28px_rgba(0,0,0,0.10)]">
       <div className="flex shrink-0 items-center justify-between gap-2 px-3.5 pb-1 pt-2.5">
         <span className="text-[13px] font-semibold text-foreground">旁路问答 /btw</span>
         <button
@@ -81,7 +81,7 @@ export default function BtwPanel(): ReactElement | null {
           onClick={closeBtwPanel}
           aria-label="关闭旁路问答"
           title="关闭"
-          className="-mr-1 flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-[#f2f2f2] hover:text-foreground"
+          className="-mr-1 flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
           <X className="size-4" />
         </button>
