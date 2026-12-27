@@ -4,25 +4,29 @@ import type { ArtifactDTO } from '@shared/schemas/ipc'
 import { cn } from '@renderer/lib/utils'
 import { Button } from '../ui/button'
 import { ScrollArea } from '../ui/scroll-area'
-import { useMessageScroller } from '../ui/message-scroller'
+import { useMessageScroller, useMessageScrollerVisibility } from '../ui/message-scroller'
 
 interface Props {
   items: ArtifactDTO[]
-  // 当前右侧预览中的产物
+  // 当前右侧预览中的产物，仅作无可见锚点时的兜底高亮
   activeId: string | null
-  onOpen: (id: string) => void
 }
 
-// 会话产物目录：左侧一列细刻度（当前预览的产物更粗更深），鼠标悬停展开为文档列表；
-// 点击刻度或列表项在右侧打开该产物预览，并滚到对话流里对应的产物卡片
-export default function ArtifactToc({ items, activeId, onOpen }: Props): ReactElement | null {
+// 会话产物目录：左侧一列细刻度（当前所在的一条更粗更深），鼠标悬停展开为文档列表；
+// 点击刻度或列表项跳到对话流中对应的产物卡片，与右侧用户发言目录一致
+export default function ArtifactToc({ items, activeId }: Props): ReactElement | null {
   const { scrollToMessage } = useMessageScroller()
+  const { visibleMessageIds } = useMessageScrollerVisibility()
   const [expanded, setExpanded] = useState(false)
   // 至少一份产物才需要目录
   if (items.length === 0) return null
+  // 当前锚点：可见产物卡片中的第一条；都没有可见产物时退回右侧预览中的那份
+  const visibleArtifactId = items.find((item) =>
+    visibleMessageIds.includes(`artifact-${item.id}`)
+  )?.id
+  const currentId = visibleArtifactId ?? activeId ?? items[items.length - 1].id
 
-  const select = (id: string): void => {
-    onOpen(id)
+  const jumpTo = (id: string): void => {
     scrollToMessage(`artifact-${id}`, { align: 'start', behavior: 'smooth', scrollMargin: 16 })
   }
 
@@ -45,7 +49,7 @@ export default function ArtifactToc({ items, activeId, onOpen }: Props): ReactEl
           <ScrollArea className="max-h-[46vh]" viewportClassName="max-h-[46vh]">
             <div className="flex flex-col gap-0.5 p-1.5">
               {items.map((item) => {
-                const active = item.id === activeId
+                const active = item.id === currentId
                 const title = item.title || '未命名产物'
                 return (
                   <Button
@@ -55,7 +59,7 @@ export default function ArtifactToc({ items, activeId, onOpen }: Props): ReactEl
                     size="sm"
                     title={title}
                     aria-current={active ? 'true' : undefined}
-                    onClick={() => select(item.id)}
+                    onClick={() => jumpTo(item.id)}
                     className={cn(
                       'group h-8 w-full justify-start gap-1.5 rounded-[9px] px-2 text-left text-[12px] font-normal transition-transform duration-150 hover:scale-[1.03]',
                       active
@@ -79,7 +83,7 @@ export default function ArtifactToc({ items, activeId, onOpen }: Props): ReactEl
         // 收起态：每条产物一根短横线刻度，左对齐；外层留出可悬停的点击热区
         <div className="flex flex-col items-start gap-[7px] py-2 pl-1 pr-3">
           {items.map((item) => {
-            const active = item.id === activeId
+            const active = item.id === currentId
             const title = item.title || '未命名产物'
             return (
               <button
@@ -88,7 +92,7 @@ export default function ArtifactToc({ items, activeId, onOpen }: Props): ReactEl
                 title={title}
                 aria-label={title}
                 aria-current={active ? 'true' : undefined}
-                onClick={() => select(item.id)}
+                onClick={() => jumpTo(item.id)}
                 className="flex h-[10px] w-4 items-center justify-start transition-transform duration-150 hover:scale-125 focus-visible:outline-none"
               >
                 <span

@@ -647,33 +647,34 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                                         deferActions={deferActions}
                                       />
                                     </MessageScrollerItem>
-                                    {turnArtifacts.length > 0 && (
+                                    {turnArtifacts.map((art) => (
                                       <MessageScrollerItem
-                                        messageId={`artifacts-${message.id}`}
+                                        key={`artifact-${art.id}`}
+                                        messageId={`artifact-${art.id}`}
                                       >
-                                        <div className="flex w-full min-w-0 flex-col gap-2">
-                                          {turnArtifacts.map(renderArtifactCardBody)}
-                                          {deferActions && (
-                                            <ChatMessageActions
-                                              messageId={message.id}
-                                              text={message.text}
-                                              createdAt={message.createdAt}
-                                              speakPhase={
-                                                chatSpeech?.messageId === message.id
-                                                  ? chatSpeech.phase
-                                                  : null
-                                              }
-                                              onSpeak={() =>
-                                                void speakChatMessage(message.id, message.text)
-                                              }
-                                              onRetry={retryAction}
-                                              actionsBusy={chatThinking}
-                                              ttftMs={message.ttftMs}
-                                              outputTokens={message.outputTokens}
-                                              durationMs={message.durationMs}
-                                            />
-                                          )}
-                                        </div>
+                                        {renderArtifactCardBody(art)}
+                                      </MessageScrollerItem>
+                                    ))}
+                                    {deferActions && (
+                                      <MessageScrollerItem>
+                                        <ChatMessageActions
+                                          messageId={message.id}
+                                          text={message.text}
+                                          createdAt={message.createdAt}
+                                          speakPhase={
+                                            chatSpeech?.messageId === message.id
+                                              ? chatSpeech.phase
+                                              : null
+                                          }
+                                          onSpeak={() =>
+                                            void speakChatMessage(message.id, message.text)
+                                          }
+                                          onRetry={retryAction}
+                                          actionsBusy={chatThinking}
+                                          ttftMs={message.ttftMs}
+                                          outputTokens={message.outputTokens}
+                                          durationMs={message.durationMs}
+                                        />
                                       </MessageScrollerItem>
                                     )}
                                   </Fragment>
@@ -732,13 +733,9 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                   </MessageScrollerContent>
                 </MessageScrollerViewport>
                 <MessageScrollerButton />
-                {/* 左侧悬浮的会话产物目录：列出当前会话中所有保存的产物，点击在右侧打开预览并定位卡片 */}
+                {/* 左侧悬浮的会话产物目录：列出当前会话中所有保存的产物，点击跳到对话流里对应的产物卡片 */}
                 {chatWidth >= 824 && (
-                  <ArtifactToc
-                    items={sessionArtifacts}
-                    activeId={previewArtifactId}
-                    onOpen={setPreviewArtifactId}
-                  />
+                  <ArtifactToc items={sessionArtifacts} activeId={previewArtifactId} />
                 )}
                 {/* 右侧悬浮的用户发言目录：只有对话区两侧留出空白（正文居中 760px 之外）才显示，避免刻度压到右对齐的用户消息气泡 */}
                 {chatWidth >= 824 && <UserMessageToc items={userTocItems} />}
