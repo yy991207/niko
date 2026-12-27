@@ -1,4 +1,4 @@
-import { promptChatSession, type ReplyMetrics } from '../agent/chatSession'
+import { promptChatSession, type AssistantSegment, type ReplyMetrics } from '../agent/chatSession'
 import { loadChatConfigForSession } from './models'
 import type { TraceRecorder } from './trace'
 import type { ChatImage } from '@shared/schemas/event.schema'
@@ -13,7 +13,7 @@ function isImageAttachmentName(name: string): boolean {
 
 // 生成发给模型的提示词：图片已随消息内联提供，这里去掉图片附件条目并明确说明，
 // 避免模型把文件名当成磁盘上的文件去查找（落库文本保持不变，气泡仍需展示附件名）
-function buildModelPromptText(text: string, imageCount: number): string {
+export function buildModelPromptText(text: string, imageCount: number): string {
   if (imageCount <= 0) return text
   const marker = '\n\n[附件]\n'
   const markerIndex = text.lastIndexOf(marker)
@@ -53,7 +53,9 @@ export async function chatReply(
   trace?: TraceRecorder,
   images?: ChatImage[],
   onUsageChange?: () => void,
-  onReplyMetrics?: (metrics: ReplyMetrics) => void
+  onReplyMetrics?: (metrics: ReplyMetrics) => void,
+  // 排队消息注入前的助手内容作为独立一段回调出去落库
+  onSegmentComplete?: (segment: AssistantSegment) => void
 ): Promise<string> {
   const config = await loadChatConfigForSession(sessionId)
   // 带图片的一轮：提示词里去掉图片附件条目，图片本身随 images 参数内联传给模型
@@ -65,6 +67,7 @@ export async function chatReply(
     images,
     onUsageChange,
     onReplyMetrics,
+    onSegmentComplete,
   })
   return raw.trim()
 }

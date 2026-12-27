@@ -727,5 +727,43 @@
     <h2>提交文案</h2>
     <p><code>fix(chat): 自动压缩上下文结果落库并在会话页展示</code></p>
 
+    <hr />
+    <h1>追加：回复进行中排队发言（Pi 原生 steer）</h1>
+
+    <h2>改动背景</h2>
+    <p>AI 回复进行中时输入框无法继续发送消息。改为支持排队发言：回复中可追加消息，等 Pi 在下一次模型/工具调用前注入，每会话最多 3 条，可单条删除或清空；点停止会放弃本轮及排队。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>shared/schemas/agent.schema.ts</code>：新增 <code>conversation:queue</code> 广播与 <code>conversation:queue-add / remove / clear</code> 请求协议，<code>SessionStateSchema</code> 增加 <code>queue</code>。</li>
+      <li><code>src/main/agent/chatSession.ts</code>：会话条目维护 <code>queue</code>，通过 <code>session.steer()</code> 入队；订阅 <code>message_start(role=user)</code> 识别送达并从本地队列移除；送达时回调落库用户消息并作为分段边界，把之前生成的助手内容回调 <code>onSegmentComplete</code> 先行落库；停止/销毁/收尾清空队列。</li>
+      <li><code>src/main/agent/wsServer.ts</code>：新增排队三条路由（附件先落盘、图片与消息送达时才落库）；<code>conversationSend</code> 传入分段回调，中间段不带思考过程落库；<code>sessionState</code> 返回排队列表；启动/停止时注册与清理队列监听。</li>
+      <li><code>src/main/services/conversation.ts</code>：导出 <code>buildModelPromptText</code>，<code>chatReply</code> 透传 <code>onSegmentComplete</code>。</li>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code>：新增 <code>conversationQueue</code> 与入队/删除/清空/广播处理；有排队项离开时静默回拉消息；切换/新建会话时重置，加载会话时从 <code>sessionState</code> 恢复。</li>
+      <li><code>src/renderer/src/components/chat/ChatComposer.tsx</code>：回复中发送键改为“加入排队”并保留停止键；输入框上方展示排队列表（n/3、单条删除、清空）。</li>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：回复中发送走排队；底部提示展示排队状态；两处输入框传入排队数据与回调。</li>
+      <li><code>src/renderer/src/App.tsx</code>：注册 <code>conversation:queue</code> 事件监听。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>压缩进行中禁止入队/修改排队；排队超过 3 条前后端均拦截并提示。</li>
+      <li>入队失败回滚本地队列；删除时重新入队失败则清空并广播，避免界面残留永不送达的条目。</li>
+      <li>未送达的排队消息不落库；停止、压缩中止、会话销毁或异常收尾都会清空排队。</li>
+      <li>聊天会话清理时的空 catch 改为记录警告日志。</li>
+    </ul>
+
+    <h2>涉及模块</h2>
+    <p>Agent WebSocket 协议、常驻会话管理、对话服务、聊天输入组件、会话状态 Store、会话页。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；lens LSP 检查改动文件无诊断。</li>
+      <li>未验证项：未在 Electron 实机验证多段回复落库顺序、停止/压缩时排队清空、刷新后排队恢复。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>feat(chat): 支持回复进行中排队发言（单会话最多 3 条，可删除与清空）</code></p>
+
   </body>
 </html>

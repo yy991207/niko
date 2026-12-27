@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
-import { ArrowUp, Loader2, Maximize2, Minimize2, Paperclip, Plus, Square } from 'lucide-react'
+import { ArrowUp, Maximize2, Minimize2, Paperclip, Plus, Square, X } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
 import { Button } from '../ui/button'
 import { AttachmentGroup } from '../ui/attachment'
@@ -19,7 +19,7 @@ import ChatModelMenu from './ChatModelMenu'
 import ComposerAttachment from './ComposerAttachment'
 import ImageLightbox from './ImageLightbox'
 import { normalizeAttachmentFile } from '@renderer/utils/chatAttachments'
-import type { SessionTokenUsage } from '@shared/schemas/agent.schema'
+import type { QueueMessage, SessionTokenUsage } from '@shared/schemas/agent.schema'
 
 interface Props {
   value: string
@@ -47,12 +47,18 @@ interface Props {
   // 编辑历史消息态：提示发送会截断后续对话，并提供取消入口
   editing?: boolean
   onCancelEdit?: () => void
+  // 回复进行中的排队发言列表（最多 3 条）：展示在输入框上方，可单条删除或清空
+  queue?: QueueMessage[]
+  onRemoveQueued?: (itemId: string) => void
+  onClearQueue?: () => void
   // 父组件注入的待发送附件（复制/编辑历史带图消息时从 sqlite 取回的原图）：token 变化时追加到待发送列表
   injectedFiles?: { token: number; files: File[] } | null
 }
 
 const DEFAULT_MAX_LENGTH = 10000
 const MAX_FILES = 5
+// 单个会话允许排队发言的最大条数（与服务端保持一致）
+const MAX_QUEUE_SIZE = 3
 const MAX_FILE_SIZE = 10 * 1024 * 1024
 
 // 斜杠命令菜单：旁路提问与手动上下文压缩
@@ -185,6 +191,9 @@ export default function ChatComposer({
   editing = false,
   onCancelEdit,
   injectedFiles = null,
+  queue = [],
+  onRemoveQueued,
+  onClearQueue,
 }: Props): ReactElement {
   const innerRef = useRef<HTMLTextAreaElement | null>(null)
   // 高亮背景层：与输入框同排版，只渲染命令词背景色，叠在透明文字后面
@@ -265,9 +274,11 @@ export default function ChatComposer({
   const trimmedValue = value.trim()
   const isBtwCommand = trimmedValue === '/btw' || /^\/btw\s/.test(trimmedValue)
   const isCompactCommand = trimmedValue === '/compact' || /^\/compact\s/.test(trimmedValue)
+  const queueFull = queue.length >= MAX_QUEUE_SIZE
+  // 回复进行中且排队未满时也允许发送（加入排队），命令类消息始终可发
   const canSend =
     (Boolean(value.trim()) || files.length > 0) &&
-    (isBtwCommand || isCompactCommand || (!sending && !streaming))
+    (isBtwCommand || isCompactCommand || (!sending && !streaming) || (sending && !queueFull))
 
   const runCompact = (): void => {
     onChange('')
@@ -452,6 +463,55 @@ export default function ChatComposer({
           )}
         </div>
       )}
+      {/* 排队发言列表：回复进行中追加的消息，送达模型前可单条删除或整条清空 */}
+      {queue.length > 0 && (
+        <div className="mb-2 rounded-xl border border-border bg-[#fafafa] p-2">
+          <div className="mb-1 flex items-center justify-between gap-2 px-1 text-[12px] text-muted-foreground">
+            <span className="min-w-0 truncate">
+              排队发言（{queue.length}/{MAX_QUEUE_SIZE}）：当前回复告一段落后依次送达
+            </span>
+            {onClearQueue && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="h-6 shrink-0 px-2"
+                onClick={onClearQueue}
+              >
+                清空
+              </Button>
+            )}
+          </div>
+          <div className="max-h-[120px] space-y-1 overflow-y-auto">
+            {queue.map((item, index) => (
+              <div
+                key={item.id}
+                className="flex items-center gap-2 rounded-lg bg-white px-2 py-1.5 text-[13px] text-foreground"
+              >
+                <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[#eef0f3] text-[11px] text-muted-foreground">
+                  {index + 1}
+                </span>
+                <span className="min-w-0 flex-1 truncate" title={item.text}>
+                  {item.text.replace(/\s+/g, ' ').trim()}
+                </span>
+                {onRemoveQueued && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="shrink-0 text-muted-foreground hover:text-foreground"
+                    onClick={() => onRemoveQueued(item.id)}
+                    aria-label="删除这条排队发言"
+                    title="删除"
+                  >
+                    <X />
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       <form
         onSubmit={(event) => {
           event.preventDefault()
@@ -606,17 +666,30 @@ export default function ChatComposer({
                 <ArrowUp />
               </InputGroupButton>
             ) : sending && onStop && !isBtwCommand ? (
-              <InputGroupButton
-                type="button"
-                size="icon-sm"
-                variant="default"
-                className="rounded-full"
-                onClick={onStop}
-                aria-label="停止生成"
-                title="停止生成"
-              >
-                <Square className="fill-current" />
-              </InputGroupButton>
+              <>
+                <InputGroupButton
+                  type="submit"
+                  size="icon-sm"
+                  variant="default"
+                  className="rounded-full"
+                  disabled={!canSend}
+                  aria-label="加入排队"
+                  title={queueFull ? '排队已满，请等待或先删除排队消息' : '加入排队：当前回复告一段落后送达'}
+                >
+                  <ArrowUp />
+                </InputGroupButton>
+                <InputGroupButton
+                  type="button"
+                  size="icon-sm"
+                  variant="outline"
+                  className="rounded-full"
+                  onClick={onStop}
+                  aria-label="停止生成"
+                  title="停止生成（同时清空排队）"
+                >
+                  <Square className="fill-current" />
+                </InputGroupButton>
+              </>
             ) : (
               <InputGroupButton
                 type="submit"
@@ -627,7 +700,7 @@ export default function ChatComposer({
                 aria-label="发送"
                 title="发送"
               >
-                {sending && !isBtwCommand ? <Loader2 className="animate-spin" /> : <ArrowUp />}
+                <ArrowUp />
               </InputGroupButton>
             )}
           </InputGroupAddon>

@@ -9,11 +9,20 @@ import { ArrowDown } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
 import { Button } from './button'
 
+// 与 @shadcn/react/message-scroller 默认的 scrollPreviousItemPeek 一致：视口顶部保留 64px 作为上一条消息预览区
+// 发言目录与产物目录都用它作为「当前锚点」的判定阈值，保证两边跳转时高亮动画一致
+export const MESSAGE_SCROLLER_PEEK = 64
+
 // AI Elements MessageScroller：基于 @shadcn/react 的对话滚动容器（贴底自动跟随 + 回到底部按钮）
 function MessageScrollerProvider(
   props: React.ComponentProps<typeof MessageScrollerPrimitive.Provider>
 ): React.ReactElement {
-  return <MessageScrollerPrimitive.Provider {...props} />
+  return (
+    <MessageScrollerPrimitive.Provider
+      scrollPreviousItemPeek={MESSAGE_SCROLLER_PEEK}
+      {...props}
+    />
+  )
 }
 
 function MessageScroller({

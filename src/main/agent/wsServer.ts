@@ -8,6 +8,9 @@ import {
   BtwListQuerySchema,
   BtwSendPayloadSchema,
   CompactPayloadSchema,
+  ConversationQueueAddPayloadSchema,
+  ConversationQueueClearPayloadSchema,
+  ConversationQueueRemovePayloadSchema,
   ConversationSendPayloadSchema,
   SessionStateQuerySchema,
   type BtwDeltaPayload,
@@ -15,12 +18,17 @@ import {
   type ConversationReply,
 } from '@shared/schemas/agent.schema'
 import { LessonError } from './client'
-import { chatReply } from '../services/conversation'
+import { buildModelPromptText, chatReply } from '../services/conversation'
 import {
+  clearChatSessionQueue,
   compactChatSession,
+  enqueueChatSessionMessage,
+  getChatSessionQueue,
   isCompacting,
+  removeQueuedChatSessionMessage,
   setCompactingListener,
   setCompactionListener,
+  setQueueListener,
   type ReplyMetrics,
 } from './chatSession'
 import { loadChatConfigForSession } from '../services/models'
@@ -303,6 +311,13 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             },
             (metrics) => {
               replyMetrics = metrics
+            },
+            // 排队消息在下一次模型调用前注入：之前已生成的助手内容作为独立一段先落库
+            // （不带思考过程、不提前广播，本轮结束后统一 broadcastSessionUpdated 回拉）
+            (segment) => {
+              if (sid) {
+                appendChatMessage(sid, 'assistant', segment.text, null, 'text', null, '', segment.metrics)
+              }
             }
           )
           const assistantMessageId = appendChatMessage(
@@ -388,6 +403,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             ? { items: activeTrace.items, duration_ms: activeTrace.duration_ms, running: true }
             : null,
           compacting: isCompacting(input.session_id),
+          queue: getChatSessionQueue(input.session_id),
         })
         return
       }
@@ -423,6 +439,51 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         reply({ interrupted: count })
         return
       }
+      case AgentClientMessage.conversationQueueAdd: {
+        // 回复进行中排队发言：把消息交给 Pi 原生 steer 队列，等下一次模型/工具调用前注入
+        const input = ConversationQueueAddPayloadSchema.parse(payload)
+        assertSessionOwned(input.session_id)
+        const config = await loadChatConfigForSession(input.session_id)
+        // 附件与正常发送一致先落盘并拼清单文本；图片与消息在真正送达模型时才落库
+        let messageText = input.message
+        if (input.attachments?.length) {
+          messageText = `${stripAttachmentBlock(input.message)}${saveChatAttachments(input.session_id, input.attachments)}`
+        }
+        const piText = buildModelPromptText(messageText, input.images?.length ?? 0)
+        const items = await enqueueChatSessionMessage(input.session_id, config, {
+          text: messageText,
+          piText,
+          ...(input.images?.length ? { images: input.images } : {}),
+          onDelivered: () => {
+            const userMessageId = appendChatMessage(input.session_id, 'user', messageText)
+            if (userMessageId && input.images?.length) {
+              try {
+                saveMessageImages(userMessageId, input.images)
+              } catch (err) {
+                logger.error('LLM', '保存用户消息图片失败', err)
+              }
+            }
+          },
+        })
+        reply({ session_id: input.session_id, items })
+        return
+      }
+      case AgentClientMessage.conversationQueueRemove: {
+        // 删除单条排队发言（未送达的消息不落库）
+        const input = ConversationQueueRemovePayloadSchema.parse(payload)
+        assertSessionOwned(input.session_id)
+        const items = await removeQueuedChatSessionMessage(input.session_id, input.item_id)
+        reply({ session_id: input.session_id, items })
+        return
+      }
+      case AgentClientMessage.conversationQueueClear: {
+        // 清空全部排队发言
+        const input = ConversationQueueClearPayloadSchema.parse(payload)
+        assertSessionOwned(input.session_id)
+        const items = clearChatSessionQueue(input.session_id)
+        reply({ session_id: input.session_id, items })
+        return
+      }
       default:
         throw new LessonError('UNKNOWN', `未知的请求类型：${type}`)
     }
@@ -433,6 +494,13 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
 }
 
 export function startAgentWsServer(): void {
+  setQueueListener((payload) => {
+    broadcast({
+      type: AgentServerEvent.conversationQueue,
+      session_id: payload.session_id,
+      payload,
+    })
+  })
   setCompactingListener((payload) => {
     broadcast({
       type: AgentServerEvent.compacting,
@@ -538,6 +606,7 @@ export function startAgentWsServer(): void {
 }
 
 export function stopAgentWsServer(): void {
+  setQueueListener(null)
   setCompactingListener(null)
   setCompactionListener(null)
   if (disconnectTimer) {

@@ -23,6 +23,8 @@ export const AgentServerEvent = {
   btwDelta: 'btw:delta',
   // 手动上下文压缩（/compact）状态广播：压缩期间不可被 interrupt 打断
   compacting: 'compacting',
+  // 回复进行中的排队发言列表变化（加入 / 送达 / 删除 / 清空 / 停止放弃）
+  conversationQueue: 'conversation:queue',
 } as const
 
 // 客户端 -> 服务端
@@ -34,6 +36,9 @@ export const AgentClientMessage = {
   btwList: 'btw:list',
   btwSend: 'btw:send',
   compact: 'compact',
+  conversationQueueAdd: 'conversation:queue-add',
+  conversationQueueRemove: 'conversation:queue-remove',
+  conversationQueueClear: 'conversation:queue-clear',
 } as const
 
 // 通用消息信封：请求带 id，服务端回 response；事件为单向下行
@@ -167,8 +172,57 @@ export const SessionStateSchema = z.object({
   active_trace: SessionStateTraceSchema.nullable().optional(),
   // 该会话是否正在压缩上下文（切回压缩中的会话时恢复阻塞与压缩态）
   compacting: z.boolean().optional(),
+  // 该会话当前排队发言（刷新/切回会话时恢复排队区展示）
+  queue: z.array(z.lazy(() => QueueMessageSchema)).optional(),
 })
 export type SessionState = z.infer<typeof SessionStateSchema>
+
+// 排队发言项：回复进行中追加的消息，等 Pi 在下一次模型/工具调用前注入
+// 仅返回 id 与展示文本，图片与附件留在服务端内存中直到送达
+const QueueMessageSchema = z.object({
+  id: z.string(),
+  text: z.string(),
+})
+export type QueueMessage = z.infer<typeof QueueMessageSchema>
+
+// 排队列表变化事件载荷：某会话最新的排队项（按先后顺序）
+export const ConversationQueuePayloadSchema = z.object({
+  session_id: z.string(),
+  items: z.array(QueueMessageSchema),
+})
+export type ConversationQueuePayload = z.infer<typeof ConversationQueuePayloadSchema>
+
+// 加入排队发言：回复进行中追加一条用户消息（btw 旁路问答不走排队）
+export const ConversationQueueAddPayloadSchema = z.object({
+  session_id: z.string().min(1),
+  message: z.string().trim().min(1),
+  images: z.array(ChatImageSchema).max(5).optional(),
+  attachments: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        data_base64: z.string().min(1),
+      })
+    )
+    .max(5)
+    .optional(),
+})
+export type ConversationQueueAddPayload = z.infer<typeof ConversationQueueAddPayloadSchema>
+
+// 删除单条排队发言
+export const ConversationQueueRemovePayloadSchema = z.object({
+  session_id: z.string().min(1),
+  item_id: z.string().min(1),
+})
+export type ConversationQueueRemovePayload = z.infer<
+  typeof ConversationQueueRemovePayloadSchema
+>
+
+// 清空某会话的全部排队发言
+export const ConversationQueueClearPayloadSchema = z.object({
+  session_id: z.string().min(1),
+})
+export type ConversationQueueClearPayload = z.infer<typeof ConversationQueueClearPayloadSchema>
 
 // 会话级 token 用量统计（用于底部输入框下方的用量提示，来源为 Pi 会话记录）
 export const SessionTokenUsageSchema = z.object({

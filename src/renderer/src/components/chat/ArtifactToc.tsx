@@ -1,10 +1,10 @@
-import { useState, type ReactElement } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { FileCode, FileText } from 'lucide-react'
 import type { ArtifactDTO } from '@shared/schemas/ipc'
 import { cn } from '@renderer/lib/utils'
 import { Button } from '../ui/button'
 import { ScrollArea } from '../ui/scroll-area'
-import { useMessageScroller, useMessageScrollerVisibility } from '../ui/message-scroller'
+import { MESSAGE_SCROLLER_PEEK, useMessageScroller } from '../ui/message-scroller'
 
 interface Props {
   items: ArtifactDTO[]
@@ -16,15 +16,65 @@ interface Props {
 // 点击刻度或列表项跳到对话流中对应的产物卡片，与右侧用户发言目录一致
 export default function ArtifactToc({ items, activeId }: Props): ReactElement | null {
   const { scrollToMessage } = useMessageScroller()
-  const { visibleMessageIds } = useMessageScrollerVisibility()
   const [expanded, setExpanded] = useState(false)
+  const navRef = useRef<HTMLElement | null>(null)
+  // 当前锚点：与发言目录用同一套规则，取顶部已越过预览区的最后一份产物；
+  // 这样跳转滚动过程中高亮会随经过的产物逐条移动，不会在卡片间隙里退回最后一项
+  const [scrollActiveId, setScrollActiveId] = useState<string | null>(null)
+
+  useLayoutEffect(() => {
+    if (items.length === 0) return
+    const scroller = navRef.current?.closest('[data-slot="message-scroller"]')
+    const viewport = scroller?.querySelector(
+      '[data-slot="message-scroller-viewport"]'
+    ) as HTMLElement | null
+    const content = scroller?.querySelector(
+      '[data-slot="message-scroller-content"]'
+    ) as HTMLElement | null
+    if (!scroller || !viewport) return
+
+    let frame: number | null = null
+    const measure = (): void => {
+      frame = null
+      const threshold = viewport.getBoundingClientRect().top + MESSAGE_SCROLLER_PEEK + 0.5
+      let active: string | null = null
+      let activeTop = -Infinity
+      for (const item of items) {
+        const element = scroller.querySelector(`[data-message-id="artifact-${item.id}"]`)
+        if (!element) continue
+        const top = element.getBoundingClientRect().top
+        // 取顶部已越过预览区的最后一份产物（与发言目录锚点规则一致）
+        if (top <= threshold && top > activeTop) {
+          activeTop = top
+          active = item.id
+        }
+      }
+      // 还没滚到任何产物（例如停在会话最顶部）时高亮第一份，避免高亮无意义地跳到末尾
+      setScrollActiveId(active ?? items[0].id)
+    }
+    const schedule = (): void => {
+      if (frame !== null) return
+      frame = window.requestAnimationFrame(measure)
+    }
+
+    measure()
+    viewport.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', schedule)
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null
+    if (content) observer?.observe(content)
+    observer?.observe(viewport)
+    return () => {
+      if (frame !== null) window.cancelAnimationFrame(frame)
+      viewport.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
+      observer?.disconnect()
+    }
+  }, [items])
+
   // 至少一份产物才需要目录
   if (items.length === 0) return null
-  // 当前锚点：可见产物卡片中的第一条；都没有可见产物时退回右侧预览中的那份
-  const visibleArtifactId = items.find((item) =>
-    visibleMessageIds.includes(`artifact-${item.id}`)
-  )?.id
-  const currentId = visibleArtifactId ?? activeId ?? items[items.length - 1].id
+  // 首次测量前的兜底：优先右侧预览中的产物，其次最新一份
+  const currentId = scrollActiveId ?? activeId ?? items[items.length - 1].id
 
   const jumpTo = (id: string): void => {
     scrollToMessage(`artifact-${id}`, { align: 'start', behavior: 'smooth', scrollMargin: 16 })
@@ -32,6 +82,7 @@ export default function ArtifactToc({ items, activeId }: Props): ReactElement | 
 
   return (
     <nav
+      ref={navRef}
       aria-label="产物目录"
       onMouseEnter={() => setExpanded(true)}
       onMouseLeave={() => setExpanded(false)}

@@ -14,6 +14,7 @@ import type {
   BtwMessage,
   ChatTracePayload,
   CompactingPayload,
+  ConversationQueuePayload,
   SessionUsageEventPayload,
 } from '@shared/schemas/agent.schema'
 import { TooltipProvider } from './components/ui/tooltip'
@@ -95,6 +96,9 @@ export default function App(): ReactElement {
     const offCompacting = agentSocket.on(AgentServerEvent.compacting, (payload) =>
       useLessonStore.getState().onCompacting(payload as CompactingPayload)
     )
+    const offConversationQueue = agentSocket.on(AgentServerEvent.conversationQueue, (payload) =>
+      useLessonStore.getState().onConversationQueue(payload as ConversationQueuePayload)
+    )
     return () => {
       offSessionUpdated()
       offSessionCreated()
@@ -103,6 +107,7 @@ export default function App(): ReactElement {
       offBtwUpdated()
       offBtwDelta()
       offCompacting()
+      offConversationQueue()
       useLessonStore.getState().stopChatSpeech()
     }
   }, [])

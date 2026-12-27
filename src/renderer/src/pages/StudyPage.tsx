@@ -60,6 +60,10 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
   const clearError = useLessonStore((s) => s.clearError)
   const retryError = useLessonStore((s) => s.retryError)
   const sendConversation = useLessonStore((s) => s.sendConversation)
+  const conversationQueue = useLessonStore((s) => s.conversationQueue)
+  const enqueueConversation = useLessonStore((s) => s.enqueueConversation)
+  const removeQueuedMessage = useLessonStore((s) => s.removeQueuedMessage)
+  const clearConversationQueue = useLessonStore((s) => s.clearConversationQueue)
   const regenerateReply = useLessonStore((s) => s.regenerateReply)
   const stopConversation = useLessonStore((s) => s.stopConversation)
   const chatThinking = useLessonStore((s) => s.chatThinking)
@@ -188,7 +192,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
       handleCompactCommand()
       return
     }
-    if ((!raw && files.length === 0) || chatThinking || compacting) return
+    if ((!raw && files.length === 0) || compacting) return
     let prepared: Awaited<ReturnType<typeof prepareChatImages>> = []
     let preparedAttachments: ChatAttachmentPayload[] = []
     try {
@@ -231,6 +235,11 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
       return
     }
     setInput('')
+    // 回复进行中：不打断当前回复，消息加入排队，等 Pi 在下一次模型/工具调用前送达
+    if (chatThinking) {
+      await enqueueConversation(value, images, preparedAttachments)
+      return
+    }
     await sendPromptText(value, images, imagePreviewUrls, preparedAttachments)
   }
 
@@ -321,16 +330,20 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     void sendConversation(text)
   }
 
-  // 输入框底部提示：压缩中 > 本地校验 > 旁路错误 > 命令态提示 > 默认发送快捷键
-  const composerHint = compacting
-    ? '正在压缩上下文，不可中断…'
-    : btwNotice ??
-      btwError ??
-      (input.startsWith('/btw ')
-        ? '旁路提问：输入问题后按 Enter 发送'
-        : input.startsWith('/compact')
-          ? '按 Enter 立即执行上下文压缩'
-          : 'Enter 发送 · Shift+Enter 换行')
+  // 输入框底部提示：压缩中 > 本地校验 > 旁路错误 > 命令态提示 > 排队提示 > 默认发送快捷键
+  const composerHint = ((): string => {
+    if (compacting) return '正在压缩上下文，不可中断…'
+    if (btwNotice) return btwNotice
+    if (btwError) return btwError
+    if (input.startsWith('/btw ')) return '旁路提问：输入问题后按 Enter 发送'
+    if (input.startsWith('/compact')) return '按 Enter 立即执行上下文压缩'
+    if (chatThinking) {
+      return conversationQueue.length >= 3
+        ? '排队已满（3/3）：等待当前回复或先删除排队消息'
+        : `AI 回复中：发送会加入排队（${conversationQueue.length}/3）`
+    }
+    return 'Enter 发送 · Shift+Enter 换行'
+  })()
 
   // 用户发言目录：只列真实用户消息（跳过占位与产物消息），文本压成单行
   const userTocItems = useMemo(
@@ -433,6 +446,9 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                       hint={composerHint}
                       hideHint
                       variant="hero"
+                      queue={conversationQueue}
+                      onRemoveQueued={(itemId) => void removeQueuedMessage(itemId)}
+                      onClearQueue={() => void clearConversationQueue()}
                       injectedFiles={injectedFiles}
                       maxLength={CHAT_MAX_LENGTH}
                       textareaRef={inputRef}
@@ -767,6 +783,9 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
               onStop={compacting ? undefined : stopConversation}
               placeholder=""
               hint={composerHint}
+              queue={conversationQueue}
+              onRemoveQueued={(itemId) => void removeQueuedMessage(itemId)}
+              onClearQueue={() => void clearConversationQueue()}
               maxLength={CHAT_MAX_LENGTH}
               textareaRef={inputRef}
               sessionId={sessionId}

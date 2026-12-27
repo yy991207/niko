@@ -23,7 +23,9 @@ import {
   type ChatTracePayload,
   type CompactReply,
   type CompactingPayload,
+  type ConversationQueuePayload,
   type ConversationReply,
+  type QueueMessage,
   type SessionState,
   type SessionTokenUsage,
   type SessionUsageEventPayload,
@@ -70,6 +72,8 @@ interface LessonState {
   compactingInfo: CompactingPayload | null
   // 当前进行中 AI 回复的思考过程，进行中实时刷新，结束随消息落库
   chatTrace: { items: TraceItem[]; durationMs: number; running: boolean; traceKey: string } | null
+  // 当前会话的排队发言（回复进行中追加，最多 MAX_QUEUED_MESSAGES 条）
+  conversationQueue: QueueMessage[]
   // 当前会话的 token 用量统计（底部输入框下方展示）
   tokenUsage: SessionTokenUsage | null
   // 当前会话的旁路问答消息（按时间升序）
@@ -118,6 +122,16 @@ interface LessonState {
   compactSession: () => Promise<void>
   // 服务端推送压缩状态变化
   onCompacting: (payload: CompactingPayload) => void
+  // 服务端推送当前会话排队列表变化
+  onConversationQueue: (payload: ConversationQueuePayload) => void
+  // 回复进行中排队发言：服务端送达模型前不落库，可单条删除或清空
+  enqueueConversation: (
+    message: string,
+    images?: ChatImage[],
+    attachments?: ChatAttachmentPayload[]
+  ) => Promise<void>
+  removeQueuedMessage: (itemId: string) => Promise<void>
+  clearConversationQueue: () => Promise<void>
   // 加载当前会话的旁路问答历史
   loadBtwMessages: (sessionId: string) => Promise<void>
   // 发起旁路提问：仅当前会话无进行中提问时允许
@@ -145,6 +159,8 @@ function extractErrorMessage(err: unknown): string {
 }
 
 let messageSeq = 0
+// 单个会话允许排队发言的最大条数（与服务端保持一致）
+const MAX_QUEUED_MESSAGES = 3
 function nextMessageId(): string {
   return `m-${++messageSeq}`
 }
@@ -373,6 +389,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     compacting: false,
     compactingMessage: null,
     compactingInfo: null,
+    conversationQueue: [],
     chatTrace: null,
     chatSpeech: null,
     tokenUsage: null,
@@ -556,6 +573,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         compacting: false,
         compactingMessage: null,
         compactingInfo: null,
+        conversationQueue: [],
       })
       try {
         const detail = await window.tutorApi.getSession(id)
@@ -622,6 +640,8 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
           if (state.compacting) {
             set({ compacting: true, compactingMessage: '正在压缩上下文，不可中断…' })
           }
+          // 恢复该会话尚未送达的排队发言
+          set({ conversationQueue: state.queue ?? [] })
           // 运行中或排队中：恢复等待态；若后台已有思考过程快照，一并恢复实时面板
           const running =
             state.streaming || state.pendingConversations > 0 || Boolean(state.active_trace?.running)
@@ -686,6 +706,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         compacting: false,
         compactingMessage: null,
         compactingInfo: null,
+        conversationQueue: [],
         tokenUsage: null,
         btwMessages: [],
         btwPanelOpen: false,
@@ -786,6 +807,84 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         compactingMessage: payload.message ?? '正在压缩上下文，不可中断…',
         compactingInfo: payload,
       })
+    },
+
+    onConversationQueue: (payload) => {
+      const state = get()
+      if (state.sessionId !== payload.session_id) return
+      const nextIds = new Set(payload.items.map((item) => item.id))
+      // 有条目离开排队（送达模型或主动删除）：静默回拉消息，送达的用户消息此时才落库出现
+      const removed = state.conversationQueue.some((item) => !nextIds.has(item.id))
+      set({ conversationQueue: payload.items })
+      if (!removed) return
+      const sid = payload.session_id
+      const seq = turnSeq
+      void (async () => {
+        const dbMessages = await fetchSessionMessages(sid)
+        if (!dbMessages || get().sessionId !== sid || turnSeq !== seq) return
+        migrateLiveTraceToMessages(sid, dbMessages)
+        set({ messages: dbMessages })
+      })()
+    },
+
+    enqueueConversation: async (message, images, attachments) => {
+      const { sessionId, chatThinking, conversationQueue } = get()
+      if (!sessionId || !chatThinking) return
+      if (conversationQueue.length >= MAX_QUEUED_MESSAGES) {
+        set({
+          error: `排队发言最多 ${MAX_QUEUED_MESSAGES} 条，请等待当前回复或先删除`,
+          errorCode: null,
+        })
+        return
+      }
+      try {
+        const res = await agentSocket.request<{ session_id: string; items: QueueMessage[] }>(
+          AgentClientMessage.conversationQueueAdd,
+          {
+            session_id: sessionId,
+            message,
+            ...(images?.length ? { images } : {}),
+            ...(attachments?.length ? { attachments } : {}),
+          },
+          sessionId
+        )
+        if (get().sessionId !== sessionId) return
+        set({ conversationQueue: res.items, ...errorReset })
+      } catch (err) {
+        set({ error: extractErrorMessage(err), errorCode: null })
+      }
+    },
+
+    removeQueuedMessage: async (itemId) => {
+      const { sessionId } = get()
+      if (!sessionId) return
+      try {
+        const res = await agentSocket.request<{ session_id: string; items: QueueMessage[] }>(
+          AgentClientMessage.conversationQueueRemove,
+          { session_id: sessionId, item_id: itemId },
+          sessionId
+        )
+        if (get().sessionId !== sessionId) return
+        set({ conversationQueue: res.items })
+      } catch (err) {
+        set({ error: extractErrorMessage(err), errorCode: null })
+      }
+    },
+
+    clearConversationQueue: async () => {
+      const { sessionId } = get()
+      if (!sessionId) return
+      try {
+        const res = await agentSocket.request<{ session_id: string; items: QueueMessage[] }>(
+          AgentClientMessage.conversationQueueClear,
+          { session_id: sessionId },
+          sessionId
+        )
+        if (get().sessionId !== sessionId) return
+        set({ conversationQueue: res.items })
+      } catch (err) {
+        set({ error: extractErrorMessage(err), errorCode: null })
+      }
     },
 
     loadBtwMessages: async (sessionId) => {

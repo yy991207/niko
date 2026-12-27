@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -25,7 +25,12 @@ import { resolveEnabledPluginExtensions } from './plugins'
 import { deletePiSessions, getPiSessionContent, savePiSessionContent } from '../services/piSessions'
 import { logger } from '../logger'
 import { truncatePiSessionJsonl } from './piSessionTruncate'
-import type { TraceSubagentTool, CompactingPayload } from '@shared/schemas/agent.schema'
+import type {
+  TraceSubagentTool,
+  CompactingPayload,
+  ConversationQueuePayload,
+  QueueMessage,
+} from '@shared/schemas/agent.schema'
 import type { ChatImage } from '@shared/schemas/event.schema'
 import type { SubagentTracePatch, TraceRecorder } from '../services/trace'
 
@@ -33,6 +38,12 @@ export interface ReplyMetrics {
   ttftMs?: number
   outputTokens?: number
   durationMs?: number
+}
+
+// 一段助手回复：排队消息在下一次模型调用前注入时会把本轮拆成多段分别落库
+export interface AssistantSegment {
+  text: string
+  metrics?: ReplyMetrics
 }
 
 // 本轮回复的实时状态（事件回调写、promptChatSession 读）
@@ -44,6 +55,10 @@ interface TurnState {
   lastAssistantText: string
   lastAssistantError: string
   lastStopReason: string
+  // 当前这一段的回复性能指标（分段时随段落一起落库并清空）
+  currentMetrics?: ReplyMetrics
+  // 段结束回调：排队消息注入前先把已生成的助手内容作为独立一段交给调用方落库
+  onSegmentComplete?: (segment: AssistantSegment) => void
   // 本轮请求发出时间与首个模型输出 token 到达时间，用于计算首字延迟
   requestStartedAt: number
   requestTimestampSet: boolean
@@ -68,7 +83,24 @@ interface ChatSessionEntry {
   onActivity?: () => void
   // 运行时 JSONL 文件路径（会话结束后内容已同步进数据库，销毁时可删）
   filePath: string | null
+  // 排队发言：回复进行中追加、等 Pi 在下一次模型/工具调用前注入的消息
+  queue: QueueEntry[]
 }
+
+// 排队发言项：展示文本与送达模型文本分开（附件清单、图片说明只影响送达模型的内容）
+export interface QueueEntry {
+  id: string
+  // 排队区展示与落库用的消息文本
+  text: string
+  // 实际交给 Pi steer 的文本（已按图片/附件规则处理）
+  piText: string
+  images?: ChatImage[]
+  // 消息真正送达模型时回调（此时才把用户消息落库，删除/停止未送达的不产生记录）
+  onDelivered?: () => void
+}
+
+// 单个会话允许排队发言的最大条数
+export const MAX_QUEUED_MESSAGES = 3
 
 const chatSessions = new Map<string, ChatSessionEntry>()
 // 正在执行手动压缩的会话：压缩期间禁止 interrupt / stop / 新的 prompt，避免 Pi 内部 abort() 互相打断
@@ -97,6 +129,134 @@ function broadcastCompacting(
 
 export function isCompacting(sessionId: string): boolean {
   return compactingSessions.has(sessionId)
+}
+
+// 排队列表广播回调（由 wsServer 注入）
+type QueueListener = (payload: ConversationQueuePayload) => void
+let queueListener: QueueListener | null = null
+
+export function setQueueListener(listener: QueueListener | null): void {
+  queueListener = listener
+}
+
+function toQueueMessages(entry: ChatSessionEntry): QueueMessage[] {
+  return entry.queue.map((item) => ({ id: item.id, text: item.text }))
+}
+
+// 推送某会话最新排队列表
+function broadcastQueue(sessionId: string, entry: ChatSessionEntry): void {
+  queueListener?.({ session_id: sessionId, items: toQueueMessages(entry) })
+}
+
+// 清空会话排队（停止/销毁/异常收尾时调用）：本地元数据与 Pi 内部队列一起清掉
+function clearEntryQueue(sessionId: string, entry: ChatSessionEntry): void {
+  try {
+    entry.session.clearQueue()
+  } catch {
+    // 会话已销毁时忽略
+  }
+  if (entry.queue.length === 0) return
+  entry.queue = []
+  broadcastQueue(sessionId, entry)
+}
+
+// 读取某会话当前排队列表（会话未打开时返回空）
+export function getChatSessionQueue(sessionId: string): QueueMessage[] {
+  const entry = chatSessions.get(sessionId)
+  return entry ? toQueueMessages(entry) : []
+}
+
+// 加入排队发言：把消息交给 Pi 原生 steer 队列，等下一次模型/工具调用前注入
+// 仅当会话正在回复中且不在压缩时允许，最多 MAX_QUEUED_MESSAGES 条
+export async function enqueueChatSessionMessage(
+  sessionId: string,
+  config: ChatConfig,
+  input: Omit<QueueEntry, 'id'>
+): Promise<QueueMessage[]> {
+  if (compactingSessions.has(sessionId)) {
+    throw new LessonError('UNKNOWN', '上下文压缩进行中，暂不能排队发言')
+  }
+  const entry = await ensureChatSession(sessionId, config)
+  if (!entry.busy) {
+    throw new LessonError('UNKNOWN', '当前没有正在生成的回复，请直接发送')
+  }
+  if (entry.queue.length >= MAX_QUEUED_MESSAGES) {
+    throw new LessonError(
+      'UNKNOWN',
+      `排队发言最多 ${MAX_QUEUED_MESSAGES} 条，请等待当前回复或先删除`
+    )
+  }
+  const item: QueueEntry = { id: randomUUID(), ...input }
+  entry.queue.push(item)
+  try {
+    await entry.session.steer(item.piText, toPiImages(item.images))
+  } catch (err) {
+    // 入队失败回滚本地元数据，避免界面显示未生效的排队项
+    const index = entry.queue.indexOf(item)
+    if (index >= 0) entry.queue.splice(index, 1)
+    logger.error('LLM', '加入排队发言失败', err instanceof Error ? err.message : String(err))
+    throw new LessonError('UNKNOWN', '当前回复已结束或不可排队，请直接发送')
+  }
+  broadcastQueue(sessionId, entry)
+  return toQueueMessages(entry)
+}
+
+// 删除单条排队发言：Pi 只能整体清空队列，清空后按原顺序重新入队剩余项
+export async function removeQueuedChatSessionMessage(
+  sessionId: string,
+  itemId: string
+): Promise<QueueMessage[]> {
+  const entry = chatSessions.get(sessionId)
+  if (!entry) return []
+  if (compactingSessions.has(sessionId)) {
+    throw new LessonError('UNKNOWN', '上下文压缩进行中，暂不能修改排队')
+  }
+  const index = entry.queue.findIndex((item) => item.id === itemId)
+  if (index < 0) return toQueueMessages(entry)
+  entry.session.clearQueue()
+  entry.queue.splice(index, 1)
+  const remaining = entry.queue.slice()
+  try {
+    for (const item of remaining) {
+      await entry.session.steer(item.piText, toPiImages(item.images))
+    }
+  } catch (err) {
+    logger.error('LLM', '重新入队剩余排队发言失败', err instanceof Error ? err.message : String(err))
+    // 重新入队失败时本地排队状态已与 Pi 不一致，直接清空并广播，避免界面显示永远不会送达的条目
+    entry.queue = []
+    broadcastQueue(sessionId, entry)
+    throw new LessonError('UNKNOWN', '删除排队发言失败，请重试')
+  }
+  broadcastQueue(sessionId, entry)
+  return toQueueMessages(entry)
+}
+
+// 清空某会话全部排队发言
+export function clearChatSessionQueue(sessionId: string): QueueMessage[] {
+  const entry = chatSessions.get(sessionId)
+  if (!entry) return []
+  clearEntryQueue(sessionId, entry)
+  return []
+}
+
+// 从 Pi 用户消息内容中提取纯文本，用于匹配已送达的排队项
+function extractUserMessageText(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content
+    .map((block) => {
+      const record = asRecord(block)
+      return record?.type === 'text' && typeof record.text === 'string' ? record.text : ''
+    })
+    .join('')
+}
+
+// 把本轮已生成的正文与 a2ui 围栏拼成最终文本（正常返回、分段落库、中断部分落库共用）
+function composeTurnText(turn: Pick<TurnState, 'text' | 'lastAssistantText' | 'a2uiBlocks'>): string {
+  const baseText = turn.text.trim() ? turn.text : turn.lastAssistantText
+  return turn.a2uiBlocks.length
+    ? `${baseText}${baseText.trim() ? '\n\n' : ''}\`\`\`a2ui\n${turn.a2uiBlocks.join('\n')}\n\`\`\``
+    : baseText
 }
 
 // 压缩结果记录：手动 /compact 与 Pi 自动压缩（阈值/溢出）统一通过该结构回调
@@ -435,46 +595,50 @@ function syncSessionFileSync(sessionId: string, entry: ChatSessionEntry): void {
 function disposeEntry(sessionId: string, entry: ChatSessionEntry): void {
   // 销毁前先把最新会话内容同步进数据库，避免丢掉最后几条记录
   syncSessionFileSync(sessionId, entry)
+  clearEntryQueue(sessionId, entry)
   chatSessions.delete(sessionId)
   try {
     entry.unsubscribe()
-  } catch {
-    // 忽略
+  } catch (err) {
+    logger.warn('LLM', '取消会话事件订阅失败', err)
   }
   try {
     entry.session.dispose()
-  } catch {
+  } catch (err) {
     // 会话已销毁时忽略
+    logger.warn('LLM', '销毁会话实例失败', err)
   }
   // 内容已在每轮结束时写入数据库，运行时文件可以删掉
   if (entry.filePath) {
     try {
       rmSync(entry.filePath, { force: true })
-    } catch {
-      // 忽略
+    } catch (err) {
+      logger.warn('LLM', '删除会话运行时文件失败', err)
     }
   }
 }
 
 // 强制打断后丢弃卡死的 Pi 会话实例：不把半截会话写回数据库，下一轮按上次正常保存的内容重建
 function dropStuckEntry(sessionId: string, entry: ChatSessionEntry): void {
+  clearEntryQueue(sessionId, entry)
   if (chatSessions.get(sessionId) === entry) chatSessions.delete(sessionId)
   try {
     entry.unsubscribe()
-  } catch {
-    // 忽略
+  } catch (err) {
+    logger.warn('LLM', '取消卡死会话事件订阅失败', err)
   }
   try {
     entry.session.dispose()
-  } catch {
+  } catch (err) {
     // 会话已销毁时忽略
+    logger.warn('LLM', '销毁卡死会话实例失败', err)
   }
   const filePath = entry.session.sessionFile ?? entry.filePath
   if (filePath) {
     try {
       rmSync(filePath, { force: true })
-    } catch {
-      // 忽略
+    } catch (err) {
+      logger.warn('LLM', '删除卡死会话运行时文件失败', err)
     }
   }
 }
@@ -577,6 +741,7 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
     turn: null,
     busy: false,
     filePath: null,
+    queue: [],
   }
   entry.unsubscribe = session.subscribe((event) => {
     // 所有压缩（手动 /compact 与自动阈值/溢出压缩）都会触发以下事件：
@@ -623,6 +788,39 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
       }
     }
     const turn = entry.turn
+    // 排队消息送达：Pi 在下一次模型调用前注入 steered 用户消息（message_start role=user）
+    // 此时移除排队项、广播列表并落库用户消息；若此前已有助手内容则作为独立一段先落库
+    if (event.type === 'message_start' && event.message.role === 'user' && entry.queue.length > 0) {
+      const deliveredText = extractUserMessageText(event.message.content)
+      const index = entry.queue.findIndex(
+        (item) => item.piText === deliveredText || item.text === deliveredText
+      )
+      if (index >= 0) {
+        const [item] = entry.queue.splice(index, 1)
+        // 先落库用户消息再广播排队变化，保证页面收到队列更新后回拉消息能看到这条用户发言
+        item.onDelivered?.()
+        broadcastQueue(sessionId, entry)
+        if (turn) {
+          const segmentText = composeTurnText(turn)
+          if (segmentText.trim()) {
+            turn.onSegmentComplete?.({
+              text: segmentText,
+              ...(turn.currentMetrics ? { metrics: turn.currentMetrics } : {}),
+            })
+          }
+          // 重置本轮累计状态，下一段助手回复从零开始计数
+          turn.text = ''
+          turn.a2uiBlocks = []
+          turn.lastAssistantText = ''
+          turn.lastAssistantError = ''
+          turn.lastStopReason = ''
+          turn.currentMetrics = undefined
+          turn.requestStartedAt = Date.now()
+          turn.requestTimestampSet = false
+          turn.firstTokenAt = undefined
+        }
+      }
+    }
     if (!turn) return
     // 任何会话事件都说明本轮仍在推进：重置空闲超时计时器（子 agent 运行时会每秒推送进度）
     entry.onActivity?.()
@@ -754,6 +952,7 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
       if (ttftMs !== undefined && ttftMs > 0) metrics.ttftMs = ttftMs
       if (outputTokens !== undefined && outputTokens > 0) metrics.outputTokens = Math.round(outputTokens)
       if (durationMs !== undefined && durationMs > 0) metrics.durationMs = Math.round(durationMs)
+      turn.currentMetrics = metrics
       if (
         turn.onReplyMetrics &&
         (metrics.ttftMs !== undefined ||
@@ -806,6 +1005,8 @@ export interface ChatTurnOptions {
   onThinking?: (delta: string) => void
   onUsageChange?: () => void
   onReplyMetrics?: (metrics: ReplyMetrics) => void
+  // 分段回复：排队消息注入前的助手内容先作为独立一段回调出去落库
+  onSegmentComplete?: (segment: AssistantSegment) => void
   trace?: TraceRecorder
   images?: ChatImage[]
 }
@@ -862,6 +1063,7 @@ export async function promptChatSession(
     lastAssistantText: '',
     lastAssistantError: '',
     lastStopReason: '',
+    onSegmentComplete: options.onSegmentComplete,
     requestStartedAt: Date.now(),
     requestTimestampSet: false,
     onDelta: options.onDelta,
@@ -871,12 +1073,7 @@ export async function promptChatSession(
     trace: options.trace,
   }
   // 拼接本轮已生成的部分正文（含 a2ui 围栏），正常返回与中断/报错落库共用
-  const composeFinalText = (): string => {
-    const baseText = turn.text.trim() ? turn.text : turn.lastAssistantText
-    return turn.a2uiBlocks.length
-      ? `${baseText}${baseText.trim() ? '\n\n' : ''}\`\`\`a2ui\n${turn.a2uiBlocks.join('\n')}\n\`\`\``
-      : baseText
-  }
+  const composeFinalText = (): string => composeTurnText(turn)
   entry.turn = turn
   entry.busy = true
 
@@ -923,6 +1120,8 @@ export async function promptChatSession(
   armIdleTimer()
   const handleAbort = (): void => {
     abortedByUser = true
+    // 停止 = 放弃本轮及排队：清空尚未送达的排队发言
+    clearEntryQueue(sessionId, entry)
     requestAbort()
   }
   if (options.signal?.aborted) {
@@ -977,6 +1176,8 @@ export async function promptChatSession(
     if (entry.onActivity === armIdleTimer) entry.onActivity = undefined
     if (abortGraceTimer) clearTimeout(abortGraceTimer)
     options.signal?.removeEventListener('abort', handleAbort)
+    // 本轮结束后仍未送达的排队发言一并放弃，避免残留到下一轮
+    clearEntryQueue(sessionId, entry)
     entry.turn = null
     if (forceClosed) {
       // 会话卡死被强制结束：丢弃该实例，不把半截会话写回数据库
@@ -1106,8 +1307,8 @@ export function truncateChatSession(
   }
   try {
     rmSync(join(getPiDirs().agentDir, 'sessions', `${sessionId}.jsonl`), { force: true })
-  } catch {
-    // 忽略
+  } catch (err) {
+    logger.warn('LLM', '删除截断后的会话运行时文件失败', err)
   }
 }
 
