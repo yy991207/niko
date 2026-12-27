@@ -57,7 +57,6 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024
 const SLASH_COMMANDS = [
   { name: '/btw', description: '旁路提问：就当前会话问一个临时问题，不影响主对话' },
 ]
-const BTW_HINT = '旁路提问：输入问题后按 Enter 发送'
 
 // 按 Pi footer 习惯把 token 数格式化为 2.5M / 561k 这类紧凑文本
 function formatTokenCount(count: number): string {
@@ -404,9 +403,7 @@ export default function ChatComposer({
   }
 
   const showCounter = value.length >= maxLength * 0.8
-  let hintText = hint
-  if (streaming) hintText = 'AI 回复中，可以先写下一条…'
-  else if (value.startsWith('/btw ')) hintText = BTW_HINT
+  const hintText = streaming ? 'AI 回复中，可以先写下一条…' : hint
   const tokenUsageView = tokenUsage ? buildTokenUsageView(tokenUsage) : null
   const hasTokenUsage = Boolean(tokenUsageView && (tokenUsageView.prefix || tokenUsageView.context))
 

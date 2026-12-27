@@ -372,5 +372,48 @@
     <h2>提交文案</h2>
     <p><code>fix(study): 修复运行中思考过程不展示并在页内预览产物</code></p>
 
+
+    <hr />
+    <h1>追加：/btw 旁路问答功能完成（命令菜单 + 右上角弹窗 + 流式回答）</h1>
+
+    <h2>改动背景</h2>
+    <p>此前 /btw 旁路问答只有后端骨架（表、WS 接口、后台调用模型），缺少流式输出、同会话并发限制与前端入口。本次补齐：输入框输入 “/” 弹出命令菜单展示 /btw，选中后输入问题发送，回答在对话区右上角弹窗内流式展示，不影响主对话历史。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>shared/schemas/agent.schema.ts</code>：新增事件 <code>btw:delta</code> 与 <code>BtwDeltaPayloadSchema</code>（id、session_id、delta）。</li>
+      <li><code>src/main/services/btw.ts</code>：<code>startBtwQuestion</code> 增加同会话并发限制（内存 <code>activeBtwBySession</code> + 数据库 pending 记录双重检查，命中抛出「当前会话已有旁路提问正在进行，请等待回答完成」）；<code>answerBtwQuestion</code> 向 <code>completeText</code> 传 <code>onDelta</code>，按 50ms 节流合并增量回调，结束/失败时先 flush 再更新状态，<code>finally</code> 释放会话占用；失败文案仅对 <code>LessonError</code> 回显，其余统一「操作失败，请重试」。</li>
+      <li><code>src/main/agent/wsServer.ts</code>：新增 <code>broadcastBtwDelta</code>，<code>btw:send</code> 传入 onDelta 广播流式增量。</li>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code>：新增 <code>btwMessages / btwPanelOpen / btwError</code> 状态与 <code>loadBtwMessages / sendBtw / onBtwUpdated / onBtwDelta / openBtwPanel / closeBtwPanel</code>；按 id upsert 消息、按 id 追加流式增量；切换会话（loadSession / newSession / onSessionCreated）清空旁路状态并加载该会话旁路历史。</li>
+      <li><code>src/renderer/src/App.tsx</code>：订阅 <code>btw:updated</code> 与 <code>btw:delta</code> 转发到 store。</li>
+      <li><code>src/renderer/src/components/chat/ChatComposer.tsx</code>：输入以 “/” 开头且未输入空白时在输入框上方展示命令菜单（当前仅 /btw），支持上下键选择、Enter/Tab 确认、Esc 关闭、鼠标点击；确认后写入 “/btw ” 并聚焦、光标移到末尾，不触发发送。</li>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：handleSend 识别 “/btw 问题”，空问题提示「请输入 /btw 后的问题」、无会话提示「请先开始对话后再使用旁路提问」；有效提问清空输入并调用 sendBtw，不走主对话、忽略附件；挂载 <code>BtwPanel</code>。</li>
+      <li>新增 <code>src/renderer/src/components/chat/BtwPanel.tsx</code>：对话区右上角弹窗（最大高 60vh、内部滚动、自动滚到底部），展示问题与回答，pending 展示流式正文 + 加载指示，error 用 destructive 文案；关闭后有历史消息时保留右上角「旁路问答 N」入口按钮。</li>
+      <li>提示行优先级修正：<code>composerHint</code> 改为 本地校验提示 &gt; 旁路错误 &gt; /btw 输入提示 &gt; 默认快捷键提示，避免 /btw 态覆盖错误提示。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>同一会话已有进行中的旁路提问时前后端双重拦截：前端 sendBtw 直接返回，后端拒绝并返回业务错误文案。</li>
+      <li>流式增量节流合并，结束/失败先补发剩余增量再推送 done/error，保证拼接顺序；异常兜底清理定时器并释放占用。</li>
+      <li>应用重启时 <code>resetPendingBtwMessages</code> 把遗留 pending 置为 error「上次询问已中断」。</li>
+      <li>旁路问答失败只写入弹窗底部错误行，不影响主对话区与已有旁路消息；请求返回时若已切换会话则丢弃结果。</li>
+    </ul>
+
+    <h2>涉及模块</h2>
+    <p>共享协议：agent.schema；主进程：btw 服务、wsServer、Pi 客户端（noTools 模式）；渲染进程：useLessonStore、App、ChatComposer、BtwPanel、StudyPage。</p>
+
+    <h2>影响范围</h2>
+    <p>仅新增 /btw 旁路问答链路与输入框斜杠命令菜单；普通对话发送、消息流、会话切换与 token 统计逻辑不变。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：未在 Electron 实机验证 “/” 命令菜单交互、/btw 流式回答在右上角弹窗的展示、同会话并发拦截提示与重启后 pending 重置。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>feat(chat): 完成 /btw 旁路问答，支持斜杠命令菜单与右上角弹窗流式回答</code></p>
+
   </body>
 </html>

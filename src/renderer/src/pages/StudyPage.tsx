@@ -301,8 +301,13 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     void sendConversation(text)
   }
 
-  // 输入框底部提示：本地校验提示优先，其次展示旁路提问错误，默认展示发送快捷键
-  const composerHint = btwNotice ?? btwError ?? 'Enter 发送 · Shift+Enter 换行'
+  // 输入框底部提示：本地校验提示优先，其次展示旁路提问错误，/btw 态提示输入问题，默认展示发送快捷键
+  const composerHint =
+    btwNotice ??
+    btwError ??
+    (input.startsWith('/btw ')
+      ? '旁路提问：输入问题后按 Enter 发送'
+      : 'Enter 发送 · Shift+Enter 换行')
 
   // 用户发言目录：只列真实用户消息（跳过占位与产物消息），文本压成单行
   const userTocItems = useMemo(
