@@ -222,6 +222,8 @@ function artifactMessage(artifactId: string, title: string): ChatMessage {
 
 // 当前这轮对话是否由用户主动点了停止（用于吞掉服务端返回的 INTERRUPTED 错误）
 let conversationStopped = false
+// 新会话首条消息发出后等待服务端返回 session_id：期间到达的 session:created / chat:trace 可接管当前选中会话
+let awaitingNewSession = false
 // 对话轮次序号：发送新消息后让上一轮迟到的消息回拉失效
 let turnSeq = 0
 // 本轮乐观图片 id：主进程广播 session:updated、回拉落库消息后逐个释放本地预览缓存
@@ -244,6 +246,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       traceFrom?: { messageId: string; trace?: TraceItem[] }
     } = {}
   ): void => {
+    awaitingNewSession = false
     rememberSession(res.sessionId)
     // 把进行中的思考过程随这条 AI 回复一起挂到消息上，并清掉实时面板
     const live = get().chatTrace
@@ -295,6 +298,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
   ): void => {
     const stopped = conversationStopped
     conversationStopped = false
+    awaitingNewSession = false
     set({
       chatThinking: false,
       chatTrace: null,
@@ -443,8 +447,9 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
 
     onSessionCreated: (payload) => {
       const state = get()
-      // 只接收仍在“新会话”页时创建的会话；已打开其他会话或又点了新建会话则忽略
-      if (state.sessionId) return
+      // 只接收新会话流程创建的会话；用户已主动切到其他会话时忽略，避免抢占当前页面
+      if (state.sessionId && !awaitingNewSession) return
+      awaitingNewSession = false
       rememberSession(payload.session_id)
       set({ sessionId: payload.session_id, tokenUsage: null })
       void get().loadSessions()
@@ -452,8 +457,18 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
 
     onChatTrace: (payload) => {
       const state = get()
-      if (!state.sessionId || payload.session_id !== state.sessionId) return
-      const traceKey = state.chatTrace?.traceKey ?? liveTraceKey(payload.session_id)
+      // 未绑定会话或仍在等待新会话 id 时（事件竞态）由 trace 接管，避免实时面板一直空白
+      if (!state.sessionId || awaitingNewSession) {
+        if (payload.session_id !== state.sessionId) {
+          awaitingNewSession = false
+          rememberSession(payload.session_id)
+          set({ sessionId: payload.session_id, chatThinking: true })
+          void get().loadSessions()
+        }
+      } else if (payload.session_id !== state.sessionId) {
+        return
+      }
+      const traceKey = get().chatTrace?.traceKey ?? liveTraceKey(payload.session_id)
       // 同步记录本轮实时面板快照，供落库后迁移展开态
       liveTraceSnapshot = { traceKey, items: payload.items }
       set({
@@ -474,6 +489,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     loadSession: async (id) => {
       // 切会话只停止本地播放，不中断后台会话的生成任务（否则切回来生成状态就没了）
       stopChatSpeech()
+      awaitingNewSession = false
       turnSeq++
       liveTraceSnapshot = null
       try {
@@ -535,8 +551,26 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
             detail.id
           )
           if (get().sessionId !== detail.id) return
-          if (state.pendingConversations > 0 && !get().chatThinking) {
-            set({ chatThinking: true })
+          // 运行中或排队中：恢复等待态；若后台已有思考过程快照，一并恢复实时面板
+          const running =
+            state.streaming || state.pendingConversations > 0 || Boolean(state.active_trace?.running)
+          if (running && !get().chatThinking) {
+            const activeTrace = state.active_trace
+            if (activeTrace && activeTrace.running) {
+              const traceKey = liveTraceKey(detail.id)
+              liveTraceSnapshot = { traceKey, items: activeTrace.items }
+              set({
+                chatThinking: true,
+                chatTrace: {
+                  items: activeTrace.items,
+                  durationMs: activeTrace.duration_ms,
+                  running: activeTrace.running,
+                  traceKey,
+                },
+              })
+            } else {
+              set({ chatThinking: true })
+            }
           }
         } catch {
           // 状态查询失败不影响阅读已有内容
@@ -566,6 +600,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     newSession: () => {
       rememberSession(null)
       stopChatSpeech()
+      awaitingNewSession = false
       turnSeq++
       liveTraceSnapshot = null
       set({
@@ -670,6 +705,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       })
       // 已有会话都续在当前会话的模型上下文里，新会话不传由服务端新建
       const targetSessionId = sessionId
+      if (!targetSessionId) awaitingNewSession = true
       try {
         const res = await agentSocket.request<ConversationReply>(
           AgentClientMessage.conversationSend,

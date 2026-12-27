@@ -421,12 +421,25 @@ export default function ChatTrace({
   traceKey,
   className,
 }: ChatTraceProps): ReactElement | null {
-  // 外层展开态按 traceKey 从 localStorage 恢复，未操作过仍默认收起
-  const [open, setOpen] = useState(() => (traceKey ? readTraceOpen(traceKey) : false))
+  // 实时面板（running）无用户偏好时默认展开，便于直接看到执行进度；历史面板默认收起
+  const defaultOpen = running
+  const [open, setOpen] = useState(() =>
+    traceKey ? readTraceOpen(traceKey, defaultOpen) : defaultOpen
+  )
+  // traceKey 就绪前用户已手动展开/收起：记录意图，等 key 到来后落盘并沿用
+  const pendingOpenRef = useRef<boolean | null>(null)
   // 会话内切换不同思考过程时，同步切换到对应 key 的展开态
   useEffect(() => {
-    setOpen(traceKey ? readTraceOpen(traceKey) : false)
-  }, [traceKey])
+    if (traceKey) {
+      const pending = pendingOpenRef.current
+      pendingOpenRef.current = null
+      const next = pending ?? readTraceOpen(traceKey, defaultOpen)
+      if (pending !== null) writeTraceOpen(traceKey, pending)
+      setOpen(next)
+      return
+    }
+    setOpen(pendingOpenRef.current ?? defaultOpen)
+  }, [traceKey, defaultOpen])
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   // 思考过程滚动视口：流式输出时自动跟随到底部
   const viewportRef = useRef<HTMLDivElement | null>(null)
@@ -494,8 +507,9 @@ export default function ChatTrace({
     pinRef.current =
       trigger && viewport ? { viewport, top: trigger.getBoundingClientRect().top } : null
     setOpen(next)
-    // 用户显式点开/收起后写入 localStorage，切换会话再回来仍保留展开态
+    // 用户显式点开/收起后写入 localStorage，切换会话再回来仍保留展开态；traceKey 未就绪时先暂存
     if (traceKey) writeTraceOpen(traceKey, next)
+    else pendingOpenRef.current = next
   }
 
   useLayoutEffect(() => {

@@ -124,7 +124,6 @@ export default function App(): ReactElement {
             <StudyPage
               onOpenSettings={() => setModalOpen(true)}
               onToggleSidebar={toggleSidebar}
-              onOpenLibrary={() => setView('library')}
             />
           )}
           {view === 'library' && <LibraryPage onOpenConversation={() => setView('study')} />}

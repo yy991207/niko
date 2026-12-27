@@ -338,5 +338,39 @@
     <h2>提交文案</h2>
     <p><code>fix(study): 修复新开对话标题未显示用户发言</code></p>
 
+    <h2>改动背景</h2>
+    <p>运行中只看到“正在思考…”面板但空白，切回运行中会话或事件竞态时实时思考过程无法恢复；查询会话状态接口也不返回当前执行快照。另点击对话流产物卡片会跳转资料库，希望改为当前页面内预览。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li>主进程在 wsServer 维护运行中会话的最新 TraceSnapshot（activeTraces），会话结束即移除；<code>sessionState</code> 返回 <code>active_trace</code>，页面加载/切回运行中会话时可立即恢复实时思考面板。</li>
+      <li>前端 <code>onChatTrace</code> 与 <code>onSessionCreated</code> 增加 <code>awaitingNewSession</code> 接管逻辑，解决新会话 id 尚未写入或恢复旧会话抢占导致的实时事件被丢弃；<code>loadSession</code> 根据 <code>streaming / pendingConversations / active_trace</code> 恢复等待态和面板。</li>
+      <li>实时思考面板（running）无用户显式偏好时默认展开；traceKey 就绪前的手动展开/收起先暂存并在 key 到达后写入 localStorage；历史消息面板仍默认收起。</li>
+      <li>新增 <code>ArtifactPreviewPanel</code> 右侧预览面板，点击对话流产物卡片在学习页内打开，支持按路径/ID 读取产物、显示标题格式路径、关闭面板；移除 StudyPage 的 onOpenLibrary 跳转。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>产物不存在、读取异常或加载中分别展示占位提示，不阻断主对话区；切换会话或产物被移除时自动关闭预览。</li>
+      <li>未绑定会话的实时事件按 payload.session_id 补齐当前会话并刷新会话列表，避免面板永久空白。</li>
+    </ul>
+
+    <h2>涉及模块</h2>
+    <p>主进程：Agent WebSocket 服务；共享协议：Agent 会话状态 schema；渲染进程：学习页、产物预览组件、思考过程组件、本地状态与持久化工具、App 路由参数。</p>
+
+    <h2>影响范围</h2>
+    <p>影响运行中思考过程展示、切回运行中会话的恢复、落库/停止后的思考过程保存，以及对话流产物卡片的点击行为；资料库页面和产物卡片自身布局不变。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npm run typecheck</code> 通过；<code>npx electron-vite build</code> 通过。</li>
+      <li>Electron 实机验证（临时将开发调试端口切到 9223 做 CDP 检查后已还原）：发送测试消息时实时面板默认展开并显示“正在思考… / 1 步 / 组织回复内容”；切到其他会话再切回运行中会话，面板立即恢复且展开；停止生成后思考过程落库并仍可展开查看；测试产生的会话已清理。</li>
+      <li>实机验证点击对话流 HTML 产物卡片后，页面不跳转，右侧出现预览面板并成功渲染 iframe 与标题路径，关闭按钮存在；产物卡片高亮为“正在预览这份产物”。</li>
+      <li>未验证项：对话流里 Markdown 产物在当前页内预览的实机显示（复用 ArtifactViewer 既有 MarkdownDocument 路径，仅外层增加了面板标题栏）。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>fix(study): 修复运行中思考过程不展示并在页内预览产物</code></p>
+
   </body>
 </html>

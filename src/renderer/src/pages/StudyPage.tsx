@@ -19,6 +19,7 @@ import {
   MessageScrollerViewport,
 } from '../components/ui/message-scroller'
 import ArtifactCard from '../components/artifacts/ArtifactCard'
+import ArtifactPreviewPanel from '../components/artifacts/ArtifactPreviewPanel'
 import ChatAutoScroll from '../components/chat/ChatAutoScroll'
 import { Message, MessageContent } from '../components/ui/message'
 import { formatA2uiActionMessage, type A2uiActionPayload } from '@renderer/utils/a2ui'
@@ -36,8 +37,6 @@ import type { ChatImage } from '@shared/schemas/event.schema'
 interface Props {
   onOpenSettings: () => void
   onToggleSidebar: () => void
-  // 点击产物卡片跳转到资料库查看
-  onOpenLibrary?: () => void
 }
 
 const EXAMPLES = [
@@ -48,11 +47,7 @@ const EXAMPLES = [
 
 const CHAT_MAX_LENGTH = 10000
 
-export default function StudyPage({
-  onOpenSettings,
-  onToggleSidebar,
-  onOpenLibrary,
-}: Props): ReactElement {
+export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): ReactElement {
   const sessionId = useLessonStore((s) => s.sessionId)
   const chapterInput = useLessonStore((s) => s.chapterInput)
   const sessionArtifacts = useLessonStore((s) => s.sessionArtifacts)
@@ -75,6 +70,8 @@ export default function StudyPage({
   // 正在编辑的历史用户消息 id；非空时发送会走编辑重发确认流程
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [confirmEditOpen, setConfirmEditOpen] = useState(false)
+  // 当前在右侧面板预览的产物 id：点击对话流产物卡片打开，不离开学习页
+  const [previewArtifactId, setPreviewArtifactId] = useState<string | null>(null)
   // 待确认的编辑内容与附件：确认弹窗期间保留，取消后可继续修改
   const pendingEditRef = useRef<{
     value: string
@@ -88,6 +85,10 @@ export default function StudyPage({
   // 对话区当前宽度：只有够宽时才显示右侧悬浮的用户发言目录，避免盖住消息正文
   const chatSectionRef = useRef<HTMLElement>(null)
   const [chatWidth, setChatWidth] = useState(0)
+  // 预览面板按 id 从当前会话产物中取最新数据，产物被删除或切会话后自动关闭
+  const previewArtifact = previewArtifactId
+    ? (sessionArtifacts.find((artifact) => artifact.id === previewArtifactId) ?? null)
+    : null
 
   useEffect(() => {
     // 页面刷新/重开后恢复上次打开的会话与进行中状态
@@ -111,6 +112,7 @@ export default function StudyPage({
     setEditingMessageId(null)
     setConfirmEditOpen(false)
     pendingEditRef.current = null
+    setPreviewArtifactId(null)
     inputRef.current?.focus()
   }, [sessionId])
 
@@ -502,8 +504,12 @@ export default function StudyPage({
                               <MessageContent>
                                 <ArtifactCard
                                   artifact={art}
-                                  open={false}
-                                  onOpen={() => onOpenLibrary?.()}
+                                  open={previewArtifactId === art.id}
+                                  onOpen={() =>
+                                    setPreviewArtifactId((current) =>
+                                      current === art.id ? null : art.id
+                                    )
+                                  }
                                 />
                               </MessageContent>
                             </Message>
@@ -662,6 +668,14 @@ export default function StudyPage({
           </div>
         )}
       </section>
+
+      {/* 产物在当前页面内右侧预览，替代跳转资料库 */}
+      {previewArtifact && (
+        <ArtifactPreviewPanel
+          artifact={previewArtifact}
+          onClose={() => setPreviewArtifactId(null)}
+        />
+      )}
 
       <ConfirmDialog
         open={confirmEditOpen}

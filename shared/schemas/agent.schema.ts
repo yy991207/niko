@@ -148,10 +148,14 @@ export const SessionStateQuerySchema = z.object({
   session_id: z.string().min(1),
 })
 
+// 会话当前进行中的思考过程快照：切回运行中的会话时用于立即恢复实时面板
+export const SessionStateTraceSchema = ChatTracePayloadSchema.omit({ session_id: true })
+
 export const SessionStateSchema = z.object({
   session_id: z.string(),
   streaming: z.boolean(),
   pendingConversations: z.number(),
+  active_trace: SessionStateTraceSchema.nullable().optional(),
 })
 export type SessionState = z.infer<typeof SessionStateSchema>
 

@@ -28,7 +28,7 @@ import {
   isGenerating,
 } from '../services/sessionActivity'
 import { logger } from '../logger'
-import { TraceRecorder } from '../services/trace'
+import { TraceRecorder, type TraceSnapshot } from '../services/trace'
 import { saveChatAttachments, stripAttachmentBlock } from '../services/chatAttachments'
 import { getSessionTokenUsage } from '../services/sessionUsage'
 
@@ -44,6 +44,8 @@ const clients = new Set<WebSocket>()
 const clientTokens = new Map<WebSocket, string>()
 // 进行中的模型调用：按会话记录 AbortController，interrupt 时统一取消
 const activeControllers = new Map<string, Set<AbortController>>()
+// 运行中的思考过程最近一次快照：页面切回运行中会话或刷新后可通过 sessionState 立即恢复实时面板
+const activeTraces = new Map<string, TraceSnapshot>()
 
 function sendJson(ws: WebSocket, message: unknown): void {
   if (ws.readyState === WebSocket.OPEN) {
@@ -80,6 +82,9 @@ function broadcastSessionCreated(sessionId: string): void {
 // 为一次 AI 回复创建“思考过程”记录器：步骤/思考内容变化时把快照推给页面（chat:trace）
 function createTrace(sessionId: string): TraceRecorder {
   return new TraceRecorder((snapshot, running) => {
+    // 运行中缓存最新快照，结束后移除（已落库的消息自带完整 trace）
+    if (running) activeTraces.set(sessionId, snapshot)
+    else activeTraces.delete(sessionId)
     broadcast({
       type: AgentServerEvent.chatTrace,
       session_id: sessionId,
@@ -320,10 +325,14 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         // 页面刷新后查询会话进行中状态，用于恢复回复生成中状态
         const input = SessionStateQuerySchema.parse(payload)
         assertSessionOwned(input.session_id)
+        const activeTrace = activeTraces.get(input.session_id)
         reply({
           session_id: input.session_id,
           streaming: isGenerating(input.session_id),
           pendingConversations: getPendingConversations(input.session_id),
+          active_trace: activeTrace
+            ? { items: activeTrace.items, duration_ms: activeTrace.duration_ms, running: true }
+            : null,
         })
         return
       }
