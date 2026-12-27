@@ -6,11 +6,13 @@ import ArtifactViewer, { formatLabel } from './ArtifactViewer'
 
 interface Props {
   artifact: ArtifactDTO
+  // 拖动后的固定宽度（px）；未传时按窗口比例自适应
+  width?: number
   onClose: () => void
 }
 
 // 学习页右侧产物预览面板：按产物加载详情并在当前页内展示，不跳转资料库
-export default function ArtifactPreviewPanel({ artifact, onClose }: Props): ReactElement {
+export default function ArtifactPreviewPanel({ artifact, width, onClose }: Props): ReactElement {
   const [detail, setDetail] = useState<ArtifactDetailDTO | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -47,7 +49,10 @@ export default function ArtifactPreviewPanel({ artifact, onClose }: Props): Reac
   const format = detail?.format ?? artifact.format
 
   return (
-    <aside className="flex min-h-0 w-[min(720px,46%)] min-w-[360px] shrink-0 flex-col border-l border-border bg-white">
+    <aside
+      className="flex min-h-0 w-[min(720px,46%)] min-w-[360px] shrink-0 flex-col border-l border-border bg-white"
+      style={width ? { width } : undefined}
+    >
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border px-4">
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px] font-semibold">{title}</div>

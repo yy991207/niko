@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type ReactElement } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
+import { Check, ChevronDown } from 'lucide-react'
 import {
   MODEL_THINKING_LEVEL_VALUES,
   THINKING_LEVELS,
@@ -13,10 +13,8 @@ import {
   DropdownMenuContent,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu'
-import { Switch } from '../ui/switch'
 import { InputGroupButton } from '../ui/input-group'
 import { cn } from '@renderer/lib/utils'
 
@@ -25,12 +23,17 @@ interface Props {
   className?: string
 }
 
-// AI Elements Model Selector 模式：两个原生 DropdownMenu——左选模型，右选思考强度；模型菜单底部保留上下文压缩开关
+// AI Elements Model Selector 模式：两个原生 DropdownMenu——左选模型，右选思考强度
 export default function ChatModelMenu({ sessionId, className }: Props): ReactElement {
   const [providers, setProviders] = useState<ModelProviderDTO[]>([])
   const [currentEntryId, setCurrentEntryId] = useState('')
   const [agentSettings, setAgentSettings] = useState<AgentSettingsDTO | null>(null)
   const [busy, setBusy] = useState(false)
+  // 下拉菜单宽度跟随各自胶囊触发器，避免菜单比胶囊更宽或更窄
+  const modelTriggerRef = useRef<HTMLSpanElement | null>(null)
+  const thinkingTriggerRef = useRef<HTMLSpanElement | null>(null)
+  const [modelWidth, setModelWidth] = useState<number | null>(null)
+  const [thinkingWidth, setThinkingWidth] = useState<number | null>(null)
 
   const reload = useCallback(async (): Promise<void> => {
     try {
@@ -93,25 +96,34 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
 
   return (
     <div className={cn('flex shrink-0 items-center gap-1.5', className)}>
-      {/* 模型菜单：单选模型 + 底部上下文压缩开关 */}
+      {/* 模型菜单：单选模型 */}
       <DropdownMenu
         onOpenChange={(open) => {
-          if (open) void reload()
+          if (open) {
+            void reload()
+            setModelWidth(modelTriggerRef.current?.getBoundingClientRect().width ?? null)
+          }
         }}
       >
-        <DropdownMenuTrigger asChild>
-          <InputGroupButton
-            size="sm"
-            variant="outline"
-            className="max-w-[190px] rounded-full text-xs text-muted-foreground"
-            aria-label="选择模型"
-            title="选择模型"
-          >
-            <span className="truncate">{current ? current.displayName || current.modelId : '未配置模型'}</span>
-            <ChevronDown className="opacity-60" />
-          </InputGroupButton>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" side="top" className="w-60">
+        <span ref={modelTriggerRef} className="inline-flex">
+          <DropdownMenuTrigger asChild>
+            <InputGroupButton
+              size="sm"
+              variant="outline"
+              className="max-w-[190px] rounded-full text-xs text-muted-foreground"
+              aria-label="选择模型"
+              title="选择模型"
+            >
+              <span className="truncate">{current ? current.displayName || current.modelId : '未配置模型'}</span>
+              <ChevronDown className="opacity-60" />
+            </InputGroupButton>
+          </DropdownMenuTrigger>
+        </span>
+        <DropdownMenuContent
+          align="end"
+          side="top"
+          style={modelWidth ? { width: modelWidth } : undefined}
+        >
           <DropdownMenuRadioGroup
             value={current ? current.id : ''}
             onValueChange={(value) => {
@@ -127,43 +139,44 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
                   key={item.id}
                   value={item.id}
                   disabled={busy}
-                  // 模型列表不显示选中圆点，只保留悬停高亮
-                  className="pl-2 [&>span:first-child]:hidden"
+                  // 模型列表不显示选中圆点，改为整行高亮 + 右侧勾选表示当前选中
+                  className="group pl-2 [&>span:first-child]:hidden data-[state=checked]:bg-accent data-[state=checked]:font-medium data-[state=checked]:text-foreground"
                 >
                   <span className="min-w-0 flex-1 truncate">{item.displayName || item.modelId}</span>
+                  <Check className="hidden shrink-0 opacity-60 group-data-[state=checked]:block" />
                 </DropdownMenuRadioItem>
               ))
             )}
           </DropdownMenuRadioGroup>
-          <DropdownMenuSeparator />
-          <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
-            <span className="text-muted-foreground">上下文压缩</span>
-            <Switch
-              checked={agentSettings?.compactionEnabled ?? true}
-              disabled={!agentSettings}
-              onCheckedChange={(checked) => void patchAgent({ compactionEnabled: checked })}
-              aria-label="上下文压缩"
-            />
-          </div>
         </DropdownMenuContent>
       </DropdownMenu>
 
       {/* 思考强度菜单 */}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <InputGroupButton
-            size="sm"
-            variant="outline"
-            className="rounded-full text-xs text-muted-foreground"
-            aria-label="思考强度"
-            title="思考强度"
-          >
-            <span className="hidden text-muted-foreground/70 sm:inline">思考强度</span>
-            <span>{currentThinking.label}</span>
-            <ChevronDown className="opacity-60" />
-          </InputGroupButton>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" side="top" className="w-40">
+      <DropdownMenu
+        onOpenChange={(open) => {
+          if (open) setThinkingWidth(thinkingTriggerRef.current?.getBoundingClientRect().width ?? null)
+        }}
+      >
+        <span ref={thinkingTriggerRef} className="inline-flex">
+          <DropdownMenuTrigger asChild>
+            <InputGroupButton
+              size="sm"
+              variant="outline"
+              className="rounded-full text-xs text-muted-foreground"
+              aria-label="思考强度"
+              title="思考强度"
+            >
+              <span className="hidden text-muted-foreground/70 sm:inline">思考强度</span>
+              <span>{currentThinking.label}</span>
+              <ChevronDown className="opacity-60" />
+            </InputGroupButton>
+          </DropdownMenuTrigger>
+        </span>
+        <DropdownMenuContent
+          align="end"
+          side="top"
+          style={thinkingWidth ? { width: thinkingWidth } : undefined}
+        >
           <DropdownMenuRadioGroup
             value={effectiveThinking}
             onValueChange={(value) =>
@@ -175,10 +188,11 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
                 key={item.value}
                 value={item.value}
                 disabled={!agentSettings}
-                // 思考强度列表同样不显示选中圆点，只保留悬停高亮
-                className="pl-2 [&>span:first-child]:hidden"
+                // 思考强度列表同样不显示选中圆点，改为整行高亮 + 右侧勾选表示当前选中
+                className="group pl-2 [&>span:first-child]:hidden data-[state=checked]:bg-accent data-[state=checked]:font-medium data-[state=checked]:text-foreground"
               >
-                {item.label}
+                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                <Check className="hidden shrink-0 opacity-60 group-data-[state=checked]:block" />
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>

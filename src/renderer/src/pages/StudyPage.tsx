@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactElement } from 'react'
 import { CircleAlert, PanelLeft, TriangleAlert } from 'lucide-react'
 import type { ArtifactDTO, ChatImageMeta } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
@@ -103,6 +103,11 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
   // 对话区当前宽度：只有够宽时才显示右侧悬浮的用户发言目录，避免盖住消息正文
   const chatSectionRef = useRef<HTMLElement>(null)
   const [chatWidth, setChatWidth] = useState(0)
+  // 右侧产物预览面板宽度：可左右拖动调整，默认 46%（最大 720px），持久化到 localStorage
+  const [previewWidth, setPreviewWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('study.previewWidth'))
+    return Number.isFinite(saved) && saved >= 320 && saved <= 900 ? saved : 0
+  })
   // 预览面板按 id 从当前会话产物中取最新数据，产物被删除或切会话后自动关闭
   const previewArtifact = previewArtifactId
     ? (sessionArtifacts.find((artifact) => artifact.id === previewArtifactId) ?? null)
@@ -124,6 +129,27 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
+
+  // 拖动对话区与右侧预览面板之间的分隔条，实时改变预览宽度
+  const beginResizePreview = (event: ReactMouseEvent): void => {
+    event.preventDefault()
+    const startX = event.clientX
+    const startWidth = chatSectionRef.current?.getBoundingClientRect().width ?? 0
+    const maxWidth = Math.max(320, Math.min(900, window.innerWidth - 240 - 320))
+    const onMove = (ev: MouseEvent): void => {
+      const next = Math.min(maxWidth, Math.max(320, startWidth + startX - ev.clientX))
+      setPreviewWidth(next)
+      localStorage.setItem('study.previewWidth', String(next))
+    }
+    const onUp = (): void => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      document.body.style.userSelect = ''
+    }
+    document.body.style.userSelect = 'none'
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
 
   // 切换会话后退出编辑态并聚焦输入框（消息滚动跟随由 MessageScroller 处理）
   useEffect(() => {
@@ -811,10 +837,25 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
         )}
       </section>
 
+      {/* 对话区与右侧预览之间的拖动条：拖动改变预览面板宽度 */}
+      {previewArtifact && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="拖动调整产物预览宽度"
+          title="拖动调整产物预览宽度"
+          onMouseDown={beginResizePreview}
+          className="group relative w-[5px] shrink-0 cursor-col-resize"
+        >
+          <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-[#c9c9c9] group-active:bg-[#c9c9c9]" />
+        </div>
+      )}
+
       {/* 产物在当前页面内右侧预览，替代跳转资料库 */}
       {previewArtifact && (
         <ArtifactPreviewPanel
           artifact={previewArtifact}
+          width={previewWidth || undefined}
           onClose={() => setPreviewArtifactId(null)}
         />
       )}
