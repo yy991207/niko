@@ -67,6 +67,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
   const chatSpeech = useLessonStore((s) => s.chatSpeech)
   const speakChatMessage = useLessonStore((s) => s.speakChatMessage)
   const btwError = useLessonStore((s) => s.btwError)
+  const btwPending = useLessonStore((s) => s.btwMessages.some((item) => item.status === 'pending'))
   const sendBtw = useLessonStore((s) => s.sendBtw)
 
   const [input, setInput] = useState('')
@@ -152,6 +153,10 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
       }
       if (!sessionId) {
         setBtwNotice('请先开始对话后再使用旁路提问')
+        return
+      }
+      if (btwPending) {
+        setBtwNotice('当前会话已有旁路提问正在进行，请等待回答完成')
         return
       }
       setBtwNotice(null)

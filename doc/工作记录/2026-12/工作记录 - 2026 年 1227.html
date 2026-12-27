@@ -442,5 +442,32 @@
     <h2>提交文案</h2>
     <p><code>fix(btw): 修复旁路问答系统提示未生效导致输出原始工具调用标记</code></p>
 
+
+    <hr />
+    <h1>追加：主对话回复中允许发送 /btw 旁路提问</h1>
+
+    <h2>改动背景</h2>
+    <p>主对话模型回复中（发送按钮变为停止按钮）时，输入 /btw 问题按 Enter 无法发送，原因是 ChatComposer 的 canSend 要求 !sending && !streaming。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/chat/ChatComposer.tsx</code>：输入为 /btw 命令时不受 sending/streaming 限制，可正常 Enter 发送；回复中且输入为 /btw 时按钮显示为发送按钮（ArrowUp）而非停止按钮。</li>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：/btw 发送前若当前会话已有进行中的旁路提问，提示「当前会话已有旁路提问正在进行，请等待回答完成」并保留输入内容，不再静默清空。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>旁路提问与主对话互不阻塞；同一会话旁路并发仍由前后端双重拦截。</li>
+    </ul>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：未在 Electron 实机确认主对话回复中 Enter 发送 /btw 与按钮切换效果。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>fix(chat): 允许主对话回复中发送 /btw 旁路提问</code></p>
+
   </body>
 </html>

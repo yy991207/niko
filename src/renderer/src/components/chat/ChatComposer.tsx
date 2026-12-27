@@ -251,7 +251,10 @@ export default function ChatComposer({
     requestAnimationFrame(() => innerRef.current?.focus({ preventScroll: true }))
   }
 
-  const canSend = (Boolean(value.trim()) || files.length > 0) && !sending && !streaming
+  // 旁路提问（/btw）不占用主对话，主对话回复中也可发送
+  const trimmedValue = value.trim()
+  const isBtwCommand = trimmedValue === '/btw' || /^\/btw\s/.test(trimmedValue)
+  const canSend = (Boolean(value.trim()) || files.length > 0) && (isBtwCommand || (!sending && !streaming))
 
   const triggerSend = (): void => {
     if (!canSend) return
@@ -537,7 +540,7 @@ export default function ChatComposer({
             </DropdownMenu>
             {/* 两个菜单靠右排列：ml-auto 放在第一个菜单（模型）上，与发送按钮相邻 */}
             <ChatModelMenu className="ml-auto" sessionId={sessionId} />
-            {sending && onStop ? (
+            {sending && onStop && !isBtwCommand ? (
               <InputGroupButton
                 type="button"
                 size="icon-sm"
@@ -559,7 +562,7 @@ export default function ChatComposer({
                 aria-label="发送"
                 title="发送"
               >
-                {sending ? <Loader2 className="animate-spin" /> : <ArrowUp />}
+                {sending && !isBtwCommand ? <Loader2 className="animate-spin" /> : <ArrowUp />}
               </InputGroupButton>
             )}
           </InputGroupAddon>
