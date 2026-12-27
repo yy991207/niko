@@ -81,8 +81,18 @@ export function setCompactingListener(listener: CompactingListener | null): void
   compactingListener = listener
 }
 
-function broadcastCompacting(sessionId: string, running: boolean, message?: string): void {
-  compactingListener?.({ session_id: sessionId, running, ...(message ? { message } : {}) })
+function broadcastCompacting(
+  sessionId: string,
+  running: boolean,
+  message?: string,
+  extra?: Omit<CompactingPayload, 'session_id' | 'running' | 'message'>
+): void {
+  compactingListener?.({
+    session_id: sessionId,
+    running,
+    ...(message ? { message } : {}),
+    ...extra,
+  })
 }
 
 export function isCompacting(sessionId: string): boolean {
@@ -544,6 +554,30 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
     filePath: null,
   }
   entry.unsubscribe = session.subscribe((event) => {
+    // 压缩期间没有进行中的轮次：转发 Pi 的真实压缩事件（开始摘要、重试等待、重试开始）供前端展示
+    if (compactingSessions.has(sessionId)) {
+      if (event.type === 'compaction_start') {
+        broadcastCompacting(sessionId, true, '正在生成上下文摘要…', { phase: 'summarizing' })
+      } else if (event.type === 'summarization_retry_scheduled') {
+        const delaySec = Math.max(1, Math.round(event.delayMs / 1000))
+        broadcastCompacting(
+          sessionId,
+          true,
+          `摘要生成失败，${delaySec} 秒后重试（第 ${event.attempt}/${event.maxAttempts} 次）`,
+          {
+            phase: 'retrying',
+            attempt: event.attempt,
+            maxAttempts: event.maxAttempts,
+            delayMs: event.delayMs,
+          }
+        )
+      } else if (
+        event.type === 'summarization_retry_attempt_start' &&
+        event.source === 'compaction'
+      ) {
+        broadcastCompacting(sessionId, true, '正在重新生成上下文摘要…', { phase: 'summarizing' })
+      }
+    }
     const turn = entry.turn
     if (!turn) return
     // 任何会话事件都说明本轮仍在推进：重置空闲超时计时器（子 agent 运行时会每秒推送进度）
@@ -950,6 +984,13 @@ export async function compactChatSession(
     if (entry.session.isCompacting) {
       throw new LessonError('UNKNOWN', '上下文压缩正在进行中，请稍候')
     }
+    // 压缩开始前读取 Pi 的真实上下文占用，作为进行中阶段的实时数据展示
+    const usage = entry.session.getContextUsage()
+    broadcastCompacting(sessionId, true, '正在压缩上下文，不可中断…', {
+      phase: 'preparing',
+      contextTokens: usage?.tokens ?? null,
+      contextWindow: usage?.contextWindow,
+    })
     const result = await entry.session.compact()
     await syncSessionFile(sessionId, entry)
     // Pi 压缩后可能还有尾随的条目写入，稍后再同步一次并跳过已结束的会话，避免摘要丢失

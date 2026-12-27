@@ -65,6 +65,11 @@ interface ChatMessageProps {
   onA2uiAction?: (action: A2uiActionPayload) => void
   // 操作行（时间/复制/朗读/赞踩/重试）延后渲染：由上层放到产物卡片下方
   deferActions?: boolean
+  // 压缩进行中状态文案（来自 Pi 压缩事件）
+  compactStatus?: string | null
+  // 压缩前真实上下文占用，用于压缩中卡片展示
+  contextTokens?: number | null
+  contextWindow?: number
 }
 
 // AI Elements MessageAction：消息底部的小图标操作按钮 + Tooltip
@@ -177,6 +182,9 @@ export default function ChatMessage({
   onRetry,
   onA2uiAction,
   deferActions = false,
+  compactStatus,
+  contextTokens,
+  contextWindow,
 }: ChatMessageProps): ReactElement {
   const [copied, setCopied] = useState(false)
   const [previewImage, setPreviewImage] = useState<{ src: string; title: string } | null>(null)
@@ -225,7 +233,12 @@ export default function ChatMessage({
     return (
       <Message>
         <MessageContent>
-          <CompactMessageCard text={text} />
+          <CompactMessageCard
+            text={text}
+            statusText={compactStatus}
+            contextTokens={contextTokens}
+            contextWindow={contextWindow}
+          />
         </MessageContent>
       </Message>
     )

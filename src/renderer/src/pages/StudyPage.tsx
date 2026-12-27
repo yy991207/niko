@@ -64,6 +64,8 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
   const stopConversation = useLessonStore((s) => s.stopConversation)
   const chatThinking = useLessonStore((s) => s.chatThinking)
   const compacting = useLessonStore((s) => s.compacting)
+  const compactingMessage = useLessonStore((s) => s.compactingMessage)
+  const compactingInfo = useLessonStore((s) => s.compactingInfo)
   const compactSession = useLessonStore((s) => s.compactSession)
   const chatTrace = useLessonStore((s) => s.chatTrace)
   const tokenUsage = useLessonStore((s) => s.tokenUsage)
@@ -708,6 +710,15 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                                       role="assistant"
                                       kind="compact"
                                       text=""
+                                      compactStatus={compactingMessage}
+                                      contextTokens={
+                                        compactingInfo?.contextTokens ??
+                                        tokenUsage?.context_tokens ??
+                                        null
+                                      }
+                                      contextWindow={
+                                        compactingInfo?.contextWindow ?? tokenUsage?.context_window
+                                      }
                                     />
                                   </MessageScrollerItem>
                                 </>

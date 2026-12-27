@@ -66,6 +66,8 @@ interface LessonState {
   // 手动上下文压缩（/compact）进行中：期间不可 stop / interrupt
   compacting: boolean
   compactingMessage: string | null
+  // 压缩进行中的真实阶段信息（阶段、重试次数、压缩前上下文占用）
+  compactingInfo: CompactingPayload | null
   // 当前进行中 AI 回复的思考过程，进行中实时刷新，结束随消息落库
   chatTrace: { items: TraceItem[]; durationMs: number; running: boolean; traceKey: string } | null
   // 当前会话的 token 用量统计（底部输入框下方展示）
@@ -370,6 +372,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     chatThinking: false,
     compacting: false,
     compactingMessage: null,
+    compactingInfo: null,
     chatTrace: null,
     chatSpeech: null,
     tokenUsage: null,
@@ -713,7 +716,12 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       if (!sessionId || compacting) return
       // 压缩会先按 stop 逻辑中止进行中的回复，标记静默收尾避免误弹打断提示
       conversationStopped = true
-      set({ compacting: true, compactingMessage: '正在压缩上下文，不可中断…', ...errorReset })
+      set({
+        compacting: true,
+        compactingMessage: '正在压缩上下文，不可中断…',
+        compactingInfo: null,
+        ...errorReset,
+      })
       stopChatSpeech()
       try {
         await agentSocket.request<CompactReply>(
@@ -725,6 +733,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         set({
           compacting: false,
           compactingMessage: null,
+          compactingInfo: null,
           chatThinking: false,
           ...errorReset,
         })
@@ -740,6 +749,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         set({
           compacting: false,
           compactingMessage: null,
+          compactingInfo: null,
           error: extractErrorMessage(err),
           errorCode: null,
         })
@@ -753,6 +763,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       set({
         compacting: true,
         compactingMessage: payload.message ?? '正在压缩上下文，不可中断…',
+        compactingInfo: payload,
       })
     },
 

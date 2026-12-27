@@ -633,5 +633,37 @@
     <h2>提交文案</h2>
     <p><code>feat(chat): /compact 对话区展示压缩气泡、压缩动画与压缩结果卡片并落库保留</code></p>
 
+    <hr />
+    <h1>追加：压缩记录改为行式风格并接入压缩中真实数据</h1>
+
+    <h2>改动背景</h2>
+    <p>原压缩卡片为灰底边框盒子加假进度条，视觉突兀且数据不真实。经查 Pi 压缩期间仅暴露 compaction_start / summarization_retry_* / compaction_end 事件，摘要生成为内部单次调用无法拿到流式摘要；但可拿到压缩前真实上下文占用（getContextUsage）与摘要重试状态，以及压缩耗时与用量。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>shared/schemas/agent.schema.ts</code>：<code>CompactingPayloadSchema</code> 新增 phase / attempt / maxAttempts / delayMs / contextTokens / contextWindow。</li>
+      <li><code>src/main/agent/chatSession.ts</code>：会话订阅在压缩期间（无进行中轮次）转发 Pi 的 compaction_start 与 summarization_retry_scheduled / attempt_start 事件；压缩开始前读取 getContextUsage 广播真实上下文占用。</li>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code>：新增 <code>compactingInfo</code> 保存压缩阶段真实数据，开始/结束/失败时清空。</li>
+      <li><code>src/renderer/src/components/chat/CompactMessageCard.tsx</code>：改为与思考过程面板一致的行式风格，去掉外框与假进度条；进行中展示旋转图标、当前上下文 tokens 与窗口占比、已用时计时器、重试/阶段文案；完成后展示 tokens 对比、耗时、用量与可展开摘要。</li>
+      <li><code>src/renderer/src/components/chat/ChatMessage.tsx</code> 与 <code>src/renderer/src/pages/StudyPage.tsx</code>：透传压缩状态文案与上下文占用给压缩中卡片。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>压缩数据解析失败或上下文占用缺失时对应信息不展示，不抛错。</li>
+    </ul>
+
+    <h2>涉及模块</h2>
+    <p>共享 schema、主进程聊天会话压缩事件、渲染进程课程页/消息组件/状态仓库。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：未在 Electron 实机验证压缩中真实数据刷新、重试提示与新版视觉。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>style(chat): 压缩记录改为行式风格并展示压缩中真实上下文与重试数据</code></p>
+
   </body>
 </html>

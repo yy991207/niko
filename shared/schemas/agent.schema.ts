@@ -228,6 +228,15 @@ export const CompactingPayloadSchema = z.object({
   session_id: z.string(),
   running: z.boolean(),
   message: z.string().optional(),
+  // 压缩阶段：preparing=准备，summarizing=生成摘要，retrying=等待重试
+  phase: z.enum(['preparing', 'summarizing', 'retrying']).optional(),
+  // 摘要生成失败后的重试信息
+  attempt: z.number().optional(),
+  maxAttempts: z.number().optional(),
+  delayMs: z.number().optional(),
+  // 压缩前真实上下文数据（来自 Pi getContextUsage）
+  contextTokens: z.number().nullable().optional(),
+  contextWindow: z.number().optional(),
 })
 export type CompactingPayload = z.infer<typeof CompactingPayloadSchema>
 
