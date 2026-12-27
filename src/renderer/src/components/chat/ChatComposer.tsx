@@ -705,7 +705,11 @@ export default function ChatComposer({
             {/* 加号菜单：上传本地文件 / 从资料库选择产物 */}
             <DropdownMenu
               onOpenChange={(open) => {
-                if (open) loadLibraryArtifacts()
+                if (open) {
+                  loadLibraryArtifacts()
+                } else {
+                  setLibraryMenuOpen(false)
+                }
               }}
             >
               <DropdownMenuTrigger asChild>
