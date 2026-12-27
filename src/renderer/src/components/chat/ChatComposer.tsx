@@ -737,6 +737,17 @@ export default function ChatComposer({
                             onCheckedChange={() => void toggleLibraryArtifact(artifact)}
                             className="gap-2 pl-2 [&>span:first-child]:hidden"
                           >
+                            <span
+                              aria-hidden
+                              className={cn(
+                                'flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors',
+                                selected
+                                  ? 'border-primary bg-primary text-primary-foreground'
+                                  : 'border-input bg-transparent'
+                              )}
+                            >
+                              {selected && <Check className="h-3 w-3" />}
+                            </span>
                             <ArtifactFormatIcon
                               format={artifact.format}
                               kind={artifact.kind}
@@ -744,9 +755,6 @@ export default function ChatComposer({
                               className="h-4 w-4 shrink-0 text-muted-foreground"
                             />
                             <span className="min-w-0 flex-1 truncate">{title}</span>
-                            {selected && (
-                              <Check className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                            )}
                           </DropdownMenuCheckboxItem>
                         )
                       })
