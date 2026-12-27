@@ -207,7 +207,8 @@ export default function ChatComposer({
   const showCommandMenu = commandCandidates.length > 0 && !commandClosed
 
   // 已生效的命令词：必须在行首且后面紧跟空白；空格被删掉后命令失效，按普通文字处理
-  const activeCommand = /^(\/btw)\s/.exec(value)
+  // 高亮只覆盖命令名本体（不含前导 /），/ 保持普通文字
+  const activeCommand = /^\/(btw)\s/.exec(value)
 
   // 输入内容变化后重置菜单选中项并重新允许展示（Esc 关闭后继续输入可再次唤起）
   useEffect(() => {
@@ -476,8 +477,9 @@ export default function ChatComposer({
             >
               {activeCommand ? (
                 <>
+                  {'/'}
                   <span className="rounded bg-[#e6e9ee]">{activeCommand[1]}</span>
-                  {value.slice(activeCommand[1].length)}
+                  {value.slice(activeCommand[1].length + 1)}
                 </>
               ) : (
                 value
