@@ -133,10 +133,14 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
   // 拖动对话区与右侧预览面板之间的分隔条，实时改变预览宽度
   const beginResizePreview = (event: ReactMouseEvent): void => {
     event.preventDefault()
+    const handle = event.currentTarget as HTMLElement
+    // 参考左侧栏：以当前预览面板实际宽度为起点，随鼠标横向位移连续变化
+    const panel = handle.nextElementSibling as HTMLElement | null
+    const containerWidth =
+      handle.parentElement?.getBoundingClientRect().width ?? window.innerWidth
     const startX = event.clientX
-    const startWidth = chatSectionRef.current?.getBoundingClientRect().width ?? 0
-    const containerWidth = chatSectionRef.current?.parentElement?.getBoundingClientRect().width ?? window.innerWidth
-    const maxWidth = Math.max(320, Math.min(900, containerWidth - 320 - 5))
+    const startWidth = panel?.getBoundingClientRect().width ?? Math.min(720, containerWidth * 0.46)
+    const maxWidth = Math.max(320, Math.min(900, containerWidth - 360 - 5))
     const onMove = (ev: MouseEvent): void => {
       const next = Math.min(maxWidth, Math.max(320, startWidth + startX - ev.clientX))
       setPreviewWidth(next)
@@ -855,9 +859,14 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
       {/* 产物在当前页面内右侧预览，替代跳转资料库 */}
       {previewArtifact && (
         <ArtifactPreviewPanel
-          artifact={previewArtifact}
-          width={previewWidth || undefined}
+          artifacts={sessionArtifacts}
+          activeId={previewArtifact.id}
+          onActiveChange={setPreviewArtifactId}
           onClose={() => setPreviewArtifactId(null)}
+          width={previewWidth || undefined}
+          className={
+            previewWidth ? 'shrink-0' : 'w-[min(720px,46%)] min-w-[360px] shrink-0'
+          }
         />
       )}
 

@@ -7,9 +7,8 @@ import {
   Package,
   Pencil,
   Trash2,
-  X,
 } from 'lucide-react'
-import type { ArtifactDTO, ArtifactDetailDTO } from '@shared/schemas/ipc'
+import type { ArtifactDTO } from '@shared/schemas/ipc'
 import { cn } from '@renderer/lib/utils'
 import { useLessonStore } from '../stores/useLessonStore'
 import { Button } from '../components/ui/button'
@@ -35,7 +34,8 @@ import ActionButton from '../components/common/ActionButton'
 import ListItem from '../components/common/ListItem'
 import EmptyState from '../components/common/EmptyState'
 import ConfirmDialog from '../components/common/ConfirmDialog'
-import ArtifactViewer, { formatLabel } from '../components/artifacts/ArtifactViewer'
+import ArtifactPreviewPanel from '../components/artifacts/ArtifactPreviewPanel'
+import { formatLabel } from '../components/artifacts/ArtifactViewer'
 import { formatDateTime } from '../utils/time'
 
 interface Props {
@@ -49,7 +49,6 @@ interface Props {
 export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props): ReactElement {
   const [artifacts, setArtifacts] = useState<ArtifactDTO[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
-  const [detail, setDetail] = useState<ArtifactDetailDTO | null>(null)
   const [loading, setLoading] = useState(true)
   const [renameTarget, setRenameTarget] = useState<ArtifactDTO | null>(null)
   const [renameTitle, setRenameTitle] = useState('')
@@ -74,16 +73,11 @@ export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props
     }
   }, [])
 
-  // 打开产物：优先按库内虚拟路径读取内容，旧数据没有路径时退回按 id 查询
-  const open = useCallback(async (id: string): Promise<void> => {
-    setActiveId(id)
+  // 打开产物：右侧预览面板负责加载内容并按页签展示
+  const open = useCallback((id: string): void => {
     setAddError('')
-    const target = artifacts.find((item) => item.id === id)
-    const data = target?.path
-      ? await window.tutorApi.readArtifactByPath(target.path)
-      : await window.tutorApi.getArtifact(id)
-    setDetail(data)
-  }, [artifacts])
+    setActiveId(id)
+  }, [])
 
   // 跳转到产物绑定的源对话
   const goToSession = async (sessionId: string): Promise<void> => {
@@ -103,13 +97,8 @@ export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props
   useEffect(() => {
     if (loading || initialOpenedRef.current || artifacts.length === 0) return
     initialOpenedRef.current = true
-    void open(artifacts[0].id)
+    open(artifacts[0].id)
   }, [loading, artifacts, open])
-
-  const close = (): void => {
-    setActiveId(null)
-    setDetail(null)
-  }
 
   const openRename = (artifact: ArtifactDTO): void => {
     setRenameTarget(artifact)
@@ -125,9 +114,6 @@ export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props
       return
     }
     await window.tutorApi.renameArtifact(renameTarget.id, title)
-    if (detail && detail.id === renameTarget.id) {
-      setDetail({ ...detail, title })
-    }
     setRenameTarget(null)
     await load()
   }
@@ -148,9 +134,6 @@ export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props
     if (!deleteTarget) return
     const deletedId = deleteTarget.id
     await window.tutorApi.deleteArtifact(deletedId)
-    if (activeId === deletedId) {
-      close()
-    }
     await load()
     await reloadSessionIfBound([deletedId])
   }
@@ -193,6 +176,7 @@ export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props
 
   const allArtifactsSelected =
     artifacts.length > 0 && artifacts.every((item) => selectedIds.has(item.id))
+  const activeArtifact = artifacts.find((item) => item.id === activeId) ?? null
   const toggleSelectAllArtifacts = (): void => {
     setSelectedIds(allArtifactsSelected ? new Set() : new Set(artifacts.map((item) => item.id)))
   }
@@ -348,75 +332,64 @@ export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props
       </div>
 
       <section className="flex min-w-0 flex-1 flex-col">
-        {/* 顶部拖动栏：始终保留，保证资料库任意状态下都能拖动窗口 */}
-        <header className="flex h-12 shrink-0 items-center justify-end gap-1.5 px-4">
-          {detail && (
-            <div className="flex shrink-0 items-center gap-1.5">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-sm" aria-label="更多操作" title="更多操作">
-                      <EllipsisVertical />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" side="bottom">
-                    <DropdownMenuItem onSelect={() => openRename(detail)}>
-                      <Pencil /> 重命名
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      onSelect={() => setDeleteTarget(detail)}
-                      className="text-destructive"
-                    >
-                      <Trash2 /> 删除
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="关闭产物预览"
-                  title="关闭产物预览"
-                  onClick={close}
-                >
-                  <X />
-                </Button>
-            </div>
-          )}
-        </header>
-        {detail ? (
+        {activeId ? (
           <>
             {addError && (
               <p className="shrink-0 px-4 pt-2 text-[12px] text-destructive">{addError}</p>
             )}
-            {/* md 文档是整页阅读视图，不留外圈内边距，滚动条贴面板右边缘 */}
-            <div
-              className={cn(
-                'flex min-h-0 flex-1 flex-col overflow-hidden',
-                detail.format === 'md' && detail.kind !== 'lesson' ? '' : 'px-4 pb-4'
-              )}
-            >
-              <ArtifactViewer detail={detail} />
-            </div>
-          </>
-        ) : (
-          <div className="flex flex-1 items-center justify-center p-6">
-            <EmptyState
-              icon={<BookOpen />}
-              title={loading ? '正在加载产物…' : '选择一份产物开始查看'}
-              description={
-                artifacts.length === 0
-                  ? '还没有生成过产物，先去对话里生成一份吧。'
-                  : '在左侧点击任意一份产物，这里会展示完整的教辅内容。'
-              }
-              action={
-                artifacts.length === 0 && onOpenConversation ? (
-                  <ActionButton variant="soft" size="sm" onClick={onOpenConversation}>
-                    去对话
-                  </ActionButton>
+            <ArtifactPreviewPanel
+              artifacts={artifacts}
+              activeId={activeId}
+              onActiveChange={setActiveId}
+              onClose={() => setActiveId(null)}
+              extraActions={
+                activeArtifact ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label="更多操作" title="更多操作">
+                        <EllipsisVertical />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" side="bottom">
+                      <DropdownMenuItem onSelect={() => openRename(activeArtifact)}>
+                        <Pencil /> 重命名
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        onSelect={() => setDeleteTarget(activeArtifact)}
+                        className="text-destructive"
+                      >
+                        <Trash2 /> 删除
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 ) : undefined
               }
             />
-          </div>
+          </>
+        ) : (
+          <>
+            {/* 顶部拖动栏：无预览时保留，保证资料库任意状态下都能拖动窗口 */}
+            <header className="flex h-12 shrink-0 items-center justify-end gap-1.5 px-4" />
+            <div className="flex flex-1 items-center justify-center p-6">
+              <EmptyState
+                icon={<BookOpen />}
+                title={loading ? '正在加载产物…' : '选择一份产物开始查看'}
+                description={
+                  artifacts.length === 0
+                    ? '还没有生成过产物，先去对话里生成一份吧。'
+                    : '在左侧点击任意一份产物，这里会展示完整的教辅内容。'
+                }
+                action={
+                  artifacts.length === 0 && onOpenConversation ? (
+                    <ActionButton variant="soft" size="sm" onClick={onOpenConversation}>
+                      去对话
+                    </ActionButton>
+                  ) : undefined
+                }
+              />
+            </div>
+          </>
         )}
       </section>
 
