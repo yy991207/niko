@@ -66,7 +66,7 @@ export default function BtwPanel(): ReactElement | null {
         onClick={openBtwPanel}
         aria-label="旁路问答"
         title="旁路问答"
-        className="absolute right-4 top-2 z-30 flex size-8 items-center justify-center rounded-full text-foreground transition-colors hover:bg-accent"
+        className="absolute right-4 top-2 z-30 flex size-8 items-center justify-center rounded-full text-foreground transition-colors [-webkit-app-region:no-drag] hover:bg-accent"
       >
         <MessageCircleQuestion className="size-4 text-muted-foreground" />
       </button>
@@ -74,7 +74,7 @@ export default function BtwPanel(): ReactElement | null {
   }
 
   return (
-    <div className="absolute right-4 top-14 z-30 flex max-h-[60vh] w-[360px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-[0_8px_28px_rgba(0,0,0,0.10)]">
+    <div className="absolute right-4 top-14 z-30 flex max-h-[60vh] w-[360px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-[0_8px_28px_rgba(0,0,0,0.10)] [-webkit-app-region:no-drag]">
       <div className="flex shrink-0 items-center justify-between gap-2 px-3.5 pb-1 pt-2.5">
         <span className="text-[13px] font-semibold text-foreground">旁路问答 /btw</span>
         <button
