@@ -469,5 +469,32 @@
     <h2>提交文案</h2>
     <p><code>fix(chat): 允许主对话回复中发送 /btw 旁路提问</code></p>
 
+
+    <hr />
+    <h1>追加：输入框已选中的 /btw 命令词高亮显示</h1>
+
+    <h2>改动背景</h2>
+    <p>从命令菜单选中 /btw 后，输入框里与普通文字没有区分。需求：已生效的命令词需要渲染出文字背景色与正文区分，命令词后保留一个空格；空格被用户手动删除后命令失效，按普通文字处理。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/chat/ChatComposer.tsx</code>：在输入框下方新增与输入框同排版的透明文字背景层，<code>/btw</code> 后紧跟空白时给命令词加浅灰圆角背景（#e6e9ee）；命令词后的空格保留为普通文字，形成与正文的间隔；空格被删掉（如 /btw查看）后不再匹配，高亮消失并恢复普通文字。</li>
+      <li>输入框内部滚动时同步背景层 scrollTop，避免多行内容滚动后高亮错位。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>背景层 pointer-events-none / select-none / aria-hidden，不影响输入、选区与读屏；真实文字仍由 textarea 渲染，背景层文字透明只提供背景色。</li>
+    </ul>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：未在 Electron 实机确认高亮背景与输入文字的对齐、多行滚动同步及删空格后高亮消失。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>feat(chat): 输入框已选中的 /btw 命令词高亮显示</code></p>
+
   </body>
 </html>

@@ -183,6 +183,8 @@ export default function ChatComposer({
   injectedFiles = null,
 }: Props): ReactElement {
   const innerRef = useRef<HTMLTextAreaElement | null>(null)
+  // 高亮背景层：与输入框同排版，只渲染命令词背景色，叠在透明文字后面
+  const highlightRef = useRef<HTMLDivElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const dragDepthRef = useRef(0)
   const [files, setFiles] = useState<File[]>([])
@@ -203,6 +205,9 @@ export default function ChatComposer({
   const commandCandidates =
     slashQuery === null ? [] : SLASH_COMMANDS.filter((command) => command.name.startsWith(slashQuery))
   const showCommandMenu = commandCandidates.length > 0 && !commandClosed
+
+  // 已生效的命令词：必须在行首且后面紧跟空白；空格被删掉后命令失效，按普通文字处理
+  const activeCommand = /^(\/btw)\s/.exec(value)
 
   // 输入内容变化后重置菜单选中项并重新允许展示（Esc 关闭后继续输入可再次唤起）
   useEffect(() => {
@@ -462,17 +467,39 @@ export default function ChatComposer({
               )}
             </InputGroupAddon>
           )}
-          <InputGroupTextarea
-            ref={setRefs}
-            value={value}
-            rows={COLLAPSED_ROWS}
-            maxLength={maxLength}
-            data-rows={rows}
-            onChange={(event) => onChange(event.target.value.slice(0, maxLength))}
-            onKeyDown={handleKeyDown}
-            placeholder={editing ? '输入修改后的内容' : placeholder}
-            className="min-h-0 flex-none resize-none p-3 pr-10 text-sm leading-6 transition-[height] duration-200 ease-out will-change-[height]"
-          />
+          <div className="relative min-h-0 flex-none">
+            {/* 命令词高亮背景层：文字透明只保留背景色，位置与输入框文字完全重叠 */}
+            <div
+              ref={highlightRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 select-none overflow-hidden whitespace-pre-wrap break-words p-3 pr-10 text-sm leading-6 text-transparent"
+            >
+              {activeCommand ? (
+                <>
+                  <span className="rounded bg-[#e6e9ee]">{activeCommand[1]}</span>
+                  {value.slice(activeCommand[1].length)}
+                </>
+              ) : (
+                value
+              )}
+              {'\u200b'}
+            </div>
+            <InputGroupTextarea
+              ref={setRefs}
+              value={value}
+              rows={COLLAPSED_ROWS}
+              maxLength={maxLength}
+              data-rows={rows}
+              onChange={(event) => onChange(event.target.value.slice(0, maxLength))}
+              onKeyDown={handleKeyDown}
+              onScroll={(event) => {
+                // 输入框内部滚动时同步高亮背景层，避免高亮错位
+                if (highlightRef.current) highlightRef.current.scrollTop = event.currentTarget.scrollTop
+              }}
+              placeholder={editing ? '输入修改后的内容' : placeholder}
+              className="relative min-h-0 flex-none resize-none p-3 pr-10 text-sm leading-6 transition-[height] duration-200 ease-out will-change-[height]"
+            />
+          </div>
           {/* 斜杠命令菜单：浮在输入框上方，支持键盘选择与鼠标点击 */}
           {showCommandMenu && (
             <div
