@@ -765,5 +765,22 @@
     <h2>提交文案</h2>
     <p><code>feat(chat): 支持回复进行中排队发言（单会话最多 3 条，可删除与清空）</code></p>
 
+    <hr />
+    <h1>追加：排队发言修正</h1>
+    <h2>改动背景</h2>
+    <p>用户反馈回复中多了一个发送图标，且发送的排队消息看不到排队列表。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/chat/ChatComposer.tsx</code>：回复中只保留停止按钮，移除新增的发送图标；排队改为按 Enter 触发。</li>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：排队提示文案改为“AI 回复中：按 Enter 发送会加入排队（n/3）”。</li>
+    </ul>
+    <h2>异常排查</h2>
+    <p>日志 <code>logs/app.log</code> 显示 <code>处理 conversation:queue-add 失败 未知的请求类型</code>：渲染层已热更新而主进程仍运行旧构建产物。已执行 <code>npm run build</code>，需重启应用后主进程新路由才生效。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 与 <code>npm run build</code> 通过。</li>
+      <li>未验证项：重启应用后实机验证排队列表展示与送达。</li>
+    </ul>
+
   </body>
 </html>

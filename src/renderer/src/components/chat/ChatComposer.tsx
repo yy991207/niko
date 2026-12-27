@@ -666,30 +666,17 @@ export default function ChatComposer({
                 <ArrowUp />
               </InputGroupButton>
             ) : sending && onStop && !isBtwCommand ? (
-              <>
-                <InputGroupButton
-                  type="submit"
-                  size="icon-sm"
-                  variant="default"
-                  className="rounded-full"
-                  disabled={!canSend}
-                  aria-label="加入排队"
-                  title={queueFull ? '排队已满，请等待或先删除排队消息' : '加入排队：当前回复告一段落后送达'}
-                >
-                  <ArrowUp />
-                </InputGroupButton>
-                <InputGroupButton
-                  type="button"
-                  size="icon-sm"
-                  variant="outline"
-                  className="rounded-full"
-                  onClick={onStop}
-                  aria-label="停止生成"
-                  title="停止生成（同时清空排队）"
-                >
-                  <Square className="fill-current" />
-                </InputGroupButton>
-              </>
+              <InputGroupButton
+                type="button"
+                size="icon-sm"
+                variant="outline"
+                className="rounded-full"
+                onClick={onStop}
+                aria-label="停止生成"
+                title="停止生成（同时清空排队）"
+              >
+                <Square className="fill-current" />
+              </InputGroupButton>
             ) : (
               <InputGroupButton
                 type="submit"

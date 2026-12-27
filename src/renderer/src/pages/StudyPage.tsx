@@ -343,7 +343,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     if (chatThinking) {
       return conversationQueue.length >= 3
         ? '排队已满（3/3）：等待当前回复或先删除排队消息'
-        : `AI 回复中：发送会加入排队（${conversationQueue.length}/3）`
+        : `AI 回复中：按 Enter 发送会加入排队（${conversationQueue.length}/3）`
     }
     return 'Enter 发送 · Shift+Enter 换行'
   })()
