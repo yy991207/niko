@@ -242,7 +242,11 @@ export default function AppSidebar({
                   type="button"
                   aria-pressed={batchMode ? selected : undefined}
                   onClick={batchMode ? undefined : () => handleOpenSession(session.id)}
-                  className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-black/10"
+                  className={cn(
+                    'flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-black/10',
+                    // 右侧预留给悬停出现的更多操作按钮，避免标题省略号被三点按钮压住
+                    batchMode ? 'px-2.5' : 'pl-2.5 pr-10'
+                  )}
                 >
                   <span
                     className={cn(
