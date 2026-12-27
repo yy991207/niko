@@ -1,4 +1,4 @@
-import { promptChatSession } from '../agent/chatSession'
+import { promptChatSession, type ReplyMetrics } from '../agent/chatSession'
 import { loadChatConfigForSession } from './models'
 import type { TraceRecorder } from './trace'
 import type { ChatImage } from '@shared/schemas/event.schema'
@@ -52,7 +52,8 @@ export async function chatReply(
   onThinking?: (delta: string) => void,
   trace?: TraceRecorder,
   images?: ChatImage[],
-  onUsageChange?: () => void
+  onUsageChange?: () => void,
+  onReplyMetrics?: (metrics: ReplyMetrics) => void
 ): Promise<string> {
   const config = await loadChatConfigForSession(sessionId)
   // 带图片的一轮：提示词里去掉图片附件条目，图片本身随 images 参数内联传给模型
@@ -63,6 +64,7 @@ export async function chatReply(
     trace,
     images,
     onUsageChange,
+    onReplyMetrics,
   })
   return raw.trim()
 }

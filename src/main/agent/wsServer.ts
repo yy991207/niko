@@ -11,6 +11,7 @@ import {
 } from '@shared/schemas/agent.schema'
 import { LessonError } from './client'
 import { chatReply } from '../services/conversation'
+import type { ReplyMetrics } from './chatSession'
 import {
   appendChatMessage,
   assertSessionOwned,
@@ -189,6 +190,8 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         let sid: string | null = null
         // 本轮 assistant 消息是否已落库（正常完成或中断兜底），避免重复写入
         let assistantSaved = false
+        // 本轮回复性能统计：首字延迟、输出 token 数与生成耗时
+        let replyMetrics: ReplyMetrics | undefined
         try {
           const sessionId = input.session_id ?? null
           // 只能继续自己账户下的会话
@@ -257,6 +260,9 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             input.images,
             () => {
               if (sid) void broadcastSessionUsage(sid)
+            },
+            (metrics) => {
+              replyMetrics = metrics
             }
           )
           const assistantMessageId = appendChatMessage(
@@ -265,7 +271,9 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             replyText,
             null,
             'text',
-            trace.snapshot()
+            trace.snapshot(),
+            '',
+            replyMetrics
           )
           assistantSaved = true
           trace.finish()
@@ -285,7 +293,16 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           if (sid && !assistantSaved) {
             const partialText = err instanceof LessonError ? err.partialText : ''
             const snapshot = trace ? trace.finish() : { items: [], duration_ms: 0 }
-            const messageId = appendChatMessage(sid, 'assistant', partialText, null, 'text', snapshot)
+            const messageId = appendChatMessage(
+              sid,
+              'assistant',
+              partialText,
+              null,
+              'text',
+              snapshot,
+              '',
+              replyMetrics
+            )
             if (messageId) {
               assistantSaved = true
               broadcastSessionUpdated(sid)

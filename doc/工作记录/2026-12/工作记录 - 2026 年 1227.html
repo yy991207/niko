@@ -223,5 +223,46 @@
     <h2>提交文案</h2>
     <p><code>fix(settings): 修复 MCP 配置面板右侧操作按钮被弹窗裁切</code></p>
 
+
+    <hr />
+    <h1>追加：AI 回复首字延迟与输出 token 速度统计</h1>
+
+    <h2>改动背景</h2>
+    <p>需求：在会话页助手消息底部操作行展示本轮回复的首字延迟与每秒输出 token 速度。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/main/agent/chatSession.ts</code>：新增 <code>ReplyMetrics</code>；在 <code>message_start</code> 记录请求开始时间、首个 <code>message_update</code> 的 <code>text_delta</code>/<code>thinking_delta</code>/<code>toolcall_delta</code> 记录首 token 到达时间；在助手 <code>message_end</code> 读取 <code>usage.output</code> 与 <code>durationMs</code>，通过 <code>onReplyMetrics</code> 回传指标。</li>
+      <li><code>src/main/services/conversation.ts</code>：<code>chatReply</code> 透传 <code>onReplyMetrics</code>。</li>
+      <li><code>src/main/agent/wsServer.ts</code>：收集本轮指标，正常完成与中断/异常兜底落库时都传给 <code>appendChatMessage</code>。</li>
+      <li><code>src/main/database/schema.ts</code>、<code>src/main/database/index.ts</code>：<code>chat_messages</code> 新增 <code>ttft_ms</code>、<code>output_tokens</code>、<code>duration_ms</code> 三个整数字段，并为旧库补列。</li>
+      <li><code>src/main/services/library.ts</code>、<code>shared/schemas/ipc.ts</code>：写入与返回上述指标；DTO 新增可选字段 <code>ttft_ms</code>、<code>output_tokens</code>、<code>duration_ms</code>。</li>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code>：消息模型增加 <code>ttftMs</code>、<code>outputTokens</code>、<code>durationMs</code> 并映射 DTO。</li>
+      <li><code>src/renderer/src/components/chat/ChatMessage.tsx</code>、<code>src/renderer/src/pages/StudyPage.tsx</code>：助手消息操作行在重试按钮右侧展示 <code>首字 x ms/s · y tok/s</code>，无数据的消息不展示；产物延后操作行同样透传指标。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>首字延迟在未收到任何 token 或时间异常时不显示；速度需 <code>output_tokens</code> 与 <code>duration_ms</code> 均大于 0 才计算。</li>
+      <li>中断/异常终止时保留已收集到的指标并随部分回复一起落库。</li>
+      <li>旧库通过 <code>ensureColumn</code> 补列，旧消息三项为 0 不显示统计。</li>
+    </ul>
+
+    <h2>涉及模块</h2>
+    <p>主进程：chatSession、conversation、wsServer、library、database；共享 schema：ipc；渲染进程：useLessonStore、ChatMessage、StudyPage。</p>
+
+    <h2>影响范围</h2>
+    <p>仅影响助手消息指标采集、落库与底部操作行展示，不改变对话流程、Markdown 渲染与思考过程展示。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li><code>npm run build</code> 通过。</li>
+      <li>未验证项：未在 Electron 中实机发送消息确认首字延迟与 tok/s 数值展示及旧消息兼容。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>feat(chat): 展示 AI 回复首字延迟与输出 token 速度</code></p>
+
   </body>
 </html>

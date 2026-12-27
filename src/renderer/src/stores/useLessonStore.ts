@@ -37,6 +37,11 @@ export interface ChatMessage {
   trace?: TraceItem[]
   // 本轮思考过程耗时（毫秒）
   traceMs?: number
+  // AI 回复首字延迟（毫秒）
+  ttftMs?: number
+  // AI 回复输出 token 数与生成耗时（毫秒）
+  outputTokens?: number
+  durationMs?: number
   // 用户消息附带的图片（点击可查看大图），previewUrl 仅用于乐观消息本地缩略图
   images?: ChatImageItem[]
 }
@@ -183,6 +188,9 @@ async function fetchSessionMessages(sessionId: string): Promise<ChatMessage[] | 
       artifactId: m.artifact_id ?? undefined,
       createdAt: m.created_at,
       ...(m.trace && m.trace.length > 0 ? { trace: m.trace, traceMs: m.trace_ms } : {}),
+      ttftMs: m.ttft_ms,
+      outputTokens: m.output_tokens,
+      durationMs: m.duration_ms,
       ...(m.images && m.images.length > 0 ? { images: m.images } : {}),
     }))
   } catch {
@@ -494,6 +502,9 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
                 ...(m.trace && m.trace.length > 0
                   ? { trace: m.trace, traceMs: m.trace_ms }
                   : {}),
+                ttftMs: m.ttft_ms,
+                outputTokens: m.output_tokens,
+                durationMs: m.duration_ms,
                 ...(m.images && m.images.length > 0 ? { images: m.images } : {}),
               }))
             : detail.artifact_id

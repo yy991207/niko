@@ -536,6 +536,9 @@ export default function StudyPage({
                                         images={message.images}
                                         trace={message.trace}
                                         traceMs={message.traceMs}
+                                        ttftMs={message.ttftMs}
+                                        outputTokens={message.outputTokens}
+                                        durationMs={message.durationMs}
                                         actionsBusy={chatThinking}
                                         onEdit={
                                           message.role === 'user' ? handleEditMessage : undefined
@@ -581,6 +584,9 @@ export default function StudyPage({
                                               }
                                               onRetry={retryAction}
                                               actionsBusy={chatThinking}
+                                              ttftMs={message.ttftMs}
+                                              outputTokens={message.outputTokens}
+                                              durationMs={message.durationMs}
                                             />
                                           )}
                                         </div>

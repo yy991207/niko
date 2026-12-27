@@ -48,6 +48,10 @@ interface ChatMessageProps {
   // 这条 AI 回复的思考过程（步骤 / 思考内容），在正文上方默认收起展示
   trace?: TraceItem[]
   traceMs?: number
+  // 本条 AI 回复的首字延迟与输出速度统计
+  ttftMs?: number
+  outputTokens?: number
+  durationMs?: number
   traceRunning?: boolean
   // 消息操作：编辑用户消息 / 重试 AI 回复 / 生成中禁用操作
   actionsBusy?: boolean
@@ -162,6 +166,9 @@ export default function ChatMessage({
   onSpeak,
   trace,
   traceMs,
+  ttftMs,
+  outputTokens,
+  durationMs,
   traceRunning = false,
   actionsBusy = false,
   onEdit,
@@ -326,6 +333,9 @@ export default function ChatMessage({
             onSpeak={onSpeak}
             onRetry={onRetry}
             actionsBusy={actionsBusy}
+            ttftMs={ttftMs}
+            outputTokens={outputTokens}
+            durationMs={durationMs}
           />
         )}
       </MessageContent>
@@ -341,6 +351,9 @@ interface ChatMessageActionsProps {
   onSpeak?: () => void
   onRetry?: () => void
   actionsBusy?: boolean
+  ttftMs?: number
+  outputTokens?: number
+  durationMs?: number
 }
 
 // AI 回复底部操作行：时间 / 复制 / 朗读 / 赞踩 / 重试。单独导出，便于放到产物卡片下方渲染
@@ -352,6 +365,9 @@ export function ChatMessageActions({
   onSpeak,
   onRetry,
   actionsBusy = false,
+  ttftMs,
+  outputTokens,
+  durationMs,
 }: ChatMessageActionsProps): ReactElement {
   const [copied, setCopied] = useState(false)
   const [feedback, setFeedback] = useState<FeedbackValue>(() => readFeedback(messageId))
@@ -385,8 +401,29 @@ export function ChatMessageActions({
 
   const isPendingReply = text.trim() === '' || text === '我来看看…'
   const canSpeak = Boolean(onSpeak) && !isPendingReply
-  const speakTitle =
-    speakPhase === 'loading' ? '正在生成语音…' : speakPhase === 'playing' ? '停止播放' : '播放语音'
+  let speakTitle = '播放语音'
+  if (speakPhase === 'loading') speakTitle = '正在生成语音…'
+  else if (speakPhase === 'playing') speakTitle = '停止播放'
+  // 回复性能：首字延迟 + 每秒输出 token 数（需后端保存了对应统计）
+  const ttftText =
+    ttftMs && ttftMs > 0
+      ? `首字 ${ttftMs >= 1000 ? `${(ttftMs / 1000).toFixed(1)}s` : `${Math.round(ttftMs)}ms`}`
+      : ''
+  const speed =
+    outputTokens && durationMs && outputTokens > 0 && durationMs > 0
+      ? outputTokens / (durationMs / 1000)
+      : undefined
+  let speedText = ''
+  if (speed !== undefined) {
+    speedText = `${speed >= 100 ? Math.round(speed) : speed.toFixed(1)} tok/s`
+  }
+  const metricsText = [ttftText, speedText].filter(Boolean).join(' · ')
+  const metricsTitle = [
+    ttftText ? `${ttftText}（请求发出到首个模型输出 token）` : '',
+    speedText ? `${speedText}（输出 ${outputTokens} tokens / 生成耗时 ${((durationMs ?? 0) / 1000).toFixed(2)}s）` : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
 
   return (
         <MessageFooter>
@@ -427,6 +464,14 @@ export function ChatMessageActions({
             <MessageAction label="重试" disabled={actionsBusy} onClick={onRetry}>
               <RefreshCw />
             </MessageAction>
+          )}
+          {metricsText && (
+            <span
+              className="px-1.5 text-xs tabular-nums text-muted-foreground"
+              title={metricsTitle}
+            >
+              {metricsText}
+            </span>
           )}
         </MessageFooter>
   )
