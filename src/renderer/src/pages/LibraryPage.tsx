@@ -4,13 +4,15 @@ import ArtifactsPage from './ArtifactsPage'
 interface Props {
   // 进入目标对话后切到学习页
   onOpenConversation?: () => void
+  // 左侧栏是否展开：收起时内容顶到窗口左侧，需要给 macOS 红黄绿控制按钮留出顶部空间
+  sidebarOpen: boolean
 }
 
 // 资料库页：只保留产物页签
-export default function LibraryPage({ onOpenConversation }: Props): ReactElement {
+export default function LibraryPage({ onOpenConversation, sidebarOpen }: Props): ReactElement {
   return (
     <main className="flex min-h-0 flex-1 bg-white">
-      <ArtifactsPage onOpenConversation={onOpenConversation} />
+      <ArtifactsPage onOpenConversation={onOpenConversation} sidebarOpen={sidebarOpen} />
     </main>
   )
 }

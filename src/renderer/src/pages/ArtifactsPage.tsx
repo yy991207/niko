@@ -41,10 +41,12 @@ import { formatDateTime } from '../utils/time'
 interface Props {
   // 进入目标对话后切到学习页
   onOpenConversation?: () => void
+  // 左侧栏是否展开：收起时列表面板顶到窗口左侧，需要给 macOS 红黄绿控制按钮留出顶部空间
+  sidebarOpen: boolean
 }
 
 // 资料库「产物」页签内容：左侧产物列表（可拖动宽度）+ 右侧只读预览
-export default function ArtifactsPage({ onOpenConversation }: Props): ReactElement {
+export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props): ReactElement {
   const [artifacts, setArtifacts] = useState<ArtifactDTO[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [detail, setDetail] = useState<ArtifactDetailDTO | null>(null)
@@ -198,7 +200,10 @@ export default function ArtifactsPage({ onOpenConversation }: Props): ReactEleme
   return (
     <div className="flex min-h-0 min-w-0 flex-1 bg-white">
       <aside
-        className="flex shrink-0 flex-col border-r border-sidebar-border bg-[#fafafa]"
+        className={cn(
+          'flex shrink-0 flex-col border-r border-sidebar-border bg-[#fafafa]',
+          !sidebarOpen && 'pt-12'
+        )}
         style={{ width: listWidth }}
       >
         {/* 批量操作条：从列表项三点菜单进入批量模式后显示，可全选、删除或取消 */}

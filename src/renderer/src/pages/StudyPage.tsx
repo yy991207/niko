@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactElement } fro
 import { CircleAlert, PanelLeft, TriangleAlert } from 'lucide-react'
 import type { ArtifactDTO, ChatImageMeta } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
+import { cn } from '@renderer/lib/utils'
 import { Button } from '../components/ui/button'
 import { ScrollArea } from '../components/ui/scroll-area'
 import ConfirmDialog from '../components/common/ConfirmDialog'
@@ -39,6 +40,8 @@ import type { ChatImage } from '@shared/schemas/event.schema'
 interface Props {
   onOpenSettings: () => void
   onToggleSidebar: () => void
+  // 左侧栏是否展开：收起后左上角需要给 macOS 红黄绿控制按钮留出空间
+  sidebarOpen: boolean
 }
 
 const EXAMPLES = [
@@ -49,7 +52,7 @@ const EXAMPLES = [
 
 const CHAT_MAX_LENGTH = 10000
 
-export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): ReactElement {
+export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen }: Props): ReactElement {
   const sessionId = useLessonStore((s) => s.sessionId)
   const chapterInput = useLessonStore((s) => s.chapterInput)
   const sessionArtifacts = useLessonStore((s) => s.sessionArtifacts)
@@ -393,7 +396,12 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
       <section ref={chatSectionRef} className="relative flex min-w-0 flex-1 flex-col bg-white">
         {/* 顶部标题栏：默认会话页只保留左上角侧栏按钮，其余状态显示会话标题 */}
         {isDefaultPage ? (
-          <header className="flex h-12 shrink-0 items-center justify-between px-4 pr-36 [-webkit-app-region:drag]">
+          <header
+            className={cn(
+              'flex h-12 shrink-0 items-center justify-between px-4 pr-36 [-webkit-app-region:drag]',
+              !sidebarOpen && 'pl-20'
+            )}
+          >
             <Button
               variant="ghost"
               size="icon-sm"
@@ -406,7 +414,12 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
             </Button>
           </header>
         ) : (
-          <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-4 pr-36 [-webkit-app-region:drag]">
+          <header
+            className={cn(
+              'flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-4 pr-36 [-webkit-app-region:drag]',
+              !sidebarOpen && 'pl-20'
+            )}
+          >
             <div className="flex min-w-0 items-center gap-2">
               <Button
                 variant="ghost"
