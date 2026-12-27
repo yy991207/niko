@@ -711,6 +711,8 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     compactSession: async () => {
       const { sessionId, compacting } = get()
       if (!sessionId || compacting) return
+      // 压缩会先按 stop 逻辑中止进行中的回复，标记静默收尾避免误弹打断提示
+      conversationStopped = true
       set({ compacting: true, compactingMessage: '正在压缩上下文，不可中断…', ...errorReset })
       stopChatSpeech()
       try {

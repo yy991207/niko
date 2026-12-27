@@ -299,11 +299,6 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
               replyMetrics = metrics
             }
           )
-          // 本轮被手动压缩接管而静默停止：不落库空气泡、不推 conversation:response，由压缩流程单独应答
-          if (replyText === '' && isCompacting(sid)) {
-            trace?.finish()
-            return
-          }
           const assistantMessageId = appendChatMessage(
             sid,
             'assistant',
@@ -327,11 +322,6 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           reply(response)
           broadcastSessionUpdated(sid)
         } catch (err) {
-          // 压缩接管的停止：静默收尾，不落库部分回复、不弹错误
-          if (sid && isCompacting(sid) && err instanceof LessonError && err.code === 'INTERRUPTED') {
-            if (trace) trace.finish()
-            return
-          }
           // 停止/报错/超时/强制打断：把已生成的部分正文与思考过程快照落库为一条 assistant 消息
           // （正文可为空，只有思考过程也保存）；落库完成后才广播 session:updated，页面此时回拉消息即可
           if (sid && !assistantSaved) {
@@ -402,10 +392,11 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         if (isCompacting(input.session_id)) {
           throw new LessonError('UNKNOWN', '上下文压缩正在进行中，不可中断')
         }
-        // 先中止该会话可能存在的 WS abort 控制器，但保留 conversationSend 的结果应答链路
-        abortControllers(input.session_id)
         const config = await loadChatConfigForSession(input.session_id)
-        const result = await compactChatSession(input.session_id, config)
+        // 回复进行中时由 compactChatSession 先触发 stop 逻辑（abort 控制器）再压缩
+        const result = await compactChatSession(input.session_id, config, () => {
+          abortControllers(input.session_id)
+        })
         await broadcastSessionUsage(input.session_id)
         reply({ session_id: input.session_id, ...result })
         return

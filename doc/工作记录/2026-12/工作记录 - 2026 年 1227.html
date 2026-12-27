@@ -544,5 +544,57 @@
     <h2>提交文案</h2>
     <p><code>feat(chat): 用户发言目录文字左对齐并增加悬停放大动画</code></p>
 
+    <hr />
+    <h1>追加：用户发言目录展开列表删除右侧短横线</h1>
+
+    <h2>改动背景</h2>
+    <p>展开的用户发言目录每一项右侧有短横线标记（当前项常显、悬停项露出半截），视觉上多余。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/chat/UserMessageToc.tsx</code>：删除展开列表项右侧短横线标记及其占位容器，列表项仅保留左对齐文字；收起态刻度横线未改动。</li>
+    </ul>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：未在 Electron 实机确认展开列表排版。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>style(chat): 用户发言目录展开列表去除右侧短横线标记</code></p>
+
+    <hr />
+    <h1>追加：/compact 回复中先停止再压缩，复制按钮仅复制到剪贴板</h1>
+
+    <h2>改动背景</h2>
+    <p>/compact 在回复进行中触发时，原实现在压缩标记置位前就中断控制器，且用 turn 开始时快照的接管标记判断，导致可能弹打断错误或丢弃会话；压缩中仍可发送新消息。用户复制消息时还会把内容回填到输入框。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/main/agent/chatSession.ts</code>：移除 <code>abortForCompacting</code>/<code>compactingAbort</code> 静默接管逻辑，回复被打断时统一走 stop 逻辑（抛 INTERRUPTED 并携带部分正文、强制收尾时丢弃卡死实例）；<code>compactChatSession</code> 新增 <code>stopActive</code> 回调，回复进行中先触发 stop 再等本轮彻底空闲；<code>entry.busy</code> 改为在会话文件同步落库完成后才解除，避免压缩与落库竞争。</li>
+      <li><code>src/main/agent/wsServer.ts</code>：<code>compact</code> 路由不再提前中止控制器，改为把 <code>abortControllers</code> 作为 <code>stopActive</code> 交给压缩流程；<code>conversationSend</code> 删除压缩静默返回分支，中断统一落库部分正文并应答。</li>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code>：<code>compactSession</code> 发起前置 <code>conversationStopped = true</code>，使回复被打断的失败收尾静默不弹错误。</li>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：压缩中阻止普通发送与快捷开始，输入框按发送中状态禁用并展示加载指示；移除 <code>handleCopyFill</code> 与 <code>onCopyFill</code> 传参。</li>
+      <li><code>src/renderer/src/components/chat/ChatMessage.tsx</code>：复制按钮仅写入剪贴板，移除 <code>onCopyFill</code> 属性与回填调用。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>压缩期间 <code>interrupt</code> 路由与 <code>stopConversation</code> 均拒绝打断；压缩失败沿用 Pi 错误文案映射。</li>
+    </ul>
+
+    <h2>涉及模块</h2>
+    <p>主进程聊天会话与 WS 路由、渲染进程课程页/消息组件/状态仓库。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：未在 Electron 实机验证回复中执行 /compact 的部分正文落库、静默收尾、压缩不可打断，以及复制按钮行为。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>fix(chat): 压缩回复中先按停止逻辑收尾且不可打断，复制按钮仅复制到剪贴板</code></p>
+
   </body>
 </html>

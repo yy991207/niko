@@ -185,7 +185,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
       handleCompactCommand()
       return
     }
-    if ((!raw && files.length === 0) || chatThinking) return
+    if ((!raw && files.length === 0) || chatThinking || compacting) return
     let prepared: Awaited<ReturnType<typeof prepareChatImages>> = []
     let preparedAttachments: ChatAttachmentPayload[] = []
     try {
@@ -302,12 +302,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     void fillComposer(text, images)
   }
 
-  // 复制用户消息：不进入编辑态，把正文与图片回填到输入框作为新消息草稿
-  const handleCopyFill = (text: string, _messageId: string, images?: ChatImageMeta[]): void => {
-    setEditingMessageId(null)
-    void fillComposer(text, images)
-  }
-
   // A2UI 界面交互：把用户填写/选择的内容拼成一条用户发言发给模型
   const handleA2uiAction = (action: A2uiActionPayload): void => {
     if (chatThinking) return
@@ -319,7 +313,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
   }
 
   const handleQuickStart = (text: string): void => {
-    if (chatThinking) return
+    if (chatThinking || compacting) return
     setEditingMessageId(null)
     void sendConversation(text)
   }
@@ -429,7 +423,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                       value={input}
                       onChange={handleInputChange}
                       onSend={(files) => void handleSend(files)}
-                      sending={chatThinking && !compacting}
+                      sending={chatThinking || compacting}
                       onStop={compacting ? undefined : stopConversation}
                       placeholder=""
                       hint={composerHint}
@@ -626,9 +620,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                                         actionsBusy={chatThinking}
                                         onEdit={
                                           message.role === 'user' ? handleEditMessage : undefined
-                                        }
-                                        onCopyFill={
-                                          message.role === 'user' ? handleCopyFill : undefined
                                         }
                                         onRetry={retryAction}
                                         onA2uiAction={
