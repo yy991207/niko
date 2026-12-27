@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useState, type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode } from 'react'
 import {
   ChevronsUpDown,
   EllipsisVertical,
@@ -39,6 +39,9 @@ interface Props {
   onLogout: () => void | Promise<void>
 }
 
+const SIDEBAR_MIN_WIDTH = 200
+const SIDEBAR_MAX_WIDTH = 420
+
 const NAV_ITEMS: { value: AppView; label: string; icon: ReactNode }[] = [
   { value: 'library', label: '资料库', icon: <Library className="h-4 w-4 shrink-0" /> },
 ]
@@ -76,6 +79,35 @@ export default function AppSidebar({
   const [batchMode, setBatchMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false)
+  // 侧栏宽度：可左右拖动调整（200~420），持久化到 localStorage
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('app.sidebarWidth'))
+    return Number.isFinite(saved) && saved >= SIDEBAR_MIN_WIDTH && saved <= SIDEBAR_MAX_WIDTH
+      ? saved
+      : 240
+  })
+
+  const beginResize = (event: ReactMouseEvent): void => {
+    event.preventDefault()
+    const startX = event.clientX
+    const startWidth = sidebarWidth
+    const onMove = (ev: MouseEvent): void => {
+      const next = Math.min(
+        SIDEBAR_MAX_WIDTH,
+        Math.max(SIDEBAR_MIN_WIDTH, startWidth + ev.clientX - startX)
+      )
+      setSidebarWidth(next)
+      localStorage.setItem('app.sidebarWidth', String(next))
+    }
+    const onUp = (): void => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      document.body.style.userSelect = ''
+    }
+    document.body.style.userSelect = 'none'
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
 
   useEffect(() => {
     void loadSessions()
@@ -119,7 +151,10 @@ export default function AppSidebar({
   const avatarInitial = (account.username.trim().charAt(0) || '?').toUpperCase()
 
   return (
-    <aside className="flex w-[240px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
+    <aside
+      className="relative flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar"
+      style={{ width: sidebarWidth }}
+    >
       {/* 导航区：顶部留出一行，避开窗口左上角的红黄绿控制按钮 */}
       <nav className="space-y-0.5 px-2 pt-12">
         <button type="button" onClick={handleNewSession} className={navRowClass(false)}>
@@ -329,6 +364,18 @@ export default function AppSidebar({
           exitBatchMode()
         }}
       />
+
+      {/* 右侧拖动条：拖动改变侧栏宽度 */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="拖动调整左侧栏宽度"
+        title="拖动调整左侧栏宽度"
+        onMouseDown={beginResize}
+        className="group absolute inset-y-0 -right-[3px] z-20 w-[6px] cursor-col-resize"
+      >
+        <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition-colors group-hover:bg-[#c9c9c9] group-active:bg-[#c9c9c9]" />
+      </div>
     </aside>
   )
 }

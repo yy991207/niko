@@ -135,7 +135,8 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     event.preventDefault()
     const startX = event.clientX
     const startWidth = chatSectionRef.current?.getBoundingClientRect().width ?? 0
-    const maxWidth = Math.max(320, Math.min(900, window.innerWidth - 240 - 320))
+    const containerWidth = chatSectionRef.current?.parentElement?.getBoundingClientRect().width ?? window.innerWidth
+    const maxWidth = Math.max(320, Math.min(900, containerWidth - 320 - 5))
     const onMove = (ev: MouseEvent): void => {
       const next = Math.min(maxWidth, Math.max(320, startWidth + startX - ev.clientX))
       setPreviewWidth(next)
