@@ -134,7 +134,7 @@ export default function McpPanel({ open }: Props): ReactElement {
   }
 
   return (
-    <Card className="rounded-[14px] border-[#ececec]">
+    <Card className="w-full min-w-0 overflow-hidden rounded-[14px] border-[#ececec]">
       <div className="p-5 pb-3">
         <h3 className="text-[14px] font-medium">MCP 配置</h3>
         <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
@@ -144,7 +144,7 @@ export default function McpPanel({ open }: Props): ReactElement {
 
       <ul className="divide-y divide-[#f0f0f0] border-t border-[#f0f0f0]">
         {servers.map((item) => (
-          <li key={item.id} className="flex items-center justify-between gap-3 px-5 py-3">
+          <li key={item.id} className="flex min-w-0 items-center justify-between gap-3 px-5 py-3">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <span className="truncate text-[13px] font-medium">{item.name}</span>
@@ -213,7 +213,7 @@ export default function McpPanel({ open }: Props): ReactElement {
             {busy ? '导入中…' : '导入'}
           </Button>
           {msg && (
-            <span className={`text-[12px] ${msg.ok ? 'text-success' : 'text-destructive'}`}>
+            <span className={`min-w-0 break-words text-[12px] ${msg.ok ? 'text-success' : 'text-destructive'}`}>
               {msg.text}
             </span>
           )}

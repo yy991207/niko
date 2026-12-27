@@ -200,5 +200,28 @@
     <h2>提交文案</h2>
     <p><code>feat(chat): 模型回复与上下文变化时实时推送 token 用量</code></p>
 
+
+    <hr />
+    <h1>追加：修复 MCP 配置面板右侧操作按钮被裁切</h1>
+
+    <h2>改动背景</h2>
+    <p>设置弹窗右侧内容区超出弹窗宽度，MCP 服务器行的删除按钮被弹窗边缘裁掉，显示不完全。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/settings/SettingsModal.tsx</code>：<code>DialogContent</code> 显式设置 <code>grid-cols-[minmax(0,1fr)]</code>，内层布局增加 <code>min-w-0 w-full</code>，避免长内容撑破网格列。</li>
+      <li><code>src/renderer/src/components/settings/McpPanel.tsx</code>：卡片增加 <code>w-full min-w-0 overflow-hidden</code>，行增加 <code>min-w-0</code>，测试结果文本允许换行。</li>
+    </ul>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li><code>npm run build</code> 通过。</li>
+      <li>未验证项：实际 Electron 中打开 MCP 配置页查看按钮是否完整显示。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>fix(settings): 修复 MCP 配置面板右侧操作按钮被弹窗裁切</code></p>
+
   </body>
 </html>

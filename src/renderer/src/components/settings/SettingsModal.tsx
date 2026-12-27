@@ -216,11 +216,11 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
         if (!value) onClose()
       }}
     >
-      <DialogContent className="!h-[min(620px,calc(100vh-2rem))] !w-[min(900px,calc(100vw-2rem))] !max-w-none !gap-0 overflow-hidden !p-0 grid-rows-[minmax(0,1fr)]">
+      <DialogContent className="!h-[min(620px,calc(100vh-2rem))] !w-[min(900px,calc(100vw-2rem))] !max-w-none !gap-0 overflow-hidden !p-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
         <DialogTitle className="sr-only">设置</DialogTitle>
         <DialogDescription className="sr-only">设置分类与各分类下的配置项</DialogDescription>
 
-        <div className="flex h-full min-h-0">
+        <div className="flex h-full min-h-0 min-w-0 w-full">
           {/* 左侧分类栏：顶部搜索 + 分组标签 + 分类项 */}
           <aside className="flex w-[220px] shrink-0 flex-col border-r border-border bg-[#f7f7f7] p-3">
             <div className="relative">
