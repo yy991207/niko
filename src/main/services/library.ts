@@ -493,7 +493,7 @@ export function listSessionMessages(sessionId: string): ChatMessageDTO[] {
     .select()
     .from(chatMessages)
     .where(eq(chatMessages.sessionId, sessionId))
-    .orderBy(asc(chatMessages.createdAt))
+    .orderBy(asc(chatMessages.createdAt), sql`rowid`)
     .all()
   return rows.map((row) => {
     const trace = parseTrace(row.traceJson)

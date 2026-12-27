@@ -797,10 +797,9 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
       )
       if (index >= 0) {
         const [item] = entry.queue.splice(index, 1)
-        // 先落库用户消息再广播排队变化，保证页面收到队列更新后回拉消息能看到这条用户发言
-        item.onDelivered?.()
-        broadcastQueue(sessionId, entry)
         if (turn) {
+          // 先把此前已生成的助手回复作为独立一段落库，再落库新送达的用户消息，
+          // 保证消息顺序为「旧回复 -> 新用户发言」，不会把旧回复排到新发言后面
           const segmentText = composeTurnText(turn)
           if (segmentText.trim()) {
             turn.onSegmentComplete?.({
@@ -819,6 +818,9 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
           turn.requestTimestampSet = false
           turn.firstTokenAt = undefined
         }
+        // 用户消息落库后再广播排队变化，保证页面收到队列更新后回拉消息能看到这条用户发言
+        item.onDelivered?.()
+        broadcastQueue(sessionId, entry)
       }
     }
     if (!turn) return

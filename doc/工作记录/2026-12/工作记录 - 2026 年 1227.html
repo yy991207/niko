@@ -782,5 +782,22 @@
       <li>未验证项：重启应用后实机验证排队列表展示与送达。</li>
     </ul>
 
+    <hr />
+    <h1>追加：修复排队送达时消息顺序错位</h1>
+    <h2>改动背景</h2>
+    <p>排队消息送达模型时，旧回复被排到了新用户发言之后（先落库新用户消息，再落库上一段助手回复）。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/main/agent/chatSession.ts</code>：送达处理改为先落库上一段助手回复（<code>onSegmentComplete</code>）并重置本轮状态，再落库新送达的用户消息（<code>onDelivered</code>），最后广播排队变化。</li>
+      <li><code>src/main/services/library.ts</code>：<code>listSessionMessages</code> 增加 <code>rowid</code> 作为同毫秒时间戳的次级排序，保证落库顺序稳定。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 与 <code>npm run build</code> 通过。</li>
+      <li>未验证项：重启应用后实机验证排队送达后消息顺序。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <p><code>fix(chat): 修复排队消息送达时旧回复排到新发言之后</code></p>
+
   </body>
 </html>
