@@ -64,10 +64,11 @@ export default function BtwPanel(): ReactElement | null {
       <button
         type="button"
         onClick={openBtwPanel}
-        className="absolute right-4 top-14 z-30 flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-[12px] font-medium text-foreground shadow-[0_2px_10px_rgba(0,0,0,0.06)] transition-colors hover:bg-accent"
+        aria-label="旁路问答"
+        title="旁路问答"
+        className="absolute right-4 top-14 z-30 flex size-8 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-[0_2px_10px_rgba(0,0,0,0.06)] transition-colors hover:bg-accent"
       >
-        <MessageCircleQuestion className="size-3.5 text-muted-foreground" />
-        旁路问答 {btwMessages.length}
+        <MessageCircleQuestion className="size-4 text-muted-foreground" />
       </button>
     )
   }
