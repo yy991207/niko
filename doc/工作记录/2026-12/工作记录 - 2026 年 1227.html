@@ -95,5 +95,30 @@
     <h2>提交文案</h2>
     <p><code>feat(settings): 重构模型配置页，支持接口下多模型独立配置与获取模型列表，并修复 MCP 上下文占满</code></p>
 
+
+    <hr />
+    <h1>追加：思考档位区域改为可收起</h1>
+
+    <h2>改动背景</h2>
+    <p>模型配置卡片里的「思考档位」列表始终展开，占用较多纵向空间。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/settings/ModelPanel.tsx</code>：<code>FormEntry</code> 增加 <code>thinkingExpanded</code>（新建与编辑回填均默认收起）；「思考档位」标题改为可点击按钮并带展开/收起箭头，仅展开时渲染档位列表。</li>
+    </ul>
+
+    <h2>影响范围</h2>
+    <p>仅影响设置页模型配置卡片中思考档位区域的默认展示状态与展开交互，档位勾选与保存逻辑不变。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li><code>npm run build</code> 通过。</li>
+      <li>未验证项：Electron 页面实际点击展开/收起效果。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>feat(settings): 模型配置的思考档位区域默认收起并支持点击展开</code></p>
+
   </body>
 </html>

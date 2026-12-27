@@ -46,6 +46,7 @@ interface FormEntry
   extends Omit<SaveModelEntryInput, 'contextWindow' | 'maxOutputTokens' | 'thinkingLevels'> {
   key: string
   expanded: boolean
+  thinkingExpanded: boolean
   contextWindow: string
   maxOutputTokens: string
   thinkingLevels: string[]
@@ -59,6 +60,7 @@ function createEmptyEntry(): FormEntry {
   return {
     key: crypto.randomUUID(),
     expanded: true,
+    thinkingExpanded: false,
     modelId: '',
     displayName: '',
     contextWindow: DEFAULT_CONTEXT_WINDOW,
@@ -74,6 +76,7 @@ function toFormEntry(entry: ModelEntryDTO): FormEntry {
   return {
     key: entry.id,
     expanded: false,
+    thinkingExpanded: false,
     id: entry.id,
     modelId: entry.modelId,
     displayName: entry.displayName,
@@ -784,43 +787,61 @@ export default function ModelPanel({ open }: Props): ReactElement {
 
                         <div className="mt-3">
                           <div className="flex items-center justify-between">
-                            <span className="text-[12px] text-muted-foreground">思考档位</span>
+                            {/* 思考档位默认收起，按模型独立展开 */}
+                            <button
+                              type="button"
+                              className="flex items-center gap-1 rounded text-[12px] text-muted-foreground hover:text-foreground"
+                              onClick={() =>
+                                updateEntry(entry.key, { thinkingExpanded: !entry.thinkingExpanded })
+                              }
+                              aria-expanded={entry.thinkingExpanded}
+                              aria-label={entry.thinkingExpanded ? '收起思考档位' : '展开思考档位'}
+                            >
+                              {entry.thinkingExpanded ? (
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              ) : (
+                                <ChevronRight className="h-3.5 w-3.5" />
+                              )}
+                              思考档位
+                            </button>
                             <span className="text-[11px] text-muted-foreground">
                               {entry.supportsReasoning ? '勾选该模型可用的档位' : '未开启扩展思考时全部不可用'}
                             </span>
                           </div>
-                          <div className="mt-2 max-h-[220px] space-y-1.5 overflow-y-auto rounded-[10px] border border-[#f0f0f0] p-2">
-                            <div className="flex items-center justify-between rounded px-1.5 py-1">
-                              <span className="text-[12px]">关闭</span>
-                              <span className="text-[11px] text-muted-foreground">Pi 默认</span>
+                          {entry.thinkingExpanded && (
+                            <div className="mt-2 max-h-[220px] space-y-1.5 overflow-y-auto rounded-[10px] border border-[#f0f0f0] p-2">
+                              <div className="flex items-center justify-between rounded px-1.5 py-1">
+                                <span className="text-[12px]">关闭</span>
+                                <span className="text-[11px] text-muted-foreground">Pi 默认</span>
+                              </div>
+                              {MODEL_THINKING_LEVEL_VALUES.map((level) => {
+                                const levelInfo = THINKING_LEVELS.find((item) => item.value === level)
+                                const checked =
+                                  entry.supportsReasoning && entry.thinkingLevels.includes(level)
+                                return (
+                                  <label
+                                    key={level}
+                                    className={`flex items-center justify-between rounded px-1.5 py-1 text-[12px] ${
+                                      entry.supportsReasoning ? 'cursor-pointer hover:bg-muted/60' : 'opacity-60'
+                                    }`}
+                                  >
+                                    <span className="flex items-center gap-2">
+                                      <Checkbox
+                                        checked={checked}
+                                        disabled={!entry.supportsReasoning || busy}
+                                        onCheckedChange={() => toggleThinkingLevel(entry.key, level)}
+                                        aria-label={`启用思考档位 ${levelInfo?.label ?? level}`}
+                                      />
+                                      {levelInfo?.label ?? level}
+                                    </span>
+                                    <span className="text-[11px] text-muted-foreground">
+                                      {checked ? '可用' : '不可用'}
+                                    </span>
+                                  </label>
+                                )
+                              })}
                             </div>
-                            {MODEL_THINKING_LEVEL_VALUES.map((level) => {
-                              const levelInfo = THINKING_LEVELS.find((item) => item.value === level)
-                              const checked =
-                                entry.supportsReasoning && entry.thinkingLevels.includes(level)
-                              return (
-                                <label
-                                  key={level}
-                                  className={`flex items-center justify-between rounded px-1.5 py-1 text-[12px] ${
-                                    entry.supportsReasoning ? 'cursor-pointer hover:bg-muted/60' : 'opacity-60'
-                                  }`}
-                                >
-                                  <span className="flex items-center gap-2">
-                                    <Checkbox
-                                      checked={checked}
-                                      disabled={!entry.supportsReasoning || busy}
-                                      onCheckedChange={() => toggleThinkingLevel(entry.key, level)}
-                                      aria-label={`启用思考档位 ${levelInfo?.label ?? level}`}
-                                    />
-                                    {levelInfo?.label ?? level}
-                                  </span>
-                                  <span className="text-[11px] text-muted-foreground">
-                                    {checked ? '可用' : '不可用'}
-                                  </span>
-                                </label>
-                              )
-                            })}
-                          </div>
+                          )}
                         </div>
                       </div>
                     )}
