@@ -833,6 +833,24 @@ export function truncateChatSession(
   }
 }
 
+// 活跃会话的原始用量数据：供 sessionUsage 服务聚合统计（历史会话直接解析库内 JSONL）
+export interface LiveSessionUsageSnapshot {
+  entries: unknown[]
+  contextUsage?: { tokens: number | null; contextWindow: number; percent: number | null }
+}
+
+// 取常驻 Pi 会话的条目与上下文占用；会话未打开时返回 undefined
+export function getLiveSessionUsageSnapshot(
+  sessionId: string
+): LiveSessionUsageSnapshot | undefined {
+  const entry = chatSessions.get(sessionId)
+  if (!entry) return undefined
+  return {
+    entries: entry.session.sessionManager.getEntries(),
+    contextUsage: entry.session.getContextUsage(),
+  }
+}
+
 // 应用退出时销毁全部常驻会话（回收 MCP 子进程）
 export function disposeAllChatSessions(): void {
   for (const [sessionId, entry] of [...chatSessions]) {

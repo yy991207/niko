@@ -38,10 +38,11 @@ import type {
   PluginConfigDTO,
   SavePluginsInput,
 } from './settings.schema'
-import { TraceItemSchema } from './agent.schema'
+import { TraceItemSchema, type SessionTokenUsage } from './agent.schema'
 
 // ========== IPC 通道名（invoke：Renderer -> Main） ==========
 export type { ChatImage } from './event.schema'
+export type { SessionTokenUsage } from './agent.schema'
 export type { AppSettingsDTO, SaveSettingsInput, TestConnectionInput, TestTtsInput } from './settings.schema'
 export type {
   McpServerConfigDTO,
@@ -103,6 +104,7 @@ export const IpcInvoke = {
   sessionDelete: 'sessions:delete',
   sessionsDeleteMany: 'sessions:delete-many',
   sessionMessages: 'sessions:messages',
+  sessionUsage: 'sessions:usage',
   artifactsList: 'artifacts:list',
   artifactGet: 'artifacts:get',
   artifactReadByPath: 'artifacts:read-by-path',
@@ -309,6 +311,8 @@ export interface TutorBridgeApi {
   deleteSession: (id: string) => Promise<{ success: boolean }>
   deleteSessions: (ids: string[]) => Promise<{ success: boolean }>
   listSessionMessages: (sessionId: string) => Promise<ChatMessageDTO[]>
+  // 会话级 token 用量统计（底部输入框下方展示）
+  getSessionUsage: (sessionId: string) => Promise<SessionTokenUsage>
   listArtifacts: () => Promise<ArtifactDTO[]>
   getArtifact: (id: string) => Promise<ArtifactDetailDTO | null>
   // 按库内虚拟路径读取产物内容（打开文件统一走路径）

@@ -67,6 +67,7 @@ export default function StudyPage({
   const stopConversation = useLessonStore((s) => s.stopConversation)
   const chatThinking = useLessonStore((s) => s.chatThinking)
   const chatTrace = useLessonStore((s) => s.chatTrace)
+  const tokenUsage = useLessonStore((s) => s.tokenUsage)
   const chatSpeech = useLessonStore((s) => s.chatSpeech)
   const speakChatMessage = useLessonStore((s) => s.speakChatMessage)
 
@@ -635,6 +636,7 @@ export default function StudyPage({
               maxLength={CHAT_MAX_LENGTH}
               textareaRef={inputRef}
               sessionId={sessionId}
+              tokenUsage={tokenUsage}
               editing={Boolean(editingMessageId)}
               onCancelEdit={handleCancelEdit}
               injectedFiles={injectedFiles}

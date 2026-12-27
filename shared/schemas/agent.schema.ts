@@ -153,6 +153,23 @@ export const SessionStateSchema = z.object({
 })
 export type SessionState = z.infer<typeof SessionStateSchema>
 
+// 会话级 token 用量统计（用于底部输入框下方的用量提示，来源为 Pi 会话记录）
+export const SessionTokenUsageSchema = z.object({
+  input_tokens: z.number(),
+  output_tokens: z.number(),
+  cache_read_tokens: z.number(),
+  cache_write_tokens: z.number(),
+  // 最近一次请求的缓存命中率（百分比），无缓存数据时为空
+  cache_hit_rate: z.number().nullable(),
+  // 当前上下文 token 数与占用率，压缩后无新回复时可能为空
+  context_tokens: z.number().nullable(),
+  context_window: z.number(),
+  context_percent: z.number().nullable(),
+  // 是否开启自动上下文压缩
+  auto_compact: z.boolean(),
+})
+export type SessionTokenUsage = z.infer<typeof SessionTokenUsageSchema>
+
 // 预留：语音输入与电话模式（后续实现）
 // 客户端 -> 服务端：voice:start / voice:chunk（二进制帧）/ voice:end
 export const AgentVoiceMessage = {

@@ -120,5 +120,35 @@
     <h2>提交文案</h2>
     <p><code>feat(settings): 模型配置的思考档位区域默认收起并支持点击展开</code></p>
 
+
+    <hr />
+    <h1>追加：会话页底部显示 token 用量统计</h1>
+
+    <h2>改动背景</h2>
+    <p>参考 Pi CLI footer 的用量统计，在会话页底部输入框下方提示行显示当前会话的 token 累计用量、缓存命中率与上下文占用。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>shared/schemas/agent.schema.ts</code>：新增 <code>SessionTokenUsage</code> 接口结构。</li>
+      <li><code>src/main/services/sessionUsage.ts</code>：新增会话用量统计服务，与 Pi footer 同规则累加 Pi 会话中的 input/output/cacheRead/cacheWrite、最近一次缓存命中率与上下文占用；活跃会话读取 AgentSession，历史会话解析 <code>pi_sessions</code> 中的 JSONL，预加载模型配置得到上下文窗口。</li>
+      <li><code>src/main/agent/chatSession.ts</code>：导出活跃会话用量快照 <code>getLiveSessionUsageSnapshot</code>。</li>
+      <li><code>shared/schemas/ipc.ts</code>、<code>src/preload/index.ts</code>、<code>src/main/ipc/index.ts</code>：新增 <code>sessions:usage</code> IPC 与 <code>getSessionUsage</code> 桥接方法，并校验会话归属。</li>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code>：新增 <code>tokenUsage</code> 状态，加载会话和收到 <code>session:updated</code> 后刷新。</li>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>、<code>src/renderer/src/components/chat/ChatComposer.tsx</code>：底部提示行右侧显示紧凑统计（<code>↑输入 ↓输出 R缓存读 W缓存写 CH命中率 上下文占用/窗口 (auto)</code>），悬停显示中文明细，上下文超过 70%/90% 警示变色。</li>
+    </ul>
+
+    <h2>影响范围</h2>
+    <p>仅新增会话级 token 用量统计与底部展示，不改数据库结构、不改消息落库内容；费用不展示。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li><code>npm run build</code> 通过。</li>
+      <li>未验证项：Electron 页面实际统计展示、停止/异常终止后的刷新与历史会话上下文回退估算效果。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>feat(chat): 在会话页底部展示 token 用量与上下文占用</code></p>
+
   </body>
 </html>

@@ -19,6 +19,7 @@ import ChatModelMenu from './ChatModelMenu'
 import ComposerAttachment from './ComposerAttachment'
 import ImageLightbox from './ImageLightbox'
 import { normalizeAttachmentFile } from '@renderer/utils/chatAttachments'
+import type { SessionTokenUsage } from '@shared/schemas/agent.schema'
 
 interface Props {
   value: string
@@ -35,6 +36,8 @@ interface Props {
   textareaRef?: React.RefObject<HTMLTextAreaElement | null>
   // 当前聊天会话 id：模型选择器按会话记住选中的模型；没有会话时只改全局当前模型
   sessionId?: string | null
+  // 当前会话 token 用量统计：在底部提示行右侧展示，空表示暂无用量
+  tokenUsage?: SessionTokenUsage | null
   // 输入框形态：hero 用于默认会话页（更高的输入区）
   variant?: 'default' | 'hero'
   // 是否隐藏底部提示文字（默认会话页只保留操作按钮）
@@ -49,6 +52,70 @@ interface Props {
 const DEFAULT_MAX_LENGTH = 10000
 const MAX_FILES = 5
 const MAX_FILE_SIZE = 10 * 1024 * 1024
+
+// 按 Pi footer 习惯把 token 数格式化为 2.5M / 561k 这类紧凑文本
+function formatTokenCount(count: number): string {
+  if (count < 1000) return String(count)
+  if (count < 10000) return `${(count / 1000).toFixed(1)}k`
+  if (count < 1000000) return `${Math.round(count / 1000)}k`
+  if (count < 10000000) return `${(count / 1000000).toFixed(1)}M`
+  return `${Math.round(count / 1000000)}M`
+}
+
+// 组装底部用量行：累计输入/输出/缓存 + 最近一次缓存命中率 + 上下文占用百分比
+function buildTokenUsageView(tokenUsage: SessionTokenUsage): {
+  prefix: string
+  context: string
+  contextTone: string
+  tooltip: string
+} {
+  const parts: string[] = []
+  if (tokenUsage.input_tokens > 0) parts.push(`↑${formatTokenCount(tokenUsage.input_tokens)}`)
+  if (tokenUsage.output_tokens > 0) parts.push(`↓${formatTokenCount(tokenUsage.output_tokens)}`)
+  if (tokenUsage.cache_read_tokens > 0) {
+    parts.push(`R${formatTokenCount(tokenUsage.cache_read_tokens)}`)
+  }
+  if (tokenUsage.cache_write_tokens > 0) {
+    parts.push(`W${formatTokenCount(tokenUsage.cache_write_tokens)}`)
+  }
+  if (
+    (tokenUsage.cache_read_tokens > 0 || tokenUsage.cache_write_tokens > 0) &&
+    tokenUsage.cache_hit_rate !== null
+  ) {
+    parts.push(`CH${tokenUsage.cache_hit_rate.toFixed(1)}%`)
+  }
+  let context = ''
+  if (tokenUsage.context_window > 0) {
+    const percent =
+      tokenUsage.context_percent !== null ? `${tokenUsage.context_percent.toFixed(1)}%` : '?'
+    context = `${percent}/${formatTokenCount(tokenUsage.context_window)}${tokenUsage.auto_compact ? ' (auto)' : ''}`
+  }
+  const contextPercent = tokenUsage.context_percent ?? 0
+  const contextTone =
+    contextPercent > 90
+      ? 'text-destructive'
+      : contextPercent > 70
+        ? 'text-amber-600'
+        : 'text-muted-foreground'
+  const tooltipParts = [
+    `输入 ${tokenUsage.input_tokens.toLocaleString()}`,
+    `输出 ${tokenUsage.output_tokens.toLocaleString()}`,
+    `缓存读取 ${tokenUsage.cache_read_tokens.toLocaleString()}`,
+    `缓存写入 ${tokenUsage.cache_write_tokens.toLocaleString()}`,
+    tokenUsage.cache_hit_rate !== null
+      ? `缓存命中率 ${tokenUsage.cache_hit_rate.toFixed(1)}%`
+      : null,
+    tokenUsage.context_window > 0
+      ? `上下文 ${tokenUsage.context_tokens !== null ? `${tokenUsage.context_tokens.toLocaleString()} / ${tokenUsage.context_window.toLocaleString()}` : `未知 / ${tokenUsage.context_window.toLocaleString()}`}${tokenUsage.auto_compact ? '（自动压缩已开启）' : ''}`
+      : null,
+  ]
+  return {
+    prefix: parts.join(' '),
+    context,
+    contextTone,
+    tooltip: tooltipParts.filter(Boolean).join(' · '),
+  }
+}
 
 // 输入框高度按行数控制：text-sm + leading-6 行高 24px，p-3 上下内边距合计 24px
 const LINE_HEIGHT = 24
@@ -103,6 +170,7 @@ export default function ChatComposer({
   maxLength = DEFAULT_MAX_LENGTH,
   textareaRef,
   sessionId = null,
+  tokenUsage = null,
   variant = 'default',
   hideHint = false,
   editing = false,
@@ -144,11 +212,12 @@ export default function ChatComposer({
     void el.offsetHeight
     el.style.transition = ''
 
-    const nextRows = expanded
-      ? EXPANDED_ROWS
-      : contentHeight > heightForRows(COLLAPSED_ROWS) + 1
-        ? AUTO_ROWS
-        : COLLAPSED_ROWS
+    let nextRows = COLLAPSED_ROWS
+    if (expanded) {
+      nextRows = EXPANDED_ROWS
+    } else if (contentHeight > heightForRows(COLLAPSED_ROWS) + 1) {
+      nextRows = AUTO_ROWS
+    }
     const nextHeight = heightForRows(nextRows)
     appliedHeightRef.current = nextHeight
     setRows(nextRows)
@@ -279,6 +348,8 @@ export default function ChatComposer({
 
   const showCounter = value.length >= maxLength * 0.8
   const hintText = streaming ? 'AI 回复中，可以先写下一条…' : hint
+  const tokenUsageView = tokenUsage ? buildTokenUsageView(tokenUsage) : null
+  const hasTokenUsage = Boolean(tokenUsageView && (tokenUsageView.prefix || tokenUsageView.context))
 
   return (
     <div className={cn('mx-auto w-full', variant === 'hero' ? 'max-w-[780px]' : 'max-w-[760px]')}>
@@ -415,23 +486,37 @@ export default function ChatComposer({
           onOpenChange={(open) => !open && setPreviewImage(null)}
         />
       )}
-      {(!hideHint || showCounter || fileError) && (
+      {(!hideHint || showCounter || fileError || hasTokenUsage) && (
         <div className="mt-1 flex items-center justify-between gap-2 px-2 text-[11px] leading-4 text-muted-foreground">
           <span className="min-w-0 truncate">{hideHint ? '' : hintText}</span>
-          {fileError ? (
-            <span className="shrink-0 text-destructive">{fileError}</span>
-          ) : (
-            showCounter && (
+          <div className="flex shrink-0 items-center gap-3">
+            {hasTokenUsage && tokenUsageView && (
               <span
-                className={cn(
-                  'shrink-0 tabular-nums',
-                  value.length >= maxLength ? 'text-destructive' : 'text-muted-foreground'
-                )}
+                className="whitespace-nowrap tabular-nums"
+                title={tokenUsageView.tooltip}
               >
-                {value.length}/{maxLength}
+                {tokenUsageView.prefix && <span>{tokenUsageView.prefix}</span>}
+                {tokenUsageView.prefix && tokenUsageView.context && ' '}
+                {tokenUsageView.context && (
+                  <span className={tokenUsageView.contextTone}>{tokenUsageView.context}</span>
+                )}
               </span>
-            )
-          )}
+            )}
+            {fileError ? (
+              <span className="shrink-0 text-destructive">{fileError}</span>
+            ) : (
+              showCounter && (
+                <span
+                  className={cn(
+                    'shrink-0 tabular-nums',
+                    value.length >= maxLength ? 'text-destructive' : 'text-muted-foreground'
+                  )}
+                >
+                  {value.length}/{maxLength}
+                </span>
+              )
+            )}
+          </div>
         </div>
       )}
     </div>

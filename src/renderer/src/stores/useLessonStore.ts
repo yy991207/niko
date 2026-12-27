@@ -21,6 +21,7 @@ import {
   type ChatTracePayload,
   type ConversationReply,
   type SessionState,
+  type SessionTokenUsage,
   type TraceItem,
 } from '@shared/schemas/agent.schema'
 
@@ -54,6 +55,8 @@ interface LessonState {
   chatThinking: boolean
   // 当前进行中 AI 回复的思考过程，进行中实时刷新，结束随消息落库
   chatTrace: { items: TraceItem[]; durationMs: number; running: boolean; traceKey: string } | null
+  // 当前会话的 token 用量统计（底部输入框下方展示）
+  tokenUsage: SessionTokenUsage | null
   // 对话区 AI 回复点读状态：loading=正在合成语音，playing=正在播放
   chatSpeech: { messageId: string; phase: 'loading' | 'playing' } | null
   speakChatMessage: (messageId: string, text: string) => Promise<void>
@@ -314,6 +317,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     chatThinking: false,
     chatTrace: null,
     chatSpeech: null,
+    tokenUsage: null,
 
     // 点击对话区 AI 回复下方的喇叭按钮：按需合成并播放这条回复的语音，再点一次停止
     speakChatMessage: async (messageId, text) => {
@@ -395,19 +399,31 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       if (!state.sessionId || payload.session_id !== state.sessionId) return
       const sid = payload.session_id
       const seq = turnSeq
-      // 回复完成或停止/出错后已保存部分回复与思考过程：以数据库为准回拉消息
+      // 回复完成或停止/出错后已保存部分回复与思考过程：以数据库为准回拉消息并刷新 token 用量
       void (async () => {
-        const dbMessages = await fetchSessionMessages(sid)
+        const [dbMessages, tokenUsage] = await Promise.all([
+          fetchSessionMessages(sid),
+          window.tutorApi.getSessionUsage(sid).catch(() => null),
+        ])
         if (turnSeq !== seq || get().sessionId !== sid) return
         if (dbMessages) {
           // 停止/异常终止时 chatTrace 已清空，靠模块级快照把展开态迁移到本轮落库消息
           migrateLiveTraceToMessages(sid, dbMessages)
-          set({ messages: dbMessages, chatThinking: false, chatTrace: null })
+          set({
+            messages: dbMessages,
+            chatThinking: false,
+            chatTrace: null,
+            ...(tokenUsage ? { tokenUsage } : {}),
+          })
           // 落库消息里的 images 已带持久化 id，释放本轮乐观图片的本地预览缓存
           for (const id of optimisticImageIds) releaseChatImagePreview(id)
           optimisticImageIds = []
         } else {
-          set({ chatThinking: false, chatTrace: null })
+          set({
+            chatThinking: false,
+            chatTrace: null,
+            ...(tokenUsage ? { tokenUsage } : {}),
+          })
         }
         void get().loadSessions()
         void get().refreshSessionArtifacts()
@@ -419,7 +435,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       // 只接收仍在“新会话”页时创建的会话；已打开其他会话或又点了新建会话则忽略
       if (state.sessionId) return
       rememberSession(payload.session_id)
-      set({ sessionId: payload.session_id })
+      set({ sessionId: payload.session_id, tokenUsage: null })
       void get().loadSessions()
     },
 
@@ -453,7 +469,10 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         const chapterText = detail.subject
           ? `${detail.subject} ${detail.chapter}`
           : detail.chapter
-        const dbMessages = await window.tutorApi.listSessionMessages(id)
+        const [dbMessages, tokenUsage] = await Promise.all([
+          window.tutorApi.listSessionMessages(id),
+          window.tutorApi.getSessionUsage(id).catch(() => null),
+        ])
         // 聊天内容完全以数据库为准：不再伪造本地用户发言（产物入口用界面卡片表示）
         const messages: ChatMessage[] =
           dbMessages.length > 0
@@ -486,6 +505,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
           chatThinking: false,
           chatTrace: null,
           messages,
+          tokenUsage,
         })
         rememberSession(detail.id)
         // 恢复进行中的回复等待态（刷新页后继续接收思考过程事件、等待后台回复完成）
@@ -538,6 +558,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         messages: [],
         chatThinking: false,
         chatTrace: null,
+        tokenUsage: null,
       })
     },
 

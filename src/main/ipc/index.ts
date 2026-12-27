@@ -15,6 +15,7 @@ import { BUILTIN_TOOLS, PLUGIN_DEFINITIONS } from '@shared/schemas/settings.sche
 import { fetchAvailableModels, testConnection } from '../services/llm'
 import { synthesizeSpeech, testTts } from '../services/speech'
 import {
+  assertSessionOwned,
   deleteArtifact,
   deleteArtifacts,
   deleteSession,
@@ -39,6 +40,7 @@ import {
   requireAccountId,
 } from '../services/auth'
 import { disconnectAllClients } from '../agent/wsServer'
+import { getSessionTokenUsage } from '../services/sessionUsage'
 import {
   deleteMcpServer,
   importMcpServers,
@@ -234,6 +236,10 @@ export function registerIpcHandlers(): void {
     return { success: true }
   })
   handle(IpcInvoke.sessionMessages, (_event, id) => listSessionMessages(String(id)))
+  handle(IpcInvoke.sessionUsage, (_event, id) => {
+    assertSessionOwned(String(id))
+    return getSessionTokenUsage(String(id))
+  })
   handle(IpcInvoke.artifactsList, () => listArtifacts())
   handle(IpcInvoke.artifactGet, (_event, id) => getArtifact(String(id)))
   // 按库内虚拟路径读取产物内容
