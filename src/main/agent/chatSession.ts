@@ -925,10 +925,17 @@ export async function compactChatSession(
   sessionId: string,
   config: ChatConfig,
   stopActive?: () => void
-): Promise<{ tokensBefore: number; estimatedTokensAfter?: number; summary?: string }> {
+): Promise<{
+  tokensBefore: number
+  estimatedTokensAfter?: number
+  summary?: string
+  usage?: { input: number; output: number; totalTokens: number }
+  durationMs?: number
+}> {
   if (compactingSessions.has(sessionId)) {
     throw new LessonError('UNKNOWN', '上下文压缩正在进行中，请稍候')
   }
+  const startedAt = Date.now()
   compactingSessions.add(sessionId)
   broadcastCompacting(sessionId, true, '正在压缩上下文，不可中断…')
   try {
@@ -958,6 +965,15 @@ export async function compactChatSession(
       tokensBefore: result.tokensBefore,
       estimatedTokensAfter: result.estimatedTokensAfter,
       summary: result.summary,
+      // 只保留前端展示需要的用量字段，避免把完整 cost 明细写进消息记录
+      usage: result.usage
+        ? {
+            input: result.usage.input,
+            output: result.usage.output,
+            totalTokens: result.usage.totalTokens,
+          }
+        : undefined,
+      durationMs: Date.now() - startedAt,
     }
   } catch (err) {
     const raw = err instanceof Error ? err.message : String(err)

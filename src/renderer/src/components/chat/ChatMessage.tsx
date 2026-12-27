@@ -17,6 +17,7 @@ import ChatTrace from './ChatTrace'
 import { cn } from '@renderer/lib/utils'
 import { parseChatMessageAttachments } from '@renderer/utils/chatAttachments'
 import ImageLightbox from './ImageLightbox'
+import CompactMessageCard from './CompactMessageCard'
 import { attachmentKindOf } from '@renderer/utils/attachmentKind'
 import { loadChatImage, type ChatImageItem } from '@renderer/utils/chatImageCache'
 import {
@@ -38,6 +39,8 @@ type FeedbackValue = 'like' | 'dislike' | null
 interface ChatMessageProps {
   messageId: string
   role: 'user' | 'assistant'
+  // compact：/compact 气泡与压缩结果卡片，不走普通正文渲染
+  kind?: 'text' | 'artifact' | 'compact'
   text: string
   createdAt?: number
   // 用户消息附带的图片（点击查看大图），与附件清单中的图片项按出现顺序对应
@@ -157,6 +160,7 @@ function ChatImageThumbnail({
 export default function ChatMessage({
   messageId,
   role,
+  kind = 'text',
   text,
   createdAt,
   images,
@@ -194,6 +198,37 @@ export default function ChatMessage({
     } catch {
       // 剪贴板不可用时忽略
     }
+  }
+
+  if (kind === 'compact') {
+    // 压缩记录：用户侧为 /compact 气泡（不可编辑），AI 侧为压缩结果卡片（空内容表示压缩进行中）
+    if (role === 'user') {
+      return (
+        <Message align="end">
+          <MessageContent className="items-end gap-1.5">
+            <Bubble align="end" variant="muted">
+              <BubbleContent>
+                <span className="text-sm text-foreground">{text}</span>
+              </BubbleContent>
+            </Bubble>
+            {createdAt && (
+              <MessageFooter className="justify-end">
+                <span className="px-1 text-xs tabular-nums text-muted-foreground">
+                  {formatClock(createdAt)}
+                </span>
+              </MessageFooter>
+            )}
+          </MessageContent>
+        </Message>
+      )
+    }
+    return (
+      <Message>
+        <MessageContent>
+          <CompactMessageCard text={text} />
+        </MessageContent>
+      </Message>
+    )
   }
 
   if (role === 'user') {

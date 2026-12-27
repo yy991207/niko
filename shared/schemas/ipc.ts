@@ -199,7 +199,7 @@ export const ChatMessageDTOSchema = z.object({
   id: z.string(),
   session_id: z.string(),
   role: z.enum(['user', 'assistant']),
-  kind: z.enum(['text', 'artifact']),
+  kind: z.enum(['text', 'artifact', 'compact']),
   content: z.string(),
   artifact_id: z.string().nullable(),
   // 产物卡片消息对应的产物虚拟路径，点击卡片按路径打开

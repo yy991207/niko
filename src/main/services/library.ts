@@ -305,7 +305,7 @@ export function appendChatMessage(
   role: 'user' | 'assistant',
   content: string,
   artifactId: string | null = null,
-  kind: 'text' | 'artifact' = 'text',
+  kind: 'text' | 'artifact' | 'compact' = 'text',
   trace?: ChatTraceSnapshot | null,
   artifactPath = '',
   metrics?: ChatReplyMetrics
@@ -502,7 +502,7 @@ export function listSessionMessages(sessionId: string): ChatMessageDTO[] {
       id: row.id,
       session_id: row.sessionId,
       role: row.role === 'assistant' ? 'assistant' : 'user',
-      kind: row.kind === 'artifact' ? 'artifact' : 'text',
+      kind: row.kind === 'artifact' || row.kind === 'compact' ? row.kind : 'text',
       content: row.content,
       artifact_id: row.artifactId ?? null,
       artifact_path: row.artifactPath || undefined,

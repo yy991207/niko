@@ -596,5 +596,42 @@
     <h2>提交文案</h2>
     <p><code>fix(chat): 压缩回复中先按停止逻辑收尾且不可打断，复制按钮仅复制到剪贴板</code></p>
 
+    <hr />
+    <h1>追加：/compact 对话区气泡、压缩动画与压缩结果卡片落库展示</h1>
+
+    <h2>改动背景</h2>
+    <p>/compact 原实现不在对话区产生任何消息，压缩中仅输入框底部提示，结束后用红色错误横幅显示完成文案，且刷新后压缩记录不可见。需要按用户要求：先在对话区插入 /compact 气泡，再终止进行中的回复并压缩，压缩中显示动画，结束后显示压缩前后 tokens、用量耗时与可展开的压缩摘要，并落库保留。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>shared/schemas/ipc.ts</code>：<code>ChatMessageDTOSchema.kind</code> 新增 <code>compact</code>。</li>
+      <li><code>shared/schemas/agent.schema.ts</code>：新增 <code>CompactMessageDataSchema</code>（tokensBefore/tokensAfter/summary/usage/durationMs），<code>CompactReplySchema</code> 增加 <code>usage</code> 与 <code>durationMs</code>。</li>
+      <li><code>src/main/services/library.ts</code>：<code>appendChatMessage</code> 支持 <code>kind='compact'</code>，<code>listSessionMessages</code> 透传该类型。</li>
+      <li><code>src/main/agent/chatSession.ts</code>：<code>compactChatSession</code> 返回精简用量（input/output/totalTokens）与耗时。</li>
+      <li><code>src/main/agent/wsServer.ts</code>：压缩成功后写入 user <code>/compact</code> 气泡与 assistant 压缩数据 JSON 两条 <code>kind='compact'</code> 消息，并广播 <code>session:updated</code>。</li>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code>：压缩成功不再设置错误横幅，改为清空错误并主动回拉消息展示压缩记录；<code>onCompacting</code> 仅在 running=true 时置位，结束态由请求结果收尾避免卡片提前消失。</li>
+      <li><code>src/renderer/src/components/chat/CompactMessageCard.tsx</code>（新增）：进行中显示转圈与进度条，完成后显示 tokens 对比、用量与耗时、可展开且限高滚动的压缩摘要。</li>
+      <li><code>src/renderer/src/components/chat/ChatMessage.tsx</code>：支持 <code>kind='compact'</code>，用户侧渲染不可编辑的 /compact 气泡，AI 侧渲染压缩卡片。</li>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：压缩中在对话区渲染待定 /compact 气泡与压缩动画卡片；目录、标题、重试上下文只取 <code>kind='text'</code> 的用户消息，压缩记录不进入目录且不可编辑。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>压缩失败时不落库，移除待定卡片并沿用原有错误横幅显示原因。</li>
+      <li>压缩数据 JSON 解析失败时卡片不显示数据区域，不抛错。</li>
+    </ul>
+
+    <h2>涉及模块</h2>
+    <p>共享 schema、主进程消息库与 WS 压缩路由、渲染进程课程页/消息组件/状态仓库。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：未在 Electron 实机验证压缩气泡、动画、结果卡片、刷新后保留与失败回退。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>feat(chat): /compact 对话区展示压缩气泡、压缩动画与压缩结果卡片并落库保留</code></p>
+
   </body>
 </html>

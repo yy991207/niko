@@ -231,12 +231,29 @@ export const CompactingPayloadSchema = z.object({
 })
 export type CompactingPayload = z.infer<typeof CompactingPayloadSchema>
 
+// 压缩消息落库内容：kind='compact' 的 assistant 消息 content 存此 JSON，供前端渲染压缩卡片
+const CompactUsageSchema = z.object({
+  input: z.number(),
+  output: z.number(),
+  totalTokens: z.number(),
+})
+export const CompactMessageDataSchema = z.object({
+  tokensBefore: z.number(),
+  tokensAfter: z.number().optional(),
+  summary: z.string().optional(),
+  usage: CompactUsageSchema.optional(),
+  durationMs: z.number().optional(),
+})
+export type CompactMessageData = z.infer<typeof CompactMessageDataSchema>
+
 // 手动压缩完成返回
 export const CompactReplySchema = z.object({
   session_id: z.string(),
   tokensBefore: z.number(),
   estimatedTokensAfter: z.number().optional(),
   summary: z.string().optional(),
+  usage: CompactUsageSchema.optional(),
+  durationMs: z.number().optional(),
 })
 export type CompactReply = z.infer<typeof CompactReplySchema>
 

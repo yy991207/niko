@@ -33,7 +33,7 @@ import {
 export interface ChatMessage {
   id: string
   role: 'user' | 'assistant'
-  kind: 'text' | 'artifact'
+  kind: 'text' | 'artifact' | 'compact'
   text: string
   artifactId?: string
   createdAt?: number
@@ -716,20 +716,27 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       set({ compacting: true, compactingMessage: '正在压缩上下文，不可中断…', ...errorReset })
       stopChatSpeech()
       try {
-        const res = await agentSocket.request<CompactReply>(
+        await agentSocket.request<CompactReply>(
           AgentClientMessage.compact,
           { session_id: sessionId },
           sessionId
         )
-        const before = res.tokensBefore.toLocaleString()
-        const after = res.estimatedTokensAfter?.toLocaleString()
+        conversationStopped = false
         set({
           compacting: false,
           compactingMessage: null,
           chatThinking: false,
-          error: `上下文压缩完成：${before}${after ? ` → ${after}` : ''} tokens`,
+          ...errorReset,
         })
+        // 压缩记录（/compact 气泡与压缩数据卡片）已由服务端落库，主动回拉一次保证展示
+        const seq = turnSeq
+        const dbMessages = await fetchSessionMessages(sessionId)
+        if (get().sessionId === sessionId && turnSeq === seq && dbMessages) {
+          migrateLiveTraceToMessages(sessionId, dbMessages)
+          set({ messages: dbMessages })
+        }
       } catch (err) {
+        conversationStopped = false
         set({
           compacting: false,
           compactingMessage: null,
@@ -741,9 +748,11 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
 
     onCompacting: (payload) => {
       if (get().sessionId !== payload.session_id) return
+      // 结束状态由 compactSession 请求结果收尾，避免广播先到导致压缩卡片提前消失
+      if (!payload.running) return
       set({
-        compacting: payload.running,
-        compactingMessage: payload.running ? payload.message ?? '正在压缩上下文，不可中断…' : null,
+        compacting: true,
+        compactingMessage: payload.message ?? '正在压缩上下文，不可中断…',
       })
     },
 

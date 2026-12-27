@@ -397,7 +397,23 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         const result = await compactChatSession(input.session_id, config, () => {
           abortControllers(input.session_id)
         })
+        // 压缩记录落库：user 气泡只存 /compact 标记，assistant 消息存压缩数据 JSON（kind='compact'）
+        appendChatMessage(input.session_id, 'user', '/compact', null, 'compact')
+        appendChatMessage(
+          input.session_id,
+          'assistant',
+          JSON.stringify({
+            tokensBefore: result.tokensBefore,
+            tokensAfter: result.estimatedTokensAfter,
+            summary: result.summary,
+            usage: result.usage,
+            durationMs: result.durationMs,
+          }),
+          null,
+          'compact'
+        )
         await broadcastSessionUsage(input.session_id)
+        broadcastSessionUpdated(input.session_id)
         reply({ session_id: input.session_id, ...result })
         return
       }

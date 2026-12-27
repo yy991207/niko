@@ -11,6 +11,7 @@ import ChatTrace from '../components/chat/ChatTrace'
 import ChatComposer from '../components/chat/ChatComposer'
 import BtwPanel from '../components/chat/BtwPanel'
 import UserMessageToc from '../components/chat/UserMessageToc'
+import ArtifactToc from '../components/chat/ArtifactToc'
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -336,7 +337,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
         .filter(
           (m) =>
             m.role === 'user' &&
-            m.kind !== 'artifact' &&
+            m.kind === 'text' &&
             m.text.trim() !== '' &&
             m.text !== '我来看看…'
         )
@@ -348,7 +349,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     const firstUser = messages.find(
       (m) =>
         m.role === 'user' &&
-        m.kind !== 'artifact' &&
+        m.kind === 'text' &&
         m.text.trim() !== '' &&
         m.text !== '我来看看…'
     )
@@ -513,9 +514,10 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                         {(() => {
                           // 占位消息（“我来看看…”与空文本）只在等待期间由加载提示承担；带思考过程的消息即使正文为空也要展示
                           const isVisibleMessage = (m: (typeof messages)[number]): boolean =>
-                            m.kind !== 'artifact' &&
-                            ((m.text.trim() !== '' && m.text !== '我来看看…') ||
-                              (m.trace?.length ?? 0) > 0)
+                            m.kind === 'compact' ||
+                            (m.kind !== 'artifact' &&
+                              ((m.text.trim() !== '' && m.text !== '我来看看…') ||
+                                (m.trace?.length ?? 0) > 0))
                           const visibleMessages = messages.filter(isVisibleMessage)
                           // 只有最新一条 AI 回复显示重试按钮，历史回复不显示：
                           // 必须是可见消息的最后一条，且当前没有正在进行的生成（生成中的回复还没进入 messages）
@@ -586,6 +588,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                                         .find(
                                           (item) =>
                                             item.role === 'user' &&
+                                            item.kind === 'text' &&
                                             item.text.trim() !== '' &&
                                             item.text !== '我来看看…'
                                         )?.text
@@ -610,6 +613,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                                       <ChatMessage
                                         messageId={message.id}
                                         role={message.role}
+                                        kind={message.kind}
                                         text={message.text}
                                         createdAt={message.createdAt}
                                         images={message.images}
@@ -620,7 +624,9 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                                         durationMs={message.durationMs}
                                         actionsBusy={chatThinking}
                                         onEdit={
-                                          message.role === 'user' ? handleEditMessage : undefined
+                                          message.role === 'user' && message.kind === 'text'
+                                            ? handleEditMessage
+                                            : undefined
                                         }
                                         onRetry={retryAction}
                                         onA2uiAction={
@@ -642,7 +648,9 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                                       />
                                     </MessageScrollerItem>
                                     {turnArtifacts.length > 0 && (
-                                      <MessageScrollerItem>
+                                      <MessageScrollerItem
+                                        messageId={`artifacts-${message.id}`}
+                                      >
                                         <div className="flex w-full min-w-0 flex-col gap-2">
                                           {turnArtifacts.map(renderArtifactCardBody)}
                                           {deferActions && (
@@ -672,10 +680,37 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                                 )
                               })}
                               {trailingArtifacts.map((art) => (
-                                <MessageScrollerItem key={`artifact-${art.id}`}>
+                                <MessageScrollerItem
+                                  key={`artifact-${art.id}`}
+                                  messageId={`artifact-${art.id}`}
+                                >
                                   {renderArtifactCardBody(art)}
                                 </MessageScrollerItem>
                               ))}
+                              {/* 压缩进行中：先在对话区展示 /compact 气泡与压缩动画卡片，完成后由数据库记录接管 */}
+                              {compacting && (
+                                <>
+                                  <MessageScrollerItem
+                                    messageId="compact-pending-user"
+                                    scrollAnchor
+                                  >
+                                    <ChatMessage
+                                      messageId="compact-pending-user"
+                                      role="user"
+                                      kind="compact"
+                                      text="/compact"
+                                    />
+                                  </MessageScrollerItem>
+                                  <MessageScrollerItem messageId="compact-pending-card">
+                                    <ChatMessage
+                                      messageId="compact-pending-card"
+                                      role="assistant"
+                                      kind="compact"
+                                      text=""
+                                    />
+                                  </MessageScrollerItem>
+                                </>
+                              )}
                             </>
                           )
                         })()}
@@ -697,6 +732,14 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                   </MessageScrollerContent>
                 </MessageScrollerViewport>
                 <MessageScrollerButton />
+                {/* 左侧悬浮的会话产物目录：列出当前会话中所有保存的产物，点击在右侧打开预览并定位卡片 */}
+                {chatWidth >= 824 && (
+                  <ArtifactToc
+                    items={sessionArtifacts}
+                    activeId={previewArtifactId}
+                    onOpen={setPreviewArtifactId}
+                  />
+                )}
                 {/* 右侧悬浮的用户发言目录：只有对话区两侧留出空白（正文居中 760px 之外）才显示，避免刻度压到右对齐的用户消息气泡 */}
                 {chatWidth >= 824 && <UserMessageToc items={userTocItems} />}
               </MessageScroller>
