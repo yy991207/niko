@@ -292,6 +292,13 @@ export function getChatImage(imageId: string): string | null {
   return row.dataUrl
 }
 
+// 助手回复性能统计：首字延迟、输出 token 数、生成耗时（均由 Pi 回复事件测得）
+export interface ChatReplyMetrics {
+  ttftMs?: number
+  outputTokens?: number
+  durationMs?: number
+}
+
 // 写入一条聊天消息并刷新会话最近学习时间（正文为空但有思考过程时也落库）
 export function appendChatMessage(
   sessionId: string,
@@ -300,7 +307,8 @@ export function appendChatMessage(
   artifactId: string | null = null,
   kind: 'text' | 'artifact' = 'text',
   trace?: ChatTraceSnapshot | null,
-  artifactPath = ''
+  artifactPath = '',
+  metrics?: ChatReplyMetrics
 ): string {
   const traceItems = trace?.items ?? []
   if (!content.trim() && traceItems.length === 0) return ''
@@ -318,6 +326,9 @@ export function appendChatMessage(
       artifactPath,
       traceJson: traceItems.length > 0 ? JSON.stringify(traceItems) : '',
       traceMs: trace && traceItems.length > 0 ? Math.max(0, Math.round(trace.duration_ms)) : 0,
+      ttftMs: metrics?.ttftMs ? Math.max(0, Math.round(metrics.ttftMs)) : 0,
+      outputTokens: metrics?.outputTokens ? Math.max(0, Math.round(metrics.outputTokens)) : 0,
+      durationMs: metrics?.durationMs ? Math.max(0, Math.round(metrics.durationMs)) : 0,
       imagesJson: '[]',
       createdAt: now,
     })
@@ -499,6 +510,9 @@ export function listSessionMessages(sessionId: string): ChatMessageDTO[] {
       ...(trace.length > 0
         ? { trace, trace_ms: row.traceMs > 0 ? row.traceMs : undefined }
         : {}),
+      ...(row.ttftMs > 0 ? { ttft_ms: row.ttftMs } : {}),
+      ...(row.outputTokens > 0 ? { output_tokens: row.outputTokens } : {}),
+      ...(row.durationMs > 0 ? { duration_ms: row.durationMs } : {}),
       ...(images.length > 0 ? { images } : {}),
     }
   })

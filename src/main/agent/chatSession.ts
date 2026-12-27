@@ -28,6 +28,12 @@ import type { TraceSubagentTool } from '@shared/schemas/agent.schema'
 import type { ChatImage } from '@shared/schemas/event.schema'
 import type { SubagentTracePatch, TraceRecorder } from '../services/trace'
 
+export interface ReplyMetrics {
+  ttftMs?: number
+  outputTokens?: number
+  durationMs?: number
+}
+
 // 本轮回复的实时状态（事件回调写、promptChatSession 读）
 interface TurnState {
   text: string
@@ -37,10 +43,16 @@ interface TurnState {
   lastAssistantText: string
   lastAssistantError: string
   lastStopReason: string
+  // 本轮请求发出时间与首个模型输出 token 到达时间，用于计算首字延迟
+  requestStartedAt: number
+  requestTimestampSet: boolean
+  firstTokenAt?: number
   onDelta?: (delta: string) => void
   onThinking?: (delta: string) => void
   // token 用量变化回调：每轮模型回复完成或上下文变化后触发，用于页面实时刷新用量
   onUsageChange?: () => void
+  // 本轮回复性能统计回调：每收到一条助手消息结束时回传最新指标
+  onReplyMetrics?: (metrics: ReplyMetrics) => void
   trace?: TraceRecorder
 }
 
@@ -504,16 +516,35 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
     if (!turn) return
     // 任何会话事件都说明本轮仍在推进：重置空闲超时计时器（子 agent 运行时会每秒推送进度）
     entry.onActivity?.()
-    if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
-      const delta = event.assistantMessageEvent.delta
-      if (delta) {
-        turn.text += delta
-        turn.onDelta?.(delta)
+    if (event.type === 'message_start' && event.message.role === 'assistant') {
+      // Pi 的 timestamp 为模型请求开始时间，首条助手消息用它校准本轮请求起点
+      if (!turn.requestTimestampSet) {
+        const timestamp = asNumber((event.message as { timestamp?: unknown }).timestamp)
+        if (timestamp) turn.requestStartedAt = timestamp
+        turn.requestTimestampSet = true
       }
     }
-    if (event.type === 'message_update' && event.assistantMessageEvent.type === 'thinking_delta') {
-      const delta = event.assistantMessageEvent.delta
-      if (delta) turn.onThinking?.(delta)
+    if (event.type === 'message_update') {
+      const ame = event.assistantMessageEvent
+      // 第一个模型输出 token（含思考首 token）到达时间，用于计算首字延迟
+      if (turn.firstTokenAt === undefined) {
+        const delta =
+          ame.type === 'text_delta' || ame.type === 'thinking_delta' || ame.type === 'toolcall_delta'
+            ? ame.delta
+            : ''
+        if (delta) turn.firstTokenAt = Date.now()
+      }
+      if (ame.type === 'text_delta') {
+        const delta = ame.delta
+        if (delta) {
+          turn.text += delta
+          turn.onDelta?.(delta)
+        }
+      }
+      if (ame.type === 'thinking_delta') {
+        const delta = ame.delta
+        if (delta) turn.onThinking?.(delta)
+      }
     }
     // 工具执行：普通工具写 tool 项，subagent 写 subagent 项（含真实拿到的内部工具与结果）
     if (event.type === 'tool_execution_start') {
@@ -594,8 +625,32 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
       }
     }
     if (event.type === 'message_end' && event.message.role === 'assistant') {
-      const assistant = event.message as { stopReason?: string; errorMessage?: string; content?: unknown }
+      const assistant = event.message as {
+        stopReason?: string
+        errorMessage?: string
+        content?: unknown
+        usage?: { output?: unknown }
+        durationMs?: unknown
+      }
       turn.lastStopReason = assistant.stopReason ?? ''
+      // 从 Pi 助手消息取输出 token 与生成耗时，结合首 token 到达时间计算回复性能指标
+      const outputTokens = asNumber(assistant.usage?.output)
+      const durationMs = asNumber(assistant.durationMs)
+      const ttftMs =
+        turn.firstTokenAt !== undefined
+          ? Math.max(0, Math.round(turn.firstTokenAt - turn.requestStartedAt))
+          : undefined
+      const metrics: ReplyMetrics = {}
+      if (ttftMs !== undefined && ttftMs > 0) metrics.ttftMs = ttftMs
+      if (outputTokens !== undefined && outputTokens > 0) metrics.outputTokens = Math.round(outputTokens)
+      if (durationMs !== undefined && durationMs > 0) metrics.durationMs = Math.round(durationMs)
+      if (
+        turn.onReplyMetrics &&
+        (metrics.ttftMs !== undefined ||
+          (metrics.outputTokens !== undefined && metrics.durationMs !== undefined))
+      ) {
+        turn.onReplyMetrics(metrics)
+      }
       // Pi 在 message_end 回调返回后才把消息写入会话记录，延后到微任务再通知用量刷新
       if (turn.onUsageChange) {
         const notifyUsage = turn.onUsageChange
@@ -640,6 +695,7 @@ export interface ChatTurnOptions {
   onDelta?: (delta: string) => void
   onThinking?: (delta: string) => void
   onUsageChange?: () => void
+  onReplyMetrics?: (metrics: ReplyMetrics) => void
   trace?: TraceRecorder
   images?: ChatImage[]
 }
@@ -696,9 +752,12 @@ export async function promptChatSession(
     lastAssistantText: '',
     lastAssistantError: '',
     lastStopReason: '',
+    requestStartedAt: Date.now(),
+    requestTimestampSet: false,
     onDelta: options.onDelta,
     onThinking: options.onThinking,
     onUsageChange: options.onUsageChange,
+    onReplyMetrics: options.onReplyMetrics,
     trace: options.trace,
   }
   // 拼接本轮已生成的部分正文（含 a2ui 围栏），正常返回与中断/报错落库共用

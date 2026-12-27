@@ -211,6 +211,12 @@ export const ChatMessageDTOSchema = z.object({
   trace: z.array(TraceItemSchema).optional(),
   // 本轮思考过程耗时（毫秒）
   trace_ms: z.number().optional(),
+  // 助手回复首字延迟（毫秒，请求发出到第一个模型输出 token）
+  ttft_ms: z.number().optional(),
+  // 助手回复输出 token 数（Pi usage.output）
+  output_tokens: z.number().optional(),
+  // 助手回复生成耗时（毫秒，Pi durationMs）
+  duration_ms: z.number().optional(),
 })
 export type ChatMessageDTO = z.infer<typeof ChatMessageDTOSchema>
 

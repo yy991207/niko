@@ -107,6 +107,9 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   artifact_path TEXT NOT NULL DEFAULT '',
   trace_json TEXT NOT NULL DEFAULT '',
   trace_ms INTEGER NOT NULL DEFAULT 0,
+  ttft_ms INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  duration_ms INTEGER NOT NULL DEFAULT 0,
   images_json TEXT NOT NULL DEFAULT '[]',
   created_at INTEGER NOT NULL
 );
@@ -180,6 +183,10 @@ export function initDatabase(): AppDb {
   // 旧库补列：AI 回复的思考过程（步骤 / 技能调用 / 思考内容）与耗时
   ensureColumn(sqlite, 'chat_messages', 'trace_json', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'chat_messages', 'trace_ms', 'INTEGER NOT NULL DEFAULT 0')
+  // 旧库补列：助手回复的首字延迟、输出 token 数与生成耗时
+  ensureColumn(sqlite, 'chat_messages', 'ttft_ms', 'INTEGER NOT NULL DEFAULT 0')
+  ensureColumn(sqlite, 'chat_messages', 'output_tokens', 'INTEGER NOT NULL DEFAULT 0')
+  ensureColumn(sqlite, 'chat_messages', 'duration_ms', 'INTEGER NOT NULL DEFAULT 0')
   // 旧库补列：用户消息附带的图片清单（原图存 chat_images 表）
   ensureColumn(sqlite, 'chat_messages', 'images_json', "TEXT NOT NULL DEFAULT '[]'")
   // 旧库补列：技能文件内容（相对路径 -> 文本内容的 JSON），数据源从磁盘目录改为数据库
