@@ -66,7 +66,7 @@ export default function BtwPanel(): ReactElement | null {
         onClick={openBtwPanel}
         aria-label="旁路问答"
         title="旁路问答"
-        className="absolute right-4 top-14 z-30 flex size-8 items-center justify-center rounded-full text-foreground transition-colors hover:bg-accent"
+        className="absolute right-4 top-2 z-30 flex size-8 items-center justify-center rounded-full text-foreground transition-colors hover:bg-accent"
       >
         <MessageCircleQuestion className="size-4 text-muted-foreground" />
       </button>
