@@ -423,6 +423,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                       value={input}
                       onChange={handleInputChange}
                       onSend={(files) => void handleSend(files)}
+                      onCompact={handleCompactCommand}
                       sending={chatThinking || compacting}
                       onStop={compacting ? undefined : stopConversation}
                       placeholder=""
@@ -710,7 +711,8 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
               value={input}
               onChange={handleInputChange}
               onSend={(files) => void handleSend(files)}
-              sending={chatThinking && !compacting}
+              onCompact={handleCompactCommand}
+              sending={chatThinking || compacting}
               onStop={compacting ? undefined : stopConversation}
               placeholder=""
               hint={composerHint}

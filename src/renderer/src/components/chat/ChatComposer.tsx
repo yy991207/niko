@@ -26,6 +26,8 @@ interface Props {
   onChange: (value: string) => void
   // 提交时把待发送附件一并交给父组件处理
   onSend: (files: File[]) => void | Promise<void>
+  // /compact 命令：立即执行上下文压缩，不走聊天气泡发送链路
+  onCompact?: () => void
   sending?: boolean
   // 等待 AI 回复时点击停止按钮的回调；不传则保持原来的禁用加载态
   onStop?: () => void
@@ -168,6 +170,7 @@ export default function ChatComposer({
   value,
   onChange,
   onSend,
+  onCompact,
   sending = false,
   onStop,
   streaming = false,
@@ -266,7 +269,19 @@ export default function ChatComposer({
     (Boolean(value.trim()) || files.length > 0) &&
     (isBtwCommand || isCompactCommand || (!sending && !streaming))
 
+  const runCompact = (): void => {
+    onChange('')
+    setCommandClosed(true)
+    setCommandIndex(0)
+    setExpanded(false)
+    onCompact?.()
+  }
+
   const triggerSend = (): void => {
+    if (isCompactCommand) {
+      runCompact()
+      return
+    }
     if (!canSend) return
     const snapshot = files
     setFiles([])
@@ -277,14 +292,10 @@ export default function ChatComposer({
     innerRef.current?.focus()
   }
 
-  // 确认命令：/compact 立即执行，不填额外参数；/btw 补空格后等待用户输入问题
+  // 确认命令：/compact 立即执行，不经过 onSend（避免读到未更新的 input 闭包）；/btw 补空格后等待用户输入问题
   const applyCommand = (commandName: string): void => {
     if (commandName === '/compact') {
-      onChange('')
-      setCommandClosed(true)
-      setCommandIndex(0)
-      setExpanded(false)
-      void onSend([])
+      runCompact()
       return
     }
     const next = `${commandName} `
@@ -583,11 +594,12 @@ export default function ChatComposer({
             <ChatModelMenu className="ml-auto" sessionId={sessionId} />
             {isCompactCommand ? (
               <InputGroupButton
-                type="submit"
+                type="button"
                 size="icon-sm"
                 variant="default"
                 className="rounded-full"
                 disabled={!canSend}
+                onClick={runCompact}
                 aria-label="执行上下文压缩"
                 title="执行上下文压缩"
               >
