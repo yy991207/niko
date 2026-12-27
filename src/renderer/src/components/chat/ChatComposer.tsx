@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
-import { ArrowUp, Maximize2, Minimize2, Paperclip, Plus, Square, X } from 'lucide-react'
+import { ArrowUp, Check, Library, Maximize2, Minimize2, Paperclip, Plus, Square, X } from 'lucide-react'
+import type { ArtifactDTO } from '@shared/schemas/ipc'
 import { cn } from '@renderer/lib/utils'
 import { Button } from '../ui/button'
 import { AttachmentGroup } from '../ui/attachment'
@@ -11,14 +12,23 @@ import {
 } from '../ui/input-group'
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu'
+import ArtifactFormatIcon from '../artifacts/ArtifactFormatIcon'
 import ChatModelMenu from './ChatModelMenu'
 import ComposerAttachment from './ComposerAttachment'
 import ImageLightbox from './ImageLightbox'
-import { normalizeAttachmentFile } from '@renderer/utils/chatAttachments'
+import {
+  getLibraryAttachment,
+  markLibraryAttachment,
+  normalizeAttachmentFile,
+} from '@renderer/utils/chatAttachments'
 import type { QueueMessage, SessionTokenUsage } from '@shared/schemas/agent.schema'
 
 interface Props {
@@ -212,6 +222,14 @@ export default function ChatComposer({
   const [commandClosed, setCommandClosed] = useState(false)
   // 记录当前已应用的高度，用于在测量内容高度后从旧高度平滑过渡到新高度
   const appliedHeightRef = useRef(heightForRows(COLLAPSED_ROWS))
+  // 资料库产物列表：展开加号菜单时拉取，支持子菜单里单/多选后作为附件发送
+  const [libraryArtifacts, setLibraryArtifacts] = useState<ArtifactDTO[]>([])
+  // 当前已选中的资料库产物 id：从待发送附件里的资料库标记反推
+  const selectedLibraryIds = new Set(
+    files
+      .map((file) => getLibraryAttachment(file)?.id)
+      .filter((id): id is string => Boolean(id))
+  )
 
   // 输入以 '/' 开头且尚未输入空白时展示命令菜单，按已输入内容过滤命令名
   const slashQuery = value.startsWith('/') && !/\s/.test(value) ? value : null
@@ -445,6 +463,51 @@ export default function ChatComposer({
     setFileError('')
   }
 
+  // 展开加号菜单时拉取资料库产物列表
+  const loadLibraryArtifacts = useCallback((): void => {
+    void window.tutorApi
+      .listArtifacts()
+      .then((list) => setLibraryArtifacts(list))
+      .catch(() => setLibraryArtifacts([]))
+  }, [])
+
+  // 资料库产物勾选：选中时从 SQLite 读取正文转成待发送附件（发送时只传路径），再点取消
+  const toggleLibraryArtifact = async (artifact: ArtifactDTO): Promise<void> => {
+    if (selectedLibraryIds.has(artifact.id)) {
+      setFiles((prev) => prev.filter((file) => getLibraryAttachment(file)?.id !== artifact.id))
+      setFileError('')
+      return
+    }
+    if (files.length >= MAX_FILES) {
+      setFileError(`最多上传 ${MAX_FILES} 个文件`)
+      return
+    }
+    try {
+      const detail = artifact.path
+        ? await window.tutorApi.readArtifactByPath(artifact.path)
+        : await window.tutorApi.getArtifact(artifact.id)
+      if (!detail) {
+        setFileError(`读取「${artifact.title || '未命名产物'}」失败`)
+        return
+      }
+      const fileName =
+        artifact.path?.split('/').pop() || `${artifact.title || '未命名产物'}.${artifact.format}`
+      const type =
+        artifact.format === 'md'
+          ? 'text/markdown'
+          : artifact.format === 'html'
+            ? 'text/html'
+            : 'text/plain'
+      const file = markLibraryAttachment(new File([detail.content], fileName, { type }), {
+        id: artifact.id,
+        path: artifact.path,
+      })
+      addFiles([file])
+    } catch {
+      setFileError(`读取「${artifact.title || '未命名产物'}」失败`)
+    }
+  }
+
   const showCounter = value.length >= maxLength * 0.8
   const hintText = streaming ? 'AI 回复中，可以先写下一条…' : hint
   const tokenUsageView = tokenUsage ? buildTokenUsageView(tokenUsage) : null
@@ -630,8 +693,12 @@ export default function ChatComposer({
             {expanded ? <Minimize2 /> : <Maximize2 />}
           </InputGroupButton>
           <InputGroupAddon align="block-end">
-            {/* 加号菜单：上传文件 */}
-            <DropdownMenu>
+            {/* 加号菜单：上传本地文件 / 从资料库选择产物 */}
+            <DropdownMenu
+              onOpenChange={(open) => {
+                if (open) loadLibraryArtifacts()
+              }}
+            >
               <DropdownMenuTrigger asChild>
                 <InputGroupButton
                   size="icon-sm"
@@ -646,8 +713,46 @@ export default function ChatComposer({
               <DropdownMenuContent align="start" side="top" className="w-44">
                 <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
                   <Paperclip />
-                  添加文件
+                  本地文件
                 </DropdownMenuItem>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    <Library />
+                    资料库
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="max-h-[300px] w-64 overflow-y-auto">
+                    {libraryArtifacts.length === 0 ? (
+                      <div className="px-2 py-1.5 text-xs text-muted-foreground">
+                        资料库暂无文档
+                      </div>
+                    ) : (
+                      libraryArtifacts.map((artifact) => {
+                        const selected = selectedLibraryIds.has(artifact.id)
+                        const title = artifact.title || '未命名产物'
+                        return (
+                          <DropdownMenuCheckboxItem
+                            key={artifact.id}
+                            checked={selected}
+                            onSelect={(event) => event.preventDefault()}
+                            onCheckedChange={() => void toggleLibraryArtifact(artifact)}
+                            className="gap-2 pl-2 [&>span:first-child]:hidden"
+                          >
+                            <ArtifactFormatIcon
+                              format={artifact.format}
+                              kind={artifact.kind}
+                              path={artifact.path}
+                              className="h-4 w-4 shrink-0 text-muted-foreground"
+                            />
+                            <span className="min-w-0 flex-1 truncate">{title}</span>
+                            {selected && (
+                              <Check className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            )}
+                          </DropdownMenuCheckboxItem>
+                        )
+                      })
+                    )}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
               </DropdownMenuContent>
             </DropdownMenu>
             {/* 两个菜单靠右排列：ml-auto 放在第一个菜单（模型）上，与发送按钮相邻 */}

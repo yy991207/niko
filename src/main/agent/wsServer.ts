@@ -36,6 +36,7 @@ import {
   appendChatMessage,
   assertSessionOwned,
   createChatSession,
+  getArtifactByPath,
   saveMessageImages,
   truncateChatHistoryFromAssistantMessage,
   truncateChatHistoryFromMessage,
@@ -59,6 +60,29 @@ import {
 
 // Agent WebSocket 服务：页面与 Agent 服务的统一通信通道（流式输出、打断）
 // 只监听本机回环地址，端口可用环境变量 AI_TUTOR_WS_PORT 覆盖
+
+// 附件载荷：本地文件带 base64 内容；资料库产物只传 SQLite 虚拟路径，这里复用产物读取逻辑取出正文，
+// 再交给现有 saveChatAttachments 落盘并生成带路径与读取方式的附件清单
+type AttachmentPayload = { name: string; data_base64?: string; path?: string }
+function resolveAttachmentPayloads(
+  attachments: AttachmentPayload[]
+): { name: string; data_base64: string }[] {
+  const resolved: { name: string; data_base64: string }[] = []
+  for (const item of attachments) {
+    if (item.data_base64) {
+      resolved.push({ name: item.name, data_base64: item.data_base64 })
+      continue
+    }
+    if (!item.path) continue
+    const detail = getArtifactByPath(item.path)
+    if (!detail) continue
+    resolved.push({
+      name: item.name || `${detail.title}.${detail.format}`,
+      data_base64: Buffer.from(detail.content, 'utf-8').toString('base64'),
+    })
+  }
+  return resolved
+}
 
 let wss: WebSocketServer | null = null
 // 页面刷新会短暂断开所有连接：给一段时间宽限再取消挂起请求，避免误中断正在进行的生成
@@ -268,7 +292,12 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           // 非图片附件落盘：把含绝对路径与读取方式的清单拼回消息末尾（重新生成不重复落盘）
           let messageText = input.message
           if (!regenerating && input.attachments?.length) {
-            messageText = `${stripAttachmentBlock(input.message)}${saveChatAttachments(sid, input.attachments)}`
+            const resolvedAttachments = resolveAttachmentPayloads(input.attachments)
+            messageText = `${stripAttachmentBlock(input.message)}${
+              resolvedAttachments.length
+                ? saveChatAttachments(sid, resolvedAttachments)
+                : ''
+            }`
           }
           if (!regenerating) promptText = messageText
           // 新会话创建后把中止控制器改挂到真实会话 id 下，页面拿到会话 id 后点停止才能命中本轮请求
@@ -447,7 +476,12 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         // 附件与正常发送一致先落盘并拼清单文本；图片与消息在真正送达模型时才落库
         let messageText = input.message
         if (input.attachments?.length) {
-          messageText = `${stripAttachmentBlock(input.message)}${saveChatAttachments(input.session_id, input.attachments)}`
+          const resolvedAttachments = resolveAttachmentPayloads(input.attachments)
+          messageText = `${stripAttachmentBlock(input.message)}${
+            resolvedAttachments.length
+              ? saveChatAttachments(input.session_id, resolvedAttachments)
+              : ''
+          }`
         }
         const piText = buildModelPromptText(messageText, input.images?.length ?? 0)
         const items = await enqueueChatSessionMessage(input.session_id, config, {

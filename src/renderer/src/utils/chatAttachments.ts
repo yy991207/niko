@@ -143,11 +143,30 @@ export async function prepareChatImages(files: File[]): Promise<PreparedChatImag
   return images
 }
 
-// 非图片附件（随消息发给主进程落盘）：文件名 + base64 内容
+// 非图片附件（随消息发给主进程落盘）：文件名 + base64 内容，
+// 或资料库产物只传 SQLite 虚拟路径 path，由主进程读取产物正文后生成本机附件
 // 与主进程约定一致：单条消息最多 5 个附件，单个附件不超过 20MB
 export interface ChatAttachmentPayload {
   name: string
-  data_base64: string
+  data_base64?: string
+  path?: string
+}
+
+// 资料库产物选择后转成 File 放入附件区展示；发送时通过这个标记拿回它在 SQLite 里的路径
+export interface LibraryAttachmentRef {
+  id: string
+  path: string
+}
+
+const libraryAttachmentRefs = new WeakMap<File, LibraryAttachmentRef>()
+
+export function markLibraryAttachment(file: File, ref: LibraryAttachmentRef): File {
+  libraryAttachmentRefs.set(file, ref)
+  return file
+}
+
+export function getLibraryAttachment(file: File): LibraryAttachmentRef | undefined {
+  return libraryAttachmentRefs.get(file)
 }
 
 const MAX_ATTACHMENT_FILES = 5
@@ -178,6 +197,11 @@ export async function prepareChatAttachments(
     if (attachments.length >= MAX_ATTACHMENT_FILES) break
     if (file.size > MAX_ATTACHMENT_BYTES) {
       skipped.push(file.name)
+      continue
+    }
+    const libraryRef = getLibraryAttachment(file)
+    if (libraryRef) {
+      attachments.push({ name: file.name, path: libraryRef.path })
       continue
     }
     try {

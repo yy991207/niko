@@ -27,6 +27,7 @@ import ChatAutoScroll from '../components/chat/ChatAutoScroll'
 import { Message, MessageContent } from '../components/ui/message'
 import { formatA2uiActionMessage, type A2uiActionPayload } from '@renderer/utils/a2ui'
 import {
+  getLibraryAttachment,
   isImageFile,
   normalizeAttachmentFile,
   parseChatMessageAttachments,
@@ -231,7 +232,10 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     let preparedAttachments: ChatAttachmentPayload[] = []
     try {
       // 图片走内联 base64；非图片附件转 base64 交给主进程落盘，由模型按清单读取
-      prepared = await prepareChatImages(files.filter((file) => isImageFile(file)))
+      // 资料库产物附件不内联图片，只传其在 SQLite 里的路径
+      prepared = await prepareChatImages(
+        files.filter((file) => isImageFile(file) && !getLibraryAttachment(file))
+      )
       const nonImageFiles = files.filter((file) => !isImageFile(file))
       preparedAttachments = (await prepareChatAttachments(nonImageFiles)).attachments
     } catch (err) {

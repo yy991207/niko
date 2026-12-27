@@ -122,6 +122,17 @@ export const ChatTracePayloadSchema = z.object({
 })
 export type ChatTracePayload = z.infer<typeof ChatTracePayloadSchema>
 
+// 附件载荷：本地文件传 base64 内容，资料库产物只传 SQLite 里的虚拟路径
+const ChatAttachmentPayloadSchema = z
+  .object({
+    name: z.string().min(1),
+    data_base64: z.string().min(1).optional(),
+    path: z.string().min(1).optional(),
+  })
+  .refine((value) => Boolean(value.data_base64 || value.path), {
+    message: '附件需要提供 data_base64 或 path',
+  })
+
 // 普通对话入口：发送消息给主对话 Agent
 export const ConversationSendPayloadSchema = z.object({
   session_id: z.string().nullable().optional(),
@@ -131,15 +142,7 @@ export const ConversationSendPayloadSchema = z.object({
   // 随消息发送给模型的内联图片（base64，不落库）
   images: z.array(ChatImageSchema).max(5).optional(),
   // 非图片附件：主进程保存到本机绝对路径，并把路径与读取方式写进消息文本
-  attachments: z
-    .array(
-      z.object({
-        name: z.string().min(1),
-        data_base64: z.string().min(1),
-      })
-    )
-    .max(5)
-    .optional(),
+  attachments: z.array(ChatAttachmentPayloadSchema).max(5).optional(),
   // 编辑历史用户消息后重发：截断该条及其后所有历史，并重置 Pi 会话上下文
   edit_target_message_id: z.string().optional(),
   // 重新生成/重试指定 assistant 消息：删除该条及其后消息，不新增用户消息，直接用之前的用户消息文本重发
@@ -197,15 +200,7 @@ export const ConversationQueueAddPayloadSchema = z.object({
   session_id: z.string().min(1),
   message: z.string().trim().min(1),
   images: z.array(ChatImageSchema).max(5).optional(),
-  attachments: z
-    .array(
-      z.object({
-        name: z.string().min(1),
-        data_base64: z.string().min(1),
-      })
-    )
-    .max(5)
-    .optional(),
+  attachments: z.array(ChatAttachmentPayloadSchema).max(5).optional(),
 })
 export type ConversationQueueAddPayload = z.infer<typeof ConversationQueueAddPayloadSchema>
 
