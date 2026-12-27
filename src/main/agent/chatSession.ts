@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { AgentSession } from '@earendil-works/pi-coding-agent'
 import {
   LessonError,
+  CHAT_MARKDOWN_GUIDE,
   buildPiResourceLoader,
   createPiModel,
   createPiSettingsManager,
@@ -470,6 +471,8 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
     settingsManager,
     extensionPaths,
     agentsMd: agentSettings.agentsMd,
+    // 仅主对话追加 Markdown 输出规范，一次性任务不注入该提示
+    appendSystemPrompt: CHAT_MARKDOWN_GUIDE,
   })
   await resourceLoader.reload()
 

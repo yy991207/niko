@@ -264,5 +264,44 @@
     <h2>提交文案</h2>
     <p><code>feat(chat): 展示 AI 回复首字延迟与输出 token 速度</code></p>
 
+
+    <hr />
+    <h1>追加：主对话 Markdown 输出规范与统一渲染排版</h1>
+
+    <h2>改动背景</h2>
+    <p>需求：让主对话内容按规范 Markdown 输出，并统一聊天区与资料库 Markdown 文档预览的排版，使页面更规整美观。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/main/agent/client.ts</code>：新增 <code>CHAT_MARKDOWN_GUIDE</code> 输出规范（标题层级、列表、表格、围栏代码块、段落空行、禁止 HTML / 整段代码块 / emoji 标题等）；<code>buildPiResourceLoader</code> 新增 <code>appendSystemPrompt</code> 参数并写入 <code>appendSystemPromptOverride</code>。</li>
+      <li><code>src/main/agent/chatSession.ts</code>：仅主对话传入 <code>appendSystemPrompt: CHAT_MARKDOWN_GUIDE</code>，一次性任务不注入。</li>
+      <li><code>src/renderer/src/components/Markdown.css</code>：新增统一 Markdown 排版样式，覆盖标题层级、段落、列表、任务列表复选框、引用块、行内代码、代码块横向滚动、表格边框/表头底色/斑马纹/横向滚动/对齐、链接、分割线、图片；不加标题装饰线。</li>
+      <li><code>src/renderer/src/components/Markdown.tsx</code>：引入 <code>Markdown.css</code>；改用 <code>useLayoutEffect</code> 将解析后的 HTML 清洗为 DOM 片段挂载到容器，替换 <code>dangerouslySetInnerHTML</code>。</li>
+      <li><code>src/renderer/src/utils/sanitizeMarkdownHtml.ts</code>：新增 HTML 清洗工具，使用 <code>DOMParser</code> 过滤 script/style/iframe 等危险标签、事件属性、<code>style</code> 属性与 <code>javascript:</code> 等危险协议，仅允许 <code>data:image/</code> 作为图片 src。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>标题、列表等元素选择器使用 <code>:where(.md-content)</code> 降低优先级，保留调用方 <code>className</code> 局部覆盖能力。</li>
+      <li>原始 HTML 中的危险标签与属性会被过滤，避免模型输出可执行内容。</li>
+      <li>用户气泡与资料库文档预览共用渲染组件和样式，自动生效。</li>
+    </ul>
+
+    <h2>涉及模块</h2>
+    <p>主进程：Pi 资源加载器、聊天会话；渲染进程：Markdown 组件与样式、HTML 清洗工具。</p>
+
+    <h2>影响范围</h2>
+    <p>影响主对话系统提示追加内容，以及聊天消息、用户消息气泡、资料库 Markdown 文档预览的渲染样式与 HTML 清洗流程；不影响 A2UI 分段渲染逻辑与一次性任务提示词。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li><code>npm run build</code> 通过（提交时构建）。</li>
+      <li>未验证项：未在 Electron 中实机验证模型输出效果、表格/代码块/引用块在聊天区和文档预览中的视觉表现。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>feat(markdown): 规范主对话 Markdown 输出并统一渲染排版</code></p>
+
   </body>
 </html>

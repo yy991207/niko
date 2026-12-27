@@ -282,7 +282,16 @@ export function createPiSettingsManager(
   })
 }
 
-// 构造 Pi 资源加载器：不加载任何技能与系统提示词（systemPromptOverride 返回空串），
+// 主对话 Markdown 输出规范：追加到系统提示，统一模型输出的排版格式，便于聊天区与文档预览渲染
+export const CHAT_MARKDOWN_GUIDE = `回答使用规范、整洁的标准 Markdown 排版：
+- 分节使用 ## / ### 小标题，层级不要跳级；
+- 要点使用无序或有序列表，对比或结构化信息使用表格；
+- 代码、命令、配置使用围栏代码块，并标注语言；
+- 段落之间保留一个空行，不要连续堆叠大段加粗文字；
+- 不要输出 HTML 标签，不要把整段回答包进代码块，不要用 emoji 装饰标题；
+- 直接输出回答内容，不要使用“以下是……”之类的套话。`
+
+// 构造 Pi 资源加载器：不加载默认系统提示词（systemPromptOverride 返回空串），
 // AGENTS.md 来自数据库（agentsFilesOverride，不读磁盘、不向上扫描），
 // 扩展只加载设置页启用的插件入口（additionalExtensionPaths），不扫描磁盘上的其他扩展
 export function buildPiResourceLoader(params: {
@@ -292,6 +301,7 @@ export function buildPiResourceLoader(params: {
   settingsManager: PiSettingsManager
   extensionPaths: string[]
   agentsMd: string
+  appendSystemPrompt?: string
 }): InstanceType<PiSdk['DefaultResourceLoader']> {
   const { pi } = params
   return new pi.DefaultResourceLoader({
@@ -310,9 +320,9 @@ export function buildPiResourceLoader(params: {
         ? [{ path: 'AGENTS.md', content: params.agentsMd }]
         : [],
     }),
-    // 主对话不设系统提示词
     systemPromptOverride: () => '',
-    appendSystemPromptOverride: () => [],
+    appendSystemPromptOverride: () =>
+      params.appendSystemPrompt ? [params.appendSystemPrompt] : [],
   })
 }
 
