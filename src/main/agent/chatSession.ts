@@ -865,7 +865,11 @@ export async function promptChatSession(
   }
 
   try {
-    if (abortedByUser) throw new LessonError('INTERRUPTED', '已打断当前回答')
+    if (abortedByUser) {
+      // 压缩接管的停止不视为用户打断：静默返回空文本，避免 conversationSend 落库空气泡或弹错误
+      if (compactingAbort) return ''
+      throw new LessonError('INTERRUPTED', '已打断当前回答')
+    }
     const promptPromise = entry.session.prompt(message, {
       expandPromptTemplates: false,
       images: toPiImages(options.images),
@@ -873,7 +877,10 @@ export async function promptChatSession(
     // 强制打断后迟到的 rejection 不再向外抛，避免未处理异常
     promptPromise.catch(() => undefined)
     await Promise.race([promptPromise, forceAbortPromise])
-    if (abortedByUser) throw new LessonError('INTERRUPTED', '已打断当前回答')
+    if (abortedByUser) {
+      if (compactingAbort) return ''
+      throw new LessonError('INTERRUPTED', '已打断当前回答')
+    }
     if (timedOut) throw new LessonError('TIMEOUT', '模型接口请求超时，请检查网络后重试')
     // 工具产出的 A2UI 消息统一拼成 ```a2ui 围栏，复用现有前端解析与渲染链路
     const finalText = composeFinalText()
@@ -896,6 +903,7 @@ export async function promptChatSession(
     }
     return finalText
   } catch (err) {
+    if (compactingAbort) return ''
     const mapped = mapTurnError(err, abortedByUser, timedOut)
     // 中断/报错/超时时把已生成的部分正文带出去，供调用方落库
     if (!mapped.partialText) mapped.partialText = composeFinalText()

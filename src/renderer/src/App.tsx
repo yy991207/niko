@@ -13,7 +13,7 @@ import type {
   BtwDeltaPayload,
   BtwMessage,
   ChatTracePayload,
-  CompactPayload,
+  CompactingPayload,
   SessionUsageEventPayload,
 } from '@shared/schemas/agent.schema'
 import { TooltipProvider } from './components/ui/tooltip'
@@ -93,7 +93,7 @@ export default function App(): ReactElement {
       useLessonStore.getState().onBtwDelta(payload as BtwDeltaPayload)
     )
     const offCompacting = agentSocket.on(AgentServerEvent.compacting, (payload) =>
-      useLessonStore.getState().onCompacting(payload as CompactPayload)
+      useLessonStore.getState().onCompacting(payload as CompactingPayload)
     )
     return () => {
       offSessionUpdated()

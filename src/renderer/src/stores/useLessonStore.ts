@@ -21,8 +21,8 @@ import {
   type BtwDeltaPayload,
   type BtwMessage,
   type ChatTracePayload,
-  type CompactPayload,
   type CompactReply,
+  type CompactingPayload,
   type ConversationReply,
   type SessionState,
   type SessionTokenUsage,
@@ -115,7 +115,7 @@ interface LessonState {
   // 手动触发上下文压缩（/compact）：先在服务端 stop 当前回复，再执行 Pi 压缩
   compactSession: () => Promise<void>
   // 服务端推送压缩状态变化
-  onCompacting: (payload: CompactPayload) => void
+  onCompacting: (payload: CompactingPayload) => void
   // 加载当前会话的旁路问答历史
   loadBtwMessages: (sessionId: string) => Promise<void>
   // 发起旁路提问：仅当前会话无进行中提问时允许
