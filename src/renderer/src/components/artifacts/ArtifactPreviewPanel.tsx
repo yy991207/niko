@@ -135,7 +135,7 @@ export default function ArtifactPreviewPanel({
   const header = (
     <header
       className={cn(
-        'flex h-12 shrink-0 items-center gap-2 border-b border-border px-2.5',
+        'flex h-12 shrink-0 items-center gap-2 px-2.5',
         fullscreen && 'pl-20'
       )}
     >
