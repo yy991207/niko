@@ -469,15 +469,15 @@ export default function ChatComposer({
             </InputGroupAddon>
           )}
           <div className="relative min-h-0 flex-none">
-            {/* 命令词高亮背景层：文字透明只保留背景色，位置与输入框文字完全重叠 */}
+            {/* 文字渲染层：输入框文字透明，由本层渲染全部文字；/btw 生效时 / 不显示，命令词带背景色 */}
             <div
               ref={highlightRef}
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 select-none overflow-hidden whitespace-pre-wrap break-words p-3 pr-10 text-sm leading-6 text-transparent"
+              className="pointer-events-none absolute inset-0 select-none overflow-hidden whitespace-pre-wrap break-words p-3 pr-10 text-sm leading-6 text-foreground"
             >
               {activeCommand ? (
                 <>
-                  {'/'}
+                  <span className="text-transparent">/</span>
                   <span className="rounded bg-[#e6e9ee]">{activeCommand[1]}</span>
                   {value.slice(activeCommand[1].length + 1)}
                 </>
@@ -495,11 +495,11 @@ export default function ChatComposer({
               onChange={(event) => onChange(event.target.value.slice(0, maxLength))}
               onKeyDown={handleKeyDown}
               onScroll={(event) => {
-                // 输入框内部滚动时同步高亮背景层，避免高亮错位
+                // 输入框内部滚动时同步文字渲染层，避免滚动后错位
                 if (highlightRef.current) highlightRef.current.scrollTop = event.currentTarget.scrollTop
               }}
               placeholder={editing ? '输入修改后的内容' : placeholder}
-              className="relative min-h-0 flex-none resize-none p-3 pr-10 text-sm leading-6 transition-[height] duration-200 ease-out will-change-[height]"
+              className="relative min-h-0 flex-none resize-none p-3 pr-10 text-sm leading-6 text-transparent caret-[#222222] transition-[height] duration-200 ease-out will-change-[height]"
             />
           </div>
           {/* 斜杠命令菜单：浮在输入框上方，支持键盘选择与鼠标点击 */}
