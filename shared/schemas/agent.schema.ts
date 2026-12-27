@@ -15,6 +15,8 @@ export const AgentServerEvent = {
   sessionCreated: 'session:created',
   // AI 回复进行中的“思考过程”快照（步骤 / 思考内容 / 工具调用等）
   chatTrace: 'chat:trace',
+  // 会话级 token 用量更新（每轮模型回复完成或上下文变化时推送）
+  sessionUsage: 'session:usage',
 } as const
 
 // 客户端 -> 服务端
@@ -169,6 +171,13 @@ export const SessionTokenUsageSchema = z.object({
   auto_compact: z.boolean(),
 })
 export type SessionTokenUsage = z.infer<typeof SessionTokenUsageSchema>
+
+// token 用量事件载荷：会话 id + 最新统计
+export const SessionUsageEventPayloadSchema = z.object({
+  session_id: z.string(),
+  usage: SessionTokenUsageSchema,
+})
+export type SessionUsageEventPayload = z.infer<typeof SessionUsageEventPayloadSchema>
 
 // 预留：语音输入与电话模式（后续实现）
 // 客户端 -> 服务端：voice:start / voice:chunk（二进制帧）/ voice:end

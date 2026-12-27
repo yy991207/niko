@@ -9,7 +9,7 @@ import { useSettingsStore } from './stores/useSettingsStore'
 import { useLessonStore } from './stores/useLessonStore'
 import { agentSocket } from './agent/agentSocket'
 import { AgentServerEvent } from '@shared/schemas/agent.schema'
-import type { ChatTracePayload } from '@shared/schemas/agent.schema'
+import type { ChatTracePayload, SessionUsageEventPayload } from '@shared/schemas/agent.schema'
 import { TooltipProvider } from './components/ui/tooltip'
 
 // 应用外壳：登录门禁 + 侧栏导航 + 主工作区 + 设置弹窗
@@ -77,10 +77,14 @@ export default function App(): ReactElement {
     const offChatTrace = agentSocket.on(AgentServerEvent.chatTrace, (payload) =>
       useLessonStore.getState().onChatTrace(payload as ChatTracePayload)
     )
+    const offSessionUsage = agentSocket.on(AgentServerEvent.sessionUsage, (payload) =>
+      useLessonStore.getState().onSessionUsage(payload as SessionUsageEventPayload)
+    )
     return () => {
       offSessionUpdated()
       offSessionCreated()
       offChatTrace()
+      offSessionUsage()
       useLessonStore.getState().stopChatSpeech()
     }
   }, [])

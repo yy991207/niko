@@ -51,7 +51,8 @@ export async function chatReply(
   signal?: AbortSignal,
   onThinking?: (delta: string) => void,
   trace?: TraceRecorder,
-  images?: ChatImage[]
+  images?: ChatImage[],
+  onUsageChange?: () => void
 ): Promise<string> {
   const config = await loadChatConfigForSession(sessionId)
   // 带图片的一轮：提示词里去掉图片附件条目，图片本身随 images 参数内联传给模型
@@ -61,6 +62,7 @@ export async function chatReply(
     onThinking,
     trace,
     images,
+    onUsageChange,
   })
   return raw.trim()
 }

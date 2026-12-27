@@ -175,5 +175,30 @@
     <h2>提交文案</h2>
     <p><code>fix(database): 仅在旧版 models 表存在时执行迁移补列</code></p>
 
+
+    <hr />
+    <h1>追加：token 用量改为实时推送更新</h1>
+
+    <h2>改动背景</h2>
+    <p>token 用量原本只在整轮回复结束的 <code>session:updated</code> 后刷新，思考过程与多步工具调用期间不会更新，需要改为随模型回复实时更新。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>shared/schemas/agent.schema.ts</code>：新增 <code>session:usage</code> 推送事件与 <code>SessionUsageEventPayload</code>。</li>
+      <li><code>src/main/agent/chatSession.ts</code>：每轮模型 <code>message_end</code>（微任务延后到 Pi 会话记录写入后）以及压缩/用量条目追加时触发用量变化回调。</li>
+      <li><code>src/main/services/conversation.ts</code>、<code>src/main/agent/wsServer.ts</code>：透传用量变化回调，计算后通过 <code>session:usage</code> 广播。</li>
+      <li><code>src/renderer/src/App.tsx</code>、<code>src/renderer/src/stores/useLessonStore.ts</code>：监听推送并更新当前会话 <code>tokenUsage</code>。</li>
+    </ul>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li><code>npm run build</code> 通过。</li>
+      <li>未验证项：Electron 实际运行时多步工具调用过程中底部用量逐步刷新效果。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>feat(chat): 模型回复与上下文变化时实时推送 token 用量</code></p>
+
   </body>
 </html>

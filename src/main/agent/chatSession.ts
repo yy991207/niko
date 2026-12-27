@@ -39,6 +39,8 @@ interface TurnState {
   lastStopReason: string
   onDelta?: (delta: string) => void
   onThinking?: (delta: string) => void
+  // token 用量变化回调：每轮模型回复完成或上下文变化后触发，用于页面实时刷新用量
+  onUsageChange?: () => void
   trace?: TraceRecorder
 }
 
@@ -594,6 +596,11 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
     if (event.type === 'message_end' && event.message.role === 'assistant') {
       const assistant = event.message as { stopReason?: string; errorMessage?: string; content?: unknown }
       turn.lastStopReason = assistant.stopReason ?? ''
+      // Pi 在 message_end 回调返回后才把消息写入会话记录，延后到微任务再通知用量刷新
+      if (turn.onUsageChange) {
+        const notifyUsage = turn.onUsageChange
+        queueMicrotask(() => notifyUsage())
+      }
       if (assistant.stopReason === 'error' && assistant.errorMessage) {
         turn.lastAssistantError = assistant.errorMessage
         turn.trace?.error('模型调用失败', assistant.errorMessage)
@@ -611,6 +618,17 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
         .join('')
       if (text) turn.lastAssistantText = text
     }
+    // 上下文压缩 / 独立用量条目变化后同样刷新用量
+    if (
+      event.type === 'entry_appended' &&
+      (event.entry.type === 'compaction' ||
+        event.entry.type === 'branch_summary' ||
+        event.entry.type === 'usage') &&
+      turn.onUsageChange
+    ) {
+      const notifyUsage = turn.onUsageChange
+      queueMicrotask(() => notifyUsage())
+    }
   })
   chatSessions.set(sessionId, entry)
   return entry
@@ -621,6 +639,7 @@ export interface ChatTurnOptions {
   timeoutMs?: number
   onDelta?: (delta: string) => void
   onThinking?: (delta: string) => void
+  onUsageChange?: () => void
   trace?: TraceRecorder
   images?: ChatImage[]
 }
@@ -679,6 +698,7 @@ export async function promptChatSession(
     lastStopReason: '',
     onDelta: options.onDelta,
     onThinking: options.onThinking,
+    onUsageChange: options.onUsageChange,
     trace: options.trace,
   }
   // 拼接本轮已生成的部分正文（含 a2ui 围栏），正常返回与中断/报错落库共用

@@ -22,6 +22,7 @@ import {
   type ConversationReply,
   type SessionState,
   type SessionTokenUsage,
+  type SessionUsageEventPayload,
   type TraceItem,
 } from '@shared/schemas/agent.schema'
 
@@ -71,6 +72,8 @@ interface LessonState {
   onSessionCreated: (payload: { session_id: string }) => void
   // 服务端推送进行中 AI 回复的思考过程快照
   onChatTrace: (payload: ChatTracePayload) => void
+  // 服务端推送会话 token 用量变化（每轮模型回复完成或上下文变化时实时更新）
+  onSessionUsage: (payload: SessionUsageEventPayload) => void
   deleteSession: (id: string) => Promise<void>
   deleteSessions: (ids: string[]) => Promise<void>
   newSession: () => void
@@ -453,6 +456,11 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
           traceKey,
         },
       })
+    },
+
+    onSessionUsage: (payload) => {
+      if (get().sessionId !== payload.session_id) return
+      set({ tokenUsage: payload.usage })
     },
 
     loadSession: async (id) => {

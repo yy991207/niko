@@ -29,6 +29,7 @@ import {
 import { logger } from '../logger'
 import { TraceRecorder } from '../services/trace'
 import { saveChatAttachments, stripAttachmentBlock } from '../services/chatAttachments'
+import { getSessionTokenUsage } from '../services/sessionUsage'
 
 // Agent WebSocket 服务：页面与 Agent 服务的统一通信通道（流式输出、打断）
 // 只监听本机回环地址，端口可用环境变量 AI_TUTOR_WS_PORT 覆盖
@@ -89,6 +90,20 @@ function createTrace(sessionId: string): TraceRecorder {
       },
     })
   })
+}
+
+// 推送会话 token 用量：页面收到后实时刷新底部统计
+async function broadcastSessionUsage(sessionId: string): Promise<void> {
+  try {
+    const usage = await getSessionTokenUsage(sessionId)
+    broadcast({
+      type: AgentServerEvent.sessionUsage,
+      session_id: sessionId,
+      payload: { session_id: sessionId, usage },
+    })
+  } catch (err) {
+    logger.error('WS', '广播会话 token 用量失败', err)
+  }
 }
 
 function trackController(sessionId: string, controller: AbortController): () => void {
@@ -239,7 +254,10 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             controller.signal,
             (delta) => trace?.thinking(delta),
             trace,
-            input.images
+            input.images,
+            () => {
+              if (sid) void broadcastSessionUsage(sid)
+            }
           )
           const assistantMessageId = appendChatMessage(
             sid,
