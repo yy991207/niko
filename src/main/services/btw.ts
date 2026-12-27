@@ -19,10 +19,84 @@ const BTW_DELTA_THROTTLE_MS = 50
 // 同一会话同一时间只允许一个旁路提问进行中：sessionId -> 当前进行中的消息 id
 const activeBtwBySession = new Map<string, string>()
 
-// 组装旁路系统提示：明确只基于主会话上下文做文本回答，不调用工具
+// 组装旁路系统提示：明确只基于主会话上下文做文本回答，禁止工具调用与标记输出
 const BTW_SYSTEM_PROMPT =
   '你是旁路问答助手。请基于给出的主会话最近对话上下文和旁路问答历史，用简洁的中文纯文本回答问题。' +
-  '你只能输出文本，不能调用工具、不能修改文件、不能生成产物。只回答问题本身，不要寒暄。'
+  '你没有任何可用工具，禁止尝试调用工具或执行命令，禁止输出任何工具调用、思考标记（如 <tool_calls>、<arg_key>、<think>）。' +
+  '只输出最终回答正文，不要寒暄，不要描述你的操作过程。'
+
+// 旁路回答需要整块丢弃的标记：模型误把思考或工具调用当成正文输出时不能展示给用户
+const BTW_BLOCK_TAGS = new Set(['think', 'thinking', 'tool_calls', 'tool_call'])
+// 其余需要直接丢弃的散落标记
+const BTW_MARKUP_TAGS = new Set(['arg_key', 'arg_value', 'parameter'])
+
+// 旁路回答流式过滤器：逐段去除模型误输出的思考/工具调用标记，兼容带 :hash 后缀的标签
+class BtwMarkupFilter {
+  private buffer = ''
+  private skipTag: string | null = null
+
+  // 输入增量，返回可安全展示的正文
+  push(chunk: string): string {
+    this.buffer += chunk
+    let out = ''
+    while (this.buffer) {
+      if (this.skipTag) {
+        const close = new RegExp(`</\\s*${this.skipTag}(?::[0-9a-fA-F]+)?\\s*>`).exec(this.buffer)
+        if (!close) {
+          // 未闭合前只保留末尾可能是半个闭合标签的部分，其余内容丢弃
+          this.buffer = this.buffer.slice(-64)
+          break
+        }
+        this.buffer = this.buffer.slice(close.index + close[0].length)
+        this.skipTag = null
+        continue
+      }
+      const lt = this.buffer.indexOf('<')
+      if (lt < 0) {
+        out += this.buffer
+        this.buffer = ''
+        break
+      }
+      out += this.buffer.slice(0, lt)
+      this.buffer = this.buffer.slice(lt)
+      const gt = this.buffer.indexOf('>')
+      if (gt < 0) {
+        // 一直等不到 '>' 时按普通文本输出，避免卡住正文
+        if (this.buffer.length > 96) {
+          out += this.buffer
+          this.buffer = ''
+        }
+        break
+      }
+      const raw = this.buffer.slice(0, gt + 1)
+      const tag = /^<\s*(\/?)\s*([A-Za-z_][\w-]*)(?::[0-9a-fA-F]+)?\s*>$/.exec(raw)
+      if (!tag) {
+        // 不是标记（例如正文里的比较符号），按普通文本输出
+        out += raw
+        this.buffer = this.buffer.slice(gt + 1)
+        continue
+      }
+      const closing = tag[1] === '/'
+      const name = tag[2].toLowerCase()
+      this.buffer = this.buffer.slice(gt + 1)
+      if (BTW_BLOCK_TAGS.has(name)) {
+        if (!closing) this.skipTag = name
+        continue
+      }
+      if (BTW_MARKUP_TAGS.has(name)) continue
+      out += raw
+    }
+    return out
+  }
+
+  // 结束前丢弃残留的未闭合标记片段
+  flush(): string {
+    const rest = this.skipTag ? '' : this.buffer
+    this.buffer = ''
+    this.skipTag = null
+    return rest
+  }
+}
 
 interface RawMessageRow {
   id: string
@@ -83,21 +157,21 @@ function loadRecentTurns(sessionId: string): { role: string; content: string }[]
   return dialog.slice(startIndex).map((row) => ({ role: row.role, content: row.content }))
 }
 
-// 组装一次旁路回答的消息列表：系统提示 + 主会话最近 3 轮 + 旁路问答历史（最多 3 轮）+ 本次问题
-function buildBtwMessages(
+// 组装一次旁路回答的请求：系统提示（单独传给模型）+ 旁路历史（最多 3 轮）+ 本次问题
+function buildBtwRequest(
   recentTurns: { role: string; content: string }[],
   history: BtwMessage[],
   question: string
-): { role: 'system' | 'user' | 'assistant'; content: string }[] {
-  const messages: { role: 'system' | 'user' | 'assistant'; content: string }[] = []
+): {
+  systemPrompt: string
+  messages: { role: 'user' | 'assistant'; content: string }[]
+} {
   const contextLines = recentTurns.map(
     (row) => `${row.role === 'user' ? '用户' : '助手'}：${row.content}`
   )
-  const contextText = contextLines.length > 0 ? `主会话最近对话：\n${contextLines.join('\n')}` : '主会话暂无历史对话。'
-  messages.push({
-    role: 'system',
-    content: `${BTW_SYSTEM_PROMPT}\n\n${contextText}`,
-  })
+  const contextText =
+    contextLines.length > 0 ? `主会话最近对话：\n${contextLines.join('\n')}` : '主会话暂无历史对话。'
+  const messages: { role: 'user' | 'assistant'; content: string }[] = []
   // 旁路历史只取最近 3 轮已成功回答的问答，保持旁路追问的连续性
   const doneHistory = history.filter((item) => item.status === 'done').slice(-BTW_CONTEXT_TURNS)
   for (const item of doneHistory) {
@@ -105,7 +179,7 @@ function buildBtwMessages(
     messages.push({ role: 'assistant', content: item.answer })
   }
   messages.push({ role: 'user', content: question })
-  return messages
+  return { systemPrompt: `${BTW_SYSTEM_PROMPT}\n\n${contextText}`, messages }
 }
 
 // 发起旁路提问：先落库 pending 消息并立即返回，后台调用纯文本模型后更新为 done/error
@@ -162,6 +236,7 @@ async function answerBtwQuestion(params: {
   const { id, sessionId, question, onUpdated, onDelta } = params
   // 节流合并正文增量：约 50ms 回调一次，结束/失败时补发剩余内容
   let pendingDelta = ''
+  let fullAnswer = ''
   let flushTimer: ReturnType<typeof setTimeout> | null = null
   const flushDelta = (): void => {
     if (flushTimer) {
@@ -172,6 +247,14 @@ async function answerBtwQuestion(params: {
     const delta = pendingDelta
     pendingDelta = ''
     onDelta?.(id, delta)
+  }
+  // 过滤模型误输出的思考/工具调用标记，流式与落库都用过滤后的正文
+  const markupFilter = new BtwMarkupFilter()
+  const pushAnswer = (raw: string): void => {
+    const clean = markupFilter.push(raw)
+    if (!clean) return
+    fullAnswer += clean
+    pendingDelta += clean
   }
   try {
     if (!isSessionOwned(sessionId)) throw new Error('会话不存在或无权访问')
@@ -185,11 +268,14 @@ async function answerBtwQuestion(params: {
       .all()
       .map(toBtwDTO)
       .filter((item) => item.id !== id)
-    const rawAnswer = await completeText(config, buildBtwMessages(recentTurns, rows, question), {
+    const request = buildBtwRequest(recentTurns, rows, question)
+    const rawAnswer = await completeText(config, request.messages, {
       // 旁路只做文本回答：禁用所有工具，不加载扩展与 MCP
       noTools: 'all',
+      // 系统提示词通过 resourceLoader 注入（runPiAgent 会丢弃 messages 里的 system 消息）
+      systemPrompt: request.systemPrompt,
       onDelta: (delta) => {
-        pendingDelta += delta
+        pushAnswer(delta)
         if (!flushTimer) {
           flushTimer = setTimeout(() => {
             flushTimer = null
@@ -198,9 +284,16 @@ async function answerBtwQuestion(params: {
         }
       },
     })
+    // 兜底：过滤后的正文为空时用完整返回再过滤一次
+    if (!fullAnswer.trim()) pushAnswer(rawAnswer)
+    const rest = markupFilter.flush()
+    if (rest) {
+      fullAnswer += rest
+      pendingDelta += rest
+    }
     // 先补发剩余增量，再推送 done 状态，保证前端拼接顺序
     flushDelta()
-    const answer = rawAnswer.trim()
+    const answer = fullAnswer.trim()
     const updated = updateBtwMessage(id, { answer, status: 'done' })
     if (updated) onUpdated(updated)
   } catch (err) {

@@ -415,5 +415,32 @@
     <h2>提交文案</h2>
     <p><code>feat(chat): 完成 /btw 旁路问答，支持斜杠命令菜单与右上角弹窗流式回答</code></p>
 
+
+    <hr />
+    <h1>追加：/btw 回答出现原始 &lt;think&gt;/&lt;tool_calls&gt; 标记修复</h1>
+
+    <h2>改动背景</h2>
+    <p>实机使用 /btw 时，弹窗内回答直接展示了模型原始的 &lt;think:hash&gt;、&lt;tool_calls:hash&gt;、&lt;arg_key&gt; 等标记，并尝试调用 bash。原因是 <code>runPiAgent</code> 会过滤掉 messages 里的 system 消息，<code>btw.ts</code> 把旁路系统提示与主会话上下文放在 system 消息里，导致模型完全收不到提示词，只能按自身 agent 习惯输出工具调用标记。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/main/agent/client.ts</code>：<code>ChatOptions</code> 新增 <code>systemPrompt</code>；<code>buildPiResourceLoader</code> 新增 <code>systemPrompt</code> 参数并写入 <code>systemPromptOverride</code>（未传时保持空串，不影响主对话）；<code>runPiAgent</code> 透传该参数。</li>
+      <li><code>src/main/services/btw.ts</code>：<code>buildBtwRequest</code> 返回 <code>{ systemPrompt, messages }</code>，系统提示与主会话上下文通过 <code>systemPrompt</code> 传给模型；系统提示补充禁止工具调用与标记输出；新增 <code>BtwMarkupFilter</code> 流式过滤器，整块丢弃 think/tool_calls 及散落的 arg_key/arg_value 标记（兼容 :hash 后缀），流式展示与落库都用过滤后的正文。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>过滤后的正文为空时用完整返回再过滤一次兜底；残留未闭合标记片段在 flush 时丢弃；正文中的普通比较符号不误判为标记。</li>
+    </ul>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：需重启 Electron 后重新发起 /btw 确认回答不再出现原始标记，且能读到主会话上下文。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>fix(btw): 修复旁路问答系统提示未生效导致输出原始工具调用标记</code></p>
+
   </body>
 </html>

@@ -65,6 +65,8 @@ export interface ChatOptions {
   images?: ChatImage[]
   // 工具抑制模式：'all' 关闭全部工具（含 MCP），用于旁路纯文本问答
   noTools?: 'all' | 'builtin'
+  // 覆盖 Pi 默认系统提示词（旁路问答等一次性纯文本调用使用）
+  systemPrompt?: string
 }
 
 // 把共享契约里的内联图片转换为 Pi 需要的 ImageContent 结构
@@ -304,6 +306,8 @@ export function buildPiResourceLoader(params: {
   extensionPaths: string[]
   agentsMd: string
   appendSystemPrompt?: string
+  // 非空时完全替换 Pi 默认系统提示词（旁路问答等纯文本调用使用）
+  systemPrompt?: string
 }): InstanceType<PiSdk['DefaultResourceLoader']> {
   const { pi } = params
   return new pi.DefaultResourceLoader({
@@ -322,7 +326,7 @@ export function buildPiResourceLoader(params: {
         ? [{ path: 'AGENTS.md', content: params.agentsMd }]
         : [],
     }),
-    systemPromptOverride: () => '',
+    systemPromptOverride: () => params.systemPrompt ?? '',
     appendSystemPromptOverride: () =>
       params.appendSystemPrompt ? [params.appendSystemPrompt] : [],
   })
@@ -373,6 +377,7 @@ async function runPiAgent(
     settingsManager,
     extensionPaths,
     agentsMd: noToolsAll ? '' : agentSettings.agentsMd,
+    systemPrompt: options.systemPrompt,
   })
   await resourceLoader.reload()
   const disabledTools = getDisabledTools()
