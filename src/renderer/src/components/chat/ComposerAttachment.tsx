@@ -17,6 +17,8 @@ interface Props {
   file: File
   onRemove: () => void
   onPreview?: (file: File, previewUrl: string) => void
+  // 资料库产物附件：点击在右侧预览该文档
+  onOpenDocument?: () => void
 }
 
 // 图片附件使用本地 object URL 预览，卸载时释放，避免内存泄漏
@@ -42,17 +44,48 @@ function formatFileSize(size: number): string {
 }
 
 // 待发送附件：复用 shadcn Attachment 展示图片缩略图或文档图标
-export default function ComposerAttachment({ file, onRemove, onPreview }: Props): ReactElement {
+export default function ComposerAttachment({ file, onRemove, onPreview, onOpenDocument }: Props): ReactElement {
   const isImage = isImageFile(file)
   const previewUrl = useImagePreview(file, isImage)
   const sizeLabel = formatFileSize(file.size)
   const canPreview = isImage && Boolean(previewUrl) && Boolean(onPreview)
+  const canOpenDocument = !isImage && Boolean(onOpenDocument)
   // 非图片附件按格式渲染对应图标与类型名（PDF / Word / 表格等）
   const kind = attachmentKindOf(file.name)
   const KindIcon = kind.icon
 
   return (
-    <Attachment size="sm" className={cn('max-w-[320px]', isImage && 'pr-1.5')}>
+    <Attachment
+      size="sm"
+      className={cn(
+        'max-w-[320px]',
+        isImage && 'pr-1.5',
+        canOpenDocument && 'cursor-pointer transition-colors hover:border-input hover:bg-accent/60'
+      )}
+      role={canOpenDocument ? 'button' : undefined}
+      tabIndex={canOpenDocument ? 0 : undefined}
+      aria-label={canOpenDocument ? `在右侧预览 ${file.name}` : undefined}
+      title={canOpenDocument ? '点击在右侧预览文档' : undefined}
+      onClick={
+        canOpenDocument
+          ? (event) => {
+              if ((event.target as HTMLElement).closest('[data-slot="attachment-action"]')) return
+              onOpenDocument?.()
+            }
+          : undefined
+      }
+      onKeyDown={
+        canOpenDocument
+          ? (event) => {
+              if ((event.target as HTMLElement).closest('[data-slot="attachment-action"]')) return
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                onOpenDocument?.()
+              }
+            }
+          : undefined
+      }
+    >
       <AttachmentMedia
         variant={isImage ? 'image' : 'icon'}
         className={cn(isImage && 'size-9', canPreview && 'cursor-zoom-in')}

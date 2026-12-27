@@ -53,6 +53,11 @@ const EXAMPLES = [
 
 const CHAT_MAX_LENGTH = 10000
 
+// 产物在附件清单里展示的文件名：优先取 SQLite 虚拟路径最后一段
+function artifactFileName(artifact: ArtifactDTO): string {
+  return artifact.path?.split('/').pop() || `${artifact.title || '未命名产物'}.${artifact.format}`
+}
+
 export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen }: Props): ReactElement {
   const sessionId = useLessonStore((s) => s.sessionId)
   const chapterInput = useLessonStore((s) => s.chapterInput)
@@ -91,6 +96,10 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
   const [confirmEditOpen, setConfirmEditOpen] = useState(false)
   // 当前在右侧面板预览的产物 id：点击对话流产物卡片打开，不离开学习页
   const [previewArtifactId, setPreviewArtifactId] = useState<string | null>(null)
+  // 资料库全部产物：用于把消息里的资料库文档附件映射回产物并打开右侧预览
+  const [libraryArtifacts, setLibraryArtifacts] = useState<ArtifactDTO[]>([])
+  // 非当前会话的资料库产物（跨会话预览时补进预览面板的产物列表）
+  const [externalPreviewArtifact, setExternalPreviewArtifact] = useState<ArtifactDTO | null>(null)
   // 待确认的编辑内容与附件：确认弹窗期间保留，取消后可继续修改
   const pendingEditRef = useRef<{
     value: string
@@ -109,15 +118,68 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     const saved = Number(localStorage.getItem('study.previewWidth'))
     return Number.isFinite(saved) && saved >= 320 && saved <= 900 ? saved : 0
   })
-  // 预览面板按 id 从当前会话产物中取最新数据，产物被删除或切会话后自动关闭
+  // 预览面板按 id 从当前会话产物（以及跨会话打开的资料库产物）中取最新数据
   const previewArtifact = previewArtifactId
-    ? (sessionArtifacts.find((artifact) => artifact.id === previewArtifactId) ?? null)
+    ? (sessionArtifacts.find((artifact) => artifact.id === previewArtifactId) ??
+      (externalPreviewArtifact?.id === previewArtifactId ? externalPreviewArtifact : null))
     : null
+  // 预览面板里可切换的产物列表：跨会话产物临时并入
+  const previewPanelArtifacts = useMemo(() => {
+    if (
+      !externalPreviewArtifact ||
+      sessionArtifacts.some((artifact) => artifact.id === externalPreviewArtifact.id)
+    ) {
+      return sessionArtifacts
+    }
+    return [...sessionArtifacts, externalPreviewArtifact]
+  }, [sessionArtifacts, externalPreviewArtifact])
+  // 消息附件里可点击右侧预览的资料库文档文件名集合
+  const previewableAttachmentNames = useMemo(
+    () => new Set([...sessionArtifacts, ...libraryArtifacts].map(artifactFileName)),
+    [sessionArtifacts, libraryArtifacts]
+  )
 
   useEffect(() => {
     // 页面刷新/重开后恢复上次打开的会话与进行中状态
     void restoreActiveSession()
   }, [restoreActiveSession])
+
+  // 刷新资料库产物列表，供消息附件映射回产物预览
+  useEffect(() => {
+    let cancelled = false
+    void window.tutorApi
+      .listArtifacts()
+      .then((list) => {
+        if (!cancelled) setLibraryArtifacts(list)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [sessionId, sessionArtifacts])
+
+  // 点击资料库文档附件：按文件名匹配产物并在右侧打开预览
+  const openArtifactByName = async (fileName: string): Promise<void> => {
+    let found =
+      sessionArtifacts.find((artifact) => artifactFileName(artifact) === fileName) ??
+      libraryArtifacts.find((artifact) => artifactFileName(artifact) === fileName)
+    if (!found) {
+      try {
+        const all = await window.tutorApi.listArtifacts()
+        setLibraryArtifacts(all)
+        found = all.find((artifact) => artifactFileName(artifact) === fileName)
+      } catch {
+        // 读取资料库失败时不打开预览
+      }
+    }
+    if (!found) return
+    if (sessionArtifacts.some((artifact) => artifact.id === found.id)) {
+      setExternalPreviewArtifact(null)
+    } else {
+      setExternalPreviewArtifact(found)
+    }
+    setPreviewArtifactId(found.id)
+  }
 
   useEffect(() => {
     const el = chatSectionRef.current
@@ -163,6 +225,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     setConfirmEditOpen(false)
     pendingEditRef.current = null
     setPreviewArtifactId(null)
+    setExternalPreviewArtifact(null)
     setBtwNotice(null)
     inputRef.current?.focus()
   }, [sessionId])
@@ -503,6 +566,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
                       sessionId={sessionId}
                       editing={Boolean(editingMessageId)}
                       onCancelEdit={handleCancelEdit}
+                      onPreviewArtifact={(name) => void openArtifactByName(name)}
                     />
                   </div>
                 </div>
@@ -688,6 +752,8 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
                                         ttftMs={message.ttftMs}
                                         outputTokens={message.outputTokens}
                                         durationMs={message.durationMs}
+                                        previewableAttachments={previewableAttachmentNames}
+                                        onPreviewArtifact={(name) => void openArtifactByName(name)}
                                         actionsBusy={chatThinking}
                                         onEdit={
                                           message.role === 'user' && message.kind === 'text'
@@ -841,6 +907,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
               editing={Boolean(editingMessageId)}
               onCancelEdit={handleCancelEdit}
               injectedFiles={injectedFiles}
+              onPreviewArtifact={(name) => void openArtifactByName(name)}
             />
           </div>
         )}
@@ -863,10 +930,13 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
       {/* 产物在当前页面内右侧预览，替代跳转资料库 */}
       {previewArtifact && (
         <ArtifactPreviewPanel
-          artifacts={sessionArtifacts}
+          artifacts={previewPanelArtifacts}
           activeId={previewArtifact.id}
           onActiveChange={setPreviewArtifactId}
-          onClose={() => setPreviewArtifactId(null)}
+          onClose={() => {
+            setPreviewArtifactId(null)
+            setExternalPreviewArtifact(null)
+          }}
           width={previewWidth || undefined}
           className={
             previewWidth ? 'shrink-0' : 'w-[min(720px,46%)] min-w-[360px] shrink-0'

@@ -63,6 +63,8 @@ interface Props {
   onClearQueue?: () => void
   // 父组件注入的待发送附件（复制/编辑历史带图消息时从 sqlite 取回的原图）：token 变化时追加到待发送列表
   injectedFiles?: { token: number; files: File[] } | null
+  // 点击资料库待发送文档附件时，在右侧预览该文档
+  onPreviewArtifact?: (fileName: string) => void
 }
 
 const DEFAULT_MAX_LENGTH = 10000
@@ -201,6 +203,7 @@ export default function ChatComposer({
   editing = false,
   onCancelEdit,
   injectedFiles = null,
+  onPreviewArtifact,
   queue = [],
   onRemoveQueued,
   onClearQueue,
@@ -617,6 +620,11 @@ export default function ChatComposer({
                       file={file}
                       onRemove={() => removeFile(index)}
                       onPreview={(picked, src) => setPreviewImage({ src, title: picked.name })}
+                      onOpenDocument={
+                        getLibraryAttachment(file) && onPreviewArtifact
+                          ? () => onPreviewArtifact(file.name)
+                          : undefined
+                      }
                     />
                   ))}
                 </AttachmentGroup>

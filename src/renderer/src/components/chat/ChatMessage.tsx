@@ -70,6 +70,9 @@ interface ChatMessageProps {
   // 压缩前真实上下文占用，用于压缩中卡片展示
   contextTokens?: number | null
   contextWindow?: number
+  // 可点击在右侧预览的资料库文档文件名集合与回调
+  previewableAttachments?: Set<string>
+  onPreviewArtifact?: (fileName: string) => void
 }
 
 // AI Elements MessageAction：消息底部的小图标操作按钮 + Tooltip
@@ -185,6 +188,8 @@ export default function ChatMessage({
   compactStatus,
   contextTokens,
   contextWindow,
+  previewableAttachments,
+  onPreviewArtifact,
 }: ChatMessageProps): ReactElement {
   const [copied, setCopied] = useState(false)
   const [previewImage, setPreviewImage] = useState<{ src: string; title: string } | null>(null)
@@ -286,11 +291,34 @@ export default function ChatMessage({
                     // 非图片附件按格式渲染对应图标与类型名（PDF / Word / 表格等）
                     const kind = attachmentKindOf(attachment.name)
                     const KindIcon = kind.icon
+                    const canPreview =
+                      !attachment.isImage &&
+                      Boolean(previewableAttachments?.has(attachment.name)) &&
+                      Boolean(onPreviewArtifact)
                     return (
                       <Attachment
                         key={`${attachment.name}-${index}`}
                         size="sm"
-                        className="w-[200px] shrink-0 bg-background/60"
+                        className={cn(
+                          'w-[200px] shrink-0 bg-background/60',
+                          canPreview &&
+                            'cursor-pointer transition-colors hover:border-input hover:bg-accent/60'
+                        )}
+                        role={canPreview ? 'button' : undefined}
+                        tabIndex={canPreview ? 0 : undefined}
+                        aria-label={canPreview ? `在右侧预览 ${attachment.name}` : undefined}
+                        title={canPreview ? '点击在右侧预览文档' : undefined}
+                        onClick={canPreview ? () => onPreviewArtifact?.(attachment.name) : undefined}
+                        onKeyDown={
+                          canPreview
+                            ? (event) => {
+                                if (event.key === 'Enter' || event.key === ' ') {
+                                  event.preventDefault()
+                                  onPreviewArtifact?.(attachment.name)
+                                }
+                              }
+                            : undefined
+                        }
                       >
                         <AttachmentMedia variant={attachment.isImage ? 'image' : 'icon'}>
                           {attachment.isImage ? (
