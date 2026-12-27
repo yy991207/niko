@@ -52,5 +52,48 @@
 
     <h2>提交文案</h2>
     <p><code>feat(Agent): 支持非图片附件落盘按路径读取并新增 office 文件读取工具</code></p>
+
+    <hr />
+    <h1>追加：模型配置页面重构与 MCP 上下文修复</h1>
+
+    <h2>改动背景</h2>
+    <p>上下文窗口原先按「接口配置」共用，且最大输出 Token、扩展思考与图片输入在调用代码里写死；另外 <code>directTools: true</code> 把 MCP 服务器全部工具定义塞进每轮系统提示词，撑爆上下文窗口导致询问 MCP 时模型返回空内容。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li>数据表拆分：新增 <code>model_providers</code>（接口格式 / Base URL / API Key）与 <code>model_entries</code>（模型 ID / 显示名称 / 上下文窗口 / 最大输出 Token / 扩展思考 / 图片输入 / 思考档位），启动时把旧 <code>models</code> 表与会话选择自动迁移并清理旧数据来源，避免删除后重启又被迁回。</li>
+      <li><code>shared/schemas/settings.schema.ts</code>：新增 <code>API_FORMATS</code>、<code>ModelProviderDTO</code>、<code>ModelEntryDTO</code>、模型级保存/选择/拉取模型列表输入输出；<code>TestConnectionInput</code> 透传接口格式与模型配置。</li>
+      <li><code>src/main/services/models.ts</code> 重写：接口与模型分开增删改查、模型 ID 去重、保存时清理被删模型及会话引用；<code>ResolvedModelConfig</code> 带出接口格式、输出上限、扩展思考、图片输入与思考档位。</li>
+      <li><code>src/main/agent/client.ts</code>：<code>ChatConfig</code> 增加上述字段；模型注册按配置设置 <code>api</code>、<code>reasoning</code>、<code>input</code>、<code>maxTokens</code> 与 <code>thinkingLevelMap</code>；新增 <code>resolveEffectiveThinkingLevel</code>（模型未开放档位回落为关闭）；子 agent provider 扩展同步通过环境变量读取这些配置；<code>resolveProviderBaseUrl</code> 按接口格式决定是否补 /v1。</li>
+      <li><code>src/main/services/llm.ts</code>：测试连通性使用表单中的接口格式与模型参数；新增 <code>fetchAvailableModels</code>（OpenAI 兼容 / Anthropic 走各自鉴权与 /models 路径）。</li>
+      <li>IPC / preload 新增 <code>models:fetch-available</code> 通道与 <code>fetchModelList</code>。</li>
+      <li>设置页 <code>ModelPanel.tsx</code> 按参考图重构：接口格式下拉、API Key 显隐/复制、Base URL、模型配置卡片（获取模型列表弹窗勾选、添加模型、每个模型独立配置能力与思考档位、折叠/删除）。</li>
+      <li><code>ChatModelMenu.tsx</code> 适配新结构：按模型配置选择、思考强度只展示当前模型可用档位。</li>
+      <li><code>src/main/services/mcp.ts</code> 的 <code>directTools</code> 改为 <code>'search'</code>，避免 MCP 工具定义常驻上下文。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>接口格式、窗口范围、输出上限、模型数量上限（20）与模型 ID 重复在保存前校验。</li>
+      <li>旧数据迁移找不到原选中模型时回落到第一条可用模型；被删模型对应的会话选择清空回落全局当前模型。</li>
+      <li>获取模型列表失败返回明确中文提示；不支持的接口格式提示手动添加模型。</li>
+    </ul>
+
+    <h2>涉及模块</h2>
+    <p>数据库 schema/建表、模型配置服务、LLM 调用与 Agent 模型注册、MCP 同步、IPC/preload、设置页「大模型」、对话框模型菜单。</p>
+
+    <h2>影响范围</h2>
+    <p>设置页大模型配置、对话模型选择与思考强度、所有通过模型配置发起的请求（含测试连通性与课程生成）；首次启动会执行旧模型数据迁移。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li><code>npm run build</code> 通过（main/preload/renderer 均打包成功）。</li>
+      <li>未验证项：Electron 中实际旧库迁移、设置页交互、获取模型列表联网调用、MCP 修复后的对话效果。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>feat(settings): 重构模型配置页，支持接口下多模型独立配置与获取模型列表，并修复 MCP 上下文占满</code></p>
+
   </body>
 </html>

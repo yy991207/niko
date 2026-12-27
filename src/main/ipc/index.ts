@@ -12,7 +12,7 @@ import {
 } from '../services/settings'
 import { deleteModel, listModels, saveModel, selectModel } from '../services/models'
 import { BUILTIN_TOOLS, PLUGIN_DEFINITIONS } from '@shared/schemas/settings.schema'
-import { testConnection } from '../services/llm'
+import { fetchAvailableModels, testConnection } from '../services/llm'
 import { synthesizeSpeech, testTts } from '../services/speech'
 import {
   deleteArtifact,
@@ -175,6 +175,9 @@ export function registerIpcHandlers(): void {
     selectModel(IpcSchemas.modelSelect.parse(raw))
     return { success: true }
   })
+  handle(IpcInvoke.modelsFetchAvailable, (_event, raw) =>
+    fetchAvailableModels(IpcSchemas.modelFetchList.parse(raw))
+  )
 
   // Agent 设置：AGENTS.md 上下文文件、压缩阈值、失败重试
   handle(IpcInvoke.agentSettingsGet, () => getAgentSettings())

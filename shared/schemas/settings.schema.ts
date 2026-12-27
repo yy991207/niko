@@ -32,11 +32,33 @@ export const SaveSettingsInputSchema = z.object({
 
 export type SaveSettingsInput = z.infer<typeof SaveSettingsInputSchema>
 
-// 测试连通性：apiKey 缺省时使用已保存的密钥
+// 接口格式枚举：模型调用时传给 Pi 的 api 值，来自配置面板而不是写死在调用代码里
+export const API_FORMATS = [
+  { value: 'openai-completions', label: 'OpenAI Chat Completions' },
+  { value: 'openai-responses', label: 'OpenAI Responses' },
+  { value: 'anthropic-messages', label: 'Anthropic Messages' },
+  { value: 'google-generative-ai', label: 'Google Generative AI' },
+] as const
+
+export const ApiFormatSchema = z.enum([
+  'openai-completions',
+  'openai-responses',
+  'anthropic-messages',
+  'google-generative-ai',
+])
+export type ApiFormatValue = z.infer<typeof ApiFormatSchema>
+
+// 测试连通性：apiKey 缺省时使用已保存的密钥（providerId 指定已保存接口）；其余字段直接取表单当前值
 export const TestConnectionInputSchema = z.object({
+  providerId: z.string().optional(),
   baseUrl: z.string().trim().min(1),
   apiKey: z.string().optional(),
+  apiFormat: ApiFormatSchema,
   modelName: z.string().trim().min(1),
+  contextWindow: z.number().int().min(4096).max(4000000),
+  maxOutputTokens: z.number().int().min(1).max(2000000),
+  supportsReasoning: z.boolean(),
+  thinkingLevels: z.array(z.string()),
 })
 
 export type TestConnectionInput = z.infer<typeof TestConnectionInputSchema>
@@ -217,51 +239,100 @@ export const SaveAgentSettingsInputSchema = AgentSettingsDTOSchema.extend({
 })
 export type SaveAgentSettingsInput = z.infer<typeof SaveAgentSettingsInputSchema>
 
-// ========== 模型配置（设置页「大模型」：一条接口配置可挂多个模型名） ==========
-export const ModelDTOSchema = z.object({
+// ========== 模型配置（设置页「大模型」：接口配置 + 多个模型配置） ==========
+// 可勾选的思考档位（关闭档固定可用，不在此列表）
+export const MODEL_THINKING_LEVEL_VALUES = [
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+] as const
+
+// 接口配置（一个接口 = 一套接口格式 / Base URL / API Key，可挂多个模型）
+export const ModelProviderDTOSchema = z.object({
   id: z.string(),
-  // 配置显示名
   name: z.string(),
+  apiFormat: ApiFormatSchema,
   baseUrl: z.string(),
-  // 该配置下的多个模型名
-  modelNames: z.array(z.string()),
-  // 上下文窗口（tokens），整条配置共用，用于模型注册与压缩阈值计算
-  contextWindow: z.number(),
   hasApiKey: z.boolean(),
   apiKeyMasked: z.string(),
   createdAt: z.number(),
+  models: z.array(z.lazy(() => ModelEntryDTOSchema)),
 })
-export type ModelDTO = z.infer<typeof ModelDTOSchema>
+export type ModelProviderDTO = z.infer<typeof ModelProviderDTOSchema>
 
-// 单条配置最多挂载的模型名数量
-export const MAX_MODEL_NAMES = 20
+// 模型配置：每个模型独立配置能力与窗口
+export const ModelEntryDTOSchema = z.object({
+  id: z.string(),
+  providerId: z.string(),
+  modelId: z.string(),
+  displayName: z.string(),
+  contextWindow: z.number(),
+  maxOutputTokens: z.number(),
+  supportsReasoning: z.boolean(),
+  supportsVision: z.boolean(),
+  // 该模型可用的思考档位（关闭档固定可用）
+  thinkingLevels: z.array(z.string()),
+  createdAt: z.number(),
+})
+export type ModelEntryDTO = z.infer<typeof ModelEntryDTOSchema>
+
+// 每个接口配置下最多挂载的模型数量
+export const MAX_MODEL_ENTRIES = 20
+
+export const SaveModelEntryInputSchema = z.object({
+  id: z.string().optional(),
+  modelId: z.string().trim().min(1).max(200),
+  displayName: z.string().trim().min(1).max(200),
+  contextWindow: z.number().int().min(4096).max(4000000),
+  maxOutputTokens: z.number().int().min(1).max(2000000),
+  supportsReasoning: z.boolean(),
+  supportsVision: z.boolean(),
+  thinkingLevels: z.array(z.enum(MODEL_THINKING_LEVEL_VALUES)),
+})
+export type SaveModelEntryInput = z.infer<typeof SaveModelEntryInputSchema>
 
 export const SaveModelInputSchema = z.object({
   id: z.string().optional(),
   name: z.string().trim().min(1).max(60),
+  apiFormat: ApiFormatSchema,
   baseUrl: z.string().trim().min(1).max(500),
   // 编辑时留空表示不修改已保存的密钥；新增时必填（由服务层校验）
   apiKey: z.string().optional(),
-  modelNames: z
-    .array(z.string().trim().min(1).max(200))
-    .min(1, '至少填写一个模型名称')
-    .max(MAX_MODEL_NAMES, `最多添加 ${MAX_MODEL_NAMES} 个模型名称`),
-  contextWindow: z.number().int().min(4096).max(4000000),
+  models: z
+    .array(SaveModelEntryInputSchema)
+    .min(1, '至少添加一个模型')
+    .max(MAX_MODEL_ENTRIES, `最多添加 ${MAX_MODEL_ENTRIES} 个模型`),
 })
 export type SaveModelInput = z.infer<typeof SaveModelInputSchema>
 
 export const ModelListDTOSchema = z.object({
-  models: z.array(ModelDTOSchema),
-  // 当前选中的配置 id + 模型名
+  providers: z.array(ModelProviderDTOSchema),
+  // 当前选中的模型配置 id 与模型名
+  currentEntryId: z.string(),
   currentModelId: z.string(),
-  currentModelName: z.string(),
 })
 export type ModelListDTO = z.infer<typeof ModelListDTOSchema>
 
 // 对话框选择模型：传 sessionId 时同时记住到该会话，并更新全局当前模型
 export const SelectModelInputSchema = z.object({
   sessionId: z.string().nullable().optional(),
-  modelId: z.string().trim().min(1),
-  modelName: z.string().trim().min(1).max(200),
+  entryId: z.string().trim().min(1),
 })
 export type SelectModelInput = z.infer<typeof SelectModelInputSchema>
+
+// 从接口拉取可用模型列表（apiKey 缺省时用 providerId 已保存的密钥）
+export const FetchModelListInputSchema = z.object({
+  providerId: z.string().optional(),
+  baseUrl: z.string().trim().min(1).max(500),
+  apiKey: z.string().optional(),
+  apiFormat: ApiFormatSchema,
+})
+export type FetchModelListInput = z.infer<typeof FetchModelListInputSchema>
+
+export const FetchModelListResultSchema = z.object({
+  models: z.array(z.string()),
+})
+export type FetchModelListResult = z.infer<typeof FetchModelListResultSchema>

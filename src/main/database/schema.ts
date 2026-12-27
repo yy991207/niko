@@ -36,14 +36,29 @@ export const appSettings = sqliteTable('app_settings', {
   currentModelName: text('current_model_name').notNull().default(''),
 })
 
-// 模型配置（设置页「大模型」：可配置多个模型，对话框里选择当前使用的模型）
-export const models = sqliteTable('models', {
+// 模型接口配置（设置页「大模型」：接口格式 / Base URL / API Key），一个接口下可挂多个模型
+export const modelProviders = sqliteTable('model_providers', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
+  // 接口格式：openai-completions / openai-responses / anthropic-messages / google-generative-ai
+  apiFormat: text('api_format').notNull().default('openai-completions'),
   baseUrl: text('base_url').notNull().default(''),
   encryptedApiKey: text('encrypted_api_key').notNull().default(''),
-  modelNames: text('model_names').notNull().default('[]'),
+  createdAt: integer('created_at').notNull(),
+})
+
+// 模型配置（接口下每个模型独立配置窗口、输出上限、思考/图片能力与思考档位）
+export const modelEntries = sqliteTable('model_entries', {
+  id: text('id').primaryKey(),
+  providerId: text('provider_id').notNull().default(''),
+  modelId: text('model_id').notNull().default(''),
+  displayName: text('display_name').notNull().default(''),
   contextWindow: integer('context_window').notNull().default(128000),
+  maxOutputTokens: integer('max_output_tokens').notNull().default(16384),
+  supportsReasoning: integer('supports_reasoning').notNull().default(1),
+  supportsVision: integer('supports_vision').notNull().default(1),
+  // 该模型可用的思考档位（JSON 数组，关闭档固定可用）
+  thinkingLevels: text('thinking_levels').notNull().default('[]'),
   createdAt: integer('created_at').notNull(),
 })
 

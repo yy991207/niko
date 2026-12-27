@@ -114,7 +114,8 @@ export function deleteMcpServer(id: string): void {
 }
 
 // 供 Agent 调用：把启用的 MCP 服务器同步成 pi-mcp-adapter 的配置文件（mcp-adapter.json），
-// 写入 agentDir 并返回序列化内容（用于会话签名判断配置是否变化）；directTools 让工具直接声明给模型
+// 写入 agentDir 并返回序列化内容（用于会话签名判断配置是否变化）；
+// directTools 用 'search'：工具不常驻上下文，由模型按需搜索激活，避免大量 MCP 工具撑爆上下文窗口
 export async function syncMcpServersToPiAdapter(agentDir: string): Promise<string> {
   const rows = getDb().select().from(mcpServers).where(eq(mcpServers.enabled, 1)).all()
   const servers: Record<string, Record<string, unknown>> = {}
@@ -128,7 +129,7 @@ export async function syncMcpServersToPiAdapter(agentDir: string): Promise<strin
         args: dto.args,
         env: dto.env,
         description,
-        directTools: true,
+        directTools: 'search',
       }
     } else {
       if (!dto.url) continue
@@ -136,7 +137,7 @@ export async function syncMcpServersToPiAdapter(agentDir: string): Promise<strin
         url: dto.url,
         headers: dto.headers,
         description,
-        directTools: true,
+        directTools: 'search',
       }
     }
   }

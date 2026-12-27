@@ -9,6 +9,7 @@ import {
   McpTestInputSchema,
   SaveModelInputSchema,
   SelectModelInputSchema,
+  FetchModelListInputSchema,
   SaveAgentSettingsInputSchema,
   McpImportInputSchema,
   SaveToolsInputSchema,
@@ -24,10 +25,12 @@ import type {
   McpTestResult,
   AgentSettingsDTO,
   SaveAgentSettingsInput,
-  ModelDTO,
+  ModelProviderDTO,
   SaveModelInput,
   ModelListDTO,
   SelectModelInput,
+  FetchModelListInput,
+  FetchModelListResult,
   McpImportInput,
   McpImportResult,
   ToolConfigDTO,
@@ -47,10 +50,13 @@ export type {
   McpTestResult,
   AgentSettingsDTO,
   SaveAgentSettingsInput,
-  ModelDTO,
+  ModelProviderDTO,
+  ModelEntryDTO,
   SaveModelInput,
   ModelListDTO,
   SelectModelInput,
+  FetchModelListInput,
+  FetchModelListResult,
   McpImportInput,
   McpImportResult,
   ToolConfigDTO,
@@ -83,6 +89,7 @@ export const IpcInvoke = {
   modelSave: 'models:save',
   modelDelete: 'models:delete',
   modelSelect: 'models:select',
+  modelsFetchAvailable: 'models:fetch-available',
   agentSettingsGet: 'agent:settings:get',
   agentSettingsSave: 'agent:settings:save',
   // 工具开关（内置工具逐项开关）
@@ -279,11 +286,13 @@ export interface TutorBridgeApi {
   testMcpServer: (input: McpTestInput) => Promise<McpTestResult>
   // MCP JSON 导入（mcp.json 的 mcpServers 格式，按服务器名新增或覆盖）
   importMcpServers: (input: McpImportInput) => Promise<McpImportResult>
-  // 模型配置：多条模型，对话框里选择当前使用的模型
+  // 模型配置：接口配置 + 每个模型独立配置，对话框里选择当前使用的模型
   listModels: () => Promise<ModelListDTO>
-  saveModel: (input: SaveModelInput) => Promise<ModelDTO>
+  saveModel: (input: SaveModelInput) => Promise<ModelProviderDTO>
   deleteModel: (id: string) => Promise<{ success: boolean }>
   selectModel: (input: SelectModelInput) => Promise<{ success: boolean }>
+  // 从接口拉取可用模型列表
+  fetchModelList: (input: FetchModelListInput) => Promise<FetchModelListResult>
   // Agent 设置：AGENTS.md、压缩阈值、失败重试
   getAgentSettings: () => Promise<AgentSettingsDTO>
   saveAgentSettings: (input: SaveAgentSettingsInput) => Promise<{ success: boolean }>
@@ -345,6 +354,7 @@ export const IpcSchemas = {
   mcpImport: McpImportInputSchema,
   modelSave: SaveModelInputSchema,
   modelSelect: SelectModelInputSchema,
+  modelFetchList: FetchModelListInputSchema,
   agentSettingsSave: SaveAgentSettingsInputSchema,
   toolsSave: SaveToolsInputSchema,
   pluginsSave: SavePluginsInputSchema,

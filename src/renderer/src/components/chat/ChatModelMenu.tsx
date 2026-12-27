@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import { ChevronDown } from 'lucide-react'
 import {
+  MODEL_THINKING_LEVEL_VALUES,
   THINKING_LEVELS,
   type AgentSettingsDTO,
-  type ModelDTO,
+  type ModelEntryDTO,
+  type ModelProviderDTO,
   type ThinkingLevelValue,
 } from '@shared/schemas/settings.schema'
 import {
@@ -25,22 +27,20 @@ interface Props {
 
 // AI Elements Model Selector 模式：两个原生 DropdownMenu——左选模型，右选思考强度；模型菜单底部保留上下文压缩开关
 export default function ChatModelMenu({ sessionId, className }: Props): ReactElement {
-  const [models, setModels] = useState<ModelDTO[]>([])
-  const [currentModelId, setCurrentModelId] = useState('')
-  const [currentModelName, setCurrentModelName] = useState('')
+  const [providers, setProviders] = useState<ModelProviderDTO[]>([])
+  const [currentEntryId, setCurrentEntryId] = useState('')
   const [agentSettings, setAgentSettings] = useState<AgentSettingsDTO | null>(null)
   const [busy, setBusy] = useState(false)
 
   const reload = useCallback(async (): Promise<void> => {
     try {
       const res = await window.tutorApi.listModels()
-      setModels(res.models)
-      setCurrentModelId(res.currentModelId)
-      setCurrentModelName(res.currentModelName)
+      setProviders(res.providers)
+      setCurrentEntryId(res.currentEntryId)
       const agent = await window.tutorApi.getAgentSettings()
       setAgentSettings(agent)
     } catch {
-      setModels([])
+      setProviders([])
     }
   }, [])
 
@@ -48,22 +48,31 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
     void reload()
   }, [reload, sessionId])
 
-  const current = models.find((item) => item.id === currentModelId) ?? null
+  const entries: ModelEntryDTO[] = providers.flatMap((provider) => provider.models)
+  const current = entries.find((item) => item.id === currentEntryId) ?? null
+  const rawThinking = agentSettings?.thinkingLevel ?? 'medium'
+  // 当前模型可用的思考档位：不支持扩展思考时只能关闭；未开放档位不可选
+  const allowedLevels: string[] = current
+    ? [
+        'off',
+        ...(current.supportsReasoning
+          ? MODEL_THINKING_LEVEL_VALUES.filter((level) => current.thinkingLevels.includes(level))
+          : []),
+      ]
+    : THINKING_LEVELS.map((item) => item.value)
+  const effectiveThinking = allowedLevels.includes(rawThinking) ? rawThinking : 'off'
   const currentThinking =
-    THINKING_LEVELS.find((item) => item.value === (agentSettings?.thinkingLevel ?? 'medium')) ??
-    THINKING_LEVELS[3]
+    THINKING_LEVELS.find((item) => item.value === effectiveThinking) ?? THINKING_LEVELS[0]
 
-  // 选中项用「配置 id::模型名」唯一标识，同时更新全局与当前会话
-  const handleSelectModel = async (modelId: string, modelName: string): Promise<void> => {
+  // 选中项用模型配置 id 唯一标识，同时更新全局与当前会话
+  const handleSelectModel = async (entryId: string): Promise<void> => {
     setBusy(true)
     try {
       await window.tutorApi.selectModel({
         sessionId: sessionId ?? null,
-        modelId,
-        modelName,
+        entryId,
       })
-      setCurrentModelId(modelId)
-      setCurrentModelName(modelName)
+      setCurrentEntryId(entryId)
     } catch {
       // 切换失败保持原选择
     } finally {
@@ -98,36 +107,31 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
             aria-label="选择模型"
             title="选择模型"
           >
-            <span className="truncate">{current ? currentModelName || current.name : '未配置模型'}</span>
+            <span className="truncate">{current ? current.displayName || current.modelId : '未配置模型'}</span>
             <ChevronDown className="opacity-60" />
           </InputGroupButton>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" side="top" className="w-60">
           <DropdownMenuRadioGroup
-            value={current ? `${currentModelId}::${currentModelName}` : ''}
+            value={current ? current.id : ''}
             onValueChange={(value) => {
-              const idx = value.indexOf('::')
-              if (idx <= 0) return
-              void handleSelectModel(value.slice(0, idx), value.slice(idx + 2))
+              if (!value) return
+              void handleSelectModel(value)
             }}
           >
-            {models.length === 0 ? (
+            {entries.length === 0 ? (
               <div className="px-2 py-1.5 text-xs text-muted-foreground">还没有配置模型</div>
             ) : (
-              models.map((item) => (
-                <div key={item.id}>
-                  {item.modelNames.map((modelName) => (
-                    <DropdownMenuRadioItem
-                      key={`${item.id}::${modelName}`}
-                      value={`${item.id}::${modelName}`}
-                      disabled={busy}
-                      // 模型列表不显示选中圆点，只保留悬停高亮
-                      className="pl-2 [&>span:first-child]:hidden"
-                    >
-                      <span className="min-w-0 flex-1 truncate">{modelName}</span>
-                    </DropdownMenuRadioItem>
-                  ))}
-                </div>
+              entries.map((item) => (
+                <DropdownMenuRadioItem
+                  key={item.id}
+                  value={item.id}
+                  disabled={busy}
+                  // 模型列表不显示选中圆点，只保留悬停高亮
+                  className="pl-2 [&>span:first-child]:hidden"
+                >
+                  <span className="min-w-0 flex-1 truncate">{item.displayName || item.modelId}</span>
+                </DropdownMenuRadioItem>
               ))
             )}
           </DropdownMenuRadioGroup>
@@ -161,12 +165,12 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" side="top" className="w-40">
           <DropdownMenuRadioGroup
-            value={agentSettings?.thinkingLevel ?? 'medium'}
+            value={effectiveThinking}
             onValueChange={(value) =>
               void patchAgent({ thinkingLevel: value as ThinkingLevelValue })
             }
           >
-            {THINKING_LEVELS.map((item) => (
+            {THINKING_LEVELS.filter((item) => allowedLevels.includes(item.value)).map((item) => (
               <DropdownMenuRadioItem
                 key={item.value}
                 value={item.value}

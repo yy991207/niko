@@ -36,6 +36,7 @@ const api: TutorBridgeApi = {
   saveModel: (input) => ipcRenderer.invoke(IpcInvoke.modelSave, input),
   deleteModel: (id) => ipcRenderer.invoke(IpcInvoke.modelDelete, id),
   selectModel: (input) => ipcRenderer.invoke(IpcInvoke.modelSelect, input),
+  fetchModelList: (input) => ipcRenderer.invoke(IpcInvoke.modelsFetchAvailable, input),
 
   // 1.2.1 Agent 设置（AGENTS.md、压缩阈值、失败重试）
   getAgentSettings: () => ipcRenderer.invoke(IpcInvoke.agentSettingsGet),

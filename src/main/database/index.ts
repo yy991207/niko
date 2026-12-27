@@ -34,13 +34,24 @@ CREATE TABLE IF NOT EXISTS app_settings (
   current_model_id TEXT NOT NULL DEFAULT '',
   current_model_name TEXT NOT NULL DEFAULT ''
 );
-CREATE TABLE IF NOT EXISTS models (
+CREATE TABLE IF NOT EXISTS model_providers (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
+  api_format TEXT NOT NULL DEFAULT 'openai-completions',
   base_url TEXT NOT NULL DEFAULT '',
   encrypted_api_key TEXT NOT NULL DEFAULT '',
-  model_names TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS model_entries (
+  id TEXT PRIMARY KEY,
+  provider_id TEXT NOT NULL DEFAULT '',
+  model_id TEXT NOT NULL DEFAULT '',
+  display_name TEXT NOT NULL DEFAULT '',
   context_window INTEGER NOT NULL DEFAULT 128000,
+  max_output_tokens INTEGER NOT NULL DEFAULT 16384,
+  supports_reasoning INTEGER NOT NULL DEFAULT 1,
+  supports_vision INTEGER NOT NULL DEFAULT 1,
+  thinking_levels TEXT NOT NULL DEFAULT '[]',
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS pi_sessions (

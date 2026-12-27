@@ -8,7 +8,12 @@ import { logger } from '../logger'
 import { syncMcpServersToPiAdapter } from '../services/mcp'
 import { resolveEnabledPluginExtensions } from './plugins'
 import { getAgentSettings, getEnabledTools } from '../services/settings'
-import { BUILTIN_TOOLS, type AgentSettingsDTO } from '@shared/schemas/settings.schema'
+import {
+  BUILTIN_TOOLS,
+  MODEL_THINKING_LEVEL_VALUES,
+  type AgentSettingsDTO,
+  type ThinkingLevelValue,
+} from '@shared/schemas/settings.schema'
 
 export class LessonError extends Error {
   code: LessonErrorCode
@@ -26,9 +31,21 @@ export class LessonError extends Error {
 export interface ChatConfig {
   baseUrl: string
   apiKey: string
+  // 接口格式，来自设置页「接口格式」配置
+  apiFormat: string
   model: string
+  // 模型显示名称，注册给 Pi 用于界面展示
+  displayName?: string
   // 模型上下文窗口（tokens），来自模型配置
   contextWindow: number
+  // 最大输出 Token，来自模型配置
+  maxOutputTokens: number
+  // 是否支持扩展思考
+  supportsReasoning: boolean
+  // 是否支持图片输入
+  supportsVision: boolean
+  // 可用的思考档位（关闭档固定可用）
+  thinkingLevels: string[]
 }
 
 export interface ChatMessage {
@@ -63,14 +80,20 @@ export function toPiImages(
     .filter((image) => image.data.length > 0)
 }
 
-// 把设置里的接口地址规整为 Pi 需要的 API 基地址：去掉 /chat/completions，缺少版本号时补 /v1
-export function resolveProviderBaseUrl(baseUrl: string): string {
+// 把设置里的接口地址规整为 Pi 需要的 API 基地址：
+// OpenAI 兼容接口去掉 /chat/completions 并在缺少版本号时补 /v1；Anthropic / Google 保持用户填写格式
+export function resolveProviderBaseUrl(
+  baseUrl: string,
+  apiFormat = 'openai-completions'
+): string {
   let base = baseUrl.trim().replace(/\/+$/, '')
   if (/\/chat\/completions$/i.test(base)) {
     base = base.replace(/\/chat\/completions$/i, '')
   }
-  if (!/\/v\d+[a-z]*$/i.test(base)) {
-    base = `${base}/v1`
+  if (apiFormat === 'openai-completions' || apiFormat === 'openai-responses') {
+    if (!/\/v\d+[a-z]*$/i.test(base)) {
+      base = `${base}/v1`
+    }
   }
   return base
 }
@@ -118,15 +141,21 @@ export async function createPiModel(
   runtime: Awaited<ReturnType<PiSdk['ModelRuntime']['create']>>
   model: NonNullable<ReturnType<PiSdk['ModelRuntime']['prototype']['getModel']>>
 }> {
-  const baseUrl = resolveProviderBaseUrl(config.baseUrl)
+  const baseUrl = resolveProviderBaseUrl(config.baseUrl, config.apiFormat)
   const contextWindowValue = config.contextWindow >= 4096 ? config.contextWindow : 128000
-  const maxTokens = Math.min(16384, Math.max(512, Math.floor(contextWindowValue / 4)))
+  const maxTokens = Math.max(1, config.maxOutputTokens)
   // 后台子 agent 在独立进程里运行，拿不到主会话内存里注册的 provider；
   // 把当前模型配置放到进程环境变量并生成一个轻量扩展，让子进程按主 agent 的模型配置注册 ai-tutor
   process.env.AI_TUTOR_PI_BASE_URL = baseUrl
   process.env.AI_TUTOR_PI_API_KEY = config.apiKey
+  process.env.AI_TUTOR_PI_API_FORMAT = config.apiFormat
   process.env.AI_TUTOR_PI_MODEL = config.model
+  process.env.AI_TUTOR_PI_DISPLAY_NAME = config.displayName || config.model
   process.env.AI_TUTOR_PI_CONTEXT_WINDOW = String(contextWindowValue)
+  process.env.AI_TUTOR_PI_MAX_OUTPUT_TOKENS = String(maxTokens)
+  process.env.AI_TUTOR_PI_SUPPORTS_REASONING = config.supportsReasoning ? '1' : '0'
+  process.env.AI_TUTOR_PI_SUPPORTS_VISION = config.supportsVision ? '1' : '0'
+  process.env.AI_TUTOR_PI_THINKING_LEVELS = JSON.stringify(config.thinkingLevels)
   syncPiProviderExtension(getPiDirs().agentDir)
   const runtime = await pi.ModelRuntime.create({
     modelsPath: null,
@@ -138,16 +167,16 @@ export async function createPiModel(
     name: 'AI Tutor',
     baseUrl,
     apiKey: config.apiKey,
-    api: 'openai-completions',
+    api: config.apiFormat,
     models: [
       {
         id: config.model,
-        name: config.model,
-        reasoning: true,
-        input: ['text', 'image'],
+        name: config.displayName || config.model,
+        reasoning: config.supportsReasoning,
+        thinkingLevelMap: buildThinkingLevelMap(config),
+        input: config.supportsVision ? ['text', 'image'] : ['text'],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         contextWindow: contextWindowValue,
-        // 输出上限不超过上下文窗口的四分之一，避免小窗口下输入+输出超出上限被上游截断
         maxTokens,
       },
     ],
@@ -159,30 +188,65 @@ export async function createPiModel(
   return { runtime, model }
 }
 
+// 把模型可用思考档位转成 Pi 的 thinkingLevelMap：不可用档位标 null，可用档位用 Pi 默认值
+function buildThinkingLevelMap(config: ChatConfig): Record<string, null> | undefined {
+  const available = new Set(config.supportsReasoning ? config.thinkingLevels : [])
+  const map: Record<string, null> = {}
+  for (const level of MODEL_THINKING_LEVEL_VALUES) {
+    if (!available.has(level)) map[level] = null
+  }
+  return Object.keys(map).length > 0 ? map : undefined
+}
+
+// 计算实际生效的思考档位：模型不支持或未开放的档位回落到「关闭」
+export function resolveEffectiveThinkingLevel(level: string, config: ChatConfig): ThinkingLevelValue {
+  if (level === 'off') return 'off'
+  if (!config.supportsReasoning) return 'off'
+  return config.thinkingLevels.includes(level) ? (level as ThinkingLevelValue) : 'off'
+}
+
 // 生成后台子 agent 可发现的 provider 扩展（不含密钥，密钥通过进程环境变量传入）
 function syncPiProviderExtension(agentDir: string): void {
   const extensionDir = join(agentDir, 'extensions')
   const extensionPath = join(extensionDir, 'ai-tutor-provider.js')
   const source = `// 由主进程自动生成：让后台子 agent 进程复用主 agent 当前模型配置
+const ALL_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 export default function registerAiTutorProvider(pi) {
   const baseUrl = process.env.AI_TUTOR_PI_BASE_URL
   const apiKey = process.env.AI_TUTOR_PI_API_KEY
+  const apiFormat = process.env.AI_TUTOR_PI_API_FORMAT || 'openai-completions'
   const modelId = process.env.AI_TUTOR_PI_MODEL
+  const displayName = process.env.AI_TUTOR_PI_DISPLAY_NAME || modelId
   const contextWindow = Number(process.env.AI_TUTOR_PI_CONTEXT_WINDOW || 128000)
+  const maxTokens = Number(process.env.AI_TUTOR_PI_MAX_OUTPUT_TOKENS || 4096)
+  const supportsReasoning = process.env.AI_TUTOR_PI_SUPPORTS_REASONING === '1'
+  const supportsVision = process.env.AI_TUTOR_PI_SUPPORTS_VISION === '1'
+  let availableLevels = []
+  try {
+    const parsed = JSON.parse(process.env.AI_TUTOR_PI_THINKING_LEVELS || '[]')
+    if (Array.isArray(parsed)) availableLevels = parsed
+  } catch {
+    availableLevels = []
+  }
   if (!baseUrl || !apiKey || !modelId) return
+  const thinkingLevelMap = {}
+  for (const level of ALL_LEVELS) {
+    if (!supportsReasoning || !availableLevels.includes(level)) thinkingLevelMap[level] = null
+  }
   pi.registerProvider('ai-tutor', {
     name: 'AI Tutor',
     baseUrl,
     apiKey,
-    api: 'openai-completions',
+    api: apiFormat,
     models: [{
       id: modelId,
-      name: modelId,
-      reasoning: true,
-      input: ['text', 'image'],
+      name: displayName,
+      reasoning: supportsReasoning,
+      thinkingLevelMap: Object.keys(thinkingLevelMap).length > 0 ? thinkingLevelMap : undefined,
+      input: supportsVision ? ['text', 'image'] : ['text'],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       contextWindow,
-      maxTokens: Math.min(16384, Math.max(512, Math.floor(contextWindow / 4))),
+      maxTokens,
     }],
   })
 }
@@ -303,7 +367,7 @@ async function runPiAgent(
     agentDir,
     modelRuntime: runtime,
     model,
-    thinkingLevel: agentSettings.thinkingLevel,
+    thinkingLevel: resolveEffectiveThinkingLevel(agentSettings.thinkingLevel, config),
     sessionManager: pi.SessionManager.inMemory(cwd),
     settingsManager,
     resourceLoader,
