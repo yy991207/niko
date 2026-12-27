@@ -270,7 +270,7 @@ export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props
                         format={artifact.format}
                         kind={artifact.kind}
                         path={artifact.path}
-                        className="h-4 w-4 text-[#15803d]"
+                        className="h-4 w-4 text-muted-foreground"
                       />
                     }
                     title={artifact.title}
