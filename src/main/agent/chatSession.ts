@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { AgentSession } from '@earendil-works/pi-coding-agent'
+import type { AgentSession, CompactionResult } from '@earendil-works/pi-coding-agent'
 import {
   LessonError,
   CHAT_MARKDOWN_GUIDE,
@@ -98,6 +98,31 @@ function broadcastCompacting(
 export function isCompacting(sessionId: string): boolean {
   return compactingSessions.has(sessionId)
 }
+
+// 压缩结果记录：手动 /compact 与 Pi 自动压缩（阈值/溢出）统一通过该结构回调
+// 触发方式决定落库时 user 气泡的文案
+export interface CompactionRecord {
+  reason: 'manual' | 'threshold' | 'overflow'
+  tokensBefore: number
+  tokensAfter?: number
+  summary: string
+  usage?: CompactionResult['usage']
+  durationMs: number
+}
+
+// 压缩完成监听（由 wsServer 注入，用于把压缩结果写入聊天消息）
+type CompactionListener = (sessionId: string, record: CompactionRecord) => void
+let compactionListener: CompactionListener | null = null
+
+// 注入压缩结果监听回调
+// 仅保存引用，实际落库由 wsServer 完成，避免本模块反向依赖消息存储
+// 避免 chatSession 与 services/library 循环依赖
+export function setCompactionListener(listener: CompactionListener | null): void {
+  compactionListener = listener
+}
+
+// 各会话压缩开始时间：用于计算压缩耗时
+const compactionStartedAt = new Map<string, number>()
 
 // 等待某会话当前回复彻底结束：WS interrupt 已触发 abort，但 promptChatSession 的 finally 还在落库，
 // 必须等它退出后再压缩，否则 Pi 的 manual compact() 会与运行中的 agent turn 冲突。
@@ -554,6 +579,25 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
     filePath: null,
   }
   entry.unsubscribe = session.subscribe((event) => {
+    // 所有压缩（手动 /compact 与自动阈值/溢出压缩）都会触发以下事件：
+    // 记录开始时间并在成功结束时回调压缩结果，供上层落库展示
+    if (event.type === 'compaction_start') {
+      compactionStartedAt.set(sessionId, Date.now())
+    } else if (event.type === 'compaction_end') {
+      const startedAt = compactionStartedAt.get(sessionId)
+      compactionStartedAt.delete(sessionId)
+      // 被取消或没有结果（失败）的压缩不记录
+      if (event.result && !event.aborted) {
+        compactionListener?.(sessionId, {
+          reason: event.reason,
+          tokensBefore: event.result.tokensBefore,
+          tokensAfter: event.result.estimatedTokensAfter,
+          summary: event.result.summary,
+          usage: event.result.usage,
+          durationMs: startedAt ? Date.now() - startedAt : 0,
+        })
+      }
+    }
     // 压缩期间没有进行中的轮次：转发 Pi 的真实压缩事件（开始摘要、重试等待、重试开始）供前端展示
     if (compactingSessions.has(sessionId)) {
       if (event.type === 'compaction_start') {

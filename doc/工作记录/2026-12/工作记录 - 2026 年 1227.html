@@ -697,5 +697,35 @@
     <h2>提交文案</h2>
     <p><code>fix(chat): 修复压缩上下文时新建或切换会话无法发言</code></p>
 
+    <hr />
+    <h1>追加：自动压缩结果落库并在会话页展示</h1>
+
+    <h2>改动背景</h2>
+    <p>用户在会话页触发或遇到上下文压缩结束后没有任何压缩记录样式。排查数据库发现聊天消息表里没有 kind='compact' 的记录，但 Pi 会话 JSONL 中存在两次对话进行中由 Pi 自动压缩（threshold）产生的 compaction 条目。原因是此前只有手动 /compact 路由会落库，Pi 自动压缩只发事件、没有记录。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/main/agent/chatSession.ts</code>：会话事件订阅统一处理 <code>compaction_start</code> / <code>compaction_end</code>，记录开始时间；成功且未取消时通过 <code>setCompactionListener</code> 回调压缩结果（触发方式、前后 tokens、摘要、用量、耗时）。</li>
+      <li><code>src/main/agent/wsServer.ts</code>：注册压缩结果监听，统一落库两条 <code>kind='compact'</code> 消息（user 气泡：手动为 <code>/compact</code>，自动为“自动压缩上下文”；assistant 消息存压缩数据 JSON）；移除手动压缩路由里重复的落库逻辑。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>压缩被取消或失败（无结果）时不记录；监听回调在服务停止时清空。</li>
+      <li>自动压缩发生在回复进行中，不额外广播会话刷新（避免打断流式状态），本轮结束刷新消息后展示压缩记录。</li>
+    </ul>
+
+    <h2>涉及模块</h2>
+    <p>主进程会话管理、WebSocket 服务、聊天消息存储（复用现有 CompactMessageCard 展示）。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：未在 Electron 实机验证自动压缩后会话页展示压缩卡片与摘要展开。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>fix(chat): 自动压缩上下文结果落库并在会话页展示</code></p>
+
   </body>
 </html>

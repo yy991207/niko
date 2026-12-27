@@ -16,7 +16,13 @@ import {
 } from '@shared/schemas/agent.schema'
 import { LessonError } from './client'
 import { chatReply } from '../services/conversation'
-import { compactChatSession, isCompacting, setCompactingListener, type ReplyMetrics } from './chatSession'
+import {
+  compactChatSession,
+  isCompacting,
+  setCompactingListener,
+  setCompactionListener,
+  type ReplyMetrics,
+} from './chatSession'
 import { loadChatConfigForSession } from '../services/models'
 import {
   appendChatMessage,
@@ -398,21 +404,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         const result = await compactChatSession(input.session_id, config, () => {
           abortControllers(input.session_id)
         })
-        // 压缩记录落库：user 气泡只存 /compact 标记，assistant 消息存压缩数据 JSON（kind='compact'）
-        appendChatMessage(input.session_id, 'user', '/compact', null, 'compact')
-        appendChatMessage(
-          input.session_id,
-          'assistant',
-          JSON.stringify({
-            tokensBefore: result.tokensBefore,
-            tokensAfter: result.estimatedTokensAfter,
-            summary: result.summary,
-            usage: result.usage,
-            durationMs: result.durationMs,
-          }),
-          null,
-          'compact'
-        )
+        // 压缩记录由 setCompactionListener 统一落库（手动与自动压缩共用），这里只刷新用量与会话
         await broadcastSessionUsage(input.session_id)
         broadcastSessionUpdated(input.session_id)
         reply({ session_id: input.session_id, ...result })
@@ -447,6 +439,29 @@ export function startAgentWsServer(): void {
       session_id: payload.session_id,
       payload,
     })
+  })
+  // 所有压缩（手动 /compact 与 Pi 自动压缩）完成后落库：user 气泡标注触发方式，assistant 消息存压缩数据 JSON
+  setCompactionListener((sessionId, record) => {
+    appendChatMessage(
+      sessionId,
+      'user',
+      record.reason === 'manual' ? '/compact' : '自动压缩上下文',
+      null,
+      'compact'
+    )
+    appendChatMessage(
+      sessionId,
+      'assistant',
+      JSON.stringify({
+        tokensBefore: record.tokensBefore,
+        tokensAfter: record.tokensAfter,
+        summary: record.summary,
+        usage: record.usage,
+        durationMs: record.durationMs,
+      }),
+      null,
+      'compact'
+    )
   })
   const port = Number(process.env.AI_TUTOR_WS_PORT) || AGENT_WS_DEFAULT_PORT
   // 应用重启后把上次遗留的 pending 旁路消息标记为中断，避免界面一直转圈
@@ -524,6 +539,7 @@ export function startAgentWsServer(): void {
 
 export function stopAgentWsServer(): void {
   setCompactingListener(null)
+  setCompactionListener(null)
   if (disconnectTimer) {
     clearTimeout(disconnectTimer)
     disconnectTimer = null
