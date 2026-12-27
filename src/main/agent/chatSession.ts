@@ -25,7 +25,7 @@ import { resolveEnabledPluginExtensions } from './plugins'
 import { deletePiSessions, getPiSessionContent, savePiSessionContent } from '../services/piSessions'
 import { logger } from '../logger'
 import { truncatePiSessionJsonl } from './piSessionTruncate'
-import type { TraceSubagentTool } from '@shared/schemas/agent.schema'
+import type { TraceSubagentTool, CompactingPayload } from '@shared/schemas/agent.schema'
 import type { ChatImage } from '@shared/schemas/event.schema'
 import type { SubagentTracePatch, TraceRecorder } from '../services/trace'
 
@@ -66,11 +66,42 @@ interface ChatSessionEntry {
   busy: boolean
   // 会话产生任意活动事件（流式增量、工具开始/进度/结束、子 agent 进度等）时回调，用于重置本轮空闲超时
   onActivity?: () => void
+  // 由 /compact 接管 stop 时置位：本轮 abort 静默收尾，保留会话实例
+  abortForCompacting: boolean
   // 运行时 JSONL 文件路径（会话结束后内容已同步进数据库，销毁时可删）
   filePath: string | null
 }
 
 const chatSessions = new Map<string, ChatSessionEntry>()
+// 正在执行手动压缩的会话：压缩期间禁止 interrupt / stop / 新的 prompt，避免 Pi 内部 abort() 互相打断
+const compactingSessions = new Set<string>()
+// 压缩状态广播回调（由 wsServer 注入）
+type CompactingListener = (payload: CompactingPayload) => void
+let compactingListener: CompactingListener | null = null
+
+export function setCompactingListener(listener: CompactingListener | null): void {
+  compactingListener = listener
+}
+
+function broadcastCompacting(sessionId: string, running: boolean, message?: string): void {
+  compactingListener?.({ session_id: sessionId, running, ...(message ? { message } : {}) })
+}
+
+export function isCompacting(sessionId: string): boolean {
+  return compactingSessions.has(sessionId)
+}
+
+// 等待某会话当前回复彻底结束：WS interrupt 已触发 abort，但 promptChatSession 的 finally 还在落库，
+// 必须等它退出后再压缩，否则 Pi 的 manual compact() 会与运行中的 agent turn 冲突。
+async function waitForTurnIdle(sessionId: string, timeoutMs = 10000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const entry = chatSessions.get(sessionId)
+    if (!entry || !entry.busy) return
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  throw new LessonError('UNKNOWN', '当前回答尚未结束，请稍后再试')
+}
 
 type UnknownRecord = Record<string, unknown>
 
@@ -512,6 +543,7 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
     unsubscribe: () => {},
     turn: null,
     busy: false,
+    abortForCompacting: false,
     filePath: null,
   }
   entry.unsubscribe = session.subscribe((event) => {
@@ -775,6 +807,9 @@ export async function promptChatSession(
 
   let abortedByUser = false
   let timedOut = false
+  // 本轮是否被 /compact 接管：由 compactChatSession 在 abort 前置位，
+  // 强制收尾时静默退出、不丢弃仍可压缩的 Pi 会话实例
+  const compactingAbort = entry.abortForCompacting
   // 强制结束标记：打断/超时后 Pi 会话迟迟不返回（如后台异步子 agent 仍在运行）时置为 true 并丢弃会话
   let forceClosed = false
   let rejectForce: ((err: LessonError) => void) | null = null
@@ -790,6 +825,10 @@ export async function promptChatSession(
     abortGraceTimer = setTimeout(() => {
       if (forceClosed) return
       forceClosed = true
+      if (compactingAbort) {
+        rejectForce?.(new LessonError('INTERRUPTED', '已停止当前回答，正在压缩上下文'))
+        return
+      }
       rejectForce?.(
         new LessonError(
           abortedByUser ? 'INTERRUPTED' : 'TIMEOUT',
@@ -868,17 +907,70 @@ export async function promptChatSession(
     options.signal?.removeEventListener('abort', handleAbort)
     entry.turn = null
     entry.busy = false
-    if (forceClosed) {
+    entry.abortForCompacting = false
+    if (forceClosed && !compactingAbort) {
       // 会话卡死被强制结束：丢弃该实例，不把半截会话写回数据库
       dropStuckEntry(sessionId, entry)
     } else if (chatSessions.get(sessionId) === entry) {
       await syncSessionFile(sessionId, entry)
-      // Pi 在 prompt 返回后可能还有尾部落盘，稍后再同步一次兜底
+      // Pi 在 prompt 返回后可能还有尾部落盘，稍后再同步一次兜底；
+      // 压缩流程会在 compact() 后再次同步最终 JSONL，所以这里不覆盖压缩结果
       const delayed = setTimeout(() => {
-        if (chatSessions.get(sessionId) === entry) void syncSessionFile(sessionId, entry)
+        if (chatSessions.get(sessionId) === entry && !compactingSessions.has(sessionId)) {
+          void syncSessionFile(sessionId, entry)
+        }
       }, 1000)
       delayed.unref?.()
     }
+  }
+}
+
+// 手动上下文压缩（/compact）：停掉进行中的回复后调用 Pi 原生 compact()，压缩期间不可被中断。
+// 返回 Pi 压缩结果并同步最新会话 JSONL 到数据库，保证刷新后压缩摘要仍在。
+export async function compactChatSession(
+  sessionId: string,
+  config: ChatConfig
+): Promise<{ tokensBefore: number; estimatedTokensAfter?: number; summary?: string }> {
+  if (compactingSessions.has(sessionId)) {
+    throw new LessonError('UNKNOWN', '上下文压缩正在进行中，请稍候')
+  }
+  compactingSessions.add(sessionId)
+  broadcastCompacting(sessionId, true, '正在压缩上下文，不可中断…')
+  try {
+    let entry = await ensureChatSession(sessionId, config)
+    if (entry.busy) {
+      // 回复进行中：先按 stop 逻辑中止当前回答，等它落库并退出后再压缩；
+      // 先置位接管标记，避免 abort 期间误弹 INTERRUPTED 或丢弃会话
+      entry.abortForCompacting = true
+      entry.session.abort().catch(() => undefined)
+      await waitForTurnIdle(sessionId)
+      entry = await ensureChatSession(sessionId, config)
+    }
+    if (entry.session.isCompacting) {
+      throw new LessonError('UNKNOWN', '上下文压缩正在进行中，请稍候')
+    }
+    const result = await entry.session.compact()
+    await syncSessionFile(sessionId, entry)
+    return {
+      tokensBefore: result.tokensBefore,
+      estimatedTokensAfter: result.estimatedTokensAfter,
+      summary: result.summary,
+    }
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : String(err)
+    if (/Nothing to compact/i.test(raw)) {
+      throw new LessonError('UNKNOWN', '当前会话内容较少，无需压缩')
+    }
+    if (/Already compacted/i.test(raw)) {
+      throw new LessonError('UNKNOWN', '上下文刚刚压缩过，暂无新内容可压缩')
+    }
+    if (/Compaction cancelled/i.test(raw)) {
+      throw new LessonError('UNKNOWN', '上下文压缩已取消')
+    }
+    throw new LessonError('UNKNOWN', `上下文压缩失败：${raw.slice(0, 160)}`)
+  } finally {
+    compactingSessions.delete(sessionId)
+    broadcastCompacting(sessionId, false)
   }
 }
 

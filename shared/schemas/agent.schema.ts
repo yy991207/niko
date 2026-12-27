@@ -21,6 +21,8 @@ export const AgentServerEvent = {
   btwUpdated: 'btw:updated',
   // 旁路问答流式正文增量
   btwDelta: 'btw:delta',
+  // 手动上下文压缩（/compact）状态广播：压缩期间不可被 interrupt 打断
+  compacting: 'compacting',
 } as const
 
 // 客户端 -> 服务端
@@ -31,6 +33,7 @@ export const AgentClientMessage = {
   ping: 'ping',
   btwList: 'btw:list',
   btwSend: 'btw:send',
+  compact: 'compact',
 } as const
 
 // 通用消息信封：请求带 id，服务端回 response；事件为单向下行
@@ -213,6 +216,29 @@ export type BtwDeltaPayload = z.infer<typeof BtwDeltaPayloadSchema>
 export const BtwListQuerySchema = z.object({
   session_id: z.string().min(1),
 })
+
+// 手动触发上下文压缩（/compact）：无附加参数，仅指定会话
+export const CompactPayloadSchema = z.object({
+  session_id: z.string().min(1),
+})
+export type CompactPayload = z.infer<typeof CompactPayloadSchema>
+
+// 压缩状态事件：running=true 表示压缩进行中，不可中断
+export const CompactingPayloadSchema = z.object({
+  session_id: z.string(),
+  running: z.boolean(),
+  message: z.string().optional(),
+})
+export type CompactingPayload = z.infer<typeof CompactingPayloadSchema>
+
+// 手动压缩完成返回
+export const CompactReplySchema = z.object({
+  session_id: z.string(),
+  tokensBefore: z.number(),
+  estimatedTokensAfter: z.number().optional(),
+  summary: z.string().optional(),
+})
+export type CompactReply = z.infer<typeof CompactReplySchema>
 
 // 发起旁路提问：服务端取主会话最近 3 轮上下文 + 旁路历史回答
 export const BtwSendPayloadSchema = z.object({

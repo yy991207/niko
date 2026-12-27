@@ -62,6 +62,8 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
   const regenerateReply = useLessonStore((s) => s.regenerateReply)
   const stopConversation = useLessonStore((s) => s.stopConversation)
   const chatThinking = useLessonStore((s) => s.chatThinking)
+  const compacting = useLessonStore((s) => s.compacting)
+  const compactSession = useLessonStore((s) => s.compactSession)
   const chatTrace = useLessonStore((s) => s.chatTrace)
   const tokenUsage = useLessonStore((s) => s.tokenUsage)
   const chatSpeech = useLessonStore((s) => s.chatSpeech)
@@ -141,6 +143,17 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     if (btwNotice) setBtwNotice(null)
   }
 
+  // /compact 立即执行上下文压缩：清空输入框并直接调用服务端，回复中先 stop 再 compact，压缩期间不可中断
+  const handleCompactCommand = (): void => {
+    if (compacting || !sessionId) return
+    setInput('')
+    setBtwNotice(null)
+    setEditingMessageId(null)
+    setConfirmEditOpen(false)
+    pendingEditRef.current = null
+    void compactSession()
+  }
+
   // 发送消息：正文附带文件名与大小清单；图片额外转 base64 随模型请求发送，并保存原图供查看大图
   const handleSend = async (files: File[] = []): Promise<void> => {
     const raw = input.trim()
@@ -165,6 +178,11 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
       pendingEditRef.current = null
       setInput('')
       void sendBtw(question)
+      return
+    }
+    // /compact 立即触发压缩：命令后接空白或结束即命中，回复中也可执行
+    if (raw === '/compact' || /^\/compact\s/.test(raw)) {
+      handleCompactCommand()
       return
     }
     if ((!raw && files.length === 0) || chatThinking) return
@@ -306,13 +324,16 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     void sendConversation(text)
   }
 
-  // 输入框底部提示：本地校验提示优先，其次展示旁路提问错误，/btw 态提示输入问题，默认展示发送快捷键
-  const composerHint =
-    btwNotice ??
-    btwError ??
-    (input.startsWith('/btw ')
-      ? '旁路提问：输入问题后按 Enter 发送'
-      : 'Enter 发送 · Shift+Enter 换行')
+  // 输入框底部提示：压缩中 > 本地校验 > 旁路错误 > 命令态提示 > 默认发送快捷键
+  const composerHint = compacting
+    ? '正在压缩上下文，不可中断…'
+    : btwNotice ??
+      btwError ??
+      (input.startsWith('/btw ')
+        ? '旁路提问：输入问题后按 Enter 发送'
+        : input.startsWith('/compact')
+          ? '按 Enter 立即执行上下文压缩'
+          : 'Enter 发送 · Shift+Enter 换行')
 
   // 用户发言目录：只列真实用户消息（跳过占位与产物消息），文本压成单行
   const userTocItems = useMemo(

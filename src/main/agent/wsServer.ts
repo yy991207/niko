@@ -7,6 +7,7 @@ import {
   AgentServerEvent,
   BtwListQuerySchema,
   BtwSendPayloadSchema,
+  CompactPayloadSchema,
   ConversationSendPayloadSchema,
   SessionStateQuerySchema,
   type BtwDeltaPayload,
@@ -15,7 +16,8 @@ import {
 } from '@shared/schemas/agent.schema'
 import { LessonError } from './client'
 import { chatReply } from '../services/conversation'
-import type { ReplyMetrics } from './chatSession'
+import { compactChatSession, isCompacting, setCompactingListener, type ReplyMetrics } from './chatSession'
+import { loadChatConfigForSession } from '../services/models'
 import {
   appendChatMessage,
   assertSessionOwned,
@@ -382,7 +384,28 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         })
         return
       }
+      case AgentClientMessage.compact: {
+        // 手动上下文压缩（/compact）：不产生聊天消息，也不占用主对话上下文；
+        // 回复进行中时先由 compactChatSession 走 stop/abort 逻辑，再执行 Pi 原生压缩。
+        const input = CompactPayloadSchema.parse(payload)
+        assertSessionOwned(input.session_id)
+        if (isCompacting(input.session_id)) {
+          throw new LessonError('UNKNOWN', '上下文压缩正在进行中，不可中断')
+        }
+        // 先中止该会话可能存在的 WS abort 控制器，但保留 conversationSend 的结果应答链路
+        abortControllers(input.session_id)
+        const config = await loadChatConfigForSession(input.session_id)
+        const result = await compactChatSession(input.session_id, config)
+        await broadcastSessionUsage(input.session_id)
+        reply({ session_id: input.session_id, ...result })
+        return
+      }
       case AgentClientMessage.interrupt: {
+        // 压缩进行中禁止 stop / interrupt 打断，避免 Pi 内部 abortCompaction 取消压缩
+        if (session_id && isCompacting(session_id)) {
+          reply({ interrupted: 0, compacting: true })
+          return
+        }
         // 打断只负责触发 abort 并立即应答；conversationSend 的 catch 分支会异步完成部分正文落库，
         // 落库后广播 session:updated（随后 conversationSend 的 response 也会返回），页面据此回拉消息
         if (session_id) assertSessionOwned(session_id)
@@ -400,6 +423,13 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
 }
 
 export function startAgentWsServer(): void {
+  setCompactingListener((payload) => {
+    broadcast({
+      type: AgentServerEvent.compacting,
+      session_id: payload.session_id,
+      payload,
+    })
+  })
   const port = Number(process.env.AI_TUTOR_WS_PORT) || AGENT_WS_DEFAULT_PORT
   // 应用重启后把上次遗留的 pending 旁路消息标记为中断，避免界面一直转圈
   try {
@@ -475,6 +505,7 @@ export function startAgentWsServer(): void {
 }
 
 export function stopAgentWsServer(): void {
+  setCompactingListener(null)
   if (disconnectTimer) {
     clearTimeout(disconnectTimer)
     disconnectTimer = null

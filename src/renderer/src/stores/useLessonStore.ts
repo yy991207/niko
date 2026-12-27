@@ -21,6 +21,8 @@ import {
   type BtwDeltaPayload,
   type BtwMessage,
   type ChatTracePayload,
+  type CompactPayload,
+  type CompactReply,
   type ConversationReply,
   type SessionState,
   type SessionTokenUsage,
@@ -61,6 +63,9 @@ interface LessonState {
   errorRetryText: string | null
   // 普通对话意图识别/回复中
   chatThinking: boolean
+  // 手动上下文压缩（/compact）进行中：期间不可 stop / interrupt
+  compacting: boolean
+  compactingMessage: string | null
   // 当前进行中 AI 回复的思考过程，进行中实时刷新，结束随消息落库
   chatTrace: { items: TraceItem[]; durationMs: number; running: boolean; traceKey: string } | null
   // 当前会话的 token 用量统计（底部输入框下方展示）
@@ -107,6 +112,10 @@ interface LessonState {
   regenerateReply: (assistantMessageId: string, promptText: string) => Promise<void>
   // 终止当前正在进行的 AI 回复
   stopConversation: () => void
+  // 手动触发上下文压缩（/compact）：先在服务端 stop 当前回复，再执行 Pi 压缩
+  compactSession: () => Promise<void>
+  // 服务端推送压缩状态变化
+  onCompacting: (payload: CompactPayload) => void
   // 加载当前会话的旁路问答历史
   loadBtwMessages: (sessionId: string) => Promise<void>
   // 发起旁路提问：仅当前会话无进行中提问时允许
@@ -359,6 +368,8 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     errorCode: null,
     errorRetryText: null,
     chatThinking: false,
+    compacting: false,
+    compactingMessage: null,
     chatTrace: null,
     chatSpeech: null,
     tokenUsage: null,
@@ -690,10 +701,48 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     },
 
     stopConversation: () => {
-      const { sessionId, chatThinking } = get()
-      if (!chatThinking) return
+      const { sessionId, chatThinking, compacting } = get()
+      // 压缩期间禁止 stop / interrupt，避免打断 Pi 的压缩流程
+      if (!chatThinking || compacting) return
       conversationStopped = true
       agentSocket.interrupt(sessionId ?? null)
+    },
+
+    compactSession: async () => {
+      const { sessionId, compacting } = get()
+      if (!sessionId || compacting) return
+      set({ compacting: true, compactingMessage: '正在压缩上下文，不可中断…', ...errorReset })
+      stopChatSpeech()
+      try {
+        const res = await agentSocket.request<CompactReply>(
+          AgentClientMessage.compact,
+          { session_id: sessionId },
+          sessionId
+        )
+        const before = res.tokensBefore.toLocaleString()
+        const after = res.estimatedTokensAfter?.toLocaleString()
+        set({
+          compacting: false,
+          compactingMessage: null,
+          chatThinking: false,
+          error: `上下文压缩完成：${before}${after ? ` → ${after}` : ''} tokens`,
+        })
+      } catch (err) {
+        set({
+          compacting: false,
+          compactingMessage: null,
+          error: extractErrorMessage(err),
+          errorCode: null,
+        })
+      }
+    },
+
+    onCompacting: (payload) => {
+      if (get().sessionId !== payload.session_id) return
+      set({
+        compacting: payload.running,
+        compactingMessage: payload.running ? payload.message ?? '正在压缩上下文，不可中断…' : null,
+      })
     },
 
     loadBtwMessages: async (sessionId) => {

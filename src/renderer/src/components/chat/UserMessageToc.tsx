@@ -58,13 +58,13 @@ export default function UserMessageToc({ items }: Props): ReactElement | null {
                     aria-current={active ? 'true' : undefined}
                     onClick={() => jumpTo(item.id)}
                     className={cn(
-                      'group h-8 w-full justify-end gap-2 rounded-[9px] px-2 text-right text-[12px] font-normal',
+                      'group h-8 w-full justify-start gap-2 rounded-[9px] px-2 text-left text-[12px] font-normal transition-transform duration-150 hover:scale-[1.03]',
                       active
                         ? 'bg-accent font-medium text-foreground'
                         : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
                     )}
                   >
-                    <span className="min-w-0 flex-1 truncate">{item.text}</span>
+                    <span className="min-w-0 flex-1 truncate text-left">{item.text}</span>
                     {/* 当前所在的一条右侧显示短横线，悬停未选中的也露出半截作为可点击提示 */}
                     <span className="flex h-3 w-3.5 shrink-0 items-center justify-end">
                       <span
@@ -95,7 +95,7 @@ export default function UserMessageToc({ items }: Props): ReactElement | null {
                 aria-label={item.text}
                 aria-current={active ? 'true' : undefined}
                 onClick={() => jumpTo(item.id)}
-                className="flex h-[10px] w-4 items-center justify-end focus-visible:outline-none"
+                className="flex h-[10px] w-4 items-center justify-end transition-transform duration-150 hover:scale-125 focus-visible:outline-none"
               >
                 <span
                   className={cn(

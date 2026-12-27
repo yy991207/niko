@@ -53,9 +53,10 @@ const DEFAULT_MAX_LENGTH = 10000
 const MAX_FILES = 5
 const MAX_FILE_SIZE = 10 * 1024 * 1024
 
-// 斜杠命令菜单：当前仅旁路提问一条
+// 斜杠命令菜单：旁路提问与手动上下文压缩
 const SLASH_COMMANDS = [
   { name: '/btw', description: '旁路提问：就当前会话问一个临时问题，不影响主对话' },
+  { name: '/compact', description: '立即执行上下文压缩：进行中的回复会先停止，压缩期间不可中断' },
 ]
 
 // 按 Pi footer 习惯把 token 数格式化为 2.5M / 561k 这类紧凑文本
@@ -208,7 +209,7 @@ export default function ChatComposer({
 
   // 已生效的命令词：必须在行首且后面紧跟空白；空格被删掉后命令失效，按普通文字处理
   // 高亮只覆盖命令名本体（不含前导 /），/ 保持普通文字
-  const activeCommand = /^\/(btw)\s/.exec(value)
+  const activeCommand = /^\/(btw|compact)\s/.exec(value)
 
   // 输入内容变化后重置菜单选中项并重新允许展示（Esc 关闭后继续输入可再次唤起）
   useEffect(() => {
@@ -257,10 +258,13 @@ export default function ChatComposer({
     requestAnimationFrame(() => innerRef.current?.focus({ preventScroll: true }))
   }
 
-  // 旁路提问（/btw）不占用主对话，主对话回复中也可发送
+  // 旁路提问（/btw）不占用主对话；/compact 立即执行压缩，回复中也可触发
   const trimmedValue = value.trim()
   const isBtwCommand = trimmedValue === '/btw' || /^\/btw\s/.test(trimmedValue)
-  const canSend = (Boolean(value.trim()) || files.length > 0) && (isBtwCommand || (!sending && !streaming))
+  const isCompactCommand = trimmedValue === '/compact' || /^\/compact\s/.test(trimmedValue)
+  const canSend =
+    (Boolean(value.trim()) || files.length > 0) &&
+    (isBtwCommand || isCompactCommand || (!sending && !streaming))
 
   const triggerSend = (): void => {
     if (!canSend) return
@@ -273,8 +277,16 @@ export default function ChatComposer({
     innerRef.current?.focus()
   }
 
-  // 确认命令：把输入替换为「/btw 」并聚焦输入框，光标移到末尾，不触发发送
+  // 确认命令：/compact 立即执行，不填额外参数；/btw 补空格后等待用户输入问题
   const applyCommand = (commandName: string): void => {
+    if (commandName === '/compact') {
+      onChange('')
+      setCommandClosed(true)
+      setCommandIndex(0)
+      setExpanded(false)
+      void onSend([])
+      return
+    }
     const next = `${commandName} `
     onChange(next)
     setCommandClosed(true)
@@ -469,7 +481,7 @@ export default function ChatComposer({
             </InputGroupAddon>
           )}
           <div className="relative min-h-0 flex-none">
-            {/* 文字渲染层：输入框文字透明，由本层渲染全部文字；/btw 生效时 / 不显示，命令词带背景色 */}
+            {/* 文字渲染层：输入框文字透明，由本层渲染全部文字；命令生效时 / 不显示，命令词带背景色 */}
             <div
               ref={highlightRef}
               aria-hidden="true"
@@ -569,7 +581,19 @@ export default function ChatComposer({
             </DropdownMenu>
             {/* 两个菜单靠右排列：ml-auto 放在第一个菜单（模型）上，与发送按钮相邻 */}
             <ChatModelMenu className="ml-auto" sessionId={sessionId} />
-            {sending && onStop && !isBtwCommand ? (
+            {isCompactCommand ? (
+              <InputGroupButton
+                type="submit"
+                size="icon-sm"
+                variant="default"
+                className="rounded-full"
+                disabled={!canSend}
+                aria-label="执行上下文压缩"
+                title="执行上下文压缩"
+              >
+                <ArrowUp />
+              </InputGroupButton>
+            ) : sending && onStop && !isBtwCommand ? (
               <InputGroupButton
                 type="button"
                 size="icon-sm"
