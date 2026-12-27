@@ -18,6 +18,8 @@ import {
 import { agentSocket } from '../agent/agentSocket'
 import {
   AgentClientMessage,
+  type BtwDeltaPayload,
+  type BtwMessage,
   type ChatTracePayload,
   type ConversationReply,
   type SessionState,
@@ -63,6 +65,12 @@ interface LessonState {
   chatTrace: { items: TraceItem[]; durationMs: number; running: boolean; traceKey: string } | null
   // 当前会话的 token 用量统计（底部输入框下方展示）
   tokenUsage: SessionTokenUsage | null
+  // 当前会话的旁路问答消息（按时间升序）
+  btwMessages: BtwMessage[]
+  // 旁路问答面板是否展开
+  btwPanelOpen: boolean
+  // 旁路提问失败提示
+  btwError: string | null
   // 对话区 AI 回复点读状态：loading=正在合成语音，playing=正在播放
   chatSpeech: { messageId: string; phase: 'loading' | 'playing' } | null
   speakChatMessage: (messageId: string, text: string) => Promise<void>
@@ -99,6 +107,16 @@ interface LessonState {
   regenerateReply: (assistantMessageId: string, promptText: string) => Promise<void>
   // 终止当前正在进行的 AI 回复
   stopConversation: () => void
+  // 加载当前会话的旁路问答历史
+  loadBtwMessages: (sessionId: string) => Promise<void>
+  // 发起旁路提问：仅当前会话无进行中提问时允许
+  sendBtw: (question: string) => Promise<void>
+  // 服务端推送旁路消息状态变化（pending / done / error）
+  onBtwUpdated: (payload: BtwMessage) => void
+  // 服务端推送旁路回答的流式正文增量
+  onBtwDelta: (payload: BtwDeltaPayload) => void
+  openBtwPanel: () => void
+  closeBtwPanel: () => void
 }
 
 const errorReset = {
@@ -118,6 +136,17 @@ function extractErrorMessage(err: unknown): string {
 let messageSeq = 0
 function nextMessageId(): string {
   return `m-${++messageSeq}`
+}
+
+// 按 id 合并旁路消息：已存在则替换，不存在则追加并按创建时间升序
+function upsertBtwMessage(list: BtwMessage[], message: BtwMessage): BtwMessage[] {
+  const index = list.findIndex((item) => item.id === message.id)
+  if (index >= 0) {
+    const next = list.slice()
+    next[index] = message
+    return next
+  }
+  return [...list, message].sort((a, b) => a.created_at - b.created_at)
 }
 
 // 会话内实时思考过程的稳定 key：按会话固定，切走再切回来仍能恢复展开态；落库后由消息 UUID 接管并迁移展开态
@@ -333,6 +362,9 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     chatTrace: null,
     chatSpeech: null,
     tokenUsage: null,
+    btwMessages: [],
+    btwPanelOpen: false,
+    btwError: null,
 
     // 点击对话区 AI 回复下方的喇叭按钮：按需合成并播放这条回复的语音，再点一次停止
     speakChatMessage: async (messageId, text) => {
@@ -451,7 +483,14 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       if (state.sessionId && !awaitingNewSession) return
       awaitingNewSession = false
       rememberSession(payload.session_id)
-      set({ sessionId: payload.session_id, tokenUsage: null })
+      // 新会话还没有旁路问答，切换时清空上一会话的旁路状态
+      set({
+        sessionId: payload.session_id,
+        tokenUsage: null,
+        btwMessages: [],
+        btwPanelOpen: false,
+        btwError: null,
+      })
       void get().loadSessions()
     },
 
@@ -492,6 +531,8 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       awaitingNewSession = false
       turnSeq++
       liveTraceSnapshot = null
+      // 切换会话先清空旁路问答状态，避免短暂展示上一会话的消息
+      set({ btwMessages: [], btwPanelOpen: false, btwError: null })
       try {
         const detail = await window.tutorApi.getSession(id)
         if (!detail) {
@@ -543,6 +584,8 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
           tokenUsage,
         })
         rememberSession(detail.id)
+        // 会话切换完成后拉取该会话的旁路问答历史
+        void get().loadBtwMessages(detail.id)
         // 恢复进行中的回复等待态（刷新页后继续接收思考过程事件、等待后台回复完成）
         try {
           const state = await agentSocket.request<SessionState>(
@@ -613,6 +656,9 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         chatThinking: false,
         chatTrace: null,
         tokenUsage: null,
+        btwMessages: [],
+        btwPanelOpen: false,
+        btwError: null,
       })
     },
 
@@ -649,6 +695,64 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       conversationStopped = true
       agentSocket.interrupt(sessionId ?? null)
     },
+
+    loadBtwMessages: async (sessionId) => {
+      try {
+        const res = await agentSocket.request<{ messages: BtwMessage[] }>(
+          AgentClientMessage.btwList,
+          { session_id: sessionId },
+          sessionId
+        )
+        // 请求期间用户已切走会话时丢弃结果，避免串到其他会话
+        if (get().sessionId !== sessionId) return
+        set({ btwMessages: res.messages })
+      } catch {
+        // 旁路历史加载失败不影响主对话阅读
+      }
+    },
+
+    sendBtw: async (question) => {
+      const { sessionId, btwMessages } = get()
+      if (!sessionId) return
+      // 同一会话仅允许一条进行中的旁路提问，前端先行拦截
+      if (btwMessages.some((item) => item.status === 'pending')) return
+      const trimmed = question.trim()
+      if (!trimmed) return
+      set({ btwError: null })
+      try {
+        const res = await agentSocket.request<{ message: BtwMessage }>(
+          AgentClientMessage.btwSend,
+          { session_id: sessionId, question: trimmed },
+          sessionId
+        )
+        if (get().sessionId !== sessionId) return
+        set((state) => ({
+          btwMessages: upsertBtwMessage(state.btwMessages, res.message),
+          btwPanelOpen: true,
+        }))
+      } catch (err) {
+        if (get().sessionId !== sessionId) return
+        // 失败只记录错误，不清空已有旁路消息
+        set({ btwError: extractErrorMessage(err) })
+      }
+    },
+
+    onBtwUpdated: (payload) => {
+      if (get().sessionId !== payload.session_id) return
+      set((state) => ({ btwMessages: upsertBtwMessage(state.btwMessages, payload) }))
+    },
+
+    onBtwDelta: (payload) => {
+      if (get().sessionId !== payload.session_id) return
+      set((state) => ({
+        btwMessages: state.btwMessages.map((item) =>
+          item.id === payload.id ? { ...item, answer: item.answer + payload.delta } : item
+        ),
+      }))
+    },
+
+    openBtwPanel: () => set({ btwPanelOpen: true }),
+    closeBtwPanel: () => set({ btwPanelOpen: false }),
 
     // 普通对话入口：发送消息并等待回复，回复完成后把思考过程挂到消息上
     sendConversation: async (

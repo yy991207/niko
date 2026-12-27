@@ -9,7 +9,12 @@ import { useSettingsStore } from './stores/useSettingsStore'
 import { useLessonStore } from './stores/useLessonStore'
 import { agentSocket } from './agent/agentSocket'
 import { AgentServerEvent } from '@shared/schemas/agent.schema'
-import type { ChatTracePayload, SessionUsageEventPayload } from '@shared/schemas/agent.schema'
+import type {
+  BtwDeltaPayload,
+  BtwMessage,
+  ChatTracePayload,
+  SessionUsageEventPayload,
+} from '@shared/schemas/agent.schema'
 import { TooltipProvider } from './components/ui/tooltip'
 
 // 应用外壳：登录门禁 + 侧栏导航 + 主工作区 + 设置弹窗
@@ -80,11 +85,19 @@ export default function App(): ReactElement {
     const offSessionUsage = agentSocket.on(AgentServerEvent.sessionUsage, (payload) =>
       useLessonStore.getState().onSessionUsage(payload as SessionUsageEventPayload)
     )
+    const offBtwUpdated = agentSocket.on(AgentServerEvent.btwUpdated, (payload) =>
+      useLessonStore.getState().onBtwUpdated(payload as BtwMessage)
+    )
+    const offBtwDelta = agentSocket.on(AgentServerEvent.btwDelta, (payload) =>
+      useLessonStore.getState().onBtwDelta(payload as BtwDeltaPayload)
+    )
     return () => {
       offSessionUpdated()
       offSessionCreated()
       offChatTrace()
       offSessionUsage()
+      offBtwUpdated()
+      offBtwDelta()
       useLessonStore.getState().stopChatSpeech()
     }
   }, [])

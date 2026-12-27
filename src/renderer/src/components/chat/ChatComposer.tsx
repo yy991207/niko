@@ -53,6 +53,12 @@ const DEFAULT_MAX_LENGTH = 10000
 const MAX_FILES = 5
 const MAX_FILE_SIZE = 10 * 1024 * 1024
 
+// 斜杠命令菜单：当前仅旁路提问一条
+const SLASH_COMMANDS = [
+  { name: '/btw', description: '旁路提问：就当前会话问一个临时问题，不影响主对话' },
+]
+const BTW_HINT = '旁路提问：输入问题后按 Enter 发送'
+
 // 按 Pi footer 习惯把 token 数格式化为 2.5M / 561k 这类紧凑文本
 function formatTokenCount(count: number): string {
   if (count < 1000) return String(count)
@@ -187,8 +193,23 @@ export default function ChatComposer({
   // 右上角放大按钮：手动展开到十行 / 收起回默认高度
   const [expanded, setExpanded] = useState(false)
   const [rows, setRows] = useState(COLLAPSED_ROWS)
+  // 命令菜单当前选中项与 Esc 手动关闭状态
+  const [commandIndex, setCommandIndex] = useState(0)
+  const [commandClosed, setCommandClosed] = useState(false)
   // 记录当前已应用的高度，用于在测量内容高度后从旧高度平滑过渡到新高度
   const appliedHeightRef = useRef(heightForRows(COLLAPSED_ROWS))
+
+  // 输入以 '/' 开头且尚未输入空白时展示命令菜单，按已输入内容过滤命令名
+  const slashQuery = value.startsWith('/') && !/\s/.test(value) ? value : null
+  const commandCandidates =
+    slashQuery === null ? [] : SLASH_COMMANDS.filter((command) => command.name.startsWith(slashQuery))
+  const showCommandMenu = commandCandidates.length > 0 && !commandClosed
+
+  // 输入内容变化后重置菜单选中项并重新允许展示（Esc 关闭后继续输入可再次唤起）
+  useEffect(() => {
+    setCommandIndex(0)
+    setCommandClosed(false)
+  }, [value])
 
   const setRefs = useCallback(
     (el: HTMLTextAreaElement | null): void => {
@@ -244,15 +265,51 @@ export default function ChatComposer({
     innerRef.current?.focus()
   }
 
+  // 确认命令：把输入替换为「/btw 」并聚焦输入框，光标移到末尾，不触发发送
+  const applyCommand = (commandName: string): void => {
+    const next = `${commandName} `
+    onChange(next)
+    setCommandClosed(true)
+    setCommandIndex(0)
+    requestAnimationFrame(() => {
+      const el = innerRef.current
+      if (!el) return
+      el.focus({ preventScroll: true })
+      el.setSelectionRange(next.length, next.length)
+    })
+  }
+
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+    // 中文输入法组合态下按键用于选词，不触发命令确认与发送
+    const composing = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
+    if (showCommandMenu && !composing) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        const step = event.key === 'ArrowDown' ? 1 : -1
+        setCommandIndex(
+          (prev) => (prev + step + commandCandidates.length) % commandCandidates.length
+        )
+        return
+      }
+      if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') {
+        event.preventDefault()
+        const picked = commandCandidates[Math.min(commandIndex, commandCandidates.length - 1)]
+        if (picked) applyCommand(picked.name)
+        return
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setCommandClosed(true)
+        return
+      }
+    }
     if (event.key === 'Escape' && expanded) {
       event.preventDefault()
       setExpanded(false)
       return
     }
     if (event.key !== 'Enter' || event.shiftKey) return
-    // 中文输入法组合态下回车用于选词，不触发发送
-    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+    if (composing) return
     event.preventDefault()
     triggerSend()
   }
@@ -347,7 +404,9 @@ export default function ChatComposer({
   }
 
   const showCounter = value.length >= maxLength * 0.8
-  const hintText = streaming ? 'AI 回复中，可以先写下一条…' : hint
+  let hintText = hint
+  if (streaming) hintText = 'AI 回复中，可以先写下一条…'
+  else if (value.startsWith('/btw ')) hintText = BTW_HINT
   const tokenUsageView = tokenUsage ? buildTokenUsageView(tokenUsage) : null
   const hasTokenUsage = Boolean(tokenUsageView && (tokenUsageView.prefix || tokenUsageView.context))
 
@@ -414,6 +473,37 @@ export default function ChatComposer({
             placeholder={editing ? '输入修改后的内容' : placeholder}
             className="min-h-0 flex-none resize-none p-3 pr-10 text-sm leading-6 transition-[height] duration-200 ease-out will-change-[height]"
           />
+          {/* 斜杠命令菜单：浮在输入框上方，支持键盘选择与鼠标点击 */}
+          {showCommandMenu && (
+            <div
+              role="listbox"
+              aria-label="命令菜单"
+              className="absolute bottom-full left-0 z-20 mb-2 w-full max-w-[440px] overflow-hidden rounded-xl border border-border bg-white p-1 shadow-[0_8px_24px_rgba(0,0,0,0.08)]"
+            >
+              <div className="max-h-[264px] overflow-y-auto">
+                {commandCandidates.map((command, index) => (
+                  <button
+                    key={command.name}
+                    type="button"
+                    role="option"
+                    aria-selected={index === commandIndex}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setCommandIndex(index)}
+                    onClick={() => applyCommand(command.name)}
+                    className={cn(
+                      'flex w-full flex-col items-start gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors',
+                      index === commandIndex ? 'bg-[#f2f2f2]' : 'bg-transparent'
+                    )}
+                  >
+                    <span className="text-[13px] font-medium text-foreground">{command.name}</span>
+                    <span className="text-[12px] leading-4 text-muted-foreground">
+                      {command.description}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {/* 右上角放大按钮：点击在十行高度与默认高度之间切换 */}
           <InputGroupButton
             type="button"

@@ -9,6 +9,7 @@ import StatusBanner from '../components/chat/StatusBanner'
 import ChatMessage, { ChatMessageActions } from '../components/chat/ChatMessage'
 import ChatTrace from '../components/chat/ChatTrace'
 import ChatComposer from '../components/chat/ChatComposer'
+import BtwPanel from '../components/chat/BtwPanel'
 import UserMessageToc from '../components/chat/UserMessageToc'
 import {
   MessageScroller,
@@ -65,8 +66,12 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
   const tokenUsage = useLessonStore((s) => s.tokenUsage)
   const chatSpeech = useLessonStore((s) => s.chatSpeech)
   const speakChatMessage = useLessonStore((s) => s.speakChatMessage)
+  const btwError = useLessonStore((s) => s.btwError)
+  const sendBtw = useLessonStore((s) => s.sendBtw)
 
   const [input, setInput] = useState('')
+  // /btw 空问题等本地校验提示，显示在输入框底部提示行
+  const [btwNotice, setBtwNotice] = useState<string | null>(null)
   // 正在编辑的历史用户消息 id；非空时发送会走编辑重发确认流程
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [confirmEditOpen, setConfirmEditOpen] = useState(false)
@@ -113,6 +118,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     setConfirmEditOpen(false)
     pendingEditRef.current = null
     setPreviewArtifactId(null)
+    setBtwNotice(null)
     inputRef.current?.focus()
   }, [sessionId])
 
@@ -128,9 +134,34 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     await sendConversation(value, false, images, undefined, imagePreviewUrls, attachments)
   }
 
+  // 输入变化时清掉本地校验提示，避免提示滞留
+  const handleInputChange = (value: string): void => {
+    setInput(value)
+    if (btwNotice) setBtwNotice(null)
+  }
+
   // 发送消息：正文附带文件名与大小清单；图片额外转 base64 随模型请求发送，并保存原图供查看大图
   const handleSend = async (files: File[] = []): Promise<void> => {
     const raw = input.trim()
+    // /btw 旁路提问：命令后接空白或结束即命中，不走主对话、不写入主对话流、忽略附件
+    if (raw === '/btw' || /^\/btw\s/.test(raw)) {
+      const question = raw.slice('/btw'.length).trim()
+      if (!question) {
+        setBtwNotice('请输入 /btw 后的问题')
+        return
+      }
+      if (!sessionId) {
+        setBtwNotice('请先开始对话后再使用旁路提问')
+        return
+      }
+      setBtwNotice(null)
+      setEditingMessageId(null)
+      setConfirmEditOpen(false)
+      pendingEditRef.current = null
+      setInput('')
+      void sendBtw(question)
+      return
+    }
     if ((!raw && files.length === 0) || chatThinking) return
     let prepared: Awaited<ReturnType<typeof prepareChatImages>> = []
     let preparedAttachments: ChatAttachmentPayload[] = []
@@ -270,7 +301,8 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
     void sendConversation(text)
   }
 
-  const composerHint = 'Enter 发送 · Shift+Enter 换行'
+  // 输入框底部提示：本地校验提示优先，其次展示旁路提问错误，默认展示发送快捷键
+  const composerHint = btwNotice ?? btwError ?? 'Enter 发送 · Shift+Enter 换行'
 
   // 用户发言目录：只列真实用户消息（跳过占位与产物消息），文本压成单行
   const userTocItems = useMemo(
@@ -317,7 +349,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
   return (
     <div className="flex min-h-0 flex-1">
       {/* 对话区：消息列表 + 底部输入框 */}
-      <section ref={chatSectionRef} className="flex min-w-0 flex-1 flex-col bg-white">
+      <section ref={chatSectionRef} className="relative flex min-w-0 flex-1 flex-col bg-white">
         {/* 顶部标题栏：默认会话页只保留左上角侧栏按钮，其余状态显示会话标题 */}
         {isDefaultPage ? (
           <header className="flex h-12 shrink-0 items-center justify-between px-4 pr-36 [-webkit-app-region:drag]">
@@ -352,6 +384,9 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
           </header>
         )}
 
+        {/* 右上角旁路问答弹窗：绝对定位浮层，不占用消息流与输入框布局 */}
+        <BtwPanel />
+
         <div className="relative min-h-0 flex-1">
           {isDefaultPage ? (
             <ScrollArea className="h-full">
@@ -361,7 +396,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
                   <div className="w-full">
                     <ChatComposer
                       value={input}
-                      onChange={setInput}
+                      onChange={handleInputChange}
                       onSend={(files) => void handleSend(files)}
                       sending={chatThinking}
                       onStop={stopConversation}
@@ -651,7 +686,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar }: Props): R
           <div className="shrink-0 px-6 pb-4 pt-2">
             <ChatComposer
               value={input}
-              onChange={setInput}
+              onChange={handleInputChange}
               onSend={(files) => void handleSend(files)}
               sending={chatThinking}
               onStop={stopConversation}
