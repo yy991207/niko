@@ -194,11 +194,19 @@ export function initDatabase(): AppDb {
   // 旧库补列：会话选中的模型 id 与模型名
   ensureColumn(sqlite, 'learning_sessions', 'model_id', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'learning_sessions', 'model_name', "TEXT NOT NULL DEFAULT ''")
-  // 旧库补列：一条配置下的多个模型名（JSON 数组），旧数据把单个 model_name 迁成一项
-  const modelColumns = sqlite.prepare('PRAGMA table_info(models)').all() as { name: string }[]
-  ensureColumn(sqlite, 'models', 'model_names', "TEXT NOT NULL DEFAULT '[]'")
-  if (modelColumns.some((c) => c.name === 'model_name')) {
-    sqlite.exec(`UPDATE models SET model_names = '["' || replace(model_name, '"', '\\"') || '"]' WHERE (model_names = '' OR model_names = '[]') AND model_name <> ''`)
+  // 旧库存在已废弃的 models 表时补齐多模型名字段，供 ensureDefaultModels 迁移；新库已无该表，直接跳过
+  const hasLegacyModelsTable =
+    sqlite
+      .prepare("select name from sqlite_master where type = 'table' and name = 'models'")
+      .all().length > 0
+  if (hasLegacyModelsTable) {
+    const modelColumns = sqlite.prepare('PRAGMA table_info(models)').all() as { name: string }[]
+    if (!modelColumns.some((c) => c.name === 'model_names')) {
+      ensureColumn(sqlite, 'models', 'model_names', "TEXT NOT NULL DEFAULT '[]'")
+      if (modelColumns.some((c) => c.name === 'model_name')) {
+        sqlite.exec(`UPDATE models SET model_names = '["' || replace(model_name, '"', '\\"') || '"]' WHERE (model_names = '' OR model_names = '[]') AND model_name <> ''`)
+      }
+    }
   }
   // 旧库补列：当前选中的模型名（与 current_model_id 一起表达选中项）
   ensureColumn(sqlite, 'app_settings', 'current_model_name', "TEXT NOT NULL DEFAULT ''")

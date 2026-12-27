@@ -150,5 +150,30 @@
     <h2>提交文案</h2>
     <p><code>feat(chat): 在会话页底部展示 token 用量与上下文占用</code></p>
 
+
+    <hr />
+    <h1>追加：修复启动时 no such table: models 报错</h1>
+
+    <h2>改动背景</h2>
+    <p>应用启动日志报 <code>SqliteError: no such table: models</code>，原因是旧版 <code>models</code> 表迁移代码在已废弃该表的新库上仍执行补列。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/main/database/index.ts</code>：仅当 <code>sqlite_master</code> 中确实存在 <code>models</code> 表时才补 <code>model_names</code> 列并回填，新库无该表直接跳过。</li>
+    </ul>
+
+    <h2>影响范围</h2>
+    <p>不影响新库结构；旧库迁移逻辑保留。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li><code>npm run build</code> 通过。</li>
+      <li>未验证项：重新启动 Electron 后首次初始化数据库；日志中的 devtools 端口占用需关闭残留应用实例后重试。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>fix(database): 仅在旧版 models 表存在时执行迁移补列</code></p>
+
   </body>
 </html>
