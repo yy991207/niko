@@ -169,6 +169,16 @@ export const skillConfigs = sqliteTable('skill_configs', {
   createdAt: integer('created_at').notNull(),
 })
 
+// 旁路问答消息（/btw）：与主会话绑定、独立于主对话历史
+export const btwMessages = sqliteTable('btw_messages', {
+  id: text('id').primaryKey(),
+  sessionId: text('session_id').notNull(),
+  question: text('question').notNull(),
+  answer: text('answer').notNull().default(''),
+  status: text('status').notNull().default('pending'),
+  createdAt: integer('created_at').notNull(),
+})
+
 // MCP 服务器配置（传输方式、命令/URL、环境变量、请求头整体加密存 config_json）
 export const mcpServers = sqliteTable('mcp_servers', {
   id: text('id').primaryKey(),

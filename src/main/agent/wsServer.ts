@@ -5,8 +5,11 @@ import {
   AgentClientMessage,
   AgentEnvelopeSchema,
   AgentServerEvent,
+  BtwListQuerySchema,
+  BtwSendPayloadSchema,
   ConversationSendPayloadSchema,
   SessionStateQuerySchema,
+  type BtwMessage,
   type ConversationReply,
 } from '@shared/schemas/agent.schema'
 import { LessonError } from './client'
@@ -31,6 +34,11 @@ import { logger } from '../logger'
 import { TraceRecorder, type TraceSnapshot } from '../services/trace'
 import { saveChatAttachments, stripAttachmentBlock } from '../services/chatAttachments'
 import { getSessionTokenUsage } from '../services/sessionUsage'
+import {
+  listBtwMessages,
+  resetPendingBtwMessages,
+  startBtwQuestion,
+} from '../services/btw'
 
 // Agent WebSocket 服务：页面与 Agent 服务的统一通信通道（流式输出、打断）
 // 只监听本机回环地址，端口可用环境变量 AI_TUTOR_WS_PORT 覆盖
@@ -110,6 +118,15 @@ async function broadcastSessionUsage(sessionId: string): Promise<void> {
   } catch (err) {
     logger.error('WS', '广播会话 token 用量失败', err)
   }
+}
+
+// 向所有页面广播旁路问答消息新增或状态变更
+function broadcastBtwUpdated(message: BtwMessage): void {
+  broadcast({
+    type: AgentServerEvent.btwUpdated,
+    session_id: message.session_id,
+    payload: message,
+  })
 }
 
 function trackController(sessionId: string, controller: AbortController): () => void {
@@ -321,6 +338,23 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         }
         return
       }
+      case AgentClientMessage.btwList: {
+        // 查询当前会话的旁路问答历史（/btw）
+        const input = BtwListQuerySchema.parse(payload)
+        reply({ messages: listBtwMessages(input.session_id) })
+        return
+      }
+      case AgentClientMessage.btwSend: {
+        // 发起旁路提问（/btw）：立即落库并返回 pending 消息，回答完成后通过 btw:updated 推送
+        const input = BtwSendPayloadSchema.parse(payload)
+        const message = startBtwQuestion({
+          sessionId: input.session_id,
+          question: input.question,
+          onUpdated: broadcastBtwUpdated,
+        })
+        reply({ message })
+        return
+      }
       case AgentClientMessage.sessionState: {
         // 页面刷新后查询会话进行中状态，用于恢复回复生成中状态
         const input = SessionStateQuerySchema.parse(payload)
@@ -355,6 +389,12 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
 
 export function startAgentWsServer(): void {
   const port = Number(process.env.AI_TUTOR_WS_PORT) || AGENT_WS_DEFAULT_PORT
+  // 应用重启后把上次遗留的 pending 旁路消息标记为中断，避免界面一直转圈
+  try {
+    resetPendingBtwMessages()
+  } catch (err) {
+    logger.error('WS', '重置旁路问答状态失败', err)
+  }
   wss = new WebSocketServer({ host: '127.0.0.1', port })
   wss.on('connection', (ws, req) => {
     // 连接必须带登录时签发的访问令牌，未登录或令牌失效直接拒绝

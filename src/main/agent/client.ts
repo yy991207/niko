@@ -63,6 +63,8 @@ export interface ChatOptions {
   onThinking?: (delta: string) => void
   // 本轮随消息发送给模型的内联图片（base64）
   images?: ChatImage[]
+  // 工具抑制模式：'all' 关闭全部工具（含 MCP），用于旁路纯文本问答
+  noTools?: 'all' | 'builtin'
 }
 
 // 把共享契约里的内联图片转换为 Pi 需要的 ImageContent 结构
@@ -360,15 +362,17 @@ async function runPiAgent(
   const { runtime, model } = await createPiModel(pi, config)
   const settingsManager = createPiSettingsManager(pi, agentSettings, config.contextWindow)
   // 设置页配置的 MCP 服务器：每次调用前同步到 pi-mcp-adapter 的配置文件，保存后下一次调用自动生效
-  await syncMcpServersToPiAdapter(agentDir)
-  const extensionPaths = resolveEnabledPluginExtensions()
+  // 旁路纯文本问答（noTools='all'）不加载扩展与 MCP，避免任何工具调用
+  const noToolsAll = options.noTools === 'all'
+  if (!noToolsAll) await syncMcpServersToPiAdapter(agentDir)
+  const extensionPaths = noToolsAll ? [] : resolveEnabledPluginExtensions()
   const resourceLoader = buildPiResourceLoader({
     pi,
     cwd,
     agentDir,
     settingsManager,
     extensionPaths,
-    agentsMd: agentSettings.agentsMd,
+    agentsMd: noToolsAll ? '' : agentSettings.agentsMd,
   })
   await resourceLoader.reload()
   const disabledTools = getDisabledTools()
@@ -381,8 +385,9 @@ async function runPiAgent(
     sessionManager: pi.SessionManager.inMemory(cwd),
     settingsManager,
     resourceLoader,
-    tools: getPlatformExtraTools(),
-    excludeTools: disabledTools,
+    ...(noToolsAll
+      ? { noTools: 'all' as const }
+      : { tools: getPlatformExtraTools(), excludeTools: disabledTools }),
   })
   // 触发 session_start，让 MCP 扩展按配置连接服务器（stdio 子进程由主进程拉起，会话销毁时一并回收）
   await session.bindExtensions({})

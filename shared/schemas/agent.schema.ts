@@ -17,6 +17,8 @@ export const AgentServerEvent = {
   chatTrace: 'chat:trace',
   // 会话级 token 用量更新（每轮模型回复完成或上下文变化时推送）
   sessionUsage: 'session:usage',
+  // 旁路问答（/btw）消息新增或状态变化（pending / done / error）时推送
+  btwUpdated: 'btw:updated',
 } as const
 
 // 客户端 -> 服务端
@@ -25,6 +27,8 @@ export const AgentClientMessage = {
   sessionState: 'session:state',
   interrupt: 'interrupt',
   ping: 'ping',
+  btwList: 'btw:list',
+  btwSend: 'btw:send',
 } as const
 
 // 通用消息信封：请求带 id，服务端回 response；事件为单向下行
@@ -182,6 +186,30 @@ export const SessionUsageEventPayloadSchema = z.object({
   usage: SessionTokenUsageSchema,
 })
 export type SessionUsageEventPayload = z.infer<typeof SessionUsageEventPayloadSchema>
+
+// 旁路问答消息：与主会话绑定、独立于主对话历史，仅保存纯文本问答
+export const BtwMessageStatusSchema = z.enum(['pending', 'done', 'error'])
+export const BtwMessageSchema = z.object({
+  id: z.string(),
+  session_id: z.string(),
+  question: z.string(),
+  answer: z.string(),
+  status: BtwMessageStatusSchema,
+  created_at: z.number(),
+})
+export type BtwMessage = z.infer<typeof BtwMessageSchema>
+
+// 查询某会话的旁路问答历史
+export const BtwListQuerySchema = z.object({
+  session_id: z.string().min(1),
+})
+
+// 发起旁路提问：服务端取主会话最近 3 轮上下文 + 旁路历史回答
+export const BtwSendPayloadSchema = z.object({
+  session_id: z.string().min(1),
+  question: z.string().trim().min(1).max(10000),
+})
+export type BtwSendPayload = z.infer<typeof BtwSendPayloadSchema>
 
 // 预留：语音输入与电话模式（后续实现）
 // 客户端 -> 服务端：voice:start / voice:chunk（二进制帧）/ voice:end
