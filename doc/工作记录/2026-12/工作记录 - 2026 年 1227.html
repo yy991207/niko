@@ -665,5 +665,37 @@
     <h2>提交文案</h2>
     <p><code>style(chat): 压缩记录改为行式风格并展示压缩中真实上下文与重试数据</code></p>
 
+
+    <hr />
+    <h1>追加：修复压缩状态阻塞其他会话发言</h1>
+
+    <h2>改动背景</h2>
+    <p>压缩期间切换到新建会话或其他对话后，发送按钮仍显示加载中且无法发送。原因是 store 的 compacting 为全局状态，新建会话/切换会话未重置，且压缩请求的收尾回调无条件写入，会误清其他会话状态。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code>：newSession / loadSession / onSessionCreated 清空 compacting / compactingMessage / compactingInfo；compactSession 成功与失败回调仅在当前会话仍是发起压缩的会话时更新状态。</li>
+      <li><code>shared/schemas/agent.schema.ts</code>：<code>SessionStateSchema</code> 新增 <code>compacting</code>。</li>
+      <li><code>src/main/agent/wsServer.ts</code>：sessionState 路由返回当前会话是否正在压缩。</li>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code>：loadSession 拿到 sessionState 后若该会话仍在压缩，恢复压缩态继续阻塞发言。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>压缩期间切走：其他会话可正常发言；切回压缩中的会话时通过 sessionState 恢复阻塞与动画。</li>
+    </ul>
+
+    <h2>涉及模块</h2>
+    <p>共享 schema、主进程 WebSocket 路由、渲染进程课程页状态仓库。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：未在 Electron 实机验证压缩中新建会话/切换会话可正常发言及切回恢复。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>fix(chat): 修复压缩上下文时新建或切换会话无法发言</code></p>
+
   </body>
 </html>

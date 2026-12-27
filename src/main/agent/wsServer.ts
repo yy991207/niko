@@ -381,6 +381,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           active_trace: activeTrace
             ? { items: activeTrace.items, duration_ms: activeTrace.duration_ms, running: true }
             : null,
+          compacting: isCompacting(input.session_id),
         })
         return
       }

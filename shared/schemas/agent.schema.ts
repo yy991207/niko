@@ -165,6 +165,8 @@ export const SessionStateSchema = z.object({
   streaming: z.boolean(),
   pendingConversations: z.number(),
   active_trace: SessionStateTraceSchema.nullable().optional(),
+  // 该会话是否正在压缩上下文（切回压缩中的会话时恢复阻塞与压缩态）
+  compacting: z.boolean().optional(),
 })
 export type SessionState = z.infer<typeof SessionStateSchema>
 

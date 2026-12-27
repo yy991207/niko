@@ -497,13 +497,16 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       if (state.sessionId && !awaitingNewSession) return
       awaitingNewSession = false
       rememberSession(payload.session_id)
-      // 新会话还没有旁路问答，切换时清空上一会话的旁路状态
+      // 新会话还没有旁路问答，切换时清空上一会话的旁路状态与压缩态
       set({
         sessionId: payload.session_id,
         tokenUsage: null,
         btwMessages: [],
         btwPanelOpen: false,
         btwError: null,
+        compacting: false,
+        compactingMessage: null,
+        compactingInfo: null,
       })
       void get().loadSessions()
     },
@@ -545,8 +548,15 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       awaitingNewSession = false
       turnSeq++
       liveTraceSnapshot = null
-      // 切换会话先清空旁路问答状态，避免短暂展示上一会话的消息
-      set({ btwMessages: [], btwPanelOpen: false, btwError: null })
+      // 切换会话先清空旁路问答状态与压缩态（压缩属于上一会话，不能阻塞其他会话发言）
+      set({
+        btwMessages: [],
+        btwPanelOpen: false,
+        btwError: null,
+        compacting: false,
+        compactingMessage: null,
+        compactingInfo: null,
+      })
       try {
         const detail = await window.tutorApi.getSession(id)
         if (!detail) {
@@ -608,6 +618,10 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
             detail.id
           )
           if (get().sessionId !== detail.id) return
+          // 该会话仍在压缩上下文：恢复压缩态，继续阻塞发言并展示压缩动画
+          if (state.compacting) {
+            set({ compacting: true, compactingMessage: '正在压缩上下文，不可中断…' })
+          }
           // 运行中或排队中：恢复等待态；若后台已有思考过程快照，一并恢复实时面板
           const running =
             state.streaming || state.pendingConversations > 0 || Boolean(state.active_trace?.running)
@@ -669,6 +683,9 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         messages: [],
         chatThinking: false,
         chatTrace: null,
+        compacting: false,
+        compactingMessage: null,
+        compactingInfo: null,
         tokenUsage: null,
         btwMessages: [],
         btwPanelOpen: false,
@@ -730,13 +747,16 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
           sessionId
         )
         conversationStopped = false
-        set({
-          compacting: false,
-          compactingMessage: null,
-          compactingInfo: null,
-          chatThinking: false,
-          ...errorReset,
-        })
+        // 压缩期间用户可能已切到其他会话：只在仍处于该会话时更新界面状态，避免误清其他会话的思考态
+        if (get().sessionId === sessionId) {
+          set({
+            compacting: false,
+            compactingMessage: null,
+            compactingInfo: null,
+            chatThinking: false,
+            ...errorReset,
+          })
+        }
         // 压缩记录（/compact 气泡与压缩数据卡片）已由服务端落库，主动回拉一次保证展示
         const seq = turnSeq
         const dbMessages = await fetchSessionMessages(sessionId)
@@ -746,6 +766,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         }
       } catch (err) {
         conversationStopped = false
+        if (get().sessionId !== sessionId) return
         set({
           compacting: false,
           compactingMessage: null,
