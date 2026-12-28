@@ -1,9 +1,9 @@
 import { Maximize2, Minimize2 } from 'lucide-react'
 import { useEffect, useState, type ReactElement } from 'react'
 import type { ThinkingLevelValue } from '@shared/schemas/settings.schema'
+import { cn } from '@renderer/lib/utils'
 import { Button } from '../ui/button'
 import { Card } from '../ui/card'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog'
 import { Input } from '../ui/input'
 import { Label } from '../ui/label'
 import { Switch } from '../ui/switch'
@@ -22,7 +22,7 @@ export default function AgentPanel({ open }: Props): ReactElement {
   const [compactionThreshold, setCompactionThreshold] = useState('80')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
-  const [editorOpen, setEditorOpen] = useState(false)
+  const [expanded, setExpanded] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -90,11 +90,12 @@ export default function AgentPanel({ open }: Props): ReactElement {
               type="button"
               variant="ghost"
               size="icon-sm"
-              aria-label="放大编辑 AGENTS.md"
-              title="放大编辑"
-              onClick={() => setEditorOpen(true)}
+              aria-expanded={expanded}
+              aria-label={expanded ? '收起 AGENTS.md 编辑区' : '放大 AGENTS.md 编辑区'}
+              title={expanded ? '收起' : '放大'}
+              onClick={() => setExpanded((prev) => !prev)}
             >
-              <Maximize2 />
+              {expanded ? <Minimize2 /> : <Maximize2 />}
             </Button>
           </div>
           <Textarea
@@ -103,7 +104,10 @@ export default function AgentPanel({ open }: Props): ReactElement {
             onChange={(event) => setAgentsMd(event.target.value)}
             aria-label="AGENTS.md"
             rows={8}
-            className="max-h-[220px] min-h-[150px] resize-none text-[13px] leading-relaxed"
+            className={cn(
+              'resize-none text-[13px] leading-relaxed transition-[max-height,min-height] duration-200',
+              expanded ? 'min-h-[420px] max-h-[60vh]' : 'max-h-[220px] min-h-[150px]'
+            )}
           />
         </div>
 
@@ -152,36 +156,6 @@ export default function AgentPanel({ open }: Props): ReactElement {
           </span>
         )}
       </div>
-
-      <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
-        <DialogContent className="flex max-h-[85vh] w-[calc(100%-2rem)] max-w-[760px] flex-col">
-          <DialogHeader>
-            <DialogTitle>AGENTS.md</DialogTitle>
-          </DialogHeader>
-          <Textarea
-            value={agentsMd}
-            onChange={(event) => setAgentsMd(event.target.value)}
-            aria-label="放大编辑 AGENTS.md"
-            className="min-h-[420px] flex-1 resize-none text-[13px] leading-relaxed"
-          />
-          <div className="flex items-center justify-end gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => setEditorOpen(false)}>
-              <Minimize2 /> 收起
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy}
-              onClick={() => {
-                setEditorOpen(false)
-                void save({})
-              }}
-            >
-              保存
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </Card>
   )
 }
