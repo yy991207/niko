@@ -20,7 +20,6 @@ import type { AccountDTO, LearningSessionDTO } from '@shared/schemas/ipc'
 import { useLessonStore } from '../../stores/useLessonStore'
 import { formatMonthDayTime } from '../../utils/time'
 import { cn } from '@renderer/lib/utils'
-import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { ScrollArea } from '../ui/scroll-area'
 import { Checkbox } from '../ui/checkbox'
@@ -248,8 +247,8 @@ export default function AppSidebar({
                   onClick={batchMode ? undefined : () => handleOpenSession(session.id)}
                   className={cn(
                     'flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-black/10',
-                    // 右侧预留给状态徽标/悬停三点按钮，避免标题省略号被压住
-                    batchMode ? 'px-2.5' : 'pl-2.5 pr-20'
+                    // 右侧预留给悬停出现的更多操作按钮，避免标题省略号被三点按钮压住
+                    batchMode ? 'px-2.5' : 'pl-2.5 pr-10'
                   )}
                 >
                   <span
@@ -266,28 +265,37 @@ export default function AppSidebar({
                 </button>
                 {!batchMode && (
                   <>
-                    {/* 未悬停时展示最近一次回复状态；鼠标悬停/聚焦/菜单打开时让位给三点操作按钮 */}
+                    {/* 未悬停时展示最近一次回复状态的黑白 icon；鼠标悬停/聚焦/菜单打开时让位给三点操作按钮 */}
                     {session.replyState !== 'idle' && (
-                      <div
-                        className="pointer-events-none absolute right-1.5 top-4 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0"
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        tabIndex={-1}
+                        aria-label={
+                          session.replyState === 'ing'
+                            ? '回复中'
+                            : session.replyState === 'success'
+                              ? '已完成'
+                              : '失败'
+                        }
+                        title={
+                          session.replyState === 'ing'
+                            ? '回复中'
+                            : session.replyState === 'success'
+                              ? '已完成'
+                              : '失败'
+                        }
+                        className="pointer-events-none absolute right-1 top-1.5 text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0"
                       >
                         {session.replyState === 'ing' ? (
-                          <Badge variant="secondary" aria-label="回复中" title="回复中">
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                            回复中
-                          </Badge>
+                          <Loader2 className="animate-spin" />
                         ) : session.replyState === 'success' ? (
-                          <Badge variant="success" aria-label="已完成" title="已完成">
-                            <CircleCheck className="h-3 w-3" />
-                            已完成
-                          </Badge>
+                          <CircleCheck />
                         ) : (
-                          <Badge variant="destructive" aria-label="失败" title="失败">
-                            <CircleAlert className="h-3 w-3" />
-                            失败
-                          </Badge>
+                          <CircleAlert />
                         )}
-                      </div>
+                      </Button>
                     )}
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
