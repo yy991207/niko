@@ -53,22 +53,22 @@ export default function ChatAutoScroll({
 
   // 发送新消息后恢复自动跟随（用户此前上翻查看历史也不再停留）
   useEffect(() => {
-    if (userMessageCount > lastUserCountRef.current) followRef.current = true
+    if (userMessageCount > lastUserCountRef.current) {
+      followRef.current = true
+      if (active) scrollToEnd({ behavior: 'auto' })
+    }
     lastUserCountRef.current = userMessageCount
-  }, [userMessageCount])
+  }, [userMessageCount, active, scrollToEnd])
 
   // 内容更新后贴底：发送新消息时立刻滚动一次，让气泡与输入框的衔接不等下一帧；
   // 流式思考/回复更新时等一帧让 DOM 高度稳定再滚，避免滚到旧高度
   useEffect(() => {
     if (!active || !followRef.current) return
-    if (userMessageCount > lastUserCountRef.current) {
-      scrollToEnd({ behavior: 'auto' })
-    }
     const frame = requestAnimationFrame(() => {
       if (followRef.current) scrollToEnd({ behavior: 'auto' })
     })
     return () => cancelAnimationFrame(frame)
-  }, [tick, userMessageCount, active, scrollToEnd])
+  }, [tick, active, scrollToEnd])
 
   return null
 }
