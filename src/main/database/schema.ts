@@ -53,8 +53,8 @@ export const modelEntries = sqliteTable('model_entries', {
   providerId: text('provider_id').notNull().default(''),
   modelId: text('model_id').notNull().default(''),
   displayName: text('display_name').notNull().default(''),
-  contextWindow: integer('context_window').notNull().default(128000),
-  maxOutputTokens: integer('max_output_tokens').notNull().default(16384),
+  contextWindow: integer('context_window').notNull().default(1000000),
+  maxOutputTokens: integer('max_output_tokens').notNull().default(100000),
   supportsReasoning: integer('supports_reasoning').notNull().default(1),
   supportsVision: integer('supports_vision').notNull().default(1),
   // 该模型可用的思考档位（JSON 数组，关闭档固定可用）

@@ -146,7 +146,7 @@ export async function createPiModel(
   model: NonNullable<ReturnType<PiSdk['ModelRuntime']['prototype']['getModel']>>
 }> {
   const baseUrl = resolveProviderBaseUrl(config.baseUrl, config.apiFormat)
-  const contextWindowValue = config.contextWindow >= 4096 ? config.contextWindow : 128000
+  const contextWindowValue = config.contextWindow >= 4096 ? config.contextWindow : 1000000
   const maxTokens = Math.max(1, config.maxOutputTokens)
   // 后台子 agent 在独立进程里运行，拿不到主会话内存里注册的 provider；
   // 把当前模型配置放到进程环境变量并生成一个轻量扩展，让子进程按主 agent 的模型配置注册 ai-tutor
@@ -221,8 +221,8 @@ export default function registerAiTutorProvider(pi) {
   const apiFormat = process.env.AI_TUTOR_PI_API_FORMAT || 'openai-completions'
   const modelId = process.env.AI_TUTOR_PI_MODEL
   const displayName = process.env.AI_TUTOR_PI_DISPLAY_NAME || modelId
-  const contextWindow = Number(process.env.AI_TUTOR_PI_CONTEXT_WINDOW || 128000)
-  const maxTokens = Number(process.env.AI_TUTOR_PI_MAX_OUTPUT_TOKENS || 4096)
+  const contextWindow = Number(process.env.AI_TUTOR_PI_CONTEXT_WINDOW || 1000000)
+  const maxTokens = Number(process.env.AI_TUTOR_PI_MAX_OUTPUT_TOKENS || 100000)
   const supportsReasoning = process.env.AI_TUTOR_PI_SUPPORTS_REASONING === '1'
   const supportsVision = process.env.AI_TUTOR_PI_SUPPORTS_VISION === '1'
   let availableLevels = []

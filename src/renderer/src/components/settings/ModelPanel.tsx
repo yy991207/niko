@@ -52,8 +52,8 @@ interface FormEntry
   thinkingLevels: string[]
 }
 
-const DEFAULT_CONTEXT_WINDOW = '128000'
-const DEFAULT_MAX_OUTPUT_TOKENS = '16384'
+const DEFAULT_CONTEXT_WINDOW = '1000000'
+const DEFAULT_MAX_OUTPUT_TOKENS = '100000'
 
 // 新建一行模型配置时的默认值
 function createEmptyEntry(): FormEntry {
@@ -305,8 +305,8 @@ export default function ModelPanel({ open }: Props): ReactElement {
         apiKey: apiKey.trim() || undefined,
         apiFormat,
         modelName: first.modelId.trim(),
-        contextWindow: Number.parseInt(first.contextWindow, 10) || 128000,
-        maxOutputTokens: Number.parseInt(first.maxOutputTokens, 10) || 16384,
+        contextWindow: Number.parseInt(first.contextWindow, 10) || 1000000,
+        maxOutputTokens: Number.parseInt(first.maxOutputTokens, 10) || 100000,
         supportsReasoning: first.supportsReasoning,
         thinkingLevels: first.thinkingLevels,
       })

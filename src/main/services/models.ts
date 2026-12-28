@@ -172,7 +172,7 @@ function migrateLegacyModels(): void {
             base_url: legacy.base_url,
             encrypted_api_key: legacy.encrypted_api_key,
             model_names: JSON.stringify([legacy.model_name]),
-            context_window: legacy.context_window || 128000,
+            context_window: legacy.context_window || 1000000,
             created_at: Date.now(),
           },
         ]
@@ -186,7 +186,7 @@ function migrateLegacyModels(): void {
   const oldSelection = readCurrentSelection()
   let selectedNewEntry: { entryId: string; modelId: string } | null = null
   for (const row of legacyRows) {
-    const contextWindow = row.context_window >= 4096 ? row.context_window : 128000
+    const contextWindow = row.context_window >= 4096 ? row.context_window : 1000000
     db.insert(modelProviders)
       .values({
         id: row.id,
@@ -449,8 +449,8 @@ async function resolveByEntryId(entryId: string): Promise<ResolvedModelConfig> {
     apiKey,
     apiFormat: provider.apiFormat,
     model: entry.modelId,
-    contextWindow: entry.contextWindow >= 4096 ? entry.contextWindow : 128000,
-    maxOutputTokens: entry.maxOutputTokens > 0 ? entry.maxOutputTokens : 4096,
+    contextWindow: entry.contextWindow >= 4096 ? entry.contextWindow : 1000000,
+    maxOutputTokens: entry.maxOutputTokens > 0 ? entry.maxOutputTokens : 100000,
     supportsReasoning: entry.supportsReasoning !== 0,
     supportsVision: entry.supportsVision !== 0,
     thinkingLevels: parseThinkingLevels(entry.thinkingLevels),
