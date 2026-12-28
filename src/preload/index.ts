@@ -48,6 +48,14 @@ const api: TutorBridgeApi = {
   getPlugins: () => ipcRenderer.invoke(IpcInvoke.pluginsGet),
   savePlugins: (input) => ipcRenderer.invoke(IpcInvoke.pluginsSave, input),
 
+  // 1.4 Skill 配置
+  listSkills: () => ipcRenderer.invoke(IpcInvoke.skillsList),
+  getSkillFiles: (input) => ipcRenderer.invoke(IpcInvoke.skillsFiles, input),
+  saveSkillFile: (input) => ipcRenderer.invoke(IpcInvoke.skillsSaveFile, input),
+  importSkillZip: (input) => ipcRenderer.invoke(IpcInvoke.skillsImport, input),
+  setSkillEnabled: (input) => ipcRenderer.invoke(IpcInvoke.skillsSetEnabled, input),
+  deleteSkill: (id) => ipcRenderer.invoke(IpcInvoke.skillsDelete, id),
+
   // 2. 本地学情与产物
   listSessions: () => ipcRenderer.invoke(IpcInvoke.sessionsList),
   getSession: (id) => ipcRenderer.invoke(IpcInvoke.sessionGet, id),

@@ -304,6 +304,8 @@ export function buildPiResourceLoader(params: {
   agentDir: string
   settingsManager: PiSettingsManager
   extensionPaths: string[]
+  // 已物化到磁盘的技能根目录，传给 Pi additionalSkillPaths
+  skillPaths?: string[]
   agentsMd: string
   appendSystemPrompt?: string
   // 非空时完全替换 Pi 默认系统提示词（旁路问答等纯文本调用使用）
@@ -314,7 +316,7 @@ export function buildPiResourceLoader(params: {
     cwd: params.cwd,
     agentDir: params.agentDir,
     settingsManager: params.settingsManager,
-    additionalSkillPaths: [],
+    additionalSkillPaths: params.skillPaths ?? [],
     additionalExtensionPaths: params.extensionPaths,
     noExtensions: true,
     noPromptTemplates: true,
@@ -370,12 +372,23 @@ async function runPiAgent(
   const noToolsAll = options.noTools === 'all'
   if (!noToolsAll) await syncMcpServersToPiAdapter(agentDir)
   const extensionPaths = noToolsAll ? [] : resolveEnabledPluginExtensions()
+  // 一次性调用也按当前账户加载启用的技能；未登录或物化失败时忽略，不阻断主流程
+  let skillPaths: string[] = []
+  if (!noToolsAll) {
+    try {
+      const { materializeEnabledSkills } = await import('../services/skills')
+      skillPaths = materializeEnabledSkills()
+    } catch {
+      skillPaths = []
+    }
+  }
   const resourceLoader = buildPiResourceLoader({
     pi,
     cwd,
     agentDir,
     settingsManager,
     extensionPaths,
+    skillPaths,
     agentsMd: noToolsAll ? '' : agentSettings.agentsMd,
     systemPrompt: options.systemPrompt,
   })

@@ -14,6 +14,11 @@ import {
   McpImportInputSchema,
   SaveToolsInputSchema,
   SavePluginsInputSchema,
+  SkillDTOSchema,
+  SaveSkillEnabledInputSchema,
+  SkillFilesInputSchema,
+  SaveSkillFileInputSchema,
+  ImportSkillZipInputSchema,
 } from './settings.schema'
 import type {
   AppSettingsDTO,
@@ -37,6 +42,11 @@ import type {
   SaveToolsInput,
   PluginConfigDTO,
   SavePluginsInput,
+  SkillDTO,
+  SaveSkillEnabledInput,
+  SkillFilesInput,
+  SaveSkillFileInput,
+  ImportSkillZipInput,
 } from './settings.schema'
 import { TraceItemSchema, type SessionTokenUsage } from './agent.schema'
 
@@ -64,6 +74,11 @@ export type {
   SaveToolsInput,
   PluginConfigDTO,
   SavePluginsInput,
+  SkillDTO,
+  SaveSkillEnabledInput,
+  SkillFilesInput,
+  SaveSkillFileInput,
+  ImportSkillZipInput,
 } from './settings.schema'
 
 export const IpcInvoke = {
@@ -99,6 +114,13 @@ export const IpcInvoke = {
   // 插件配置（随应用安装的 Pi 扩展包逐项开关）
   pluginsGet: 'plugins:get',
   pluginsSave: 'plugins:save',
+  // Skill 配置（zip 导入、逐项开关、编辑文件内容，存数据库按账户隔离）
+  skillsList: 'skills:list',
+  skillsFiles: 'skills:files',
+  skillsSaveFile: 'skills:save-file',
+  skillsImport: 'skills:import',
+  skillsSetEnabled: 'skills:set-enabled',
+  skillsDelete: 'skills:delete',
   sessionsList: 'sessions:list',
   sessionGet: 'sessions:get',
   sessionDelete: 'sessions:delete',
@@ -312,6 +334,13 @@ export interface TutorBridgeApi {
   // 插件配置：读取/保存插件的启用状态
   getPlugins: () => Promise<PluginConfigDTO[]>
   savePlugins: (input: SavePluginsInput) => Promise<{ success: boolean }>
+  // Skill 配置：zip 导入、逐项开关、删除（按当前账户隔离）
+  listSkills: () => Promise<SkillDTO[]>
+  getSkillFiles: (input: SkillFilesInput) => Promise<Record<string, string>>
+  saveSkillFile: (input: SaveSkillFileInput) => Promise<{ success: boolean }>
+  importSkillZip: (input: ImportSkillZipInput) => Promise<SkillDTO[]>
+  setSkillEnabled: (input: SaveSkillEnabledInput) => Promise<{ success: boolean }>
+  deleteSkill: (id: string) => Promise<{ success: boolean }>
 
   // 2. 本地学情与产物
   listSessions: () => Promise<LearningSessionDTO[]>
@@ -372,6 +401,12 @@ export const IpcSchemas = {
   agentSettingsSave: SaveAgentSettingsInputSchema,
   toolsSave: SaveToolsInputSchema,
   pluginsSave: SavePluginsInputSchema,
+  skillsList: z.undefined(),
+  skillsFiles: SkillFilesInputSchema,
+  skillsSaveFile: SaveSkillFileInputSchema,
+  skillsImport: ImportSkillZipInputSchema,
+  skillsSetEnabled: SaveSkillEnabledInputSchema,
+  skillsDelete: z.string().min(1),
   artifactRename: RenameArtifactInputSchema,
   artifactPath: ArtifactPathInputSchema,
   batchDelete: BatchDeleteInputSchema,

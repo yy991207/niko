@@ -24,6 +24,10 @@ import { syncMcpServersToPiAdapter } from '../services/mcp'
 import { resolveEnabledPluginExtensions } from './plugins'
 import { deletePiSessions, getPiSessionContent, savePiSessionContent } from '../services/piSessions'
 import { logger } from '../logger'
+import {
+  getEnabledSkillsSignature,
+  materializeEnabledSkills,
+} from '../services/skills'
 import { truncatePiSessionJsonl } from './piSessionTruncate'
 import type {
   TraceSubagentTool,
@@ -682,6 +686,7 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
         extensionPaths,
         disabledTools,
         agentSettings,
+        skillsSignature: getEnabledSkillsSignature(),
       })
     )
     .digest('hex')
@@ -692,12 +697,15 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
 
   const settingsManager = createPiSettingsManager(pi, agentSettings, config.contextWindow)
   const { runtime, model } = await createPiModel(pi, config)
+  // 每次重建会话时把当前账户启用的技能物化到磁盘，交给 Pi 原生加载
+  const skillPaths = materializeEnabledSkills()
   const resourceLoader = buildPiResourceLoader({
     pi,
     cwd,
     agentDir,
     settingsManager,
     extensionPaths,
+    skillPaths,
     agentsMd: agentSettings.agentsMd,
     // 仅主对话追加 Markdown 输出规范，一次性任务不注入该提示
     appendSystemPrompt: CHAT_MARKDOWN_GUIDE,

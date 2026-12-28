@@ -164,6 +164,8 @@ export const chatImages = sqliteTable('chat_images', {
 // 技能配置（技能文件内容存 files：相对路径 -> 文本内容；dir_path 仅为兼容旧库保留，不再使用）
 export const skillConfigs = sqliteTable('skill_configs', {
   id: text('id').primaryKey(),
+  // 所属账户 id（技能按账户隔离）
+  ownerId: text('owner_id').notNull().default(''),
   name: text('name').notNull(),
   dirPath: text('dir_path').notNull().default(''),
   enabled: integer('enabled').notNull().default(1),

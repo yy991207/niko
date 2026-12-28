@@ -71,6 +71,46 @@ export const TestTtsInputSchema = z.object({
 
 export type TestTtsInput = z.infer<typeof TestTtsInputSchema>
 
+// ========== Skill 配置（压缩包导入，内容存 SQLite，按账户隔离） ==========
+export const SkillDTOSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  // SKILL.md frontmatter 的 description，供设置页展示与 Pi 注入系统提示词
+  description: z.string(),
+  enabled: z.boolean(),
+  fileCount: z.number(),
+  createdAt: z.number(),
+})
+export type SkillDTO = z.infer<typeof SkillDTOSchema>
+
+// 单独开关某个已导入的技能
+export const SaveSkillEnabledInputSchema = z.object({
+  id: z.string().trim().min(1),
+  enabled: z.boolean(),
+})
+export type SaveSkillEnabledInput = z.infer<typeof SaveSkillEnabledInputSchema>
+
+// 读取某个技能的全部文件（相对路径 -> 文本内容）
+export const SkillFilesInputSchema = z.object({
+  id: z.string().trim().min(1),
+})
+export type SkillFilesInput = z.infer<typeof SkillFilesInputSchema>
+
+// 保存技能中的单个文件内容（用于设置页直接编辑）
+export const SaveSkillFileInputSchema = z.object({
+  id: z.string().trim().min(1),
+  path: z.string().trim().min(1).max(500),
+  content: z.string().max(2_000_000),
+})
+export type SaveSkillFileInput = z.infer<typeof SaveSkillFileInputSchema>
+
+// Skill 压缩包导入：base64 编码的 zip 内容（可由渲染进程读文件后直传，无需弹窗）
+export const ImportSkillZipInputSchema = z.object({
+  base64: z.string().min(1).max(20_000_000),
+  fileName: z.string().trim().max(260).optional(),
+})
+export type ImportSkillZipInput = z.infer<typeof ImportSkillZipInputSchema>
+
 // ========== MCP 配置（stdio 走命令 + 参数，http 走 URL + 请求头） ==========
 export const McpServerConfigDTOSchema = z.object({
   id: z.string(),

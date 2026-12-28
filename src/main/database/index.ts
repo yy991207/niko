@@ -123,6 +123,7 @@ CREATE TABLE IF NOT EXISTS chat_images (
 );
 CREATE TABLE IF NOT EXISTS skill_configs (
   id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL DEFAULT '',
   name TEXT NOT NULL,
   dir_path TEXT NOT NULL DEFAULT '',
   enabled INTEGER NOT NULL DEFAULT 1,
@@ -199,6 +200,8 @@ export function initDatabase(): AppDb {
   ensureColumn(sqlite, 'chat_messages', 'images_json', "TEXT NOT NULL DEFAULT '[]'")
   // 旧库补列：技能文件内容（相对路径 -> 文本内容的 JSON），数据源从磁盘目录改为数据库
   ensureColumn(sqlite, 'skill_configs', 'files', "TEXT NOT NULL DEFAULT '{}'")
+  // 旧库补列：技能归属账户（按账户隔离）
+  ensureColumn(sqlite, 'skill_configs', 'owner_id', "TEXT NOT NULL DEFAULT ''")
   // 旧库补列：设置页「Agent」的 AGENTS.md、思考强度、压缩与重试开关
   ensureColumn(sqlite, 'app_settings', 'agents_md', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'app_settings', 'thinking_level', "TEXT NOT NULL DEFAULT 'medium'")

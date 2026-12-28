@@ -49,6 +49,14 @@ import {
   saveMcpServer,
   testMcpServer,
 } from '../services/mcp'
+import {
+  deleteSkill,
+  getSkillFiles,
+  importSkillZip,
+  listSkills,
+  saveSkillFile,
+  setSkillEnabled,
+} from '../services/skills'
 import { logger } from '../logger'
 
 function authState(): AuthState {
@@ -219,6 +227,31 @@ export function registerIpcHandlers(): void {
   handle(IpcInvoke.pluginsSave, (_event, raw) => {
     const input = IpcSchemas.pluginsSave.parse(raw)
     saveEnabledPlugins(input.enabled)
+    return { success: true }
+  })
+
+  // Skill 配置（zip 压缩包导入，内容存数据库，切换开关后下一次模型调用生效）
+  handle(IpcInvoke.skillsList, () => listSkills())
+  handle(IpcInvoke.skillsFiles, (_event, raw) => {
+    const input = IpcSchemas.skillsFiles.parse(raw)
+    return getSkillFiles(input.id)
+  })
+  handle(IpcInvoke.skillsSaveFile, (_event, raw) => {
+    const input = IpcSchemas.skillsSaveFile.parse(raw)
+    saveSkillFile(input.id, input.path, input.content)
+    return { success: true }
+  })
+  handle(IpcInvoke.skillsImport, (_event, raw) => {
+    const input = IpcSchemas.skillsImport.parse(raw)
+    return importSkillZip(input.base64, input.fileName)
+  })
+  handle(IpcInvoke.skillsSetEnabled, (_event, raw) => {
+    const input = IpcSchemas.skillsSetEnabled.parse(raw)
+    setSkillEnabled(input.id, input.enabled)
+    return { success: true }
+  })
+  handle(IpcInvoke.skillsDelete, (_event, id) => {
+    deleteSkill(IpcSchemas.skillsDelete.parse(String(id)))
     return { success: true }
   })
 

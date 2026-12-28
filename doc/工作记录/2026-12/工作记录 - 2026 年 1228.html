@@ -50,3 +50,14 @@
     <p><code>feat(Session): 会话三点菜单新增导出会话记录为 JSON 文件</code></p>
   </body>
 </html>
+
+    <h2>技能配置补齐（Skill 管理）</h2>
+    <p>在已提交的会话导出记录之后，继续补齐工作树中改了一半的 Skill 配置链路：让 zip 导入的技能按账户存 SQLite、物化到 Pi 的 <code>additionalSkillPaths</code>，并在设置页提供导入、开关、查看/编辑文件与删除入口。</p>
+    <ul>
+      <li>后端 IPC 补齐：<code>src/preload/index.ts</code> 补 <code>getSkillFiles</code>、<code>saveSkillFile</code>；<code>src/main/ipc/index.ts</code> 注册 <code>skillsFiles</code>、<code>skillsSaveFile</code>。原有 <code>src/main/services/skills.ts</code> 提供 zip 导入校验、frontmatter 解析、账户隔离、启用开关、文件编辑与 <code>materializeEnabledSkills()</code>。</li>
+      <li>主进程接入：<code>src/main/agent/client.ts</code> 的 <code>buildPiResourceLoader</code> 使用 <code>additionalSkillPaths: params.skillPaths</code>；<code>src/main/agent/chatSession.ts</code> 会话签名加入 <code>getEnabledSkillsSignature()</code>，重建会话时物化启用技能，改名或改文件后重建 Pi 会话；一次性 <code>runPiAgent</code> 也物化启用技能。</li>
+      <li>数据库与账户隔离：<code>skill_configs</code> 补 <code>owner_id</code>，旧库 <code>ensureColumn</code> 补列，<code>ensureDefaultAccount</code> 回填历史技能给 root，<code>deleteAccount</code> 清理技能。</li>
+      <li>设置页新增 <code>src/renderer/src/components/settings/SkillsPanel.tsx</code>，<code>SettingsModal.tsx</code> 的「功能」组增加「技能配置」项：支持 zip 导入（上限 20MB）、列表展示名称/描述/文件数、Switch 开关、ConfirmDialog 删除、展开查看/编辑单个技能文件并保存。</li>
+    </ul>
+    <p>检查：<code>npx tsc --noEmit</code> 与 <code>npx electron-vite build</code> 均通过。未验证项：Electron 运行态实际导入 zip 并在对话中触发技能的端到端效果。</p>
+    <p>提交文案：<code>feat(skills): 完成 Skill 配置后端链路与设置页管理面板</code></p>

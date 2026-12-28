@@ -1,0 +1,310 @@
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactElement } from 'react'
+import { FileUp, Pencil, Trash2 } from 'lucide-react'
+import type { SkillDTO } from '@shared/schemas/settings.schema'
+import { Button } from '../ui/button'
+import { Card } from '../ui/card'
+import { ScrollArea } from '../ui/scroll-area'
+import { Switch } from '../ui/switch'
+import { Textarea } from '../ui/textarea'
+import ConfirmDialog from '../common/ConfirmDialog'
+import EmptyState from '../common/EmptyState'
+
+interface Props {
+  open: boolean
+}
+
+const MAX_ZIP_BYTES = 20 * 1024 * 1024
+
+interface Feedback {
+  ok: boolean
+  text: string
+}
+
+// 设置页「技能配置」：导入 skill zip、逐项开关、查看/编辑文件、删除
+export default function SkillsPanel({ open }: Props): ReactElement {
+  const [skills, setSkills] = useState<SkillDTO[]>([])
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<Feedback | null>(null)
+  const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [files, setFiles] = useState<Record<string, string>>({})
+  const [selectedPath, setSelectedPath] = useState<string | null>(null)
+  const [draft, setDraft] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<SkillDTO | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const reload = useCallback(async (): Promise<void> => {
+    try {
+      setSkills(await window.tutorApi.listSkills())
+    } catch {
+      setSkills([])
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!open) return
+    setMsg(null)
+    void reload()
+  }, [open, reload])
+
+  const closeFiles = (): void => {
+    setExpandedId(null)
+    setFiles({})
+    setSelectedPath(null)
+    setDraft('')
+  }
+
+  const openFiles = async (skill: SkillDTO): Promise<void> => {
+    setMsg(null)
+    if (expandedId === skill.id) {
+      closeFiles()
+      return
+    }
+    setBusy(true)
+    try {
+      const next = await window.tutorApi.getSkillFiles({ id: skill.id })
+      setExpandedId(skill.id)
+      setFiles(next)
+      const paths = Object.keys(next)
+      const first = paths.includes('SKILL.md') ? 'SKILL.md' : paths[0] ?? null
+      setSelectedPath(first)
+      setDraft(first ? next[first] : '')
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : '读取技能文件失败' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const selectFile = (path: string): void => {
+    setSelectedPath(path)
+    setDraft(files[path] ?? '')
+  }
+
+  const saveFile = async (): Promise<void> => {
+    if (!expandedId || !selectedPath) return
+    setBusy(true)
+    setMsg(null)
+    try {
+      await window.tutorApi.saveSkillFile({ id: expandedId, path: selectedPath, content: draft })
+      setFiles((prev) => ({ ...prev, [selectedPath]: draft }))
+      setMsg({ ok: true, text: '已保存，下一次对话生效' })
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : '保存失败' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleImport = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (file.size > MAX_ZIP_BYTES) {
+      setMsg({ ok: false, text: '压缩包不能超过 20MB' })
+      return
+    }
+    setBusy(true)
+    setMsg(null)
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result ?? '').replace(/^data:[^,]*,/, ''))
+        reader.onerror = () => reject(new Error('读取压缩包失败'))
+        reader.readAsDataURL(file)
+      })
+      const created = await window.tutorApi.importSkillZip({ base64, fileName: file.name })
+      await reload()
+      setMsg({ ok: true, text: `已导入 ${created.length} 个技能` })
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : '导入失败' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleToggle = async (item: SkillDTO): Promise<void> => {
+    setBusy(true)
+    setMsg(null)
+    try {
+      await window.tutorApi.setSkillEnabled({ id: item.id, enabled: !item.enabled })
+      setSkills((prev) =>
+        prev.map((skill) => (skill.id === item.id ? { ...skill, enabled: !skill.enabled } : skill))
+      )
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : '保存失败，请重试' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleDelete = async (): Promise<void> => {
+    if (!deleteTarget) return
+    setBusy(true)
+    setMsg(null)
+    try {
+      await window.tutorApi.deleteSkill(deleteTarget.id)
+      if (expandedId === deleteTarget.id) closeFiles()
+      await reload()
+      setMsg({ ok: true, text: `已删除技能 ${deleteTarget.name}` })
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : '删除失败' })
+    } finally {
+      setBusy(false)
+      setDeleteTarget(null)
+    }
+  }
+
+  const filePaths = Object.keys(files).sort()
+
+  return (
+    <Card className="rounded-[14px] border-border">
+      <div className="flex items-center justify-between gap-3 p-5 pb-3">
+        <div className="min-w-0">
+          <h3 className="text-[14px] font-medium">技能配置</h3>
+          <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
+            导入 Skill 压缩包，按账户隔离保存；开启后在下一次对话生效。
+          </p>
+        </div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".zip,application/zip"
+          className="hidden"
+          onChange={(event) => void handleImport(event)}
+        />
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          <FileUp /> 导入 Skill 压缩包
+        </Button>
+      </div>
+
+      <div className="border-t border-border">
+        {skills.length === 0 ? (
+          <EmptyState
+            compact
+            icon={<FileUp />}
+            title="还没有导入技能"
+            description="选择包含 SKILL.md 的 zip 压缩包即可导入"
+          />
+        ) : (
+          <ul className="divide-y divide-border">
+            {skills.map((item) => (
+              <li key={item.id} className="px-5 py-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13px] font-medium">{item.name}</div>
+                    <div className="mt-0.5 truncate text-[11px] leading-5 text-muted-foreground">
+                      {item.description || '无描述'} · {item.fileCount} 个文件
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={busy}
+                      aria-label={expandedId === item.id ? '收起技能文件' : '查看或编辑技能文件'}
+                      title={expandedId === item.id ? '收起文件' : '查看/编辑文件'}
+                      onClick={() => void openFiles(item)}
+                    >
+                      <Pencil />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={busy}
+                      aria-label="删除技能"
+                      title="删除"
+                      onClick={() => setDeleteTarget(item)}
+                    >
+                      <Trash2 />
+                    </Button>
+                    <Switch
+                      checked={item.enabled}
+                      disabled={busy}
+                      onCheckedChange={() => void handleToggle(item)}
+                      aria-label={`启用 ${item.name}`}
+                    />
+                  </div>
+                </div>
+
+                {expandedId === item.id && (
+                  <div className="mt-3 rounded-lg border border-border bg-background/50 p-3">
+                    {filePaths.length === 0 ? (
+                      <p className="text-[12px] text-muted-foreground">该技能没有可编辑的文件</p>
+                    ) : (
+                      <div className="flex flex-col gap-3 sm:flex-row">
+                        <ScrollArea className="max-h-[280px] w-full shrink-0 rounded-md border border-border sm:w-[180px]">
+                          <div className="p-1">
+                            {filePaths.map((path) => (
+                              <button
+                                key={path}
+                                type="button"
+                                onClick={() => selectFile(path)}
+                                className={`flex w-full truncate rounded-md px-2 py-1.5 text-left text-[12px] transition-colors ${
+                                  selectedPath === path
+                                    ? 'bg-accent font-medium text-foreground'
+                                    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+                                }`}
+                              >
+                                {path}
+                              </button>
+                            ))}
+                          </div>
+                        </ScrollArea>
+                        <div className="flex min-w-0 flex-1 flex-col gap-2">
+                          <Textarea
+                            value={draft}
+                            onChange={(event) => setDraft(event.target.value)}
+                            aria-label="技能文件内容"
+                            className="max-h-[280px] min-h-[180px] resize-none font-mono text-[12px] leading-relaxed"
+                          />
+                          <div className="flex justify-end">
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={busy || !selectedPath}
+                              onClick={() => void saveFile()}
+                            >
+                              保存文件
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {msg && (
+        <div className="border-t border-border px-5 py-3">
+          <p className={`text-[12px] ${msg.ok ? 'text-success' : 'text-destructive'}`}>
+            {msg.text}
+          </p>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(next) => {
+          if (!next) setDeleteTarget(null)
+        }}
+        title="删除这个技能？"
+        description={deleteTarget ? `「${deleteTarget.name}」将被移除，下一次对话生效。` : undefined}
+        confirmText="删除"
+        destructive
+        onConfirm={() => void handleDelete()}
+      />
+    </Card>
+  )
+}
