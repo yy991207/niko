@@ -309,3 +309,41 @@
       <li>静态自查：全量检索 <code>chatTrace</code> 在渲染层的引用，确认只剩 <code>useLessonStore.ts</code>、<code>App.tsx</code> 的 <code>chat:trace</code> 监听以及新增的 <code>LiveTracePanel</code> / <code>TraceAutoScroll</code>；逐项核对 <code>ChatMessageList</code> 的 props 列表与 <code>tick</code> 组成。</li>
       <li>未验证项：Electron 运行态下流式思考时的实际帧率 / 卡顿改善（需 React DevTools Profiler 确认仅 <code>LiveTracePanel</code> 与 <code>TraceAutoScroll</code> 重渲染）；实时思考面板展开 / 收起与滚动跟随、思考结束后 <code>LiveTracePanel</code> 隐藏的界面表现；自动贴底在消息流、思考流、思考结束、用户上翻打断与发送新消息恢复跟随各场景的真实滚动效果。</li>
     </ul>
+
+    <hr />
+    <h1>追加：修复所有折叠展开点击后闪一下、动画不丝滑</h1>
+    <h2>改动背景</h2>
+    <p><code>components/ui/collapsible.tsx</code> 原先只是原样导出 Radix Collapsible，<code>CollapsibleContent</code> 没有任何高度过渡，<code>index.css</code> 里也没有对应 keyframes，展开/收起是瞬间挂载/卸载、内容高度直接跳变。同时 <code>ChatTrace.tsx</code> 的 <code>startPin</code> 在展开/收起后做 600ms 逐帧 rAF 锚定（<code>pinTrigger()</code> 调整外层消息视口 <code>scrollTop</code>），内容瞬间跳变的同一帧内先位移再被拉回，视觉上就是点一下「闪一下」。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/index.css</code>：在现有 <code>@keyframes typing-bounce</code> 之后新增 <code>@keyframes collapsible-down</code>（<code>height: 0; opacity: 0</code> → <code>height: var(--radix-collapsible-content-height); opacity: 1</code>）与 <code>@keyframes collapsible-up</code>（反向）；新增 <code>.animate-collapsible-down { animation: collapsible-down 220ms cubic-bezier(0.32, 0.72, 0, 1) }</code>、<code>.animate-collapsible-up { animation: collapsible-up 180ms cubic-bezier(0.32, 0.72, 0, 1) }</code>。现有的 <code>@media (prefers-reduced-motion: reduce)</code> 段落用 <code>*</code> 把 <code>animation-duration</code> 压到 <code>0.01ms !important</code>，天然覆盖这两个动画，已补注释说明。</li>
+      <li><code>src/renderer/src/components/ui/collapsible.tsx</code>：<code>CollapsibleContent</code> 改为包装函数组件，默认 className 追加 <code>overflow-hidden data-[state=open]:animate-collapsible-down data-[state=closed]:animate-collapsible-up</code>，与传入 <code>className</code> 用 <code>cn</code>（来自 <code>@renderer/lib/utils</code>）合并；props 类型沿用 <code>React.ComponentProps&lt;typeof CollapsiblePrimitive.CollapsibleContent&gt;</code>，<code>...props</code> 原样透传给 Radix（含 ref）。<code>Collapsible</code> / <code>CollapsibleTrigger</code> 导出与实现不变。</li>
+      <li><code>src/renderer/src/components/chat/ChatTrace.tsx</code>：新增模块常量 <code>PIN_DURATION_MS = 260</code>（覆盖 220ms 展开 + 180ms 收起的动画时长），把 <code>startPin</code> 的 <code>performance.now() - startedAt &lt; 600</code> 改为 <code>&lt; PIN_DURATION_MS</code>；同步更新注释说明锚定时长覆盖折叠动画时长。scroll 事件纠正、wheel/touchmove 立即停止锚定、<code>pinCleanupRef</code> 清理等其余逻辑一律未动。</li>
+      <li><code>src/renderer/src/components/ui/trace.tsx</code>：无需改动。<code>TraceCollapsibleContent</code> 保留原有 <code>overflow-hidden</code>（与默认类重复由 tailwind-merge 去重），未重复添加动画类；动画类由 <code>CollapsibleContent</code> 默认类提供。</li>
+      <li>关键处写简洁中文注释（动画 keyframes 说明、CollapsibleContent 关闭态等动画结束才卸载、锚定时长常量），不用 emoji；保持 2 空格、单引号、无分号风格。</li>
+    </ul>
+    <h2>展开/收起动画如何生效</h2>
+    <p>Radix Collapsible 在内容元素上注入 CSS 变量 <code>--radix-collapsible-content-height</code>（open 时为内容自然高度，closed 时为 0），并在状态切换时给内容加 <code>data-state="open"</code> / <code>data-state="closed"</code>。<code>data-[state=open]:animate-collapsible-down</code> 与 <code>data-[state=closed]:animate-collapsible-up</code> 据此命中 keyframes，高度在 0 与内容高度之间过渡、透明度同步淡入淡出。关闭态不需要 <code>forceMount</code>：Radix 会等内容上的收起动画触发 <code>animationend</code> 后才卸载 DOM，动画结束后再隐藏内容，不会瞬间消失。</p>
+    <h2>prefers-reduced-motion 处理</h2>
+    <p><code>index.css</code> 原有 <code>@media (prefers-reduced-motion: reduce)</code> 用通配选择器 <code>*</code>（含 <code>::before</code> / <code>::after</code>）把 <code>animation-duration</code> 压到 <code>0.01ms !important</code>、<code>animation-iteration-count: 1</code>，新增的 <code>.animate-collapsible-down</code> / <code>.animate-collapsible-up</code> 自动被该规则覆盖（仍在同一帧完成动画并触发 <code>animationend</code>，Radix 正常卸载），无需额外选择器；已在该段补一行注释注明覆盖范围。</p>
+    <h2>Trace 内部 ScrollArea 在动画期间的高度表现</h2>
+    <p>带有 <code>max-h-[360px]</code> 的滚动容器是 <code>TraceCollapsibleContent</code>（<code>scrollable</code> 默认 true 分支）里的 <code>ScrollArea</code>：其根节点为 <code>relative overflow-hidden</code>、无显式高度，随内容自然撑高并被 <code>max-h-[360px]</code> 限高；内部视口类为 <code>h-full max-h-[inherit]</code>（<code>h-full</code> 在父级高度为 auto 时按 auto 解析，<code>max-h-[inherit]</code> 继承 360px 上限），因此内部布局始终是完整内容高度（超出则内部滚动），不会在 0→内容高度动画期间被压缩变形。外层 <code>CollapsibleContent</code> 的 <code>overflow-hidden</code> 加动画高度把它从 0 逐步裁切到 <code>--radix-collapsible-content-height</code>，视觉上是整块内容平滑展开/收起，滚动条与内部滚动位置不受影响。<code>scrollable=false</code> 分支（工具/子 agent 等子级折叠项）结构更简单，同理只是外层高度被动画裁切。另外 <code>ChatTrace.tsx</code> 中「展开后 <code>viewportRef.current.scrollTop = scrollHeight</code>」在 <code>useEffect([open, running])</code> 里执行，与动画同时开始，内部视口已是完整高度，贴底位置正确。</p>
+    <h2>异常处理</h2>
+    <p>未新增或修改任何错误分支与兜底逻辑，纯 CSS 动画 + className 透传 + 一个时长常量。若浏览器/内核不支持 <code>animationend</code> 或动画被禁用（reduced-motion），Radix 仍会在动画结束（0.01ms）后卸载内容；用户滚轮/触控滚动仍会立即停止锚定，不会因为锚定时长缩短而改变打断行为。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层全局样式（<code>src/renderer/src/index.css</code>）、UI 基础组件（<code>components/ui/collapsible.tsx</code>）、对话思考过程组件（<code>components/chat/ChatTrace.tsx</code>）。</p>
+    <h2>影响范围</h2>
+    <ul>
+      <li>全仓 grep 确认使用 <code>Collapsible*</code> 的位置只有 <code>components/ui/trace.tsx</code>（<code>TraceCollapsible*</code> 包装）与 <code>components/chat/CompactMessageCard.tsx</code>（压缩摘要折叠，<code>src/renderer/src/components/chat/CompactMessageCard.tsx</code>，<code>CollapsibleContent</code> 无自定义 className）。修改 <code>CollapsibleContent</code> 后，压缩摘要的「查看/收起压缩摘要」也自动获得同样的高度过渡与动画，属于期望的一致表现；<code>ArtifactCard</code> 等其它组件未使用 Collapsible，不受影响。</li>
+      <li>Trace 的各层级折叠项（工具/子 agent/来源/错误行与最外层思考过程）、<code>ChatTrace</code> 的持久化展开态、<code>CompactMessageCard</code> 的展开态逻辑均不变，只是展开/收起由瞬间跳变改为 220ms/180ms 高度过渡。</li>
+      <li>不改任何业务行为、文案、布局结构、滚动跟随 / 打断逻辑、后端、数据库与依赖。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npm run typecheck</code>（<code>tsc --noEmit</code>）通过。</li>
+      <li><code>npx tsc --noEmit --noUnusedLocals</code> 检查改动文件无新增未使用变量 / 导入（仅剩 <code>shared/schemas/ipc.ts</code>、<code>src/main/agent/sessionRunState.ts</code> 两处改动前已存在的报错）。</li>
+      <li>静态自查：核对 <code>collapsible.tsx</code> 的 <code>cn</code> 合并与 props 透传（<code>className</code> 已解构，<code>...props</code> 不含 <code>className</code>，ref 随 props 透传给 Radix）；核对 <code>trace.tsx</code> 动画类无重复、<code>overflow-hidden</code> 保留；核对全仓 <code>Collapsible</code> 使用位置。</li>
+      <li>未验证项：Electron 运行态下实际展开/收起的动画观感与「不闪」效果（需真实界面点开 Trace 各层级折叠项、压缩摘要，在实时思考面板运行中展开/收起观察标题是否被顶走）；<code>prefers-reduced-motion: reduce</code> 系统设置下的表现；快速连续点击展开/收起时动画与 Radix 卸载时序的表现。</li>
+    </ul>
+  </body>
+</html>

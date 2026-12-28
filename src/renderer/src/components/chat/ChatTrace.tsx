@@ -98,6 +98,9 @@ function statusLabel(status: ToolTraceItem['status']): string {
   return '已完成'
 }
 
+// 展开/收起后逐帧锚定标题的时长：需覆盖 collapsible 展开 220ms / 收起 180ms 动画，避免动画未结束就停止锚定
+const PIN_DURATION_MS = 260
+
 const detailPreClass =
   'whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-2 font-mono text-[11px] leading-relaxed text-foreground/80'
 
@@ -462,7 +465,7 @@ export default function ChatTrace({
     pinCleanupRef.current = null
   }, [])
 
-  // 展开/收起后持续锚定一段时间：消息列表会在尺寸变化时自动贴底，逐帧 + 滚动事件纠正，避免时序竞态把标题顶走
+  // 展开/收起后持续锚定 PIN_DURATION_MS（覆盖折叠动画时长）：消息列表会在尺寸变化时自动贴底，逐帧 + 滚动事件纠正，避免时序竞态把标题顶走
   const startPin = useCallback((): void => {
     stopPin()
     const pin = pinRef.current
@@ -482,7 +485,7 @@ export default function ChatTrace({
     let frame = 0
     const step = (): void => {
       pinTrigger()
-      if (performance.now() - startedAt < 600) {
+      if (performance.now() - startedAt < PIN_DURATION_MS) {
         frame = requestAnimationFrame(step)
         return
       }
