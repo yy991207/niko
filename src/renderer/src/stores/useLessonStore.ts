@@ -317,7 +317,8 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     } = {}
   ): void => {
     awaitingNewSession = false
-    rememberSession(res.sessionId)
+    // 后台会话完成时不要切换当前页面；仅当前选中的会话继续记入本地恢复位置
+    if (get().sessionId === res.sessionId) rememberSession(res.sessionId)
     // 把进行中的思考过程随这条 AI 回复一起挂到消息上，并清掉实时面板
     const live = get().chatTrace
     const replyId = res.assistant_message_id ?? nextMessageId()
@@ -332,18 +333,22 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     }
     // 实时面板展开态迁移到落库消息 id（成功路径已知消息 id，快照与当前面板二选一）
     migrateLiveTraceToMessage(res.sessionId, replyId, live && live.items.length > 0 ? live : null)
-      set((state) => {
-        const base = options.beforeAppend
-          ? options.beforeAppend(state.messages)
-          : state.messages
-        // 若 session:updated 回拉已先拿到落库消息（含思考过程），不再重复追加
+    // 非当前会话的回复只刷新会话列表，不改动当前页面的消息与等待态
+    if (get().sessionId !== res.sessionId) {
+      void get().loadSessions()
+      return
+    }
+    set((state) => {
+      const base = options.beforeAppend
+        ? options.beforeAppend(state.messages)
+        : state.messages
+      // 若 session:updated 回拉已先拿到落库消息（含思考过程），不再重复追加
       if (base.some((m) => m.id === replyId)) {
-        return { chatThinking: false, chatTrace: null, sessionId: res.sessionId }
+        return { chatThinking: false, chatTrace: null }
       }
       return {
         chatThinking: false,
         chatTrace: null,
-        sessionId: res.sessionId,
         messages: [
           ...base,
           {
