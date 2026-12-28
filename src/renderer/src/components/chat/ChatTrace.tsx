@@ -588,6 +588,15 @@ export default function ChatTrace({
     if (liveItem?.kind === 'thinking') return '正在思考…'
     return '正在思考…'
   })()
+  // 一级状态图标同步当前执行项：运行中旋转、失败显示叉号、完成显示勾选
+  const liveStatus = (() => {
+    if (!running) return undefined
+    if (liveItem && (liveItem.kind === 'subagent' || liveItem.kind === 'tool')) {
+      return liveItem.status
+    }
+    if (liveItem?.kind === 'progress') return 'running' as const
+    return 'running' as const
+  })()
   const meta = [
     ...(running ? [] : [`共用时 ${formatDuration(durationMs)}`]),
     ...(stepCount > 0 ? [`${stepCount} 步`] : []),
@@ -598,7 +607,16 @@ export default function ChatTrace({
     <Trace className={className}>
       <TraceCollapsible open={open} onOpenChange={handleOpenChange}>
         <TraceCollapsibleTrigger ref={triggerRef}>
-          <TraceLine status={running ? 'running' : undefined}>
+          <TraceLine status={liveStatus}>
+            <TraceIcon>
+              {liveStatus === 'running' ? (
+                <Loader2 className="animate-spin" />
+              ) : liveStatus === 'error' ? (
+                <XCircle />
+              ) : (
+                <CheckCircle2 />
+              )}
+            </TraceIcon>
             <TraceTitle>{title}</TraceTitle>
             {meta && <TraceDescription>{meta}</TraceDescription>}
           </TraceLine>
