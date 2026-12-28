@@ -21,9 +21,9 @@ function writeBool(key: string, value: boolean): void {
   }
 }
 
-// 读取外层「正在思考/思考过程」面板的展开态；无记录或读取异常时返回 fallback（历史面板默认收起）
-export function readTraceOpen(traceKey: string, fallback = false): boolean {
-  return readBool(`${OUTER_PREFIX}${traceKey}`) ?? fallback
+// 读取外层「正在思考/思考过程」面板的展开态；无记录时返回 null（由调用方按 running 决定默认态，不固化默认态）
+export function readTraceOpen(traceKey: string): boolean | null {
+  return readBool(`${OUTER_PREFIX}${traceKey}`)
 }
 
 // 保存外层面板展开态

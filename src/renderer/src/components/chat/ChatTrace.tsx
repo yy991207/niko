@@ -424,7 +424,7 @@ export default function ChatTrace({
   // 实时面板（running）无用户偏好时默认展开，便于直接看到执行进度；历史面板默认收起
   const defaultOpen = running
   const [open, setOpen] = useState(() =>
-    traceKey ? readTraceOpen(traceKey, defaultOpen) : defaultOpen
+    traceKey ? (readTraceOpen(traceKey) ?? defaultOpen) : defaultOpen
   )
   // traceKey 就绪前用户已手动展开/收起：记录意图，等 key 到来后落盘并沿用
   const pendingOpenRef = useRef<boolean | null>(null)
@@ -433,7 +433,7 @@ export default function ChatTrace({
     if (traceKey) {
       const pending = pendingOpenRef.current
       pendingOpenRef.current = null
-      const next = pending ?? readTraceOpen(traceKey, defaultOpen)
+      const next = pending ?? readTraceOpen(traceKey) ?? defaultOpen
       if (pending !== null) writeTraceOpen(traceKey, pending)
       setOpen(next)
       return
@@ -504,8 +504,11 @@ export default function ChatTrace({
   const handleOpenChange = (next: boolean): void => {
     const trigger = triggerRef.current
     const viewport = trigger?.closest('[data-slot="message-scroller-viewport"]') as HTMLElement | null
+    // 仅实时面板需要锚定标题；已结束的历史面板展开/收起不做锚定，避免把对话视口顶到上方
     pinRef.current =
-      trigger && viewport ? { viewport, top: trigger.getBoundingClientRect().top } : null
+      running && trigger && viewport
+        ? { viewport, top: trigger.getBoundingClientRect().top }
+        : null
     setOpen(next)
     // 用户显式点开/收起后写入 localStorage，切换会话再回来仍保留展开态；traceKey 未就绪时先暂存
     if (traceKey) writeTraceOpen(traceKey, next)
@@ -513,10 +516,13 @@ export default function ChatTrace({
   }
 
   useLayoutEffect(() => {
-    if (!pinRef.current) return
+    if (!running || !pinRef.current) {
+      stopPin()
+      return
+    }
     pinTrigger()
     startPin()
-  }, [open, pinTrigger, startPin])
+  }, [open, running, pinTrigger, startPin, stopPin])
 
   useEffect(() => stopPin, [stopPin])
 
@@ -525,12 +531,12 @@ export default function ChatTrace({
     if (!open) return
     followRef.current = true
     const el = viewportRef.current
-    if (el && running) el.scrollTop = el.scrollHeight
+    if (el) el.scrollTop = el.scrollHeight
   }, [open, running])
 
-  // 步骤、思考内容或工具输出增长时，仍在跟随就继续贴底
+  // 步骤、思考内容、工具输出或回复完成时的内容变化时，仍在跟随就继续贴底，避免完成后进度条露在顶部
   useEffect(() => {
-    if (!open || !running || !followRef.current) return
+    if (!open || !followRef.current) return
     const el = viewportRef.current
     if (el) el.scrollTop = el.scrollHeight
   }, [open, running, items, durationMs])
