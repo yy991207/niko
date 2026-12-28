@@ -1,30 +1,23 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactElement } from 'react'
-import { CircleAlert, PanelLeft, TriangleAlert } from 'lucide-react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type ReactElement,
+} from 'react'
+import { PanelLeft } from 'lucide-react'
 import type { ArtifactDTO, ChatImageMeta } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
 import { cn } from '@renderer/lib/utils'
 import { Button } from '../components/ui/button'
 import { ScrollArea } from '../components/ui/scroll-area'
 import ConfirmDialog from '../components/common/ConfirmDialog'
-import StatusBanner from '../components/chat/StatusBanner'
-import ChatMessage, { ChatMessageActions } from '../components/chat/ChatMessage'
-import ChatTrace from '../components/chat/ChatTrace'
 import ChatComposer from '../components/chat/ChatComposer'
 import BtwPanel from '../components/chat/BtwPanel'
-import UserMessageToc from '../components/chat/UserMessageToc'
-import ArtifactToc from '../components/chat/ArtifactToc'
-import {
-  MessageScroller,
-  MessageScrollerButton,
-  MessageScrollerContent,
-  MessageScrollerItem,
-  MessageScrollerProvider,
-  MessageScrollerViewport,
-} from '../components/ui/message-scroller'
-import ArtifactCard from '../components/artifacts/ArtifactCard'
+import ChatMessageList from '../components/chat/ChatMessageList'
 import ArtifactPreviewPanel from '../components/artifacts/ArtifactPreviewPanel'
-import ChatAutoScroll from '../components/chat/ChatAutoScroll'
-import { Message, MessageContent } from '../components/ui/message'
 import { formatA2uiActionMessage, type A2uiActionPayload } from '@renderer/utils/a2ui'
 import {
   getLibraryAttachment,
@@ -50,6 +43,29 @@ const CHAT_MAX_LENGTH = 10000
 // 产物在附件清单里展示的文件名：优先取 SQLite 虚拟路径最后一段
 function artifactFileName(artifact: ArtifactDTO): string {
   return artifact.path?.split('/').pop() || `${artifact.title || '未命名产物'}.${artifact.format}`
+}
+
+// 把历史消息里的图片按 imageId 从 sqlite 取回 data URL 并转成 File，发送时复用上传图片的同一套流程
+// 提到模块顶层：不依赖组件状态，便于在 useCallback 回调里直接引用而无需列入依赖
+async function loadMessageImageFiles(images?: ChatImageMeta[]): Promise<File[]> {
+  if (!images || images.length === 0) return []
+  const files = await Promise.all(
+    images.map(async (image) => {
+      const dataUrl = await loadChatImage(image.id)
+      if (!dataUrl) return null
+      try {
+        const blob = await (await fetch(dataUrl)).blob()
+        // 旧消息里的图片名可能缺扩展名，回填时补上，保证重发后仍按图片渲染
+        return normalizeAttachmentFile(
+          new File([blob], image.name, { type: blob.type || 'image/png' })
+        )
+      } catch (err) {
+        console.warn('历史消息图片回填失败', image.name, err)
+        return null
+      }
+    })
+  )
+  return files.filter((file): file is File => file !== null)
 }
 
 export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen }: Props): ReactElement {
@@ -91,21 +107,28 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
   const [drafts, setDrafts] = useState<Record<string, ComposerDraft>>({})
   const draft = drafts[draftKey] ?? { text: '', files: [] }
   const input = draft.text
-  const setInput = (value: string): void => {
-    setDrafts((prev) => {
-      const current = prev[draftKey] ?? { text: '', files: [] }
-      if (current.text === value) return prev
-      return { ...prev, [draftKey]: { ...current, text: value } }
-    })
-  }
-  const setDraftFiles = (updater: (files: File[]) => File[]): void => {
-    setDrafts((prev) => {
-      const current = prev[draftKey] ?? { text: '', files: [] }
-      const nextFiles = updater(current.files)
-      if (nextFiles === current.files) return prev
-      return { ...prev, [draftKey]: { ...current, files: nextFiles } }
-    })
-  }
+  // 草稿写入口用 useCallback 固定引用，保证依赖它们的消息区回调（编辑回填）在打字时不失效
+  const setInput = useCallback(
+    (value: string): void => {
+      setDrafts((prev) => {
+        const current = prev[draftKey] ?? { text: '', files: [] }
+        if (current.text === value) return prev
+        return { ...prev, [draftKey]: { ...current, text: value } }
+      })
+    },
+    [draftKey]
+  )
+  const setDraftFiles = useCallback(
+    (updater: (files: File[]) => File[]): void => {
+      setDrafts((prev) => {
+        const current = prev[draftKey] ?? { text: '', files: [] }
+        const nextFiles = updater(current.files)
+        if (nextFiles === current.files) return prev
+        return { ...prev, [draftKey]: { ...current, files: nextFiles } }
+      })
+    },
+    [draftKey]
+  )
   // 每个会话待发送附件注入：按 draftKey 记录注入 token，切换会话时只注入目标会话的 File[]
   const [injectedFiles, setInjectedFiles] = useState<{ token: number; files: File[] } | null>(null)
   const injectionTokenRef = useRef(0)
@@ -200,27 +223,42 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
   }, [sessionId, sessionArtifacts])
 
   // 点击资料库文档附件：按文件名匹配产物并在右侧打开预览
-  const openArtifactByName = async (fileName: string): Promise<void> => {
-    let found =
-      sessionArtifacts.find((artifact) => artifactFileName(artifact) === fileName) ??
-      libraryArtifacts.find((artifact) => artifactFileName(artifact) === fileName)
-    if (!found) {
-      try {
-        const all = await window.tutorApi.listArtifacts()
-        setLibraryArtifacts(all)
-        found = all.find((artifact) => artifactFileName(artifact) === fileName)
-      } catch {
-        // 读取资料库失败时不打开预览
+  // 用 useCallback 稳定引用（仅随产物列表变化），避免打字时让消息区 memo 失效
+  const openArtifactByName = useCallback(
+    async (fileName: string): Promise<void> => {
+      let found =
+        sessionArtifacts.find((artifact) => artifactFileName(artifact) === fileName) ??
+        libraryArtifacts.find((artifact) => artifactFileName(artifact) === fileName)
+      if (!found) {
+        try {
+          const all = await window.tutorApi.listArtifacts()
+          setLibraryArtifacts(all)
+          found = all.find((artifact) => artifactFileName(artifact) === fileName)
+        } catch {
+          // 读取资料库失败时不打开预览
+        }
       }
-    }
-    if (!found) return
-    if (sessionArtifacts.some((artifact) => artifact.id === found.id)) {
-      setExternalPreviewArtifact(null)
-    } else {
-      setExternalPreviewArtifact(found)
-    }
-    setPreviewArtifactId(found.id)
-  }
+      if (!found) return
+      if (sessionArtifacts.some((artifact) => artifact.id === found.id)) {
+        setExternalPreviewArtifact(null)
+      } else {
+        setExternalPreviewArtifact(found)
+      }
+      setPreviewArtifactId(found.id)
+    },
+    [sessionArtifacts, libraryArtifacts]
+  )
+  // 消息区预览入口：包一层稳定引用，父组件重渲染时不产生新箭头函数
+  const handlePreviewArtifact = useCallback(
+    (fileName: string): void => {
+      void openArtifactByName(fileName)
+    },
+    [openArtifactByName]
+  )
+  // 点击产物卡片切换右侧预览（打开/收起），只依赖稳定的 setState
+  const handleToggleArtifactPreview = useCallback((artifactId: string): void => {
+    setPreviewArtifactId((current) => (current === artifactId ? null : artifactId))
+  }, [])
 
   useEffect(() => {
     const el = chatSectionRef.current
@@ -411,61 +449,51 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
   }
 
   // 重试 AI 回复：删除该条及其后历史，用该回复之前最近的一条用户消息重新生成
-  const handleRetryReply = (assistantMessageId: string, promptText: string): void => {
-    if (chatThinking) return
-    setEditingMessageId(null)
-    void regenerateReply(assistantMessageId, promptText)
-  }
-
-  // 把历史消息里的图片按 imageId 从 sqlite 取回 data URL 并转成 File，发送时复用上传图片的同一套流程
-  const loadMessageImageFiles = async (images?: ChatImageMeta[]): Promise<File[]> => {
-    if (!images || images.length === 0) return []
-    const files = await Promise.all(
-      images.map(async (image) => {
-        const dataUrl = await loadChatImage(image.id)
-        if (!dataUrl) return null
-        try {
-          const blob = await (await fetch(dataUrl)).blob()
-          // 旧消息里的图片名可能缺扩展名，回填时补上，保证重发后仍按图片渲染
-          return normalizeAttachmentFile(
-            new File([blob], image.name, { type: blob.type || 'image/png' })
-          )
-        } catch (err) {
-          console.warn('历史消息图片回填失败', image.name, err)
-          return null
-        }
-      })
-    )
-    return files.filter((file): file is File => file !== null)
-  }
+  const handleRetryReply = useCallback(
+    (assistantMessageId: string, promptText: string): void => {
+      if (chatThinking) return
+      setEditingMessageId(null)
+      void regenerateReply(assistantMessageId, promptText)
+    },
+    [chatThinking, regenerateReply]
+  )
 
   // 回填输入框：正文去掉附件清单（发送时会按当前附件重新生成），图片注入待发送附件区渲染原图
-  const fillComposer = async (text: string, images?: ChatImageMeta[]): Promise<void> => {
-    const { body } = parseChatMessageAttachments(text)
-    setInput(body)
-    const files = await loadMessageImageFiles(images)
-    if (files.length > 0) {
-      setDraftFiles(() => files)
-      setInjectedFiles((prev) => ({ token: (prev?.token ?? 0) + 1, files }))
-    }
-    inputRef.current?.focus()
-  }
+  const fillComposer = useCallback(
+    async (text: string, images?: ChatImageMeta[]): Promise<void> => {
+      const { body } = parseChatMessageAttachments(text)
+      setInput(body)
+      const files = await loadMessageImageFiles(images)
+      if (files.length > 0) {
+        setDraftFiles(() => files)
+        setInjectedFiles((prev) => ({ token: (prev?.token ?? 0) + 1, files }))
+      }
+      inputRef.current?.focus()
+    },
+    [setInput, setDraftFiles]
+  )
 
   // 编辑用户消息：回填原文与图片并记录目标消息 id 与编辑态，发送时再确认截断范围
-  const handleEditMessage = (text: string, messageId: string, images?: ChatImageMeta[]): void => {
-    setEditingMessageId(messageId)
-    void fillComposer(text, images)
-  }
+  const handleEditMessage = useCallback(
+    (text: string, messageId: string, images?: ChatImageMeta[]): void => {
+      setEditingMessageId(messageId)
+      void fillComposer(text, images)
+    },
+    [fillComposer]
+  )
 
   // A2UI 界面交互：把用户填写/选择的内容拼成一条用户发言发给模型
-  const handleA2uiAction = (action: A2uiActionPayload): void => {
-    if (chatThinking) return
-    const text = formatA2uiActionMessage(action)
-    if (!text.trim()) return
-    setEditingMessageId(null)
-    // 界面操作直接作为内部消息回传给模型，不在聊天区显示用户气泡
-    void sendConversation(text, true)
-  }
+  const handleA2uiAction = useCallback(
+    (action: A2uiActionPayload): void => {
+      if (chatThinking) return
+      const text = formatA2uiActionMessage(action)
+      if (!text.trim()) return
+      setEditingMessageId(null)
+      // 界面操作直接作为内部消息回传给模型，不在聊天区显示用户气泡
+      void sendConversation(text, true)
+    },
+    [chatThinking, sendConversation]
+  )
 
   // 输入框底部提示：压缩中 > 本地校验 > 旁路错误 > 命令态提示 > 排队提示 > 默认发送快捷键
   const composerHint = ((): string => {
@@ -482,20 +510,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     return 'Enter 发送 · Shift+Enter 换行'
   })()
 
-  // 用户发言目录：只列真实用户消息（跳过占位与产物消息），文本压成单行
-  const userTocItems = useMemo(
-    () =>
-      messages
-        .filter(
-          (m) =>
-            m.role === 'user' &&
-            m.kind === 'text' &&
-            m.text.trim() !== '' &&
-            m.text !== '我来看看…'
-        )
-        .map((m) => ({ id: m.id, text: m.text.replace(/\s+/g, ' ').trim() })),
-    [messages]
-  )
   // 新会话创建前后还没有写入章节字段时，用首条有效用户发言作为标题兜底
   const firstUserTitle = useMemo(() => {
     const firstUser = messages.find(
@@ -512,17 +526,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
   const sessionTitle = chapterInput || firstUserTitle || '同步教辅'
   // 默认会话页：无会话、无消息且未在生成中，展示居中的引导首页
   const isDefaultPage = !sessionId && messages.length === 0 && !chatThinking
-  // 自动贴底的内容指纹：消息文本、思考过程变化时都会改变
-  const lastMessage = messages[messages.length - 1]
-  const lastTraceItem = chatTrace?.items[chatTrace.items.length - 1]
-  const followTick = [
-    messages.length,
-    lastMessage?.text.length ?? 0,
-    chatTrace?.items.length ?? 0,
-    lastTraceItem ? JSON.stringify(lastTraceItem).length : 0,
-    chatThinking ? 'thinking' : '',
-  ].join(':')
-  const userMessageCount = messages.reduce((count, item) => count + (item.role === 'user' ? 1 : 0), 0)
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -604,7 +607,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
                       sessionId={sessionId}
                       editing={Boolean(editingMessageId)}
                       onCancelEdit={handleCancelEdit}
-                      onPreviewArtifact={(name) => void openArtifactByName(name)}
+                      onPreviewArtifact={handlePreviewArtifact}
                     />
                     <p className="mt-3 text-center text-[11px] text-muted-foreground/70">
                       内容由 AI 生成，请核实重要信息
@@ -614,282 +617,31 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
               </div>
             </ScrollArea>
           ) : (
-            <MessageScrollerProvider autoScroll defaultScrollPosition="end">
-              <MessageScroller>
-                <ChatAutoScroll
-                  tick={followTick}
-                  userMessageCount={userMessageCount}
-                  active={!isDefaultPage}
-                />
-                <MessageScrollerViewport>
-                  <MessageScrollerContent className="mx-auto w-full max-w-[760px] gap-6 px-6 py-6">
-                    {/* 错误提示条 */}
-                    {error && (
-                      <StatusBanner
-                        tone={errorCode === 'TTS_FAILED' ? 'warning' : 'danger'}
-                        role="alert"
-                        icon={errorCode === 'TTS_FAILED' ? <TriangleAlert /> : <CircleAlert />}
-                        actions={
-                          <>
-                            {errorCode === 'TTS_FAILED' && (
-                              <Button size="sm" variant="outline" onClick={() => void retryError()}>
-                                重试语音
-                              </Button>
-                            )}
-                            {errorCode === 'NOT_CONFIGURED' && (
-                              <Button size="sm" variant="outline" onClick={onOpenSettings}>
-                                去设置
-                              </Button>
-                            )}
-                            <Button size="sm" variant="ghost" onClick={clearError}>
-                              关闭
-                            </Button>
-                          </>
-                        }
-                      >
-                        {error}
-                      </StatusBanner>
-                    )}
-
-                        {(() => {
-                          // 占位消息（“我来看看…”与空文本）只在等待期间由加载提示承担；带思考过程的消息即使正文为空也要展示
-                          const isVisibleMessage = (m: (typeof messages)[number]): boolean =>
-                            m.kind === 'compact' ||
-                            (m.kind !== 'artifact' &&
-                              ((m.text.trim() !== '' && m.text !== '我来看看…') ||
-                                (m.trace?.length ?? 0) > 0))
-                          const visibleMessages = messages.filter(isVisibleMessage)
-                          // 只有最新一条 AI 回复显示重试按钮，历史回复不显示：
-                          // 必须是可见消息的最后一条，且当前没有正在进行的生成（生成中的回复还没进入 messages）
-                          const lastVisible = visibleMessages[visibleMessages.length - 1]
-                          const lastAssistantId =
-                            !chatThinking && lastVisible?.role === 'assistant'
-                              ? lastVisible.id
-                              : undefined
-                          const artifactsById = new Map(sessionArtifacts.map((art) => [art.id, art]))
-                          // 产物卡片固定跟在它所在那一轮（同一条用户消息之后）的最后一条 AI 回复后面，不受后续新消息影响
-                          const artifactsAfter = new Map<string, ArtifactDTO[]>()
-                          const placed = new Set<string>()
-                          messages.forEach((m, i) => {
-                            if (m.kind !== 'artifact' || !m.artifactId) return
-                            const art = artifactsById.get(m.artifactId)
-                            if (!art) return
-                            // 锚点：本轮里排在产物消息之后的最后一条可见回复；本轮还没回复时退回本轮的用户消息
-                            let anchorId: string | null = null
-                            for (let j = i + 1; j < messages.length; j += 1) {
-                              const next = messages[j]
-                              if (next.role === 'user') break
-                              if (isVisibleMessage(next)) {
-                                anchorId = next.id
-                              }
-                            }
-                            if (!anchorId) {
-                              for (let j = i - 1; j >= 0; j -= 1) {
-                                if (messages[j].role === 'user') {
-                                  anchorId = messages[j].id
-                                  break
-                                }
-                              }
-                            }
-                            if (!anchorId) return
-                            const list = artifactsAfter.get(anchorId) ?? []
-                            list.push(art)
-                            artifactsAfter.set(anchorId, list)
-                            placed.add(art.id)
-                          })
-                          // 没有对应产物消息的产物（手动添加到会话的）统一放在消息流末尾
-                          const trailingArtifacts = sessionArtifacts.filter(
-                            (art) => !placed.has(art.id)
-                          )
-                          // 产物卡片本体（不带滚动项包裹）：和本轮回复的操作行一起放进同一个滚动项
-                          const renderArtifactCardBody = (art: ArtifactDTO): ReactElement => (
-                            <Message key={`artifact-${art.id}`}>
-                              <MessageContent>
-                                <ArtifactCard
-                                  artifact={art}
-                                  open={previewArtifactId === art.id}
-                                  onOpen={() =>
-                                    setPreviewArtifactId((current) =>
-                                      current === art.id ? null : art.id
-                                    )
-                                  }
-                                />
-                              </MessageContent>
-                            </Message>
-                          )
-                          return (
-                            <>
-                              {visibleMessages.map((message, index) => {
-                                // 重试：找到该 AI 回复之前最近的一条用户消息并重新发送
-                                const previousUserText =
-                                  message.role === 'assistant'
-                                    ? [...visibleMessages.slice(0, index)]
-                                        .reverse()
-                                        .find(
-                                          (item) =>
-                                            item.role === 'user' &&
-                                            item.kind === 'text' &&
-                                            item.text.trim() !== '' &&
-                                            item.text !== '我来看看…'
-                                        )?.text
-                                    : undefined
-                                const turnArtifacts = artifactsAfter.get(message.id) ?? []
-                                // 重试仅对可见消息列表中最后一条 AI 回复开放
-                                const retryAction =
-                                  message.role === 'assistant' &&
-                                  message.id === lastAssistantId &&
-                                  previousUserText
-                                    ? () => handleRetryReply(message.id, previousUserText)
-                                    : undefined
-                                // 本轮带产物时：操作行（时间/复制/朗读/赞踩/重试）延后到产物卡片下方渲染
-                                const deferActions =
-                                  message.role === 'assistant' && turnArtifacts.length > 0
-                                return (
-                                  <Fragment key={message.id}>
-                                    <MessageScrollerItem
-                                      messageId={message.id}
-                                      scrollAnchor={message.role === 'user'}
-                                    >
-                                      <ChatMessage
-                                        messageId={message.id}
-                                        role={message.role}
-                                        kind={message.kind}
-                                        text={message.text}
-                                        createdAt={message.createdAt}
-                                        images={message.images}
-                                        trace={message.trace}
-                                        traceMs={message.traceMs}
-                                        ttftMs={message.ttftMs}
-                                        outputTokens={message.outputTokens}
-                                        durationMs={message.durationMs}
-                                        previewableAttachments={previewableAttachmentNames}
-                                        onPreviewArtifact={(name) => void openArtifactByName(name)}
-                                        actionsBusy={chatThinking}
-                                        onEdit={
-                                          message.role === 'user' && message.kind === 'text'
-                                            ? handleEditMessage
-                                            : undefined
-                                        }
-                                        onRetry={retryAction}
-                                        onA2uiAction={
-                                          message.role === 'assistant'
-                                            ? handleA2uiAction
-                                            : undefined
-                                        }
-                                        speakPhase={
-                                          chatSpeech?.messageId === message.id
-                                            ? chatSpeech.phase
-                                            : null
-                                        }
-                                        onSpeak={
-                                          message.role === 'assistant'
-                                            ? () => void speakChatMessage(message.id, message.text)
-                                            : undefined
-                                        }
-                                        deferActions={deferActions}
-                                      />
-                                    </MessageScrollerItem>
-                                    {turnArtifacts.map((art) => (
-                                      <MessageScrollerItem
-                                        key={`artifact-${art.id}`}
-                                        messageId={`artifact-${art.id}`}
-                                      >
-                                        {renderArtifactCardBody(art)}
-                                      </MessageScrollerItem>
-                                    ))}
-                                    {deferActions && (
-                                      <MessageScrollerItem>
-                                        <ChatMessageActions
-                                          messageId={message.id}
-                                          text={message.text}
-                                          createdAt={message.createdAt}
-                                          speakPhase={
-                                            chatSpeech?.messageId === message.id
-                                              ? chatSpeech.phase
-                                              : null
-                                          }
-                                          onSpeak={() =>
-                                            void speakChatMessage(message.id, message.text)
-                                          }
-                                          onRetry={retryAction}
-                                          actionsBusy={chatThinking}
-                                          ttftMs={message.ttftMs}
-                                          outputTokens={message.outputTokens}
-                                          durationMs={message.durationMs}
-                                        />
-                                      </MessageScrollerItem>
-                                    )}
-                                  </Fragment>
-                                )
-                              })}
-                              {trailingArtifacts.map((art) => (
-                                <MessageScrollerItem
-                                  key={`artifact-${art.id}`}
-                                  messageId={`artifact-${art.id}`}
-                                >
-                                  {renderArtifactCardBody(art)}
-                                </MessageScrollerItem>
-                              ))}
-                              {/* 压缩进行中：先在对话区展示 /compact 气泡与压缩动画卡片，完成后由数据库记录接管 */}
-                              {compacting && (
-                                <>
-                                  <MessageScrollerItem
-                                    messageId="compact-pending-user"
-                                    scrollAnchor
-                                  >
-                                    <ChatMessage
-                                      messageId="compact-pending-user"
-                                      role="user"
-                                      kind="compact"
-                                      text="/compact"
-                                    />
-                                  </MessageScrollerItem>
-                                  <MessageScrollerItem messageId="compact-pending-card">
-                                    <ChatMessage
-                                      messageId="compact-pending-card"
-                                      role="assistant"
-                                      kind="compact"
-                                      text=""
-                                      compactStatus={compactingMessage}
-                                      contextTokens={
-                                        compactingInfo?.contextTokens ??
-                                        tokenUsage?.context_tokens ??
-                                        null
-                                      }
-                                      contextWindow={
-                                        compactingInfo?.contextWindow ?? tokenUsage?.context_window
-                                      }
-                                    />
-                                  </MessageScrollerItem>
-                                </>
-                              )}
-                            </>
-                          )
-                        })()}
-
-                        {/* 进行中的思考过程：等待回复时直接显示思考面板，随步骤实时更新 */}
-                        {chatThinking && (
-                          <MessageScrollerItem>
-                            <ChatTrace
-                              items={chatTrace?.items ?? []}
-                              durationMs={chatTrace?.durationMs ?? 0}
-                              running={chatTrace ? chatTrace.running : true}
-                              traceKey={chatTrace?.traceKey}
-                              className="min-w-0 flex-1"
-                            />
-                          </MessageScrollerItem>
-                        )}
-                  </MessageScrollerContent>
-                </MessageScrollerViewport>
-                <MessageScrollerButton />
-                {/* 左侧悬浮的会话产物目录：列出当前会话中所有保存的产物，点击跳到对话流里对应的产物卡片 */}
-                {chatWidth >= 824 && (
-                  <ArtifactToc items={sessionArtifacts} activeId={previewArtifactId} />
-                )}
-                {/* 右侧悬浮的用户发言目录：只有对话区两侧留出空白（正文居中 760px 之外）才显示，避免刻度压到右对齐的用户消息气泡 */}
-                {chatWidth >= 824 && <UserMessageToc items={userTocItems} />}
-              </MessageScroller>
-            </MessageScrollerProvider>
+            <ChatMessageList
+              messages={messages}
+              chatThinking={chatThinking}
+              chatTrace={chatTrace}
+              compacting={compacting}
+              compactingMessage={compactingMessage}
+              compactingInfo={compactingInfo}
+              tokenUsage={tokenUsage}
+              sessionArtifacts={sessionArtifacts}
+              chatSpeech={chatSpeech}
+              error={error}
+              errorCode={errorCode}
+              previewArtifactId={previewArtifactId}
+              previewableAttachmentNames={previewableAttachmentNames}
+              chatWidth={chatWidth}
+              onRetryError={retryError}
+              onOpenSettings={onOpenSettings}
+              onClearError={clearError}
+              onPreviewArtifact={handlePreviewArtifact}
+              onToggleArtifactPreview={handleToggleArtifactPreview}
+              onEditMessage={handleEditMessage}
+              onRetryReply={handleRetryReply}
+              onA2uiAction={handleA2uiAction}
+              onSpeakMessage={speakChatMessage}
+            />
           )}
         </div>
 
@@ -917,7 +669,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
               editing={Boolean(editingMessageId)}
               onCancelEdit={handleCancelEdit}
               injectedFiles={injectedFiles}
-              onPreviewArtifact={(name) => void openArtifactByName(name)}
+              onPreviewArtifact={handlePreviewArtifact}
             />
             <p className="mt-1 text-center text-[11px] text-muted-foreground/70">
               内容由 AI 生成，请核实重要信息

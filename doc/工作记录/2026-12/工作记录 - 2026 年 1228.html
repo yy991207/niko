@@ -227,3 +227,45 @@
       <li>用 better-sqlite3 内存库单独验证：新库 <code>CREATE_TABLES_SQL</code>（含新列）可重复执行；模拟旧库（无两列）执行 <code>ALTER TABLE ... ADD COLUMN</code> 补列成功，默认值为 <code>0</code> 与 <code>''</code>，补列后读写正常。</li>
       <li>未验证项：Electron 运行态打开 / 关闭开关后，在设置页「大模型」面板点击开关、对话框切换模型与思考等级、新建会话带上初始值的端到端效果；同一会话内切换思考等级后 Pi 会话重建与请求参数是否按该档位发出的实际链路；开关打开时旧会话（<code>model_id</code> 与 <code>thinking_level</code> 为空）回落全局的界面展示。</li>
     </ul>
+
+    <hr />
+    <h1>追加：修复输入框打字卡顿（消息区拆分并 memo 化）</h1>
+    <h2>改动背景</h2>
+    <p>输入框草稿状态 <code>drafts</code> 保存在 <code>StudyPage</code> 内，每敲一个字都会触发 <code>setDrafts</code> 让整个 <code>StudyPage</code> 重渲染，非默认分支里的整段历史消息区（<code>ChatMessage</code> / <code>Markdown</code> / <code>ChatTrace</code> / 产物卡片 / TOC）随之全量重渲染；长会话下每次按键都要重跑一遍消息渲染，主线程被占满，表现为打字卡顿。另外原实现在 <code>messages.map</code> 里对每条 AI 消息都做一次 <code>[...visibleMessages.slice(0, index)].reverse().find(...)</code> 回溯找「上一条有效用户发言」，是 O(n²)，长会话下进一步放大了单次渲染成本。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li>新增 <code>src/renderer/src/components/chat/ChatMessageList.tsx</code>：把 <code>StudyPage.tsx</code> 非默认分支里 <code>&lt;MessageScrollerProvider autoScroll defaultScrollPosition="end"&gt;</code> 到 <code>&lt;/MessageScrollerProvider&gt;</code> 之间的全部内容整体搬入（错误提示条 <code>StatusBanner</code>、<code>visibleMessages</code> 的 <code>ChatMessage</code> + 产物卡片 + <code>deferActions</code> 操作行、<code>trailingArtifacts</code>、compacting 气泡与压缩卡片、<code>chatThinking</code> 的 <code>ChatTrace</code>、<code>MessageScrollerButton</code>、<code>chatWidth &gt;= 824</code> 时的 <code>ArtifactToc</code> 与 <code>UserMessageToc</code>），以及内部局部逻辑 <code>renderArtifactCardBody</code>、<code>visibleMessages</code> / <code>artifactsAfter</code> / <code>trailingArtifacts</code> / <code>lastAssistantId</code> 计算、<code>userTocItems</code>、<code>followTick</code>、<code>userMessageCount</code>、<code>speakPhaseOf</code>。文案、类名、DOM 包裹层级、滚动与错误条行为完全不变。</li>
+      <li>组件用 <code>React.memo</code>（默认浅比较）导出，props 只包含打字时不会变化的数据与稳定回调：<code>messages</code>、<code>chatThinking</code>、<code>chatTrace</code>、<code>compacting</code>、<code>compactingMessage</code>、<code>compactingInfo</code>、<code>tokenUsage</code>、<code>sessionArtifacts</code>、<code>chatSpeech</code>、<code>error</code>、<code>errorCode</code>、<code>previewArtifactId</code>、<code>previewableAttachmentNames</code>、<code>chatWidth</code>，以及回调 <code>onRetryError</code>、<code>onOpenSettings</code>、<code>onClearError</code>、<code>onPreviewArtifact</code>、<code>onToggleArtifactPreview</code>、<code>onEditMessage</code>、<code>onRetryReply</code>、<code>onA2uiAction</code>、<code>onSpeakMessage</code>；草稿 / 输入框 / 编辑态相关内容一律不进 props。</li>
+      <li><code>StudyPage.tsx</code> 侧稳定回调引用：<code>setInput</code>、<code>setDraftFiles</code>（依赖 <code>[draftKey]</code>）、<code>openArtifactByName</code>（依赖 <code>[sessionArtifacts, libraryArtifacts]</code>）、<code>handlePreviewArtifact</code>、<code>handleToggleArtifactPreview</code>（依赖 <code>[]</code>）、<code>fillComposer</code>（依赖 <code>[setInput, setDraftFiles]</code>）、<code>handleEditMessage</code>（依赖 <code>[fillComposer]</code>）、<code>handleRetryReply</code>（依赖 <code>[chatThinking, regenerateReply]</code>）、<code>handleA2uiAction</code>（依赖 <code>[chatThinking, sendConversation]</code>）全部改为 <code>useCallback</code>；<code>loadMessageImageFiles</code> 原本是组件内每渲染新建的函数，提到模块顶层（它只用工具函数与 <code>File</code>，不依赖任何组件状态），这样 <code>fillComposer</code> 依赖表里无需它、也不会捕捉旧闭包。</li>
+      <li>顺带清理 <code>StudyPage.tsx</code>：移除已随 JSX 搬走的 <code>userTocItems</code>、<code>lastMessage</code> / <code>lastTraceItem</code> / <code>followTick</code> / <code>userMessageCount</code> 派生值与不再使用的导入（<code>Fragment</code>、<code>StatusBanner</code>、<code>ChatMessage</code> / <code>ChatMessageActions</code>、<code>ChatTrace</code>、<code>UserMessageToc</code>、<code>ArtifactToc</code>、<code>message-scroller</code> 组件、<code>ArtifactCard</code>、<code>ChatAutoScroll</code>、<code>Message</code> / <code>MessageContent</code>、<code>CircleAlert</code> / <code>TriangleAlert</code>），非默认分支改为一行 <code>&lt;ChatMessageList ... /&gt;</code>；两处输入框的 <code>onPreviewArtifact</code> 也改用稳定的 <code>handlePreviewArtifact</code>。</li>
+      <li>消除渲染期 O(n²)：原 <code>messages.map</code> 内对每条 AI 消息用 <code>[...visibleMessages.slice(0, index)].reverse().find(...)</code> 找「上一条有效用户发言」。改为在 <code>ChatMessageList</code> 内用 <code>useMemo</code> 一次正序遍历预计算数组 <code>previousUserTexts</code>（先取当前下标之前的结果，再用当前消息刷新「最近一条有效用户发言」），判据与原实现完全一致：<code>role === 'user' &amp;&amp; kind === 'text' &amp;&amp; text.trim() !== '' &amp;&amp; text !== '我来看看…'</code> 的最近一条的 <code>text</code>；仅 AI 消息消费该结果，返回 <code>undefined</code> 时不显示重试按钮，与原逻辑等价。</li>
+      <li><code>visibleMessages</code> / <code>lastAssistantId</code> / <code>artifactsAfter</code> / <code>trailingArtifacts</code> 的计算也从 JSX 里的立即执行函数改为 <code>useMemo</code>（依赖 <code>[messages, sessionArtifacts, chatThinking]</code>），只是把同一段逻辑挪到渲染前计算，结果不变。</li>
+      <li>关键处补简洁中文注释（草稿写入口稳定引用、回调稳定引用、<code>loadMessageImageFiles</code> 提顶层原因、O(n²) 预计算、memo 浅比较前提），不用 emoji；保持 2 空格、单引号、无分号风格。</li>
+    </ul>
+    <h2>打字（setDrafts）时 ChatMessageList 的 props 是否全部保持引用不变</h2>
+    <ul>
+      <li>store 切片（<code>messages</code>、<code>chatThinking</code>、<code>chatTrace</code>、<code>compacting</code>、<code>compactingMessage</code>、<code>compactingInfo</code>、<code>tokenUsage</code>、<code>sessionArtifacts</code>、<code>chatSpeech</code>、<code>error</code>、<code>errorCode</code>）：均来自 <code>useLessonStore</code> 的 <code>useLessonStore((s) =&gt; s.xxx)</code>，打字只更新 <code>StudyPage</code> 本地 <code>drafts</code> state，store 不变 → 引用不变。</li>
+      <li><code>previewArtifactId</code>、<code>chatWidth</code>：本地 state，打字不改变 → 引用不变。</li>
+      <li><code>previewableAttachmentNames</code>：<code>useMemo</code>（依赖 <code>[sessionArtifacts, libraryArtifacts]</code>），两者打字时都不变 → 引用不变。</li>
+      <li><code>onRetryError</code> / <code>onClearError</code> / <code>onSpeakMessage</code>：直接传 zustand store 里定义一次的动作 <code>retryError</code> / <code>clearError</code> / <code>speakChatMessage</code> → 恒定引用。</li>
+      <li><code>onPreviewArtifact</code>：<code>useCallback([openArtifactByName])</code> → <code>openArtifactByName</code> 是 <code>useCallback([sessionArtifacts, libraryArtifacts])</code> → 依赖集合里没有 state，打字不变。</li>
+      <li><code>onToggleArtifactPreview</code>：<code>useCallback([])</code>（只用稳定的 <code>setPreviewArtifactId</code>）→ 恒定。</li>
+      <li><code>onEditMessage</code>：<code>useCallback([fillComposer])</code> → <code>fillComposer</code> 是 <code>useCallback([setInput, setDraftFiles])</code> → 两者是 <code>useCallback([draftKey])</code>，<code>draftKey = sessionId ?? '__new__'</code> 只在切会话时变，打字不变。</li>
+      <li><code>onRetryReply</code>：<code>useCallback([chatThinking, regenerateReply])</code>；<code>onA2uiAction</code>：<code>useCallback([chatThinking, sendConversation])</code>；<code>chatThinking</code> 只在开始 / 结束生成时变化、<code>regenerateReply</code> / <code>sendConversation</code> 为 store 恒定动作 → 打字不变。</li>
+      <li><code>onOpenSettings</code>：来自 <code>App.tsx</code> 的内联箭头 <code>() =&gt; setModalOpen(true)</code>。打字只更新 <code>StudyPage</code> 自身的 <code>drafts</code>，不会让 <code>App</code> 重渲染，因此该引用在打字期间同样不变；只有侧栏开合 / 页面切换等会让 <code>App</code> 重渲染的操作才会连带重渲染一次消息区（按任务约定不改 <code>App.tsx</code>）。</li>
+      <li>结论：打字（<code>setDrafts</code>）时上述 14 个数据 props + 9 个回调 props 引用全部不变，<code>React.memo</code> 浅比较命中，<code>ChatMessageList</code> 整体跳过重渲染，历史消息与 <code>Markdown</code> / <code>ChatTrace</code> / 产物卡片都不再随按键重渲染。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无新增兜底 / 默认值 / 重试，也未改变任何已有的错误分支（错误提示条 <code>StatusBanner</code> 的 <code>TTS_FAILED</code> / <code>NOT_CONFIGURED</code> 两种操作与「关闭」按钮、产物匹配不到时静默等逻辑均原样保留）。<code>React.memo</code> 是纯渲染层优化，不存在对外可见的异常路径；唯一需要注意的前提是 props 引用稳定，已通过 <code>useCallback</code> / <code>useMemo</code> / store 恒定动作 + 模块顶层纯函数保证，且依赖写准（草稿写入回调依赖 <code>draftKey</code>、预览回调依赖产物列表、重试与 A2UI 依赖 <code>chatThinking</code>），不会因引用被冻结而读到旧值。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层学习页（<code>StudyPage.tsx</code>）与新增对话消息列表组件（<code>components/chat/ChatMessageList.tsx</code>）。</p>
+    <h2>影响范围</h2>
+    <p>只改「什么时候重渲染」：拆分前后消息区 DOM 结构、文案、类名、滚动逻辑（<code>MessageScrollerProvider</code> 的 <code>autoScroll</code> / <code>defaultScrollPosition="end"</code>、<code>ChatAutoScroll</code> 指纹、<code>scrollAnchor</code>）、错误条、产物目录 / 用户发言目录、重试 / 编辑 / 朗读 / A2UI 回调、产物挂载位置与 <code>deferActions</code> 规则全部保持不变。不改 <code>useLessonStore.ts</code>、<code>ChatComposer.tsx</code>、<code>ChatMessage.tsx</code>、后端、数据库与其它文件，不新增依赖。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npm run typecheck</code>（tsc --noEmit）通过。</li>
+      <li><code>npm run build</code>（electron-vite build）通过，主进程 / preload / 渲染层均构建成功。</li>
+      <li><code>npx tsc --noEmit --noUnusedLocals</code> 检查两个改动文件无残留未使用变量 / 导入。</li>
+      <li>静态自查：逐项核对 <code>ChatMessageList</code> 的 props 来源与引用稳定性（见上节），并逐条比对搬迁前后的 JSX 结构、条件分支与回调入参。</li>
+      <li>未验证项：Electron 运行态在长会话里连续打字的实际帧率 / 卡顿改善（需真实界面 + React DevTools Profiler 确认 <code>ChatMessageList</code> 未重渲染）；编辑用户消息重发、重试 AI 回复（含产物 deferActions 场景）、点读语音、A2UI 交互、<code>/compact</code> 压缩中气泡、错误提示条三种操作、产物目录与用户发言目录跳转、自动贴底滚动在拆分后的真实界面点击验证。</li>
+    </ul>
