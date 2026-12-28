@@ -1,7 +1,9 @@
+import { Maximize2, Minimize2 } from 'lucide-react'
 import { useEffect, useState, type ReactElement } from 'react'
 import type { ThinkingLevelValue } from '@shared/schemas/settings.schema'
 import { Button } from '../ui/button'
 import { Card } from '../ui/card'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog'
 import { Input } from '../ui/input'
 import { Label } from '../ui/label'
 import { Switch } from '../ui/switch'
@@ -20,6 +22,7 @@ export default function AgentPanel({ open }: Props): ReactElement {
   const [compactionThreshold, setCompactionThreshold] = useState('80')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [editorOpen, setEditorOpen] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -76,12 +79,24 @@ export default function AgentPanel({ open }: Props): ReactElement {
 
       <div className="border-t border-border px-5 py-3">
         <div className="space-y-1">
-          <Label
-            htmlFor="agent-agents-md"
-            className="text-[12px] font-normal text-muted-foreground"
-          >
-            AGENTS.md
-          </Label>
+          <div className="flex items-center justify-between gap-2">
+            <Label
+              htmlFor="agent-agents-md"
+              className="text-[12px] font-normal text-muted-foreground"
+            >
+              AGENTS.md
+            </Label>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="放大编辑 AGENTS.md"
+              title="放大编辑"
+              onClick={() => setEditorOpen(true)}
+            >
+              <Maximize2 />
+            </Button>
+          </div>
           <Textarea
             id="agent-agents-md"
             value={agentsMd}
@@ -137,6 +152,36 @@ export default function AgentPanel({ open }: Props): ReactElement {
           </span>
         )}
       </div>
+
+      <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
+        <DialogContent className="flex max-h-[85vh] w-[calc(100%-2rem)] max-w-[760px] flex-col">
+          <DialogHeader>
+            <DialogTitle>AGENTS.md</DialogTitle>
+          </DialogHeader>
+          <Textarea
+            value={agentsMd}
+            onChange={(event) => setAgentsMd(event.target.value)}
+            aria-label="放大编辑 AGENTS.md"
+            className="min-h-[420px] flex-1 resize-none text-[13px] leading-relaxed"
+          />
+          <div className="flex items-center justify-end gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => setEditorOpen(false)}>
+              <Minimize2 /> 收起
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                setEditorOpen(false)
+                void save({})
+              }}
+            >
+              保存
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Card>
   )
 }
