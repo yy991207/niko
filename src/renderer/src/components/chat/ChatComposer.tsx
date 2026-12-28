@@ -36,6 +36,8 @@ interface Props {
   onChange: (value: string) => void
   // 提交时把待发送附件一并交给父组件处理
   onSend: (files: File[]) => void | Promise<void>
+  // 待发送附件变化（选择、移除、清空）时同步给父组件做按会话草稿持久化
+  onFilesChange?: (files: File[]) => void
   // /compact 命令：立即执行上下文压缩，不走聊天气泡发送链路
   onCompact?: () => void
   sending?: boolean
@@ -188,6 +190,7 @@ export default function ChatComposer({
   value,
   onChange,
   onSend,
+  onFilesChange,
   onCompact,
   sending = false,
   onStop,
@@ -337,6 +340,15 @@ export default function ChatComposer({
     onCompact?.()
   }
 
+  // 附件状态统一通过更新器变更，变更后同步给父组件保存草稿
+  const updateFiles = (updater: (prev: File[]) => File[]): void => {
+    setFiles((prev) => {
+      const next = updater(prev)
+      if (next !== prev) onFilesChange?.(next)
+      return next
+    })
+  }
+
   const triggerSend = (): void => {
     if (isCompactCommand) {
       runCompact()
@@ -344,7 +356,7 @@ export default function ChatComposer({
     }
     if (!canSend) return
     const snapshot = files
-    setFiles([])
+    updateFiles(() => [])
     setFileError('')
     // 发送后回到默认两行高度
     setExpanded(false)
@@ -422,7 +434,7 @@ export default function ChatComposer({
         }
         accepted.push(file)
       }
-      if (accepted.length > 0) setFiles((prev) => [...prev, ...accepted])
+      if (accepted.length > 0) updateFiles((prev) => [...prev, ...accepted])
       setFileError(error)
     },
     [files.length]
@@ -490,7 +502,7 @@ export default function ChatComposer({
   }
 
   const removeFile = (index: number): void => {
-    setFiles((prev) => prev.filter((_, i) => i !== index))
+    updateFiles((prev) => prev.filter((_, i) => i !== index))
     setFileError('')
   }
 
@@ -511,7 +523,7 @@ export default function ChatComposer({
     }, 400)
     setLibraryMenuOpen(true)
     if (selectedLibraryIds.has(artifact.id)) {
-      setFiles((prev) => prev.filter((file) => getLibraryAttachment(file)?.id !== artifact.id))
+      updateFiles((prev) => prev.filter((file) => getLibraryAttachment(file)?.id !== artifact.id))
       setFileError('')
       return
     }

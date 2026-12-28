@@ -88,9 +88,32 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
   const btwPending = useLessonStore((s) => s.btwMessages.some((item) => item.status === 'pending'))
   const sendBtw = useLessonStore((s) => s.sendBtw)
 
-  // 切换会话时重建输入框，彻底清空本地附件、高度、命令菜单等内部状态
-  const [composerKey, setComposerKey] = useState(0)
-  const [input, setInput] = useState('')
+  // 当前会话草稿（含未发送文字与图片/文件附件）按会话 id 隔离存储；新会话使用 '__new__' 草稿 key
+  const draftKey = sessionId ?? '__new__'
+  interface ComposerDraft {
+    text: string
+    files: File[]
+  }
+  const [drafts, setDrafts] = useState<Record<string, ComposerDraft>>({})
+  const draft = drafts[draftKey] ?? { text: '', files: [] }
+  const input = draft.text
+  const setInput = (value: string): void => {
+    setDrafts((prev) => {
+      const current = prev[draftKey] ?? { text: '', files: [] }
+      if (current.text === value) return prev
+      return { ...prev, [draftKey]: { ...current, text: value } }
+    })
+  }
+  const setDraftFiles = (updater: (files: File[]) => File[]): void => {
+    setDrafts((prev) => {
+      const current = prev[draftKey] ?? { text: '', files: [] }
+      const nextFiles = updater(current.files)
+      if (nextFiles === current.files) return prev
+      return { ...prev, [draftKey]: { ...current, files: nextFiles } }
+    })
+  }
+  // 注入当前会话的输入框附件：token 自增触发输入框追加待发送文件
+  const [injectedFiles, setInjectedFiles] = useState<{ token: number; files: File[] } | null>(null)
   // /btw 空问题等本地校验提示，显示在输入框底部提示行
   const [btwNotice, setBtwNotice] = useState<string | null>(null)
   // 正在编辑的历史用户消息 id；非空时发送会走编辑重发确认流程
@@ -110,7 +133,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     attachments: ChatAttachmentPayload[]
   } | null>(null)
   // 注入输入框的待发送图片（复制/编辑历史带图消息时从 sqlite 取回原图）：token 自增触发输入框追加
-  const [injectedFiles, setInjectedFiles] = useState<{ token: number; files: File[] } | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   // 对话区当前宽度：只有够宽时才显示右侧悬浮的用户发言目录，避免盖住消息正文
   const chatSectionRef = useRef<HTMLElement>(null)
@@ -221,7 +243,20 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     window.addEventListener('mouseup', onUp)
   }
 
-  // 切换会话后清空输入框、待发送附件及放大/命令菜单状态，避免不同对话的输入痕迹互相串台
+  // 点击加号选择本地文件/资料库附件时，同步写入当前会话草稿，切走再切回仍保留
+  const handleDraftFilesChange = (files: File[]): void => {
+    setDraftFiles(() => files)
+  }
+
+  // 切换会话时按目标会话草稿恢复附件：草稿 key 变化时把存储的 File[] 注入输入框，避免串台
+  useEffect(() => {
+    setInjectedFiles((prev) =>
+      draft.files.length > 0 ? { token: (prev?.token ?? 0) + 1, files: draft.files } : null
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey])
+
+  // 切换会话后退出编辑态并聚焦输入框（消息滚动跟随由 MessageScroller 处理）；草稿由 draftKey 自动切换
   useEffect(() => {
     setEditingMessageId(null)
     setConfirmEditOpen(false)
@@ -229,9 +264,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     setPreviewArtifactId(null)
     setExternalPreviewArtifact(null)
     setBtwNotice(null)
-    setInput('')
-    setInjectedFiles(null)
-    setComposerKey((prev) => prev + 1)
     inputRef.current?.focus()
   }, [sessionId])
 
@@ -552,10 +584,11 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
                 <div className="flex flex-1 items-center justify-center">
                   <div className="w-full">
                     <ChatComposer
-                      key={composerKey}
+                      key={draftKey}
                       value={input}
                       onChange={handleInputChange}
                       onSend={(files) => void handleSend(files)}
+                      onFilesChange={handleDraftFilesChange}
                       onCompact={handleCompactCommand}
                       sending={chatThinking || compacting}
                       onStop={compacting ? undefined : stopConversation}
@@ -895,10 +928,11 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
         {!isDefaultPage && (
           <div className="shrink-0 px-6 pb-4 pt-2">
             <ChatComposer
-              key={composerKey}
+              key={draftKey}
               value={input}
               onChange={handleInputChange}
               onSend={(files) => void handleSend(files)}
+              onFilesChange={handleDraftFilesChange}
               onCompact={handleCompactCommand}
               sending={chatThinking || compacting}
               onStop={compacting ? undefined : stopConversation}
