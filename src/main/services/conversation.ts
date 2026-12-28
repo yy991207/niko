@@ -55,7 +55,9 @@ export async function chatReply(
   onUsageChange?: () => void,
   onReplyMetrics?: (metrics: ReplyMetrics) => void,
   // 排队消息注入前的助手内容作为独立一段回调出去落库
-  onSegmentComplete?: (segment: AssistantSegment) => void
+  onSegmentComplete?: (segment: AssistantSegment) => void,
+  // 本轮正文流式增量（不含思考过程）
+  onDelta?: (delta: string) => void
 ): Promise<string> {
   const config = await loadChatConfigForSession(sessionId)
   // 带图片的一轮：提示词里去掉图片附件条目，图片本身随 images 参数内联传给模型
@@ -68,6 +70,7 @@ export async function chatReply(
     onUsageChange,
     onReplyMetrics,
     onSegmentComplete,
+    onDelta,
   })
   return raw.trim()
 }

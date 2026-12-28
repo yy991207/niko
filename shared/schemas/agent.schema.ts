@@ -15,6 +15,8 @@ export const AgentServerEvent = {
   sessionCreated: 'session:created',
   // AI 回复进行中的“思考过程”快照（步骤 / 思考内容 / 工具调用等）
   chatTrace: 'chat:trace',
+  // 主对话流式正文增量（服务端约 40ms 合并一次后推送）
+  chatDelta: 'chat:delta',
   // 会话级 token 用量更新（每轮模型回复完成或上下文变化时推送）
   sessionUsage: 'session:usage',
   // 会话最近一次 AI 回复状态（ing / success / error），用于左侧会话列表展示
@@ -123,6 +125,13 @@ export const ChatTracePayloadSchema = z.object({
   running: z.boolean(),
 })
 export type ChatTracePayload = z.infer<typeof ChatTracePayloadSchema>
+
+// 主对话流式正文增量：服务端合并后按会话推送，页面拼接为流式气泡，落库后由消息接管
+export const ChatDeltaPayloadSchema = z.object({
+  session_id: z.string(),
+  delta: z.string(),
+})
+export type ChatDeltaPayload = z.infer<typeof ChatDeltaPayloadSchema>
 
 // 附件载荷：本地文件传 base64 内容，资料库产物只传 SQLite 里的虚拟路径
 const ChatAttachmentPayloadSchema = z

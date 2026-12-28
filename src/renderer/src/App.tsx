@@ -12,6 +12,7 @@ import { AgentServerEvent } from '@shared/schemas/agent.schema'
 import type {
   BtwDeltaPayload,
   BtwMessage,
+  ChatDeltaPayload,
   ChatTracePayload,
   CompactingPayload,
   ConversationQueuePayload,
@@ -84,6 +85,9 @@ export default function App(): ReactElement {
     const offChatTrace = agentSocket.on(AgentServerEvent.chatTrace, (payload) =>
       useLessonStore.getState().onChatTrace(payload as ChatTracePayload)
     )
+    const offChatDelta = agentSocket.on(AgentServerEvent.chatDelta, (payload) =>
+      useLessonStore.getState().onChatDelta(payload as ChatDeltaPayload)
+    )
     const offSessionUsage = agentSocket.on(AgentServerEvent.sessionUsage, (payload) =>
       useLessonStore.getState().onSessionUsage(payload as SessionUsageEventPayload)
     )
@@ -106,6 +110,7 @@ export default function App(): ReactElement {
       offSessionUpdated()
       offSessionCreated()
       offChatTrace()
+      offChatDelta()
       offSessionUsage()
       offSessionRunState()
       offBtwUpdated()

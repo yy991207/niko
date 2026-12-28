@@ -8,6 +8,7 @@ import { Button } from '../ui/button'
 import StatusBanner from './StatusBanner'
 import ChatMessage, { ChatMessageActions } from './ChatMessage'
 import LiveTracePanel from './LiveTracePanel'
+import StreamingReplyItem from './StreamingReplyItem'
 import TraceAutoScroll from './TraceAutoScroll'
 import UserMessageToc from './UserMessageToc'
 import ArtifactToc from './ArtifactToc'
@@ -341,6 +342,8 @@ function ChatMessageList({
 
             {/* 进行中的思考过程：由 LiveTracePanel 自己订阅 chatTrace，高频更新不带动消息列表重渲染 */}
             <LiveTracePanel />
+            {/* 主对话流式正文：同样由 StreamingReplyItem 自己订阅 streamingReply，结束后由落库消息接管 */}
+            <StreamingReplyItem />
           </MessageScrollerContent>
         </MessageScrollerViewport>
         <MessageScrollerButton />

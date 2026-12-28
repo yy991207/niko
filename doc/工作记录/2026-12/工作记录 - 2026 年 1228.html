@@ -564,5 +564,78 @@
       <li>逐条自查四个场景：流式思考未展开时 tick 变化 + content/viewport ResizeObserver 都会贴底（原库的自动跟随效果不丢）；用户向上滚动后 <code>followRef</code> 为 false 不被拉回，滚回底部或点「回到最新」（走库 <code>scrollToEnd({ behavior: 'smooth' })</code>，滚到底后 <code>onScroll</code> 恢复 <code>followRef</code>）或发送新消息（<code>userMessageCount</code> 增加清暂停并立即贴底）恢复跟随；展开/收起思考过程（含排队消息面板存在）时先派发暂停事件再 <code>setOpen</code>，<code>pauseUntilRef</code> 覆盖 220ms 展开动画，pin 逐帧锚定标题且无人抢 <code>scrollTop</code>；目录跳转 <code>scrollToMessage</code>、初始定位 <code>defaultScrollPosition="end"</code>、<code>MessageScrollerButton</code> 状态均不依赖 <code>autoScroll</code>。</li>
       <li>未验证项：Electron 运行态下手动点击展开/收起思考过程的真实观感（含排队消息面板存在、流式中途打断、长历史会话）；发送新消息由原来的库 layout 阶段同步贴底改为 <code>ChatAutoScroll</code> 的 <code>useEffect</code> 贴底，常规离散事件下未观察到闪烁但未实机确认；展开/收起后「暂停跟随」窗口结束（300ms）后流式回复是否按预期保持不贴底、需滚回底部或发新消息才恢复的真实滚动表现；历史消息 <code>ChatTrace</code> 展开触发暂停事件后对当前对话区跟随状态的影响。</li>
     </ul>
+
+    <hr />
+    <h1>追加：主对话正文流式输出（shadcn Streamdown 流式渲染）</h1>
+
+    <h2>改动背景</h2>
+    <p>主对话（普通聊天）此前只有「思考过程」实时推送（<code>chat:trace</code>），正文 <code>turn.text</code> 只在 <code>chatSession.ts</code> 内累加，整轮结束才由服务端 <code>appendChatMessage</code> 落库 + <code>broadcastSessionUpdated</code> 回拉，页面等待期间看不到正在生成的正文。本次把正文增量按会话推给页面并渲染为流式气泡；用户确认：流式期间不显示操作栏（复制 / 朗读 / 赞踩 / 重试），结束后由落库消息接管；服务端约 40ms 合并一次增量再推。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li>事件契约（<code>shared/schemas/agent.schema.ts</code>）：<code>AgentServerEvent</code> 新增 <code>chatDelta: 'chat:delta'</code>；新增 <code>ChatDeltaPayloadSchema</code> / <code>ChatDeltaPayload</code>（<code>{ session_id, delta }</code>），与既有 <code>ChatTracePayload</code> 风格一致。</li>
+      <li>服务端透传（<code>src/main/services/conversation.ts</code>）：<code>chatReply</code> 末尾新增可选参数 <code>onDelta?: (delta: string) =&gt; void</code>，透传给 <code>promptChatSession</code> 的既有 <code>options.onDelta</code>（<code>chatSession.ts</code> 的 <code>TurnState.onDelta</code> 在 <code>text_delta</code> 时已回调，无需改动）。</li>
+      <li>服务端广播与 40ms 合并（<code>src/main/agent/wsServer.ts</code>）：
+        <ul>
+          <li>照 <code>broadcastBtwDelta</code> 写法新增 <code>broadcastChatDelta(payload: ChatDeltaPayload)</code>，广播 <code>chat:delta</code>。</li>
+          <li><code>conversationSend</code> 分支内定义 <code>flushChatDelta</code>（清定时器 + 缓冲非空则 <code>broadcastChatDelta</code> + 清空缓冲）与 <code>queueChatDelta</code>（累积到 <code>deltaBuffer</code>，首个增量起一个 40ms <code>setTimeout</code>，<code>unref</code>；定时器未到前继续累积，触发时一次性合并广播）。</li>
+          <li><code>chatReply</code> 第 10 个参数传入 <code>queueChatDelta</code>；<code>onSegmentComplete</code>（排队消息送达前的分段落库）里先 <code>flushChatDelta()</code> 再 <code>appendChatMessage</code>；<code>await chatReply</code> 返回后先 <code>flushChatDelta()</code> 再落库最终消息；<code>catch</code> 异常落库部分正文前先 <code>flushChatDelta()</code>；<code>finally</code> 清理定时器并清空缓冲。</li>
+          <li>落库与广播顺序不变：仍为 <code>appendChatMessage</code> → <code>reply(response)</code> → <code>setSessionRunState(sid, 'success')</code> → <code>broadcastSessionUpdated(sid)</code>；异常路径的部分正文落库与 <code>session:updated</code> 不变。未改 <code>chatSession.ts</code> 的落库与分段逻辑，未改 btw 流式。</li>
+        </ul>
+      </li>
+      <li>渲染层 store（<code>src/renderer/src/stores/useLessonStore.ts</code>）：
+        <ul>
+          <li>新增 state <code>streamingReply: { sessionId: string; text: string } | null</code>（初值 null）与 action <code>onChatDelta(payload)</code>：仅当 <code>payload.session_id</code> 等于当前 <code>sessionId</code> 且 <code>chatThinking</code> 为真、<code>chatStreamClosed</code> 为假时追加 <code>delta</code>，否则忽略（空会话 / 后台会话 / 迟到事件）。</li>
+          <li>新增模块级标记 <code>chatStreamClosed</code>（默认 true）：新一轮 <code>sendConversation</code> / <code>regenerateReply</code> 置假；<code>completeConversationReply</code>（当前会话分支）、<code>finalizeConversationFailure</code>、<code>onSessionUpdated</code>、<code>stopConversation</code>、<code>compactSession</code>、<code>newSession</code>、<code>loadSession</code> 置真；<code>loadSession</code> 恢复运行中会话时重新置假。对应路径同时把 <code>streamingReply</code> 置 null。</li>
+          <li><code>onConversationQueue</code> 回拉消息时：若本次回拉发现新落库的 assistant 消息（排队消息送达触发分段落库），在同一次 <code>set</code> 里把 <code>streamingReply</code> 置 null，流式气泡从新一段重新拼接，避免与已落库段落重复；单纯删除排队项不会清空流式气泡。</li>
+          <li>未订阅 <code>streamingReply</code> 的页面/列表（<code>StudyPage</code> 按切片订阅、<code>ChatMessageList</code> 只吃 props）不因流式增量重渲染。</li>
+        </ul>
+      </li>
+      <li>事件注册（<code>src/renderer/src/App.tsx</code>）：<code>agentSocket.on(AgentServerEvent.chatDelta, ...)</code> → <code>useLessonStore.getState().onChatDelta(payload as ChatDeltaPayload)</code>，cleanup 里 <code>offChatDelta()</code>。</li>
+      <li>渲染（性能隔离 + shadcn 流式效果）：
+        <ul>
+          <li><code>src/renderer/src/components/Markdown.tsx</code>：新增可选 <code>streaming?: boolean</code>；为真时给 <code>Streamdown</code> 传 <code>mode="streaming"</code>、<code>parseIncompleteMarkdown</code>、<code>animated</code>、<code>caret="block"</code>、<code>isAnimating</code>；为假（历史消息 / 资料库文档）不传任何额外参数，渲染行为与改动前完全一致。</li>
+          <li>新增 <code>src/renderer/src/components/chat/StreamingReplyItem.tsx</code>：独立订阅 <code>streamingReply</code>，为 null 或文本为空时返回 null；否则渲染 <code>MessageScrollerItem &gt; Message &gt; MessageContent</code> + 流式 <code>Markdown</code>（<code>&lt;p&gt;</code> 首尾外边距对齐既有助手消息），不渲染操作栏 / 时间 / 思考过程，样式与助手无气泡正文一致。</li>
+          <li><code>src/renderer/src/components/chat/ChatMessageList.tsx</code>：仅在 <code>MessageScrollerContent</code> 末尾、<code>&lt;LiveTracePanel /&gt;</code> 之后挂载 <code>&lt;StreamingReplyItem /&gt;</code>；<code>ChatMessageListProps</code> 未新增任何随流式变化的 prop，<code>memo</code> 不被破坏。</li>
+          <li><code>src/renderer/src/components/chat/TraceAutoScroll.tsx</code>：新增 store 选择器只取 <code>streamingReply?.text.length ?? 0</code> 拼入 tick（<code>messageTick:traceTick:streamingLength</code>），流式正文增长时沿用现有跟随 / 暂停逻辑自动贴底，不订阅整段文本。</li>
+        </ul>
+      </li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>服务端：正常结束、分段落库（<code>onSegmentComplete</code>）、异常落库（catch，含停止 / 超时 / 模型报错）前都先 <code>flushChatDelta()</code>，保证已生成增量不漏推、且先于落库与 <code>session:updated</code> 到达；<code>finally</code> 清定时器并清空缓冲，避免本轮结束后再触发广播。空增量 / <code>sid</code> 未就绪时 <code>queueChatDelta</code> 直接返回，不建定时器。</li>
+      <li>客户端事件时序（不重复、不残影、不在停止 / 出错后复活）：
+        <ul>
+          <li>正常完成：同一 WebSocket 上服务端顺序发送 <code>chat:delta*</code> → <code>response</code> → <code>session:updated</code>（先 flush 再发）；客户端 <code>completeConversationReply</code>（当前会话分支）与 <code>onSessionUpdated</code> 各自把 <code>chatThinking</code> / <code>chatTrace</code> / <code>streamingReply</code> 清零并置 <code>chatStreamClosed = true</code>，与落库消息在同一次 <code>set</code> 里交接，流式气泡随即由落库消息替换，消息不会重复出现（落库消息 id 已在列表中时不再追加）。</li>
+          <li>停止（<code>stopConversation</code>）：立即清空 <code>streamingReply</code> 并置 <code>chatStreamClosed = true</code>，之后到达的残留 <code>chat:delta</code> 被忽略不会重建气泡；服务端中止后把部分正文落库并广播 <code>session:updated</code>，页面回拉显示部分正文。</li>
+          <li>异常 / 超时：服务端 catch 先 flush 再落库部分正文 → 广播 <code>session:updated</code>；客户端 <code>finalizeConversationFailure</code> / <code>onSessionUpdated</code> 清空 <code>streamingReply</code> 并置 <code>chatStreamClosed = true</code>，残留增量不会复活气泡。</li>
+          <li>切换会话 / 新会话 / 删除当前会话（走 newSession）/ 压缩（compactSession）：<code>loadSession</code>、<code>newSession</code>、<code>compactSession</code> 均清空 <code>streamingReply</code> 并置 <code>chatStreamClosed = true</code>；后台会话的完成事件（<code>completeConversationReply</code> 非当前会话分支、<code>onSessionUpdated</code> 会话不匹配）不触碰当前会话的流式状态，非当前会话的 <code>chat:delta</code> 直接忽略。</li>
+          <li>刷新 / 切回运行中会话：<code>loadSession</code> 通过 <code>sessionState</code> 恢复 <code>chatThinking</code> 时把 <code>chatStreamClosed</code> 重新置假，只展示刷新后的后续增量，结束时由 <code>session:updated</code> 回拉完整消息接管。</li>
+          <li>排队消息送达触发分段落库时：<code>onConversationQueue</code> 回拉到新落库 assistant 消息后在同一次 <code>set</code> 里清空 <code>streamingReply</code>，避免已落库段落与流式气泡重复。</li>
+        </ul>
+      </li>
+      <li>未配置模型 / 请求前就报错：<code>chatReply</code> 立即抛错，未产生任何增量，行为与改动前一致。</li>
+    </ul>
+
+    <h2>涉及模块</h2>
+    <p>共享契约：<code>shared/schemas/agent.schema.ts</code>；主进程：<code>src/main/services/conversation.ts</code>、<code>src/main/agent/wsServer.ts</code>；渲染层：<code>src/renderer/src/App.tsx</code>、<code>stores/useLessonStore.ts</code>、<code>components/Markdown.tsx</code>、新增 <code>components/chat/StreamingReplyItem.tsx</code>、<code>components/chat/ChatMessageList.tsx</code>、<code>components/chat/TraceAutoScroll.tsx</code>。未改 <code>chatSession.ts</code>、<code>ChatTrace</code>、<code>LiveTracePanel</code>、<code>ChatAutoScroll</code> 现有逻辑，未改 btw 流式，未改数据库结构与落库逻辑，未新增依赖。</p>
+
+    <h2>影响范围</h2>
+    <ul>
+      <li>主对话正文在生成过程中实时显示（约 40ms 合并一次增量），流式气泡无操作栏 / 时间 / 思考过程，结束后由落库消息接管并恢复原有操作栏；历史消息仍为静态拼写（<code>Markdown</code> 默认分支未变）。</li>
+      <li>WebSocket 新增 <code>chat:delta</code> 事件，旧页面未注册该监听时无副作用；<code>chatReply</code> 仅末尾追加可选参数，现有调用方兼容。</li>
+      <li>性能：流式增量只触发 <code>StreamingReplyItem</code>、<code>TraceAutoScroll</code>（长度指纹）与 <code>ChatAutoScroll</code> 重渲染；<code>ChatMessageList</code> 的 props 与内部依赖均不含流式文本，历史消息不随流式增量重渲染。</li>
+      <li>不改动用户 / 助手消息落库内容、思考过程面板、旁路问答、排队发言与压缩流程的既有语义（排队送达分段落库时额外重置流式气泡，避免重复显示）。</li>
+    </ul>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>cd /Users/yang/niko &amp;&amp; npm run typecheck</code>（<code>tsc --noEmit</code>）通过。</li>
+      <li><code>npx tsc --noEmit --noUnusedLocals</code> 检查改动文件无新增未使用变量 / 导入。</li>
+      <li>读 <code>node_modules/streamdown/dist/download-dropdown-CgANoqy1.d.ts</code> 确认 props：<code>mode</code> 取 <code>'static' | 'streaming'</code>（默认 <code>'streaming'</code>）、<code>parseIncompleteMarkdown</code>、<code>animated</code>、<code>caret: 'block' | 'circle'</code>、<code>isAnimating</code> 均可用；默认分支不传额外 props，历史消息渲染路径与改动前一致。</li>
+      <li>静态自查事件顺序与清理路径：服务端 flush 点（分段落库前 / 整轮结束后 / 异常落库前 / finally 清定时器）与客户端所有清理点（<code>onSessionUpdated</code>、<code>completeConversationReply</code>、<code>finalizeConversationFailure</code>、<code>stopConversation</code>、<code>compactSession</code>、<code>newSession</code>、<code>loadSession</code>）逐条核对；<code>StudyPage</code> 与 <code>ChatMessageList</code> 未订阅 <code>streamingReply</code>，流式期间不会带动历史消息重渲染。</li>
+      <li>未验证项：Electron 运行态下真实对话的流式观感（逐词淡入动画、块状流式光标（▋）、长回复与代码块 / 表格的流式拼写修复、40ms 合并的实际节奏）；新会话首条消息（<code>session:created</code> 与 <code>chat:delta</code> 竞态）、停止 / 异常 / 切会话 / 刷新恢复运行中会话 / 排队消息送达分段等场景下的实际界面表现与滚动贴底；未运行端到端自动化测试。</li>
+    </ul>
   </body>
 </html>

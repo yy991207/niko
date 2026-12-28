@@ -20,6 +20,7 @@ import {
   AgentClientMessage,
   type BtwDeltaPayload,
   type BtwMessage,
+  type ChatDeltaPayload,
   type ChatTracePayload,
   type CompactReply,
   type CompactingPayload,
@@ -72,6 +73,8 @@ interface LessonState {
   compactingInfo: CompactingPayload | null
   // 当前进行中 AI 回复的思考过程，进行中实时刷新，结束随消息落库
   chatTrace: { items: TraceItem[]; durationMs: number; running: boolean; traceKey: string } | null
+  // 当前会话进行中 AI 回复的流式正文（未落库），结束后由落库消息接管
+  streamingReply: { sessionId: string; text: string } | null
   // 当前会话的排队发言（回复进行中追加，最多 MAX_QUEUED_MESSAGES 条）
   conversationQueue: QueueMessage[]
   // 当前会话的 token 用量统计（底部输入框下方展示）
@@ -96,6 +99,8 @@ interface LessonState {
   onSessionCreated: (payload: { session_id: string }) => void
   // 服务端推送进行中 AI 回复的思考过程快照
   onChatTrace: (payload: ChatTracePayload) => void
+  // 服务端推送主对话流式正文增量
+  onChatDelta: (payload: ChatDeltaPayload) => void
   // 服务端推送会话 token 用量变化（每轮模型回复完成或上下文变化时实时更新）
   onSessionUsage: (payload: SessionUsageEventPayload) => void
   // 会话最近一次 AI 回复状态变更（ing / success / error），实时更新左侧列表状态标记
@@ -286,6 +291,8 @@ let awaitingNewSession = false
 let turnSeq = 0
 // 本轮乐观图片 id：主进程广播 session:updated、回拉落库消息后逐个释放本地预览缓存
 let optimisticImageIds: string[] = []
+// 当前会话的流式正文是否已收口：停止/完成/切换会话后置真，屏蔽随后到达的残留 chat:delta，避免流式气泡复活
+let chatStreamClosed = true
 
 const buildLessonStore = () => create<LessonState>((set, get) => {
   // 对话区点读语音的请求序号：重复点击/切换消息时让过期的合成结果失效
@@ -340,17 +347,19 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       void get().loadSessions()
       return
     }
+    chatStreamClosed = true
     set((state) => {
       const base = options.beforeAppend
         ? options.beforeAppend(state.messages)
         : state.messages
       // 若 session:updated 回拉已先拿到落库消息（含思考过程），不再重复追加
       if (base.some((m) => m.id === replyId)) {
-        return { chatThinking: false, chatTrace: null }
+        return { chatThinking: false, chatTrace: null, streamingReply: null }
       }
       return {
         chatThinking: false,
         chatTrace: null,
+        streamingReply: null,
         messages: [
           ...base,
           {
@@ -378,9 +387,11 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     const stopped = conversationStopped
     conversationStopped = false
     awaitingNewSession = false
+    chatStreamClosed = true
     set({
       chatThinking: false,
       chatTrace: null,
+      streamingReply: null,
       // 用户主动停止：静默收尾，不弹错误提示
       ...(stopped ? {} : { error: extractErrorMessage(err), errorCode: null }),
     })
@@ -414,6 +425,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     compactingInfo: null,
     conversationQueue: [],
     chatTrace: null,
+    streamingReply: null,
     chatSpeech: null,
     tokenUsage: null,
     btwMessages: [],
@@ -500,6 +512,8 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       if (!state.sessionId || payload.session_id !== state.sessionId) return
       const sid = payload.session_id
       const seq = turnSeq
+      // 本轮已收口：回拉完成前的残留增量不再拼接，避免落库后流式气泡复活
+      chatStreamClosed = true
       // 回复完成或停止/出错后已保存部分回复与思考过程：以数据库为准回拉消息并刷新 token 用量
       void (async () => {
         const [dbMessages, tokenUsage] = await Promise.all([
@@ -514,6 +528,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
             messages: dbMessages,
             chatThinking: false,
             chatTrace: null,
+            streamingReply: null,
             ...(tokenUsage ? { tokenUsage } : {}),
           })
           // 落库消息里的 images 已带持久化 id，释放本轮乐观图片的本地预览缓存
@@ -523,6 +538,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
           set({
             chatThinking: false,
             chatTrace: null,
+            streamingReply: null,
             ...(tokenUsage ? { tokenUsage } : {}),
           })
         }
@@ -576,6 +592,20 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       })
     },
 
+    onChatDelta: (payload) => {
+      const state = get()
+      // 只接收当前会话进行中的正文增量：空会话、后台会话与已收口轮次的迟到事件直接忽略
+      if (!state.sessionId || payload.session_id !== state.sessionId) return
+      if (!state.chatThinking || chatStreamClosed) return
+      if (!payload.delta) return
+      set((prev) => ({
+        streamingReply:
+          prev.streamingReply && prev.streamingReply.sessionId === payload.session_id
+            ? { sessionId: payload.session_id, text: prev.streamingReply.text + payload.delta }
+            : { sessionId: payload.session_id, text: payload.delta },
+      }))
+    },
+
     onSessionUsage: (payload) => {
       if (get().sessionId !== payload.session_id) return
       set({ tokenUsage: payload.usage })
@@ -594,6 +624,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       // 切会话只停止本地播放，不中断后台会话的生成任务（否则切回来生成状态就没了）
       stopChatSpeech()
       awaitingNewSession = false
+      chatStreamClosed = true
       turnSeq++
       liveTraceSnapshot = null
       // 切换会话先清空旁路问答状态与压缩态（压缩属于上一会话，不能阻塞其他会话发言）
@@ -605,6 +636,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         compactingMessage: null,
         compactingInfo: null,
         conversationQueue: [],
+        streamingReply: null,
       })
       try {
         const detail = await window.tutorApi.getSession(id)
@@ -653,6 +685,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
           errorRetryText: null,
           chatThinking: false,
           chatTrace: null,
+          streamingReply: null,
           messages,
           tokenUsage,
         })
@@ -678,6 +711,8 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
             state.streaming || state.pendingConversations > 0 || Boolean(state.active_trace?.running)
           if (running && !get().chatThinking) {
             const activeTrace = state.active_trace
+            // 该会话仍在生成：重新接收流式正文增量（只展示刷新后的后续增量）
+            chatStreamClosed = false
             if (activeTrace && activeTrace.running) {
               const traceKey = liveTraceKey(detail.id)
               liveTraceSnapshot = { traceKey, items: activeTrace.items }
@@ -723,6 +758,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       rememberSession(null)
       stopChatSpeech()
       awaitingNewSession = false
+      chatStreamClosed = true
       turnSeq++
       liveTraceSnapshot = null
       set({
@@ -734,6 +770,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         messages: [],
         chatThinking: false,
         chatTrace: null,
+        streamingReply: null,
         compacting: false,
         compactingMessage: null,
         compactingInfo: null,
@@ -777,6 +814,9 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       // 压缩期间禁止 stop / interrupt，避免打断 Pi 的压缩流程
       if (!chatThinking || compacting) return
       conversationStopped = true
+      // 本轮已停止：丢弃流式气泡并屏蔽残留增量，等 session:updated 回拉已落库的部分正文
+      chatStreamClosed = true
+      if (get().streamingReply) set({ streamingReply: null })
       agentSocket.interrupt(sessionId ?? null)
     },
 
@@ -785,10 +825,13 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       if (!sessionId || compacting) return
       // 压缩会先按 stop 逻辑中止进行中的回复，标记静默收尾避免误弹打断提示
       conversationStopped = true
+      // 压缩前先收口流式正文：已生成的部分正文由服务端落库后经 session:updated 回拉接管
+      chatStreamClosed = true
       set({
         compacting: true,
         compactingMessage: '正在压缩上下文，不可中断…',
         compactingInfo: null,
+        streamingReply: null,
         ...errorReset,
       })
       stopChatSpeech()
@@ -806,6 +849,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
             compactingMessage: null,
             compactingInfo: null,
             chatThinking: false,
+            streamingReply: null,
             ...errorReset,
           })
         }
@@ -848,13 +892,22 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       const removed = state.conversationQueue.some((item) => !nextIds.has(item.id))
       set({ conversationQueue: payload.items })
       if (!removed) return
+      const prevIds = new Set(state.messages.map((m) => m.id))
       const sid = payload.session_id
       const seq = turnSeq
       void (async () => {
         const dbMessages = await fetchSessionMessages(sid)
         if (!dbMessages || get().sessionId !== sid || turnSeq !== seq) return
         migrateLiveTraceToMessages(sid, dbMessages)
-        set({ messages: dbMessages })
+        // 排队消息送达触发分段落库：新落库的 assistant 消息接管此前流式正文，流式气泡从新一段继续拼接
+        const segmentPersisted = dbMessages.some(
+          (m) => m.role === 'assistant' && !prevIds.has(m.id)
+        )
+        set(
+          segmentPersisted
+            ? { messages: dbMessages, streamingReply: null }
+            : { messages: dbMessages }
+        )
       })()
     },
 
@@ -991,6 +1044,8 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       turnSeq++
       const seq = turnSeq
       stopChatSpeech()
+      // 新一轮开始：重新接收流式正文增量
+      chatStreamClosed = false
       // 本地乐观用户消息的临时 id：拿到服务端返回的落库消息 id 后替换，后续编辑历史消息才能定位到库内记录
       const optimisticUserId = nextMessageId()
       // 乐观图片：登记本地预览 URL，让刚发出的消息立即显示缩略图
@@ -1013,6 +1068,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         return {
           chatThinking: true,
           chatTrace: null,
+          streamingReply: null,
           ...errorReset,
           messages: hidden
             ? state.messages
@@ -1066,6 +1122,8 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       stopChatSpeech()
       // 记录被替换消息的思考过程，删除后用于把展开态迁移到新消息 id
       const retryTrace = get().messages.find((m) => m.id === assistantMessageId)?.trace
+      // 新一轮开始：重新接收流式正文增量
+      chatStreamClosed = false
       set((state) => {
         const retryIndex = state.messages.findIndex((m) => m.id === assistantMessageId)
         // 本地乐观：删除该条 AI 回复及其后全部消息，不新增用户气泡
@@ -1073,6 +1131,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         return {
           chatThinking: true,
           chatTrace: null,
+          streamingReply: null,
           ...errorReset,
           messages: base,
         }

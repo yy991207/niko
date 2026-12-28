@@ -29,9 +29,12 @@ function TraceAutoScroll({
     ].join(':')
   })
 
+  // 流式正文长度指纹：只订阅长度，每次增量变化触发贴底而不订阅整段文本
+  const streamingLength = useLessonStore((s) => s.streamingReply?.text.length ?? 0)
+
   return (
     <ChatAutoScroll
-      tick={`${messageTick}:${traceTick}`}
+      tick={`${messageTick}:${traceTick}:${streamingLength}`}
       userMessageCount={userMessageCount}
       active={active}
     />
