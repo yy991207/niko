@@ -48,6 +48,7 @@ import {
   incPendingConversation,
   isGenerating,
 } from '../services/sessionActivity'
+import { setSessionAbortRegistry } from './sessionAbort'
 import { logger } from '../logger'
 import { TraceRecorder, type TraceSnapshot } from '../services/trace'
 import { saveChatAttachments, stripAttachmentBlock } from '../services/chatAttachments'
@@ -528,6 +529,8 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
 }
 
 export function startAgentWsServer(): void {
+  // 注册会话删除时的运行中请求中止入口，避免删除后旧回复继续广播
+  setSessionAbortRegistry({ abort: abortControllers })
   setQueueListener((payload) => {
     broadcast({
       type: AgentServerEvent.conversationQueue,
@@ -648,6 +651,7 @@ export function stopAgentWsServer(): void {
     disconnectTimer = null
   }
   abortControllers(null)
+  setSessionAbortRegistry(null)
   for (const ws of clients) {
     ws.close()
   }

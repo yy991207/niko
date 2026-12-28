@@ -526,8 +526,8 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
 
     onSessionCreated: (payload) => {
       const state = get()
-      // 只接收新会话流程创建的会话；用户已主动切到其他会话时忽略，避免抢占当前页面
-      if (state.sessionId && !awaitingNewSession) return
+      // 只接收当前新会话流程创建的会话：用户已切到其他会话或等待目标已失效时忽略，避免抢占当前页面
+      if (state.sessionId || !awaitingNewSession) return
       awaitingNewSession = false
       rememberSession(payload.session_id)
       // 新会话还没有旁路问答，切换时清空上一会话的旁路状态与压缩态
@@ -546,7 +546,8 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
 
     onChatTrace: (payload) => {
       const state = get()
-      // 未绑定会话或仍在等待新会话 id 时（事件竞态）由 trace 接管，避免实时面板一直空白
+      // 未绑定会话或仍在等待新会话 id 时（事件竞态）由 trace 接管，避免实时面板一直空白；
+      // 若已等待新会话但 trace 来自旧会话（如已删除会话的迟到事件），不计入接管
       if (!state.sessionId || awaitingNewSession) {
         if (payload.session_id !== state.sessionId) {
           awaitingNewSession = false

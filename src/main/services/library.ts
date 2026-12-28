@@ -22,6 +22,7 @@ import { requireAccountId } from './auth'
 import { TraceItemSchema } from '@shared/schemas/agent.schema'
 import type { TraceItem } from '@shared/schemas/agent.schema'
 import { disposeChatSession, truncateChatSession } from '../agent/chatSession'
+import { abortSessionControllers } from '../agent/sessionAbort'
 import { deleteChatAttachments } from './chatAttachments'
 
 const SessionStatusSchema = z.enum(['IN_PROGRESS', 'MASTERED'])
@@ -470,7 +471,9 @@ function deleteOwnedSessions(ids: string[]): string[] {
   db.update(artifacts).set({ sessionId: '' }).where(inArray(artifacts.sessionId, owned)).run()
   db.delete(learningSessions).where(inArray(learningSessions.id, owned)).run()
   // 一并销毁常驻 Pi 会话并清掉持久化的 Pi 会话 JSONL
+  // 先中止运行中请求，避免删除后旧回复继续落库并广播 session:updated / chat:trace 抢占当前页面
   for (const sid of owned) {
+    abortSessionControllers(sid)
     disposeChatSession(sid)
     deleteChatAttachments(sid)
   }
