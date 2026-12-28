@@ -177,7 +177,6 @@ export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props
 
   const allArtifactsSelected =
     artifacts.length > 0 && artifacts.every((item) => selectedIds.has(item.id))
-  const activeArtifact = artifacts.find((item) => item.id === activeId) ?? null
   const toggleSelectAllArtifacts = (): void => {
     setSelectedIds(allArtifactsSelected ? new Set() : new Set(artifacts.map((item) => item.id)))
   }
@@ -350,29 +349,6 @@ export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props
               activeId={activeId}
               onActiveChange={setActiveId}
               onClose={() => setActiveId(null)}
-              extraActions={
-                activeArtifact ? (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon-sm" aria-label="更多操作" title="更多操作">
-                        <EllipsisVertical />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" side="bottom">
-                      <DropdownMenuItem onSelect={() => openRename(activeArtifact)}>
-                        <Pencil /> 重命名
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        onSelect={() => setDeleteTarget(activeArtifact)}
-                        className="text-destructive"
-                      >
-                        <Trash2 /> 删除
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                ) : undefined
-              }
             />
           </>
         ) : (
