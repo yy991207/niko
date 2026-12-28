@@ -300,11 +300,12 @@ export default function AppSidebar({
                     )}
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
+                        {/* 菜单打开时隐藏三点按钮，避免与状态图标重合 */}
                         <Button
                           variant="ghost"
                           size="icon-sm"
                           aria-label="更多操作"
-                          className="absolute right-1 top-1.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100"
+                          className="absolute right-1 top-1.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-0"
                         >
                           <EllipsisVertical />
                         </Button>

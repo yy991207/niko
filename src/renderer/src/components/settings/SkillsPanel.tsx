@@ -239,13 +239,27 @@ export default function SkillsPanel({ open }: Props): ReactElement {
                 </div>
 
                 {expandedId === item.id && (
-                  <div className="mt-3 rounded-lg border border-border bg-background/50 p-3">
+                  <div className="mt-3">
                     {filePaths.length === 0 ? (
-                      <p className="text-[12px] text-muted-foreground">该技能没有可编辑的文件</p>
+                      <p className="rounded-lg border border-border bg-card p-3 text-[12px] text-muted-foreground">
+                        该技能没有可编辑的文件
+                      </p>
                     ) : (
-                      <div className="flex flex-col gap-3 sm:flex-row">
-                        <ScrollArea className="max-h-[280px] w-full shrink-0 rounded-md border border-border sm:w-[180px]">
-                          <div className="p-1">
+                      // 单一矩形外框统一承载左右两块，固定高度保证文件列表与文本域严格等高
+                      // 桌面端弹窗宽度足够，统一按横向 row 布局，避免堆叠时高度分配不可靠
+                      <div
+                        className={cn(
+                          'flex overflow-hidden rounded-lg border border-border bg-card transition-[height] duration-200',
+                          expanded ? 'h-[60vh]' : 'h-[280px]'
+                        )}
+                      >
+                        {/* 放大态隐藏左侧文件列表，把整行宽度让给右侧编辑看板 */}
+                        {!expanded && (
+                          // 外框已有描边，列表只保留右侧分隔线，滚动交由 ScrollArea 视口处理
+                          <ScrollArea
+                            className="h-full w-[180px] shrink-0 border-r border-border"
+                            viewportClassName="p-1"
+                          >
                             {filePaths.map((path) => (
                               <button
                                 key={path}
@@ -260,10 +274,12 @@ export default function SkillsPanel({ open }: Props): ReactElement {
                                 {path}
                               </button>
                             ))}
-                          </div>
-                        </ScrollArea>
-                        <div className="flex min-w-0 flex-1 flex-col gap-2">
-                          <div className="flex items-center justify-end">
+                          </ScrollArea>
+                        )}
+                        {/* 编辑看板占满剩余宽度，按钮组相对它绝对定位 */}
+                        <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
+                          {/* 放大/收起与保存按钮统一固定在编辑看板右上角 */}
+                          <div className="absolute right-1 top-1 z-10 flex items-center gap-1 rounded-[8px] bg-card/90 px-1 backdrop-blur-sm">
                             <Button
                               type="button"
                               variant="ghost"
@@ -275,17 +291,6 @@ export default function SkillsPanel({ open }: Props): ReactElement {
                             >
                               {expanded ? <Minimize2 /> : <Maximize2 />}
                             </Button>
-                          </div>
-                          <Textarea
-                            value={draft}
-                            onChange={(event) => setDraft(event.target.value)}
-                            aria-label="技能文件内容"
-                            className={cn(
-                              'resize-none font-mono text-[12px] leading-relaxed transition-[max-height,min-height] duration-200',
-                              expanded ? 'min-h-[420px] max-h-[60vh]' : 'max-h-[280px] min-h-[180px]'
-                            )}
-                          />
-                          <div className="flex justify-end">
                             <Button
                               type="button"
                               size="sm"
@@ -295,6 +300,17 @@ export default function SkillsPanel({ open }: Props): ReactElement {
                               保存文件
                             </Button>
                           </div>
+                          <Textarea
+                            value={draft}
+                            onChange={(event) => setDraft(event.target.value)}
+                            aria-label="技能文件内容"
+                            className={cn(
+                              // 文本域撑满编辑列，去掉自身边框与圆角，融入外框
+                              'h-full min-h-0 flex-1 resize-none rounded-none border-0 bg-transparent focus-visible:ring-0',
+                              // 顶部留出按钮组高度，避免文字被右上角按钮压住
+                              'pt-10 font-mono text-[12px] leading-relaxed'
+                            )}
+                          />
                         </div>
                       </div>
                     )}

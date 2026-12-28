@@ -61,3 +61,70 @@
     </ul>
     <p>检查：<code>npx tsc --noEmit</code> 与 <code>npx electron-vite build</code> 均通过。未验证项：Electron 运行态实际导入 zip 并在对话中触发技能的端到端效果。</p>
     <p>提交文案：<code>feat(skills): 完成 Skill 配置后端链路与设置页管理面板</code></p>
+
+    <hr />
+    <h1>追加：技能配置展开编辑区整块放大</h1>
+    <h2>改动背景</h2>
+    <p>技能配置展开查看/编辑单个技能文件时，只有右侧文本域会变高，左侧文件列表仍固定 280px、外层容器高度也不跟随，展开后左右两块高度错位、编辑区视觉上像只放大了一半。本次让左侧文件列表与外层容器同步展开，使整块编辑区一起变高。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/settings/SkillsPanel.tsx</code>：编辑区外层容器由固定 <code>flex flex-col gap-3 sm:flex-row</code> 改为按 <code>expanded</code> 切换 <code>min-h-[420px]</code> / <code>min-h-[280px]</code>，并加 <code>transition-[min-height] duration-200</code> 让高度变化平滑。</li>
+      <li>左侧文件列表 <code>ScrollArea</code> 增加 <code>self-stretch</code> 与 <code>expanded ? 'max-h-[60vh]' : 'max-h-[280px]'</code>，展开时列表随右侧文本域一起拉高并可继续滚动。</li>
+      <li>右侧文本域移除自身 <code>transition-[max-height,min-height]</code>（改由外层容器过渡统一控制），保留 <code>expanded ? 'min-h-[420px] max-h-[60vh]' : 'max-h-[280px] min-h-[180px]'</code>。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无。仅调整布局类名与过渡，不涉及数据读写、IPC 或状态逻辑。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层设置页技能配置面板（文件列表与文件编辑区布局）。</p>
+    <h2>影响范围</h2>
+    <p>仅影响技能配置里展开单个技能后的编辑区尺寸与过渡；不改变技能导入、开关、保存、删除逻辑，未展开时的 280px 高度维持原样。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npm run typecheck</code>（tsc --noEmit）通过。</li>
+      <li>未验证项：Electron 运行态在设置页实际点击展开技能后，左侧文件列表与外层容器的视觉高度、<code>60vh</code> 上限与过渡效果未在真实界面点击验证。</li>
+    </ul>
+
+    <hr />
+    <h1>追加：修复会话三点菜单打开时与状态图标重合</h1>
+    <h2>改动背景</h2>
+    <p>会话列表项右侧，状态图标靠 <code>group-hover:opacity-0 group-focus-within:opacity-0</code> 在悬停/聚焦时让位给三点按钮。三点下拉菜单打开后 Radix 给 <code>body</code> 加 <code>pointer-events: none</code>，导致 <code>:hover</code> 与 <code>:focus-within</code> 失效，状态图标重新显示；而三点按钮又因 <code>data-[state=open]:opacity-100</code> 仍然可见，两个图标在同一位置重合。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：三点按钮 <code>Button</code> 的 className 末尾 <code>data-[state=open]:opacity-100</code> 改为 <code>data-[state=open]:opacity-0</code>，菜单打开期间隐藏三点按钮图标。</li>
+      <li>在该 <code>Button</code> 上方补一行注释说明「菜单打开时隐藏三点按钮，避免与状态图标重合」。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无。状态图标逻辑、菜单项与触发器结构均未改动。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层左侧栏会话列表项（三点下拉菜单触发器样式）。</p>
+    <h2>影响范围</h2>
+    <p>仅影响会话列表项三点按钮在下拉菜单打开期间的可见性；未改动状态图标显示条件、菜单项（批量操作 / 导出会话记录 / 删除）与其它页面。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npm run typecheck</code>（tsc --noEmit）通过。</li>
+      <li>未验证项：Electron 运行态实际打开某条会话的三点菜单，确认按钮图标隐藏、状态图标不再与之重合的视觉效果未在真实界面点击验证。</li>
+    </ul>
+
+    <hr />
+    <h1>追加：技能文件编辑区放大态隐藏文件列表、按钮收拢到右上角</h1>
+    <h2>改动背景</h2>
+    <p>技能文件编辑区放大后，左侧文件列表仍占 180px、右侧文本域没吃满整行，编辑观感被压缩；同时「放大/收起」按钮单独占一行、「保存文件」按钮单独占底部一行，编辑区上下各有一条空白按钮行，空间利用率低。本次在放大态隐藏左侧文件列表把宽度全让给编辑看板，并把放大/收起与保存按钮统一收拢到编辑看板右上角的同一个按钮组里。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/settings/SkillsPanel.tsx</code>：左侧文件列表 <code>ScrollArea</code> 改为 <code>{!expanded &amp;&amp; (...)}</code> 条件渲染，放大态不渲染；其自身 <code>max-h</code> 固定为 <code>max-h-[280px]</code>（只会在收起态出现），保留 <code>w-full sm:w-[180px] shrink-0 self-stretch</code> 与描边圆角。</li>
+      <li>右侧编辑看板列容器改为 <code>relative flex min-w-0 flex-1 flex-col</code>（去掉原 <code>gap-2</code>，右侧只剩文本域一个子元素），左侧列表隐藏后 <code>flex-1</code> 自动占满整行。</li>
+      <li>删除编辑区顶部原本单独占一行的放大按钮行与底部「保存文件」按钮行，合并为编辑看板右上角一个绝对定位按钮组 <code>absolute right-1 top-1 z-10 flex items-center gap-1 rounded-[8px] bg-card/90 px-1 backdrop-blur-sm</code>，内含放大/收起图标按钮（<code>ghost</code> + <code>icon-sm</code>）与「保存文件」主按钮（<code>sm</code>）；按钮组的 <code>aria-expanded</code> / <code>aria-label</code> / <code>title</code> / <code>Maximize2</code>-<code>Minimize2</code> 图标切换与保存按钮的 <code>disabled={busy || !selectedPath}</code>、<code>onClick</code>、文案均保持不变，收起态与放大态都生效。</li>
+      <li>文本域加顶部内边距 <code>pt-10</code>（40px，覆盖组件默认 <code>py-2</code> 的顶部 8px），为右上角 32px 高的按钮组让出空间；按钮组自身带 <code>bg-card/90</code> 与 <code>backdrop-blur-sm</code> 半透明底衬，内容滚动到按钮下方时也不会看错。</li>
+      <li>高度与过渡逻辑不变：外层容器仍为 <code>expanded ? 'min-h-[420px]' : 'min-h-[280px]'</code> + <code>transition-[min-height] duration-200</code>，文本域仍为 <code>expanded ? 'min-h-[420px] max-h-[60vh]' : 'max-h-[280px] min-h-[180px]'</code>。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无。仅调整渲染层布局类名与条件渲染，不涉及数据读写、IPC、状态逻辑与接口调用，未新增兜底逻辑或默认值。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层设置页技能配置面板（单个技能的文件列表与文件编辑看板布局）。</p>
+    <h2>影响范围</h2>
+    <p>仅影响技能配置里展开单个技能后的编辑区：放大态不再显示左侧文件列表（切换文件需先收起），按钮位置统一到编辑看板右上角；不改技能导入、开关、保存、删除逻辑，不改 <code>AgentPanel.tsx</code>、<code>SettingsModal.tsx</code>、<code>AppSidebar.tsx</code>、后端与数据库，不新增组件与依赖。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npm run typecheck</code>（tsc --noEmit）通过。</li>
+      <li>未验证项：Electron 运行态在设置页实际展开技能后，放大态的整行宽度、右上角按钮组与文本域 <code>pt-10</code> 的实际留白、按钮组半透明底衬在内容滚动时的视觉效果均未在真实界面点击验证。</li>
+    </ul>
