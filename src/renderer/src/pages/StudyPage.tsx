@@ -45,12 +45,6 @@ interface Props {
   sidebarOpen: boolean
 }
 
-const EXAMPLES = [
-  '七年级数学上册 1.2.3 相反数',
-  '七年级数学上册 1.2.4 绝对值',
-  '七年级数学上册 1.1 正数和负数',
-]
-
 const CHAT_MAX_LENGTH = 10000
 
 // 产物在附件清单里展示的文件名：优先取 SQLite 虚拟路径最后一段
@@ -473,12 +467,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     void sendConversation(text, true)
   }
 
-  const handleQuickStart = (text: string): void => {
-    if (chatThinking || compacting) return
-    setEditingMessageId(null)
-    void sendConversation(text)
-  }
-
   // 输入框底部提示：压缩中 > 本地校验 > 旁路错误 > 命令态提示 > 排队提示 > 默认发送快捷键
   const composerHint = ((): string => {
     if (compacting) return '正在压缩上下文，不可中断…'
@@ -663,34 +651,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
                       </StatusBanner>
                     )}
 
-                    {messages.length === 0 ? (
-                      <MessageScrollerItem>
-                        <div className="flex flex-col items-center gap-6 py-16">
-                          <div className="flex flex-col items-center text-center">
-                            <h2 className="text-xl font-semibold tracking-tight text-foreground">
-                              开始新的对话
-                            </h2>
-                            <p className="mt-2 max-w-sm text-[13px] leading-relaxed text-muted-foreground">
-                              输入想学的章节或知识点，随时提问。
-                            </p>
-                          </div>
-                          <div className="flex w-full max-w-xl flex-wrap justify-center gap-2">
-                            {EXAMPLES.map((example) => (
-                              <button
-                                key={example}
-                                type="button"
-                                disabled={chatThinking}
-                                onClick={() => handleQuickStart(example)}
-                                className="rounded-full border border-border bg-card px-3 py-1.5 text-[13px] text-foreground transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
-                              >
-                                {example}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </MessageScrollerItem>
-                    ) : (
-                      <>
                         {(() => {
                           // 占位消息（“我来看看…”与空文本）只在等待期间由加载提示承担；带思考过程的消息即使正文为空也要展示
                           const isVisibleMessage = (m: (typeof messages)[number]): boolean =>
@@ -919,8 +879,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
                             />
                           </MessageScrollerItem>
                         )}
-                      </>
-                    )}
                   </MessageScrollerContent>
                 </MessageScrollerViewport>
                 <MessageScrollerButton />

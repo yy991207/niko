@@ -553,16 +553,14 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
 
     onChatTrace: (payload) => {
       const state = get()
-      // 未绑定会话或仍在等待新会话 id 时（事件竞态）由 trace 接管，避免实时面板一直空白；
-      // 若已等待新会话但 trace 来自旧会话（如已删除会话的迟到事件），不计入接管
-      if (!state.sessionId || awaitingNewSession) {
-        if (payload.session_id !== state.sessionId) {
-          awaitingNewSession = false
-          rememberSession(payload.session_id)
-          set({ sessionId: payload.session_id, chatThinking: true })
-          void get().loadSessions()
-        }
-      } else if (payload.session_id !== state.sessionId) {
+      // 仅等待新会话流程中（事件竞态）允许由 trace 接管会话 id，避免实时面板一直空白；
+      // 其余情况忽略空会话或非当前会话的迟到事件（如已删除会话的迟到 trace）
+      if (awaitingNewSession && payload.session_id !== state.sessionId) {
+        awaitingNewSession = false
+        rememberSession(payload.session_id)
+        set({ sessionId: payload.session_id, chatThinking: true })
+        void get().loadSessions()
+      } else if (!state.sessionId || payload.session_id !== state.sessionId) {
         return
       }
       const traceKey = get().chatTrace?.traceKey ?? liveTraceKey(payload.session_id)

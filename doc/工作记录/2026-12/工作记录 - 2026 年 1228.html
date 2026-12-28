@@ -128,3 +128,51 @@
       <li><code>npm run typecheck</code>（tsc --noEmit）通过。</li>
       <li>未验证项：Electron 运行态在设置页实际展开技能后，放大态的整行宽度、右上角按钮组与文本域 <code>pt-10</code> 的实际留白、按钮组半透明底衬在内容滚动时的视觉效果均未在真实界面点击验证。</li>
     </ul>
+<hr />
+    <h1>追加：技能文件编辑区左右两块合并为单一矩形框并严格等高</h1>
+    <h2>改动背景</h2>
+    <p>展开技能文件编辑区后，左侧文件列表 <code>ScrollArea</code>（自身 <code>max-h-[280px]</code> + 圆角描边）与右侧 <code>Textarea</code>（自身描边 + <code>min-h-[180px]</code>）是两块各自带框的容器，高度不一致：列表撑到 280px，文本域只到约 180px，底部留空，视觉上是两个分离的框。本次把左右两块收进同一个矩形外框，并用固定高度让两侧严格等高。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/settings/SkillsPanel.tsx</code>：展开编辑区的 <code>mt-3</code> 外框改为单一矩形框 <code>flex overflow-hidden rounded-lg border border-border bg-card transition-[height] duration-200</code>，高度按 <code>expanded ? 'h-[60vh]' : 'h-[280px]'</code> 切换（保留原高度过渡手感）；不再由子元素各自描边。</li>
+      <li>布局取舍：去掉原 <code>flex-col gap-3 sm:flex-row</code> 的响应式堆叠，统一按横向 row 布局。理由：这是桌面端 Electron 设置弹窗，宽度足够；<code>flex-col</code> 堆叠时固定高度下两块只能平分高度，等高不可靠。</li>
+      <li>左侧文件列表 <code>ScrollArea</code>：去掉自身圆角与完整描边，改 <code>h-full w-[180px] shrink-0 border-r border-border</code>（保留 180px 窄宽与右侧分隔线）；内层 <code>div className="p-1"</code> 去掉，内边距改由 <code>viewportClassName="p-1"</code> 交给 ScrollArea 视口，避免双重滚动；仍只在 <code>{!expanded &amp;&amp; (...)}</code> 时渲染，放大态隐藏列表不变。</li>
+      <li>右侧编辑列：<code>relative flex h-full min-h-0 min-w-0 flex-1 flex-col</code>，与左侧列表同高；右上角按钮组（放大/收起 + 保存文件）的 <code>aria-expanded</code> / <code>aria-label</code> / <code>title</code> / <code>Maximize2</code>-<code>Minimize2</code> 切换、保存按钮 <code>disabled={busy || !selectedPath}</code> / 文案 / <code>onClick</code> 均未改动。</li>
+      <li><code>Textarea</code>：去掉默认边框、圆角与底色，改为 <code>h-full min-h-0 flex-1 resize-none rounded-none border-0 bg-transparent</code> + <code>pt-10 font-mono text-[12px] leading-relaxed focus-visible:ring-0</code>；<code>min-h-0</code> 覆盖组件默认的 <code>min-h-[60px]</code>，<code>h-full flex-1</code> 让文本域吃满编辑列；<code>pt-10</code> 继续为右上角按钮组留白。</li>
+      <li>无文件分支（<code>filePaths.length === 0</code>）移出外框后，提示文字所在 <code>p</code> 自带 <code>rounded-lg border border-border bg-card p-3</code>，保持原来 <code>p-3</code> 的留白与框线。</li>
+      <li>关键处补简洁中文注释：单一外框等高、row 布局取舍、列表分隔线、文本域融入外框。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无。仅调整渲染层布局类名与 DOM 包裹层级，不涉及数据读写、IPC、状态逻辑与接口调用，未新增兜底逻辑或默认值。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层设置页技能配置面板（单个技能的文件列表与文件编辑区布局）。</p>
+    <h2>影响范围</h2>
+    <p>仅影响技能配置里展开单个技能后的编辑区外观与高度：收起态 280px、放大态 60vh，左右两块同在一个矩形框内且等高。不改技能导入、开关、保存、删除逻辑，不改 <code>AgentPanel.tsx</code>、<code>SettingsModal.tsx</code>、<code>AppSidebar.tsx</code>、后端与数据库，不新增组件与依赖。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npm run typecheck</code>（tsc --noEmit）通过。</li>
+      <li>未验证项：Electron 运行态在设置页实际展开技能后，收起态 <code>h-[280px]</code> 与放大态 <code>h-[60vh]</code> 下左右两块的等高效果、单一外框描边观感、左侧列表在 <code>viewportClassName="p-1"</code> 下的滚动与分隔线、隐藏列表时文本域铺满整框的效果均未在真实界面点击验证。</li>
+    </ul>
+
+    <hr />
+    <h1>追加：修复回复中删除当前会话后主区域停在异常空状态页</h1>
+    <h2>改动背景</h2>
+    <p>对话正在回复时从侧边栏删除当前会话，主区域会停在异常页：标题回退成「同步教辅」、中间显示「开始新的对话 + 示例问题」、底部输入框提示「AI 回复中：按 Enter 发送会加入排队（0/3）」。原因有两层：一是 <code>useLessonStore.ts</code> 的 <code>onChatTrace</code> 在 <code>sessionId === null</code> 时无条件「由 trace 接管」会话，把已删除会话的迟到 trace 事件重新绑定成当前会话并置 <code>chatThinking: true</code>；二是 <code>StudyPage.tsx</code> 非默认分支在 <code>messages.length === 0</code> 时仍渲染一整块「开始新的对话 + 示例问题」空状态。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code> 的 <code>onChatTrace</code>：只在模块级变量 <code>awaitingNewSession</code> 为真（确实处于等待新会话流程）且 <code>payload.session_id !== state.sessionId</code> 时才允许由 trace 接管会话 id；其余情况下若 <code>sessionId</code> 为空或 <code>payload.session_id !== state.sessionId</code> 直接 <code>return</code>，忽略删除后迟到的 trace 事件。原有的记录 <code>liveTraceSnapshot</code> 与 <code>set({ chatTrace })</code> 逻辑保持不变；同步更新注释，去掉旧的「未绑定会话即可接管」误导性描述。</li>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code> 非默认分支：删除 <code>messages.length === 0</code> 整块「开始新的对话 + 示例问题」空状态及其三元分支外壳，只保留原来的有消息分支内容（空消息时该分支内自然为空）。</li>
+      <li>按 typecheck 结果清理因上一条变为未使用的死代码：删除 <code>StudyPage.tsx</code> 里的 <code>EXAMPLES</code> 常量与 <code>handleQuickStart</code> 函数（原先只被空状态示例按钮使用）；<code>MessageScrollerItem</code> 等仍被其它位置使用的引用保留。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无新增兜底 / 默认值 / 重试。删除当前会话仍走 <code>deleteSessions</code> → <code>newSession()</code>（已重置 <code>sessionId</code> / <code>messages</code> / <code>chatThinking</code> / <code>turnSeq</code> / <code>awaitingNewSession</code>）；本次只收紧 <code>onChatTrace</code> 的接管条件，使删除后的迟到事件不再把已删除会话重新绑定或置起等待态。</p>
+    <p>顺带核对其它事件与异步回填路径：<code>onSessionCreated</code> 需同时满足 <code>!state.sessionId &amp;&amp; awaitingNewSession</code>（删除后 <code>newSession</code> 已将其置假，忽略）；<code>onSessionUpdated</code> 开头校验 <code>state.sessionId &amp;&amp; payload.session_id === state.sessionId</code>，回拉回调再校验 <code>turnSeq</code> 与 <code>sessionId</code>；<code>onSessionRunState</code> 只更新左侧列表状态、不动当前页面；发送 / 重新生成的 <code>await</code> 链（<code>completeConversationReply</code>、<code>finalizeConversationFailure</code>、排队相关回拉）均以 <code>get().sessionId === res.sessionId</code> 或 <code>turnSeq</code> 校验兜住，删除后仅刷新会话列表或静默收尾，不会重新置起 <code>sessionId</code> / <code>chatThinking</code>。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层对话 store（<code>useLessonStore.ts</code> 的 trace 事件处理）与学习页（<code>StudyPage.tsx</code> 的非默认分支消息区渲染）。</p>
+    <h2>影响范围</h2>
+    <p>只影响：删除当前会话后迟到 trace 事件被忽略、非默认分支在无消息时不再渲染空状态引导页。不改后端、数据库、侧边栏删除交互与确认弹窗，不改有历史消息会话的渲染与排队 / 旁路逻辑，不新增组件与依赖。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npm run typecheck</code>（tsc --noEmit）通过。</li>
+      <li>未验证项：Electron 运行态在 AI 回复过程中从侧边栏删除当前会话，确认主区域直接回到默认引导首页、不再出现「开始新的对话」与「AI 回复中」提示的实际界面效果未在真实界面点击验证。</li>
+    </ul>
