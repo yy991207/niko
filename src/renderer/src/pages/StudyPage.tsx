@@ -88,6 +88,8 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
   const btwPending = useLessonStore((s) => s.btwMessages.some((item) => item.status === 'pending'))
   const sendBtw = useLessonStore((s) => s.sendBtw)
 
+  // 切换会话时重建输入框，彻底清空本地附件、高度、命令菜单等内部状态
+  const [composerKey, setComposerKey] = useState(0)
   const [input, setInput] = useState('')
   // /btw 空问题等本地校验提示，显示在输入框底部提示行
   const [btwNotice, setBtwNotice] = useState<string | null>(null)
@@ -219,7 +221,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     window.addEventListener('mouseup', onUp)
   }
 
-  // 切换会话后退出编辑态并聚焦输入框（消息滚动跟随由 MessageScroller 处理）
+  // 切换会话后清空输入框、待发送附件及放大/命令菜单状态，避免不同对话的输入痕迹互相串台
   useEffect(() => {
     setEditingMessageId(null)
     setConfirmEditOpen(false)
@@ -227,6 +229,9 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     setPreviewArtifactId(null)
     setExternalPreviewArtifact(null)
     setBtwNotice(null)
+    setInput('')
+    setInjectedFiles(null)
+    setComposerKey((prev) => prev + 1)
     inputRef.current?.focus()
   }, [sessionId])
 
@@ -547,6 +552,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
                 <div className="flex flex-1 items-center justify-center">
                   <div className="w-full">
                     <ChatComposer
+                      key={composerKey}
                       value={input}
                       onChange={handleInputChange}
                       onSend={(files) => void handleSend(files)}
@@ -889,6 +895,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
         {!isDefaultPage && (
           <div className="shrink-0 px-6 pb-4 pt-2">
             <ChatComposer
+              key={composerKey}
               value={input}
               onChange={handleInputChange}
               onSend={(files) => void handleSend(files)}
