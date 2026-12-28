@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import type { TraceItem } from '@shared/schemas/agent.schema'
 import { cn } from '@renderer/lib/utils'
+import { CHAT_FOLLOW_PAUSE_EVENT } from './ChatAutoScroll'
 import {
   readTraceOpen,
   readTraceRowOpen,
@@ -505,6 +506,9 @@ export default function ChatTrace({
   }, [pinTrigger, stopPin])
 
   const handleOpenChange = (next: boolean): void => {
+    // 暂停对话区自动贴底：展开/收起动画期间内容高度持续变化，若同时贴底会与下面的标题锚定抢 scrollTop，
+    // 出现「先滚走再回到原位」；历史消息（running=false）同样暂停，展开历史思考过程也不应把页面拽到底部
+    window.dispatchEvent(new Event(CHAT_FOLLOW_PAUSE_EVENT))
     const trigger = triggerRef.current
     const viewport = trigger?.closest('[data-slot="message-scroller-viewport"]') as HTMLElement | null
     // 仅实时面板需要锚定标题；已结束的历史面板展开/收起不做锚定，避免把对话视口顶到上方

@@ -191,7 +191,10 @@ function ChatMessageList({
   )
 
   return (
-    <MessageScrollerProvider autoScroll defaultScrollPosition="end">
+    // 不开启库的 autoScroll：库在内容/视口尺寸变化时（thinking 展开动画期间高度持续变化）会按
+    // following-bottom 自动 scrollToEnd，与 ChatTrace 展开时的标题锚定互相拉扯，出现「先滚走再回到原位」；
+    // 这里只保留滚动容器、初始定位到末尾与目录跳转 scrollToMessage，贴底跟随统一交给 ChatAutoScroll
+    <MessageScrollerProvider defaultScrollPosition="end">
       <MessageScroller>
         <TraceAutoScroll messageTick={messageTick} userMessageCount={userMessageCount} active />
         <MessageScrollerViewport>
@@ -243,7 +246,7 @@ function ChatMessageList({
               // 库的 handleContentChange 会把「未处理过的锚点元素」当成插入点按 align:'start' 滚到其顶部
               // 并进入 anchored-to-message 状态，于是回复结束（思考项卸载 + 落库回复挂载、子元素数基本不变）
               // 就会把视口跳回更早的用户消息。因此不再打锚点标记，
-              // 贴底统一交给 ChatAutoScroll 与库的 following-bottom 自动跟随；
+              // 贴底统一交给 ChatAutoScroll（库的 autoScroll 已关闭）；
               // messageId 必须保留：目录跳转的 scrollToMessage 依赖 data-message-id 注册。
               return (
                 <Fragment key={message.id}>

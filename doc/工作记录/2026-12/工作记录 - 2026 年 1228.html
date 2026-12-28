@@ -522,5 +522,47 @@
       <li>静态自查：核对 <code>syncMcpServersToPiAdapter</code> 全部调用点（<code>chatSession.ensureChatSession</code> 在已登录对话流程内；<code>client.runPiAgent</code> 加当前账户判空）；核对 <code>McpPanel</code> 无需改逻辑；核对 <code>BUILTIN_TOOLS</code> 新增项在「工具」面板自动展示。</li>
       <li>未验证项：Electron 运行态下首次启动 / 旧库升级后内置技能插入与内容刷新、<code>owner_id = ''</code> 的 MCP 配置迁移结果；agent 真实对话中调用 <code>skill_install</code>（bash 下载 + 调工具）与 <code>mcp_install</code> 的端到端流程，以及安装失败（缺 SKILL.md、description 为空、与内置技能同名）时模型按错误修正的表现；新建账户自动带内置技能、多账户切换后 MCP 列表与 pi-mcp-adapter 配置隔离；设置页内置技能「内置」标记、禁用按钮与悬浮提示的视觉表现。</li>
     </ul>
+
+    <hr />
+    <h1>追加：修复展开/收起思考过程时对话区「先滚走再回到原位」的闪动</h1>
+
+    <h2>改动背景</h2>
+    <p>现象：对话流里有排队消息（容器更矮、更容易处于贴底态）时，点击「思考过程 / 运行 worker N 步」展开，页面先往下滚走、跳动一下，再回到原来的位置。</p>
+    <p>根因（已确认）：<code>ChatTrace</code> 的 pin 逻辑（<code>handleOpenChange</code> + <code>useLayoutEffect</code> + <code>startPin</code>，<code>PIN_DURATION_MS = 260</code>，逐帧调整 <code>viewport.scrollTop</code> 把触发标题锚回原位）与 <code>@shadcn/react</code> MessageScroller 的自动跟随互相打架。展开动画（Collapsible 高度过渡 220ms）让 <code>MessageScrollerContent</code> 高度持续变化，库内 content 的 ResizeObserver → <code>handleResize</code>（压缩产物里的 <code>Ce</code>）：若 <code>mode === 'following-bottom'</code> 且 <code>autoScroll</code> 为 true，就调用 <code>scrollToEnd()</code>。于是同一帧内库把视口滚到底部（页面滚动条往下滚），下一帧 <code>ChatTrace</code> 的 pin 又把 <code>scrollTop</code> 拉回原位，用户看到「先滚走再回来 / 闪一下」。另外我们自己的 <code>ChatAutoScroll</code>（tick 变化时 rAF <code>scrollToEnd</code>）也在跟随，用户手动展开/收起思考过程时同样应暂停。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li>去掉库驱动的自动贴底（<code>src/renderer/src/components/chat/ChatMessageList.tsx</code>）：<code>&lt;MessageScrollerProvider autoScroll defaultScrollPosition="end"&gt;</code> 去掉 <code>autoScroll</code>（改为依赖默认 false），保留 <code>defaultScrollPosition="end"</code>。这样库的 <code>handleResize</code> / <code>handleContentChange</code> 里自动 <code>scrollToEnd</code> 的分支（都要求 <code>autoScrollRef.current</code> 为真）不再触发，只剩滚动容器、初始定位到末尾与目录跳转 <code>scrollToMessage</code>。同步更新了 <code>scrollAnchor</code> 相关注释。全仓 grep 确认 <code>MessageScrollerProvider</code> 只有这一处使用，<code>autoScroll</code> 也只在这里传入，无其它调用方依赖库自动贴底。</li>
+      <li>贴底跟随收敛到 <code>src/renderer/src/components/chat/ChatAutoScroll.tsx</code>：
+        <ul>
+          <li>保留原有：<code>tick</code> 变化 → rAF <code>scrollToEnd({ behavior: 'auto' })</code>；<code>userMessageCount</code> 增加 → 恢复跟随并立即 <code>scrollToEnd</code>；wheel/touchmove/上翻按键 → 停止跟随；滚回底部附近（距底 ≤ 24px）→ 恢复跟随。</li>
+          <li>新增 ResizeObserver：监听 <code>[data-slot="message-scroller-content"]</code> 与 <code>[data-slot="message-scroller-viewport"]</code> 尺寸变化，若 <code>active</code> 且 <code>followRef.current</code> 且未处于暂停窗口，则在 rAF 内 <code>scrollToEnd({ behavior: 'auto' })</code>，替代原库的 content/viewport resize 贴底；同帧多次变化合并到一个 rAF（<code>frame !== 0</code> 直接返回），卸载时 <code>disconnect</code> 并取消未执行的 rAF。注意避免循环：<code>scrollToEnd</code> 只改 <code>scrollTop</code> 不改尺寸，不会触发 ResizeObserver。</li>
+          <li>新增「暂停跟随」：监听 <code>window</code> 上的自定义事件 <code>tutor:chat-follow-pause</code>（常量 <code>CHAT_FOLLOW_PAUSE_EVENT</code> 从本文件导出），收到后把 <code>followRef.current = false</code>（不改变已滚到底部时可被 <code>onScroll</code> 重新置 true 的现有逻辑）；另用 <code>pauseUntilRef</code> 记录一个 300ms 的暂停窗口（<code>FOLLOW_PAUSE_MS</code>，略大于折叠展开 220ms 动画），窗口内 tick 贴底与 resize 贴底都跳过，避免动画期间 <code>onScroll</code> 把 <code>followRef</code> 置回 true 后立刻贴底、再次与标题锚定抢 <code>scrollTop</code>；发送新消息时清空暂停窗口（<code>pauseUntilRef.current = 0</code>）。</li>
+        </ul>
+      </li>
+      <li>用户点击展开/收起时发暂停事件（<code>src/renderer/src/components/chat/ChatTrace.tsx</code>）：<code>handleOpenChange</code> 开头 <code>window.dispatchEvent(new Event(CHAT_FOLLOW_PAUSE_EVENT))</code>，让 <code>ChatAutoScroll</code> 暂停跟随；<code>startPin</code> / <code>pinTrigger</code> / <code>PIN_DURATION_MS = 260</code> 的 pin 逻辑保持不变，此时不再有其它逻辑抢 <code>scrollTop</code>，展开/收起在原位平稳进行。历史消息里的 <code>ChatTrace</code>（<code>running = false</code>，无 pin）同样发暂停事件：展开历史思考过程本来也不该把页面拽到底部。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <p>未新增业务错误分支：ResizeObserver 在 <code>typeof ResizeObserver === 'undefined'</code> 或找不到 content/viewport 元素时直接跳过（不抛错）；事件监听在 <code>useEffect</code> 清理函数里全部 <code>removeEventListener</code> / <code>disconnect</code> / <code>cancelAnimationFrame</code>。暂停事件由 <code>window</code> 派发，未挂监听时（例如没有消息列表的页面渲染了历史 <code>ChatTrace</code>）派发无副作用。</p>
+
+    <h2>涉及模块</h2>
+    <p>渲染层对话区：<code>components/chat/ChatMessageList.tsx</code>、<code>components/chat/ChatAutoScroll.tsx</code>、<code>components/chat/ChatTrace.tsx</code>。未改 <code>components/ui/message-scroller.tsx</code>、后端、store、<code>ChatComposer</code>、<code>TraceAutoScroll</code>，未新增依赖。</p>
+
+    <h2>影响范围</h2>
+    <ul>
+      <li>贴底跟随驱动从「库的 <code>autoScroll</code> + <code>ChatAutoScroll</code>」收敛为只有 <code>ChatAutoScroll</code>（tick / ResizeObserver / 新消息）。</li>
+      <li>库侧仅保留：初始与首次有内容时的 <code>defaultScrollPosition="end"</code> 定位（读库内 <code>handleContentChange</code>：<code>itemCount === 0</code> 分支调用 <code>ue()</code> → <code>scrollToEnd</code>，不依赖 <code>autoScroll</code>）、目录跳转 <code>scrollToMessage</code>（UserMessageToc / ArtifactToc）、<code>MessageScrollerButton</code> 的 <code>data-active</code> 状态（由 <code>commitScrollState</code> 的 <code>end</code> 计算，滚动事件与 resize 时仍会刷新；因 <code>autoScroll</code> 关闭，库不再进入 <code>following-bottom</code>（平时为 <code>free-scrolling</code>，目录跳转后为 <code>settling-jump</code>），<code>end</code> 按距底距离正常判定）。</li>
+      <li>用户手动展开/收起思考过程被视作「暂停跟随」：此后流式回复不会再把页面拽回底部，需滚回底部附近或发送新消息才恢复跟随。</li>
+    </ul>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>cd /Users/yang/niko &amp;&amp; npm run typecheck</code>（<code>tsc --noEmit</code>）通过。</li>
+      <li>grep 全仓 <code>MessageScrollerProvider</code> / <code>autoScroll</code>：<code>MessageScrollerProvider</code> 仅在 <code>ChatMessageList.tsx</code> 一处使用（<code>autoScroll</code> 只在那一行传入），其它匹配均在 <code>doc/工作记录</code> 历史记录或 <code>ui/message-scroller.tsx</code> 的导出定义里，无其它页面依赖库自动贴底。</li>
+      <li>读 <code>node_modules/@shadcn/react/dist/message-scroller/index.js</code> 复核：<code>autoScroll</code> 默认 false，<code>modeRef</code> 初始 <code>free-scrolling</code>，<code>scrollToEnd</code> 在 <code>autoScroll=false</code> 时也保持 <code>free-scrolling</code>；<code>handleResize</code> 与 <code>handleContentChange</code> 的自动贴底分支都要求 <code>follow-bottom &amp;&amp; autoScroll</code>，因此关闭后不再抢 <code>scrollTop</code>；<code>defaultScrollPosition="end"</code> 与 <code>scrollToMessage</code> 不依赖 <code>autoScroll</code>。</li>
+      <li>逐条自查四个场景：流式思考未展开时 tick 变化 + content/viewport ResizeObserver 都会贴底（原库的自动跟随效果不丢）；用户向上滚动后 <code>followRef</code> 为 false 不被拉回，滚回底部或点「回到最新」（走库 <code>scrollToEnd({ behavior: 'smooth' })</code>，滚到底后 <code>onScroll</code> 恢复 <code>followRef</code>）或发送新消息（<code>userMessageCount</code> 增加清暂停并立即贴底）恢复跟随；展开/收起思考过程（含排队消息面板存在）时先派发暂停事件再 <code>setOpen</code>，<code>pauseUntilRef</code> 覆盖 220ms 展开动画，pin 逐帧锚定标题且无人抢 <code>scrollTop</code>；目录跳转 <code>scrollToMessage</code>、初始定位 <code>defaultScrollPosition="end"</code>、<code>MessageScrollerButton</code> 状态均不依赖 <code>autoScroll</code>。</li>
+      <li>未验证项：Electron 运行态下手动点击展开/收起思考过程的真实观感（含排队消息面板存在、流式中途打断、长历史会话）；发送新消息由原来的库 layout 阶段同步贴底改为 <code>ChatAutoScroll</code> 的 <code>useEffect</code> 贴底，常规离散事件下未观察到闪烁但未实机确认；展开/收起后「暂停跟随」窗口结束（300ms）后流式回复是否按预期保持不贴底、需滚回底部或发新消息才恢复的真实滚动表现；历史消息 <code>ChatTrace</code> 展开触发暂停事件后对当前对话区跟随状态的影响。</li>
+    </ul>
   </body>
 </html>
