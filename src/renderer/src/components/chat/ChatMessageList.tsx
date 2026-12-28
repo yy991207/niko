@@ -238,9 +238,16 @@ function ChatMessageList({
                   : undefined
               // 本轮带产物时：操作行（时间/复制/朗读/赞踩/重试）延后到产物卡片下方渲染
               const deferActions = message.role === 'assistant' && turnArtifacts.length > 0
+              // 不给消息项打 scrollAnchor（data-scroll-anchor="true"）：用户消息 id 从乐观临时 id 换成
+              // 落库 id 时，React 按 message.id 做 key 会把用户消息 item 重挂成新 DOM 元素；
+              // 库的 handleContentChange 会把「未处理过的锚点元素」当成插入点按 align:'start' 滚到其顶部
+              // 并进入 anchored-to-message 状态，于是回复结束（思考项卸载 + 落库回复挂载、子元素数基本不变）
+              // 就会把视口跳回更早的用户消息。因此不再打锚点标记，
+              // 贴底统一交给 ChatAutoScroll 与库的 following-bottom 自动跟随；
+              // messageId 必须保留：目录跳转的 scrollToMessage 依赖 data-message-id 注册。
               return (
                 <Fragment key={message.id}>
-                  <MessageScrollerItem messageId={message.id} scrollAnchor={message.role === 'user'}>
+                  <MessageScrollerItem messageId={message.id}>
                     <ChatMessage
                       messageId={message.id}
                       role={message.role}
@@ -304,7 +311,8 @@ function ChatMessageList({
             {/* 压缩进行中：先在对话区展示 /compact 气泡与压缩动画卡片，完成后由数据库记录接管 */}
             {compacting && (
               <>
-                <MessageScrollerItem messageId="compact-pending-user" scrollAnchor>
+                {/* 同理不打 scrollAnchor，避免临时气泡重挂时被当成插入点滚到它顶部 */}
+                <MessageScrollerItem messageId="compact-pending-user">
                   <ChatMessage
                     messageId="compact-pending-user"
                     role="user"

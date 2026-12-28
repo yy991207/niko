@@ -368,5 +368,74 @@
       <li>用 <code>npx tailwindcss -i src/renderer/src/index.css -o /tmp/tw-check.css --config tailwind.config.js</code> 构建 CSS，确认已生成 <code>.data-[state=open]:animate-collapsible-down[data-state="open"]</code> / closed 规则以及 <code>@keyframes collapsible-down / collapsible-up</code>。</li>
       <li>未验证项：Electron 运行态下展开/收起的实际动画观感未在真实界面点击确认。</li>
     </ul>
+
+    <hr />
+    <h1>追加：修复「LLM 回复执行结束后对话滚动条向上滚 / 跳走」</h1>
+    <h2>改动背景</h2>
+    <p>现象：一轮回复执行结束后，对话视口会自己跳回更早的用户消息（有时是会话里第一条用户消息），并停在那里，手动滚回底部后下一次回复结束又复现。之前两次针对自动贴底（<code>ChatAutoScroll</code>）与思考过程（<code>ChatTrace</code> / 实时思考面板）的修复都没有解决，因为它不是「主动贴底」逻辑算错了，而是 <code>@shadcn/react</code> 的 MessageScroller 内部「锚点（scroll anchor）」逻辑把视口锚回了旧消息。</p>
+
+    <h2>根因分析（读 <code>node_modules/@shadcn/react/dist/message-scroller/index.js</code> 单向确认）</h2>
+    <ul>
+      <li>对话滚动用 <code>@shadcn/react</code> 的 MessageScroller，经 <code>src/renderer/src/components/ui/message-scroller.tsx</code> 包装。其 <code>handleContentChange</code>（由 <code>MessageScrollerContent</code> 上的 <code>MutationObserver</code> 监听 content 直接子元素 childList 触发）里有两段锚点分支：
+        <ul>
+          <li>子元素数量增加（<code>a.length &gt; M</code>）：<code>Ye(a, M)</code> 找新增的 <code>data-scroll-anchor="true"</code> 元素，找到就 <code>scrollToElement(el, { align: 'start' }, { keepPreviousPeek: true })</code>（等价 <code>scrollToMessage(..., align:'start')</code>），并把元素记入 <code>handledScrollAnchorsRef</code>；</li>
+          <li>子元素数量不变（<code>a.length === M</code>）：<code>ze(a, handledSet)</code> 找<strong>任意未处理过的</strong> <code>data-scroll-anchor="true"</code> 元素，同样滚到其顶部并记入 handled 集合。</li>
+        </ul>
+      </li>
+      <li>上述滚动调用把 <code>mode</code> 置为 <code>anchored-to-message</code> 并记住锚点元素（<code>anchoredMessageRef</code>）；之后 content 的 <code>ResizeObserver</code> 触发 <code>handleResize</code> 时会走 <code>reanchorToAnchoredMessage()</code>，持续把该元素重新锚回视口顶部，所以视口会「粘」在旧消息上而不是只跳一下。</li>
+      <li>回复结束时：消息列表里「实时思考过程 item」卸载 + 「落库的 AI 回复 item」挂载，content 直接子元素数量基本不变（一增一减）；同时用户消息 id 从乐观临时 id 换成落库 id（<code>replaceOptimisticUserId</code> / <code>onSessionUpdated</code> 回拉），React 以 <code>message.id</code> 为 key 会把用户消息的 <code>MessageScrollerItem</code> 重挂成新 DOM 元素——新元素不在库内部的 handled 弱集合里，于是被 <code>ze</code> 当成未处理锚点滚到它顶部，视口就回到更早的用户消息（若历史上某条用户消息被重挂，就回到那一条）。</li>
+      <li>另外 <code>currentAnchorId</code> 也依赖 <code>data-scroll-anchor="true"</code> 元素计算，锚点去掉后会恒为 <code>null</code>，用户发言目录的高亮需要换推断来源。</li>
+    </ul>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/chat/ChatMessageList.tsx</code>：
+        <ul>
+          <li>去掉消息项上的 <code>scrollAnchor={message.role === 'user'}</code>（原约第 243 行），改为 <code>&lt;MessageScrollerItem messageId={message.id}&gt;</code>；保留 <code>messageId</code>（目录跳转的 <code>scrollToMessage</code> 依赖 <code>data-message-id</code> 注册到 <code>messageElementsRef</code>，不能去）。</li>
+          <li>去掉 <code>/compact</code> 进行中用户气泡上的 <code>scrollAnchor</code>（<code>messageId="compact-pending-user"</code>），补一行说明。</li>
+          <li>在消息项的 map 回调里写简洁中文注释，记录根因（消息 id 切换 → item 重挂 → 库把未处理锚点元素当插入点滚到顶部并进入 <code>anchored-to-message</code>）以及新约定：消息列表不再给任何 item 打 <code>data-scroll-anchor="true"</code>，贴底统一交给已有 <code>ChatAutoScroll</code> + 库的 <code>following-bottom</code> 自动跟随。</li>
+          <li>核对 <code>components/ui/message-scroller.tsx</code>：<code>MessageScrollerItem</code> 的 <code>scrollAnchor</code> 默认值仍为 <code>false</code>（不传时为 <code>data-scroll-anchor="false"</code>），该文件无需改动。</li>
+        </ul>
+      </li>
+      <li><code>src/renderer/src/components/chat/UserMessageToc.tsx</code>：
+        <ul>
+          <li>解构从 <code>currentAnchorId</code> 换成 <code>visibleMessageIds</code>（仍用 <code>useMessageScrollerVisibility()</code>，订阅 / 观察者行为不变）。</li>
+          <li>高亮改为 <code>visibleItems = items.filter((item) =&gt; visibleMessageIds.includes(item.id))</code>，取 <code>visibleItems[visibleItems.length - 1]?.id ?? items[items.length - 1].id</code>：视口内可见的最后一条用户发言高亮，一条都不可见时回落最新一条。</li>
+          <li>补简洁中文注释说明 <code>currentAnchorId</code> 恒为 <code>null</code> 的原因与新的高亮推断规则。</li>
+        </ul>
+      </li>
+    </ul>
+
+    <h2>行为自查（去掉锚点后各场景会走库的哪条分支）</h2>
+    <ul>
+      <li>库 <code>handleContentChange</code> 的完整分支顺序：<code>pendingScrollToMessage</code> 待处理 → <code>itemCount === 0</code> 首次默认滚动 → <code>preserveScrollOnPrepend</code>（首个子元素仍在原位之后）→ 子元素增加时的 <code>Ye</code> 锚点 → 子元素不变时的 <code>ze</code> 锚点 → 最终 <code>mode === 'following-bottom' &amp;&amp; autoScroll ? scrollToEnd({behavior:'auto'}) : (commitScrollState(), scheduleVisibilitySync())</code>。</li>
+      <li>回复结束（思考 item 卸载 + 落库回复 item 挂载，子元素数基本不变，且用户消息重挂）：<code>Ye</code> 在所有子元素都 <code>data-scroll-anchor="false"</code> 时返回 <code>null</code>、<code>ze</code> 同理返回 <code>null</code>，落到最终分支——跟随中则 <code>scrollToEnd</code>，非跟随则只同步滚动 / 可见性状态。不再有任何 <code>scrollToMessage</code> 调用，也不会进入 <code>anchored-to-message</code>，<code>handleResize</code> 里的 <code>reanchorToAnchoredMessage()</code> 因 <code>anchoredMessageRef</code> 为 <code>null</code> 直接返回 false，只做状态同步。</li>
+      <li>发送新消息（子元素增加：用户气泡 + 可能的 <code>LiveTracePanel</code> item）：<code>Ye</code> 为 <code>null</code>，跳过锚点分支，落到最终分支 <code>following-bottom &amp;&amp; autoScroll → scrollToEnd</code>，与 commit <code>24c7048</code>「发送后立即贴底」一致；此外 <code>ChatAutoScroll</code> 在 <code>userMessageCount</code> 增加时还会再恢复跟随并贴底一次（幂等）。</li>
+      <li>用户向上滚动后自由浏览：<code>userScrollIntent</code>（向上滚轮 / 触摸 / ArrowUp、PageUp、Home 等键）把 <code>mode</code> 置为 <code>free-scrolling</code>，最终分支只做状态同步，不强制贴底；<code>handleResize</code> 也因 <code>mode !== 'following-bottom'</code> 不走 <code>scrollToEnd</code>。历史消息重挂、思考面板卸载都不再抢视口。</li>
+      <li>用户发言目录点击跳转：<code>scrollToMessage(id, { align: 'start', behavior: 'smooth', scrollMargin: 16 })</code> 走库的 messageId → 元素注册表（<code>data-message-id</code>），与 <code>scrollAnchor</code> 无关，<code>messageId</code> 全部保留，跳转不受影响。</li>
+      <li><code>ArtifactToc</code> 跳转：用的是自己 <code>scroll</code> 监听 + <code>getBoundingClientRect</code> 测量（<code>MESSAGE_SCROLLER_PEEK</code> 阈值）与 <code>scrollToMessage('artifact-&lt;id&gt;')</code>，既不依赖 <code>scrollAnchor</code> 也不依赖 <code>currentAnchorId</code>，不受影响。</li>
+      <li>用户发言目录高亮：由「滚动越过的最后一条锚点元素」改为「视口内可见的最后一条用户消息」，高亮跟随滚动实时更新；可见集合为空（如视口停在只有 AI 回复的区域、或尚未测量）时回落最新一条。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <p>未新增 / 修改任何错误分支与兜底逻辑：没有引入 try/catch、重试或默认值变更。<code>visibleMessageIds</code> 为空数组时 <code>visibleItems</code> 为空，<code>activeId</code> 用可选链 + <code>??</code> 回落 <code>items[items.length - 1].id</code>（<code>items.length &lt; 2</code> 已提前 <code>return null</code>，不会越界）。<code>MessageScrollerItem</code> 不传 <code>scrollAnchor</code> 时组件默认值 <code>false</code>，渲染出 <code>data-scroll-anchor="false"</code>，库内所有 <code>dataset.scrollAnchor === "true"</code> 判断均为 false，属正常路径而非异常。</p>
+
+    <h2>涉及模块</h2>
+    <p>渲染层对话消息列表（<code>components/chat/ChatMessageList.tsx</code>）与用户发言目录（<code>components/chat/UserMessageToc.tsx</code>）。<code>components/ui/message-scroller.tsx</code> 只做核对、未改动。</p>
+
+    <h2>影响范围</h2>
+    <ul>
+      <li>只改两处渲染层：消息项不再打 <code>data-scroll-anchor="true"</code>；用户发言目录高亮推断来源改为 <code>visibleMessageIds</code>。</li>
+      <li>DOM 结构、<code>messageId</code> / <code>data-message-id</code>、<code>MessageScrollerProvider</code> 的 <code>autoScroll</code> / <code>defaultScrollPosition="end"</code> / <code>scrollPreviousItemPeek</code>、<code>ChatAutoScroll</code> 与 <code>TraceAutoScroll</code> 的跟随 / 打断逻辑、<code>ArtifactToc</code>、<code>ChatTrace</code> / <code>LiveTracePanel</code>、消息渲染与回调全部不变。</li>
+      <li>不涉及主进程、preload、数据库、store（<code>useLessonStore.ts</code>）、<code>ChatComposer.tsx</code>、<code>ChatMessage.tsx</code>，不改 <code>@shadcn/react</code> 依赖与 <code>ui/message-scroller.tsx</code>，不新增依赖。</li>
+    </ul>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npm run typecheck</code>（<code>tsc --noEmit</code>）通过。</li>
+      <li><code>npx tsc --noEmit --noUnusedLocals</code> 对两个改动文件无新增未使用变量 / 导入报错。</li>
+      <li>静态自查：全仓 grep <code>scrollAnchor</code> 只剩 <code>ui/message-scroller.tsx</code> 的默认值定义与两处注释；解压阅读 <code>@shadcn/react/dist/message-scroller/index.js</code> 中 <code>handleContentChange</code> / <code>handleResize</code> / <code>scrollToElement</code> / <code>Ue</code>（可见性快照，依赖 <code>IntersectionObserver</code> + <code>data-message-id</code>，不依赖锚点）逐条核对上述分支走向（见「行为自查」一节）。</li>
+      <li>未验证项：Electron 运行态下真实回复结束后视口不再上跳的观感（含长会话历史消息很多、用户消息 id 乐观 → 落库替换的场景）；<code>/compact</code> 压缩过程中临时气泡的滚动表现；用户发言目录高亮在滚动 / 跳转过程中的实时切换效果与「视口内无用户消息时回落最新一条」是否符合预期；自动贴底在发送、流式回复、回复结束、用户上翻打断后发送新消息恢复跟随各场景的真实滚动效果。</li>
+    </ul>
   </body>
 </html>

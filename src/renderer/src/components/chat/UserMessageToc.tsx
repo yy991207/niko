@@ -17,12 +17,14 @@ interface Props {
 // 点击刻度或列表项跳到对应消息
 export default function UserMessageToc({ items }: Props): ReactElement | null {
   const { scrollToMessage } = useMessageScroller()
-  const { currentAnchorId } = useMessageScrollerVisibility()
+  const { visibleMessageIds } = useMessageScrollerVisibility()
   const [expanded, setExpanded] = useState(false)
   // 至少两条用户消息才需要目录
   if (items.length < 2) return null
-  // 当前锚点：滚动位置已经越过某条用户消息时高亮它；短会话没有锚点时高亮最新一条
-  const activeId = currentAnchorId ?? items[items.length - 1].id
+  // 当前高亮：消息项已不再打 scrollAnchor，库的 currentAnchorId 恒为 null，
+  // 改用视口内可见消息集合推断：取「出现在可见集合里的最后一条用户消息」，一条都不可见时回落最新一条
+  const visibleItems = items.filter((item) => visibleMessageIds.includes(item.id))
+  const activeId = visibleItems[visibleItems.length - 1]?.id ?? items[items.length - 1].id
 
   const jumpTo = (id: string): void => {
     scrollToMessage(id, { align: 'start', behavior: 'smooth', scrollMargin: 16 })
