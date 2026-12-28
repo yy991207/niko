@@ -592,9 +592,8 @@ export default function ChatTrace({
   const liveStatus = (() => {
     if (!running) return undefined
     if (liveItem && (liveItem.kind === 'subagent' || liveItem.kind === 'tool')) {
-      return liveItem.status
+      return liveItem.status === 'error' ? ('error' as const) : ('running' as const)
     }
-    if (liveItem?.kind === 'progress') return 'running' as const
     return 'running' as const
   })()
   const meta = [
