@@ -48,6 +48,30 @@
 
     <h2>提交文案</h2>
     <p><code>feat(Session): 会话三点菜单新增导出会话记录为 JSON 文件</code></p>
+
+    <hr />
+    <h1>追加：主对话流式正文改为复用旁路问答（/btw）的推送与渲染逻辑</h1>
+    <h2>改动背景</h2>
+    <p>主对话流式正文之前走 Streamdown 流式专用 props（mode="streaming" / parseIncompleteMarkdown / caret / isAnimating）与渲染层 60ms 合并缓冲，实机仍出现同一段内容重复多次、片段交错、底部空白与光标错位。旁路问答 <code>/btw</code> 的流式推送（服务端 50ms 合并 + 渲染层直接追加 + 用 <code>ChatMessage</code> 普通 Markdown 渲染）一直正常，因此改为完全复用它的逻辑。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/Markdown.tsx</code>：移除 <code>streaming</code> prop 及所有流式专用 Streamdown 参数，恢复为统一 <code>&lt;Streamdown&gt;{text}&lt;/Streamdown&gt;</code>（与历史消息、旁路问答一致）。</li>
+      <li><code>src/renderer/src/components/chat/StreamingReplyItem.tsx</code>：改为直接渲染 <code>&lt;ChatMessage messageId="streaming-reply" role="assistant" text={streamingReply.text} deferActions /&gt;</code>（复用旁路问答同一套消息组件，<code>deferActions</code> 让流式期间不显示操作栏）。</li>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code>：移除 60ms 合并缓冲（pendingStreamDelta / streamFlushTimer / flush / discard 及各处调用），<code>onChatDelta</code> 改为与 <code>onBtwDelta</code> 一致的直接追加（仍保留 sessionId / chatThinking / chatStreamClosed 校验）。</li>
+      <li><code>src/main/agent/wsServer.ts</code>：服务端合并间隔改为与旁路问答一致的 50ms（注释同步）。</li>
+      <li><code>shared/schemas/agent.schema.ts</code>：注释同步 50ms。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无新增兜底；<code>chatStreamClosed</code> 收口语义与各清理点保持不变（完成/停止/出错/切会话/分段落库/压缩时清空 streamingReply 并屏蔽迟到增量）。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层 Markdown 封装、流式正文组件、对话 store；主进程 WebSocket 推送节流。</p>
+    <h2>影响范围</h2>
+    <p>仅影响主对话进行中正文的展示与推送节奏；历史消息渲染、旁路问答、落库逻辑、数据库结构不变。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npm run typecheck</code>（<code>tsc --noEmit</code>）通过。</li>
+      <li>未验证项：Electron 运行态长回复（出师表三遍）流式过程中是否不再出现重复片段/残影，以及结束落库后无重复气泡。</li>
+    </ul>
   </body>
 </html>
 
