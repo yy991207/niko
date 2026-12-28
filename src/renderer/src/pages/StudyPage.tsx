@@ -112,8 +112,31 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
       return { ...prev, [draftKey]: { ...current, files: nextFiles } }
     })
   }
-  // 注入当前会话的输入框附件：token 自增触发输入框追加待发送文件
+  // 每个会话待发送附件注入：按 draftKey 记录注入 token，切换会话时只注入目标会话的 File[]
   const [injectedFiles, setInjectedFiles] = useState<{ token: number; files: File[] } | null>(null)
+  const injectionTokenRef = useRef(0)
+  // 点击加号选择本地文件/资料库附件时，同步写入当前会话草稿，切走再切回仍保留
+  const handleDraftFilesChange = (files: File[]): void => {
+    setDraftFiles(() => files)
+  }
+
+  // 切换会话时按目标会话草稿恢复附件：草稿 key 变化时把存储的 File[] 注入输入框，避免串台
+  useEffect(() => {
+    injectionTokenRef.current += 1
+    setInjectedFiles({ token: injectionTokenRef.current, files: draft.files })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey])
+
+  // 发送成功后清空当前会话草稿（文字与附件），避免已发送附件残留在输入框
+  const clearDraftAfterSend = (): void => {
+    setDrafts((prev) => {
+      const current = prev[draftKey]
+      if (!current || (current.text === '' && current.files.length === 0)) return prev
+      return { ...prev, [draftKey]: { text: '', files: [] } }
+    })
+    injectionTokenRef.current += 1
+    setInjectedFiles({ token: injectionTokenRef.current, files: [] })
+  }
   // /btw 空问题等本地校验提示，显示在输入框底部提示行
   const [btwNotice, setBtwNotice] = useState<string | null>(null)
   // 正在编辑的历史用户消息 id；非空时发送会走编辑重发确认流程
@@ -243,19 +266,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     window.addEventListener('mouseup', onUp)
   }
 
-  // 点击加号选择本地文件/资料库附件时，同步写入当前会话草稿，切走再切回仍保留
-  const handleDraftFilesChange = (files: File[]): void => {
-    setDraftFiles(() => files)
-  }
-
-  // 切换会话时按目标会话草稿恢复附件：草稿 key 变化时把存储的 File[] 注入输入框，避免串台
-  useEffect(() => {
-    setInjectedFiles((prev) =>
-      draft.files.length > 0 ? { token: (prev?.token ?? 0) + 1, files: draft.files } : null
-    )
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftKey])
-
   // 切换会话后退出编辑态并聚焦输入框（消息滚动跟随由 MessageScroller 处理）；草稿由 draftKey 自动切换
   useEffect(() => {
     setEditingMessageId(null)
@@ -368,11 +378,11 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
         return
       }
       setEditingMessageId(null)
-      setInput('')
+      clearDraftAfterSend()
       await sendConversation(value, false, images, editTargetId, imagePreviewUrls, preparedAttachments)
       return
     }
-    setInput('')
+    clearDraftAfterSend()
     // 回复进行中：不打断当前回复，消息加入排队，等 Pi 在下一次模型/工具调用前送达
     if (chatThinking) {
       await enqueueConversation(value, images, preparedAttachments)
@@ -389,7 +399,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     setConfirmEditOpen(false)
     setEditingMessageId(null)
     if (!pending || !targetId) return
-    setInput('')
+    clearDraftAfterSend()
     void sendConversation(
       pending.value,
       false,
@@ -441,6 +451,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     setInput(body)
     const files = await loadMessageImageFiles(images)
     if (files.length > 0) {
+      setDraftFiles(() => files)
       setInjectedFiles((prev) => ({ token: (prev?.token ?? 0) + 1, files }))
     }
     inputRef.current?.focus()
