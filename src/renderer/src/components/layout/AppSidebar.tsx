@@ -265,37 +265,20 @@ export default function AppSidebar({
                 </button>
                 {!batchMode && (
                   <>
-                    {/* 未悬停时展示最近一次回复状态的黑白 icon；鼠标悬停/聚焦/菜单打开时让位给三点操作按钮 */}
+                    {/* 未悬停时只展示最近一次回复状态的单个黑白 icon；鼠标悬停/聚焦/菜单打开时让位给三点操作按钮 */}
                     {session.replyState !== 'idle' && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        tabIndex={-1}
-                        aria-label={
-                          session.replyState === 'ing'
-                            ? '回复中'
-                            : session.replyState === 'success'
-                              ? '已完成'
-                              : '失败'
-                        }
-                        title={
-                          session.replyState === 'ing'
-                            ? '回复中'
-                            : session.replyState === 'success'
-                              ? '已完成'
-                              : '失败'
-                        }
-                        className="pointer-events-none absolute right-1 top-1.5 text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0"
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute right-2 top-3 flex h-4 w-4 items-center justify-center text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0"
                       >
                         {session.replyState === 'ing' ? (
-                          <Loader2 className="animate-spin" />
+                          <Loader2 className="h-4 w-4 animate-spin" />
                         ) : session.replyState === 'success' ? (
-                          <CircleCheck />
+                          <CircleCheck className="h-4 w-4" />
                         ) : (
-                          <CircleAlert />
+                          <CircleAlert className="h-4 w-4" />
                         )}
-                      </Button>
+                      </span>
                     )}
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
