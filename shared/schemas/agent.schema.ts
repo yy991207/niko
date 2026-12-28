@@ -15,7 +15,7 @@ export const AgentServerEvent = {
   sessionCreated: 'session:created',
   // AI 回复进行中的“思考过程”快照（步骤 / 思考内容 / 工具调用等）
   chatTrace: 'chat:trace',
-  // 主对话流式正文增量（服务端约 40ms 合并一次后推送）
+  // 主对话流式正文增量（服务端约 80ms 合并一次后推送）
   chatDelta: 'chat:delta',
   // 会话级 token 用量更新（每轮模型回复完成或上下文变化时推送）
   sessionUsage: 'session:usage',

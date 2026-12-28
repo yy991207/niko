@@ -293,6 +293,11 @@ let turnSeq = 0
 let optimisticImageIds: string[] = []
 // 当前会话的流式正文是否已收口：停止/完成/切换会话后置真，屏蔽随后到达的残留 chat:delta，避免流式气泡复活
 let chatStreamClosed = true
+// 流式正文增量合并节奏：约 60ms 刷入一次 state，最多约 16 次/秒，避免服务端高频推送带来远超渲染能力的重渲染
+const STREAM_FLUSH_INTERVAL_MS = 60
+// 待刷入 state 的累积增量与合并定时器：始终只把最新累积文本刷进 state，中间帧丢弃
+let pendingStreamDelta = ''
+let streamFlushTimer: ReturnType<typeof setTimeout> | null = null
 
 const buildLessonStore = () => create<LessonState>((set, get) => {
   // 对话区点读语音的请求序号：重复点击/切换消息时让过期的合成结果失效
@@ -301,6 +306,33 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     chatSpeechToken++
     audioQueue.stopChatReply()
     if (get().chatSpeech) set({ chatSpeech: null })
+  }
+
+  // 清理待刷入的流式增量并取消合并定时器：所有收口/切换会话路径都要调用，避免残留 flush 让气泡复活或重复追加
+  const discardPendingStreamDelta = (): void => {
+    if (streamFlushTimer) {
+      clearTimeout(streamFlushTimer)
+      streamFlushTimer = null
+    }
+    pendingStreamDelta = ''
+  }
+
+  // 合并定时器到点：把缓冲里的累积增量一次刷进 streamingReply（每次 flush 最多一次 set）
+  const flushPendingStreamDelta = (): void => {
+    streamFlushTimer = null
+    const delta = pendingStreamDelta
+    pendingStreamDelta = ''
+    if (!delta) return
+    const state = get()
+    // 定时器触发前可能已切会话或本轮已收口：再次校验，避免把残留增量写进别的会话或已结束的气泡
+    if (!state.sessionId || !state.chatThinking || chatStreamClosed) return
+    const sessionId = state.sessionId
+    set((prev) => ({
+      streamingReply:
+        prev.streamingReply && prev.streamingReply.sessionId === sessionId
+          ? { sessionId, text: prev.streamingReply.text + delta }
+          : { sessionId, text: delta },
+    }))
   }
 
   // 发送/重新生成共用的成功收尾：挂载思考过程、按位置追加 AI 回复并刷新会话列表
@@ -348,6 +380,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       return
     }
     chatStreamClosed = true
+    discardPendingStreamDelta()
     set((state) => {
       const base = options.beforeAppend
         ? options.beforeAppend(state.messages)
@@ -388,6 +421,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     conversationStopped = false
     awaitingNewSession = false
     chatStreamClosed = true
+    discardPendingStreamDelta()
     set({
       chatThinking: false,
       chatTrace: null,
@@ -514,6 +548,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       const seq = turnSeq
       // 本轮已收口：回拉完成前的残留增量不再拼接，避免落库后流式气泡复活
       chatStreamClosed = true
+      discardPendingStreamDelta()
       // 回复完成或停止/出错后已保存部分回复与思考过程：以数据库为准回拉消息并刷新 token 用量
       void (async () => {
         const [dbMessages, tokenUsage] = await Promise.all([
@@ -598,12 +633,10 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       if (!state.sessionId || payload.session_id !== state.sessionId) return
       if (!state.chatThinking || chatStreamClosed) return
       if (!payload.delta) return
-      set((prev) => ({
-        streamingReply:
-          prev.streamingReply && prev.streamingReply.sessionId === payload.session_id
-            ? { sessionId: payload.session_id, text: prev.streamingReply.text + payload.delta }
-            : { sessionId: payload.session_id, text: payload.delta },
-      }))
+      // 增量先进入模块级缓冲，不直接 set：由定时器按固定节奏合并刷入，避免推送快于渲染造成积压
+      pendingStreamDelta += payload.delta
+      if (streamFlushTimer) return
+      streamFlushTimer = setTimeout(flushPendingStreamDelta, STREAM_FLUSH_INTERVAL_MS)
     },
 
     onSessionUsage: (payload) => {
@@ -625,6 +658,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       stopChatSpeech()
       awaitingNewSession = false
       chatStreamClosed = true
+      discardPendingStreamDelta()
       turnSeq++
       liveTraceSnapshot = null
       // 切换会话先清空旁路问答状态与压缩态（压缩属于上一会话，不能阻塞其他会话发言）
@@ -759,6 +793,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       stopChatSpeech()
       awaitingNewSession = false
       chatStreamClosed = true
+      discardPendingStreamDelta()
       turnSeq++
       liveTraceSnapshot = null
       set({
@@ -816,6 +851,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       conversationStopped = true
       // 本轮已停止：丢弃流式气泡并屏蔽残留增量，等 session:updated 回拉已落库的部分正文
       chatStreamClosed = true
+      discardPendingStreamDelta()
       if (get().streamingReply) set({ streamingReply: null })
       agentSocket.interrupt(sessionId ?? null)
     },
@@ -827,6 +863,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       conversationStopped = true
       // 压缩前先收口流式正文：已生成的部分正文由服务端落库后经 session:updated 回拉接管
       chatStreamClosed = true
+      discardPendingStreamDelta()
       set({
         compacting: true,
         compactingMessage: '正在压缩上下文，不可中断…',
@@ -903,6 +940,8 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         const segmentPersisted = dbMessages.some(
           (m) => m.role === 'assistant' && !prevIds.has(m.id)
         )
+        // 分段落库后由落库消息接管：清掉缓冲里的残留增量，避免残留 flush 把已落库内容在气泡里重复追加
+        if (segmentPersisted) discardPendingStreamDelta()
         set(
           segmentPersisted
             ? { messages: dbMessages, streamingReply: null }
@@ -1046,6 +1085,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       stopChatSpeech()
       // 新一轮开始：重新接收流式正文增量
       chatStreamClosed = false
+      discardPendingStreamDelta()
       // 本地乐观用户消息的临时 id：拿到服务端返回的落库消息 id 后替换，后续编辑历史消息才能定位到库内记录
       const optimisticUserId = nextMessageId()
       // 乐观图片：登记本地预览 URL，让刚发出的消息立即显示缩略图
@@ -1124,6 +1164,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       const retryTrace = get().messages.find((m) => m.id === assistantMessageId)?.trace
       // 新一轮开始：重新接收流式正文增量
       chatStreamClosed = false
+      discardPendingStreamDelta()
       set((state) => {
         const retryIndex = state.messages.findIndex((m) => m.id === assistantMessageId)
         // 本地乐观：删除该条 AI 回复及其后全部消息，不新增用户气泡

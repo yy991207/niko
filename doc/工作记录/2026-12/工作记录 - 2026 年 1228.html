@@ -637,5 +637,57 @@
       <li>静态自查事件顺序与清理路径：服务端 flush 点（分段落库前 / 整轮结束后 / 异常落库前 / finally 清定时器）与客户端所有清理点（<code>onSessionUpdated</code>、<code>completeConversationReply</code>、<code>finalizeConversationFailure</code>、<code>stopConversation</code>、<code>compactSession</code>、<code>newSession</code>、<code>loadSession</code>）逐条核对；<code>StudyPage</code> 与 <code>ChatMessageList</code> 未订阅 <code>streamingReply</code>，流式期间不会带动历史消息重渲染。</li>
       <li>未验证项：Electron 运行态下真实对话的流式观感（逐词淡入动画、块状流式光标（▋）、长回复与代码块 / 表格的流式拼写修复、40ms 合并的实际节奏）；新会话首条消息（<code>session:created</code> 与 <code>chat:delta</code> 竞态）、停止 / 异常 / 切会话 / 刷新恢复运行中会话 / 排队消息送达分段等场景下的实际界面表现与滚动贴底；未运行端到端自动化测试。</li>
     </ul>
+
+    <hr />
+    <h1>追加：修复流式正文重复片段 / 半透明残影 / 大段空白 / 光标被挤到下方</h1>
+
+    <h2>改动背景</h2>
+    <p>主对话流式正文（<code>StreamingReplyItem</code> + <code>Markdown</code> 的 streaming 分支）出现重复片段、半透明残影、底部大段空白、流式光标被挤到下方。两个根因叠加：</p>
+    <ul>
+      <li>渲染层（<code>src/renderer/src/components/Markdown.tsx</code>）：streaming 分支传了 <code>animated: true</code>（Streamdown 逐词淡入动画插件），会为每个词排时间线并渲染占位块；高频重解析时旧动画块与新块叠加，表现为内容重复多次、半透明残影、底部空白、光标被挤开。</li>
+      <li>推送与渲染节奏（<code>src/main/agent/wsServer.ts</code>、<code>src/renderer/src/stores/useLessonStore.ts</code>）：服务端每 40ms 合并推送一次，前端 <code>onChatDelta</code> 每收到一次就 <code>set</code> 一次（约 25 次/秒），每次 Streamdown 都要重新解析整段累积 Markdown，推送快于渲染导致积压。</li>
+    </ul>
+    <p>本次只改渲染层与推送合并节奏，不改数据结构、不新增依赖。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/Markdown.tsx</code>：streaming 分支去掉 <code>animated: true</code>，保留 <code>mode: 'streaming'</code>、<code>parseIncompleteMarkdown: true</code>、<code>caret: 'block'</code>、<code>isAnimating: true</code>；注释说明去掉逐词动画以规避高频重解析下的重复块 / 残影。默认（历史消息 / 资料库文档）分支未变。</li>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code> 的 <code>onChatDelta</code> 改为「模块级缓冲 + 定时合并刷入 state」：
+        <ul>
+          <li>新增模块级 <code>STREAM_FLUSH_INTERVAL_MS = 60</code>、<code>pendingStreamDelta = ''</code>、<code>streamFlushTimer</code>（约 60ms 刷一次，最多约 16 次/秒，始终只把最新累积文本刷进 state，中间帧丢弃）。</li>
+          <li><code>onChatDelta</code>：仍先校验 <code>sessionId</code> 匹配、<code>chatThinking</code> 为真、<code>chatStreamClosed</code> 为假、<code>payload.delta</code> 非空；通过后只把 delta 拼进 <code>pendingStreamDelta</code>，定时器未启动时才以 60ms 启动（不会重复启动）。</li>
+          <li><code>flushPendingStreamDelta</code>：先把定时器置空，取出并清空缓冲，为空直接返回；再次校验当前 <code>sessionId</code>、<code>chatThinking</code>、<code>chatStreamClosed</code> 后，用一次 <code>set</code> 把累积文本追加到 <code>streamingReply</code>（<code>sessionId</code> 不同则以新文本重建）。</li>
+          <li><code>discardPendingStreamDelta</code>：清除定时器并清空缓冲。清理点全部接入：<code>completeConversationReply</code>（当前会话分支）、<code>finalizeConversationFailure</code>、<code>onSessionUpdated</code>、<code>stopConversation</code>、<code>compactSession</code>、<code>newSession</code>、<code>loadSession</code>、<code>onConversationQueue</code> 分段落库清空气泡处，以及 <code>sendConversation</code> / <code>regenerateReply</code> 新一轮开始处（防止上一轮残留增量串入新一轮）。</li>
+        </ul>
+      </li>
+      <li><code>src/main/agent/wsServer.ts</code>：主对话正文合并间隔 <code>40ms → 80ms</code>（<code>setTimeout(..., 80)</code> 与两处注释同步修改）；<code>flushChatDelta</code> 改为先取出并清空 <code>deltaBuffer</code> 再广播，防止 flush 重入把同一段增量广播两次；flush 时机不变（<code>onSegmentComplete</code> 分段落库前、整轮结束落库前、异常落库前、<code>finally</code> 清理定时器与缓冲）。<code>shared/schemas/agent.schema.ts</code> 里 <code>chat:delta</code> 的注释同步改为约 80ms（仅注释，未改数据结构）。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>定时器重入与重复启动：仅当 <code>streamFlushTimer</code> 为空时才创建；回调入口立即置空定时器，再取走并清空缓冲，因此同一段增量只会被追加一次。</li>
+      <li>切会话 / 收口后的残留增量：各清理点（完成、停止、失败、<code>session:updated</code>、压缩、新会话、切会话、排队分段落库）都同时清定时器、清缓冲、置 <code>chatStreamClosed = true</code> 并清空 <code>streamingReply</code>；flush 回调内再次校验 <code>sessionId</code> / <code>chatThinking</code> / <code>chatStreamClosed</code>，校验失败直接丢弃缓冲，气泡不会复活或重复追加。</li>
+      <li>服务端防重入：<code>flushChatDelta</code> 先把缓冲取出置空再 <code>broadcastChatDelta</code>，即使广播链路内同步触发其它 flush 也不会重复广播同一段；<code>finally</code> 仍兜底清定时器与缓冲。</li>
+      <li>后台会话：非当前会话的 <code>chat:delta</code> 仍被忽略；<code>completeConversationReply</code> 非当前会话分支不触碰当前会话的缓冲与气泡。</li>
+    </ul>
+
+    <h2>涉及模块</h2>
+    <p>渲染层：<code>src/renderer/src/components/Markdown.tsx</code>、<code>src/renderer/src/stores/useLessonStore.ts</code>；主进程：<code>src/main/agent/wsServer.ts</code>；共享契约仅注释：<code>shared/schemas/agent.schema.ts</code>。未改 <code>StreamingReplyItem</code>、<code>TraceAutoScroll</code>、<code>ChatMessageList</code>、数据库结构、落库逻辑、旁路问答（btw 流式仍按原机制），未新增依赖。</p>
+
+    <h2>影响范围</h2>
+    <ul>
+      <li>流式正文不再逐词淡入，改为普通流式拼写 + 块状光标（<code>caret: 'block'</code>），历史消息渲染路径不变。</li>
+      <li>客户端流式 <code>set</code> 频率从约 25 次/秒降到约 16 次/秒，且每次只追加合并后的增量；服务端广播频率从约 25 次/秒降到约 12.5 次/秒，正文首字与流畅度受 80ms/60ms 合并窗口影响略微平缓但更稳定。</li>
+      <li>每次 flush 最多一次 React <code>set</code>：<code>StreamingReplyItem</code> 只订阅 <code>streamingReply</code> 仍只重渲染自身，<code>TraceAutoScroll</code> 的 <code>streamingReply?.text.length</code> 指纹仍能驱动自动贴底，<code>ChatMessageList</code> 与历史消息不受影响。</li>
+      <li>停止 / 出错 / 排队分段落库 / 切换会话后无残影与重复：清理点同时丢弃缓冲与定时器，flush 内二次校验屏蔽迟到写入。</li>
+    </ul>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>cd /Users/yang/niko &amp;&amp; npm run typecheck</code>（<code>tsc --noEmit</code>）通过。</li>
+      <li>复核 <code>wsServer.ts</code> 的 flush 点（<code>onSegmentComplete</code> 分段落库前、整轮结束落库前、异常落库前、<code>finally</code> 清定时器与缓冲）与 <code>useLessonStore.ts</code> 的清理点（<code>completeConversationReply</code>、<code>finalizeConversationFailure</code>、<code>onSessionUpdated</code>、<code>stopConversation</code>、<code>compactSession</code>、<code>newSession</code>、<code>loadSession</code>、<code>onConversationQueue</code> 分段落库处、<code>sendConversation</code> / <code>regenerateReply</code> 新一轮处），确认定时器与缓冲均被同点清理。</li>
+      <li>核对 <code>StreamingReplyItem</code> 只订阅 <code>streamingReply</code> 切片、<code>TraceAutoScroll</code> 只订阅 <code>streamingReply?.text.length</code>，流式期间 <code>ChatMessageList</code> 的 props / 订阅均不含流式文本。</li>
+      <li>未验证项：Electron 运行态下真实长回复（含代码块 / 表格）的观感、80ms 服务端 + 60ms 客户端合并的实际节奏与首字延迟；停止 / 异常 / 排队消息送达分段落库 / 切会话 / 刷新恢复运行中会话时无残影与重复的实机表现；未运行端到端自动化测试。</li>
+    </ul>
   </body>
 </html>

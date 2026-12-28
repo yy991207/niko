@@ -183,7 +183,7 @@ function broadcastBtwDelta(payload: BtwDeltaPayload): void {
   })
 }
 
-// 向所有页面广播主对话流式正文增量（已按约 40ms 合并）
+// 向所有页面广播主对话流式正文增量（已按约 80ms 合并）
 function broadcastChatDelta(payload: ChatDeltaPayload): void {
   broadcast({
     type: AgentServerEvent.chatDelta,
@@ -280,7 +280,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         let assistantSaved = false
         // 本轮回复性能统计：首字延迟、输出 token 数与生成耗时
         let replyMetrics: ReplyMetrics | undefined
-        // 本轮正文流式增量：先累积到缓冲，约 40ms 合并广播一次，避免每个 token 一次推送
+        // 本轮正文流式增量：先累积到缓冲，约 80ms 合并广播一次，避免每个 token 一次推送
         let deltaBuffer = ''
         let deltaTimer: ReturnType<typeof setTimeout> | null = null
         // 立即广播缓冲中的正文增量：整轮结束、分段落库、异常落库前都要先 flush，保证不丢字、不乱序
@@ -290,8 +290,10 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             deltaTimer = null
           }
           if (!deltaBuffer || !sid) return
-          broadcastChatDelta({ session_id: sid, delta: deltaBuffer })
+          // 先取出并清空缓冲再广播，防止 flush 重入把同一段增量广播两次
+          const delta = deltaBuffer
           deltaBuffer = ''
+          broadcastChatDelta({ session_id: sid, delta })
         }
         const queueChatDelta = (delta: string): void => {
           if (!delta || !sid) return
@@ -300,7 +302,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           deltaTimer = setTimeout(() => {
             deltaTimer = null
             flushChatDelta()
-          }, 40)
+          }, 80)
           deltaTimer.unref?.()
         }
         try {
