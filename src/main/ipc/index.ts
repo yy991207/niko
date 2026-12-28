@@ -9,8 +9,15 @@ import {
   saveEnabledPlugins,
   saveEnabledTools,
   saveSettings,
+  setSessionModelIsolated,
 } from '../services/settings'
-import { deleteModel, listModels, saveModel, selectModel } from '../services/models'
+import {
+  deleteModel,
+  listModels,
+  saveModel,
+  selectModel,
+  setSessionThinkingLevel,
+} from '../services/models'
 import { BUILTIN_TOOLS, PLUGIN_DEFINITIONS } from '@shared/schemas/settings.schema'
 import { fetchAvailableModels, testConnection } from '../services/llm'
 import { synthesizeSpeech, testTts } from '../services/speech'
@@ -176,7 +183,7 @@ export function registerIpcHandlers(): void {
   })
 
   // 模型配置：多条模型，对话框里选择当前使用的模型
-  handle(IpcInvoke.modelsList, () => listModels())
+  handle(IpcInvoke.modelsList, (_event, raw) => listModels(IpcSchemas.modelsList.parse(raw)))
   handle(IpcInvoke.modelSave, (_event, raw) => saveModel(IpcSchemas.modelSave.parse(raw)))
   handle(IpcInvoke.modelDelete, (_event, id) => {
     deleteModel(String(id))
@@ -184,6 +191,16 @@ export function registerIpcHandlers(): void {
   })
   handle(IpcInvoke.modelSelect, (_event, raw) => {
     selectModel(IpcSchemas.modelSelect.parse(raw))
+    return { success: true }
+  })
+  // 对话框切换思考等级（按开关写会话或写全局）
+  handle(IpcInvoke.sessionThinkingSet, (_event, raw) => {
+    setSessionThinkingLevel(IpcSchemas.sessionThinkingSet.parse(raw))
+    return { success: true }
+  })
+  // 设置页「大模型」开关：是否每个会话独立选择模型与思考等级
+  handle(IpcInvoke.sessionModelIsolatedSet, (_event, raw) => {
+    setSessionModelIsolated(IpcSchemas.sessionModelIsolatedSet.parse(raw).on)
     return { success: true }
   })
   handle(IpcInvoke.modelsFetchAvailable, (_event, raw) =>

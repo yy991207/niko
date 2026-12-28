@@ -9,6 +9,9 @@ import {
   McpTestInputSchema,
   SaveModelInputSchema,
   SelectModelInputSchema,
+  SetSessionThinkingInputSchema,
+  SetSessionModelIsolatedInputSchema,
+  ModelListInputSchema,
   FetchModelListInputSchema,
   SaveAgentSettingsInputSchema,
   McpImportInputSchema,
@@ -34,6 +37,8 @@ import type {
   SaveModelInput,
   ModelListDTO,
   SelectModelInput,
+  SetSessionThinkingInput,
+  SetSessionModelIsolatedInput,
   FetchModelListInput,
   FetchModelListResult,
   McpImportInput,
@@ -47,6 +52,7 @@ import type {
   SkillFilesInput,
   SaveSkillFileInput,
   ImportSkillZipInput,
+  ModelListInput,
 } from './settings.schema'
 import { TraceItemSchema, type SessionTokenUsage } from './agent.schema'
 
@@ -66,6 +72,8 @@ export type {
   SaveModelInput,
   ModelListDTO,
   SelectModelInput,
+  SetSessionThinkingInput,
+  SetSessionModelIsolatedInput,
   FetchModelListInput,
   FetchModelListResult,
   McpImportInput,
@@ -79,6 +87,7 @@ export type {
   SkillFilesInput,
   SaveSkillFileInput,
   ImportSkillZipInput,
+  ModelListInput,
 } from './settings.schema'
 
 export const IpcInvoke = {
@@ -105,6 +114,8 @@ export const IpcInvoke = {
   modelSave: 'models:save',
   modelDelete: 'models:delete',
   modelSelect: 'models:select',
+  sessionThinkingSet: 'models:set-session-thinking',
+  sessionModelIsolatedSet: 'models:set-session-isolated',
   modelsFetchAvailable: 'models:fetch-available',
   agentSettingsGet: 'agent:settings:get',
   agentSettingsSave: 'agent:settings:save',
@@ -319,10 +330,15 @@ export interface TutorBridgeApi {
   // MCP JSON 导入（mcp.json 的 mcpServers 格式，按服务器名新增或覆盖）
   importMcpServers: (input: McpImportInput) => Promise<McpImportResult>
   // 模型配置：接口配置 + 每个模型独立配置，对话框里选择当前使用的模型
-  listModels: () => Promise<ModelListDTO>
+  // sessionId 为空时返回全局值；开关打开时按该会话保存的模型与思考等级解析
+  listModels: (sessionId?: ModelListInput) => Promise<ModelListDTO>
   saveModel: (input: SaveModelInput) => Promise<ModelProviderDTO>
   deleteModel: (id: string) => Promise<{ success: boolean }>
   selectModel: (input: SelectModelInput) => Promise<{ success: boolean }>
+  // 对话框切换思考等级（按开关决定写会话还是全局）
+  setSessionThinkingLevel: (input: SetSessionThinkingInput) => Promise<{ success: boolean }>
+  // 设置页「大模型」开关：是否每个会话独立选择模型与思考等级
+  setSessionModelIsolated: (input: SetSessionModelIsolatedInput) => Promise<{ success: boolean }>
   // 从接口拉取可用模型列表
   fetchModelList: (input: FetchModelListInput) => Promise<FetchModelListResult>
   // Agent 设置：AGENTS.md、压缩阈值、失败重试
@@ -397,6 +413,9 @@ export const IpcSchemas = {
   mcpImport: McpImportInputSchema,
   modelSave: SaveModelInputSchema,
   modelSelect: SelectModelInputSchema,
+  modelsList: ModelListInputSchema,
+  sessionThinkingSet: SetSessionThinkingInputSchema,
+  sessionModelIsolatedSet: SetSessionModelIsolatedInputSchema,
   modelFetchList: FetchModelListInputSchema,
   agentSettingsSave: SaveAgentSettingsInputSchema,
   toolsSave: SaveToolsInputSchema,

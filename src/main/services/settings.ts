@@ -11,6 +11,7 @@ import {
   type AppSettingsDTO,
   type SaveAgentSettingsInput,
   type SaveSettingsInput,
+  type ThinkingLevelValue,
 } from '@shared/schemas/settings.schema'
 
 const SETTINGS_ROW_ID = 1
@@ -123,6 +124,25 @@ export function saveEnabledPlugins(enabled: string[]): void {
   getDb().insert(appSettings).values({ id: SETTINGS_ROW_ID, enabledPlugins: value }).run()
 }
 
+// 设置页「大模型」开关：每个会话是否各自保存模型与思考等级（true=按会话独立，false=全部会话共用全局）
+export function getSessionModelIsolated(): boolean {
+  return (readRow()?.sessionModelIsolated ?? 0) === 1
+}
+
+export function setSessionModelIsolated(on: boolean): void {
+  const value = on ? 1 : 0
+  const existing = readRow()
+  if (existing) {
+    getDb()
+      .update(appSettings)
+      .set({ sessionModelIsolated: value })
+      .where(eq(appSettings.id, SETTINGS_ROW_ID))
+      .run()
+    return
+  }
+  getDb().insert(appSettings).values({ id: SETTINGS_ROW_ID, sessionModelIsolated: value }).run()
+}
+
 // 设置页「Agent」：AGENTS.md 内容、压缩阈值、失败重试开关（思考强度与上下文压缩开关在对话框弹层里切换）
 export function getAgentSettings(): AgentSettingsDTO {
   const row = readRow()
@@ -153,4 +173,18 @@ export function saveAgentSettings(input: SaveAgentSettingsInput): void {
     return
   }
   getDb().insert(appSettings).values({ id: SETTINGS_ROW_ID, ...patch }).run()
+}
+
+// 全局思考等级：开关关闭时所有会话共用，开关打开时作为新会话与未设置会话的初始值
+export function saveGlobalThinkingLevel(thinkingLevel: ThinkingLevelValue): void {
+  const existing = readRow()
+  if (existing) {
+    getDb()
+      .update(appSettings)
+      .set({ thinkingLevel })
+      .where(eq(appSettings.id, SETTINGS_ROW_ID))
+      .run()
+    return
+  }
+  getDb().insert(appSettings).values({ id: SETTINGS_ROW_ID, thinkingLevel }).run()
 }

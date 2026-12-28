@@ -348,20 +348,41 @@ export const SaveModelInputSchema = z.object({
 })
 export type SaveModelInput = z.infer<typeof SaveModelInputSchema>
 
+// 读取模型列表：可选传会话 id，按该会话解析当前生效的模型与思考等级（不传返回全局值）
+export const ModelListInputSchema = z.string().nullable().optional()
+export type ModelListInput = z.infer<typeof ModelListInputSchema>
+
 export const ModelListDTOSchema = z.object({
   providers: z.array(ModelProviderDTOSchema),
-  // 当前选中的模型配置 id 与模型名
+  // 当前选中的模型配置 id 与模型名（已按传入的会话与开关规则解析）
   currentEntryId: z.string(),
   currentModelId: z.string(),
+  // 是否开启了「不同会话独立模型选择」开关
+  sessionModelIsolated: z.boolean(),
+  // 当前生效的思考等级（已按传入的会话与开关规则解析）
+  thinkingLevel: ThinkingLevelSchema,
 })
 export type ModelListDTO = z.infer<typeof ModelListDTOSchema>
 
-// 对话框选择模型：传 sessionId 时同时记住到该会话，并更新全局当前模型
+// 对话框选择模型：开关关闭时写全局当前模型；开关打开时传 sessionId 只写该会话，不传写全局（新会话初始值）
 export const SelectModelInputSchema = z.object({
   sessionId: z.string().nullable().optional(),
   entryId: z.string().trim().min(1),
 })
 export type SelectModelInput = z.infer<typeof SelectModelInputSchema>
+
+// 对话框切换思考等级：开关关闭时写全局；开关打开时传 sessionId 只写该会话，不传写全局（新会话初始值）
+export const SetSessionThinkingInputSchema = z.object({
+  sessionId: z.string().nullable().optional(),
+  thinkingLevel: ThinkingLevelSchema,
+})
+export type SetSessionThinkingInput = z.infer<typeof SetSessionThinkingInputSchema>
+
+// 设置页「大模型」开关：是否每个会话独立保存模型与思考等级
+export const SetSessionModelIsolatedInputSchema = z.object({
+  on: z.boolean(),
+})
+export type SetSessionModelIsolatedInput = z.infer<typeof SetSessionModelIsolatedInputSchema>
 
 // 从接口拉取可用模型列表（apiKey 缺省时用 providerId 已保存的密钥）
 export const FetchModelListInputSchema = z.object({

@@ -2,15 +2,26 @@ import { randomUUID } from 'node:crypto'
 import { asc, eq } from 'drizzle-orm'
 import { getDb } from '../database'
 import { appSettings, learningSessions, modelEntries, modelProviders } from '../database/schema'
-import { decryptKey, encryptKey } from './settings'
+import {
+  decryptKey,
+  encryptKey,
+  getAgentSettings,
+  getSessionModelIsolated,
+  saveGlobalThinkingLevel,
+} from './settings'
 import type {
   ModelEntryDTO,
   ModelListDTO,
   ModelProviderDTO,
   SaveModelInput,
   SelectModelInput,
+  SetSessionThinkingInput,
 } from '@shared/schemas/settings.schema'
-import { MODEL_THINKING_LEVEL_VALUES } from '@shared/schemas/settings.schema'
+import {
+  MODEL_THINKING_LEVEL_VALUES,
+  ThinkingLevelSchema,
+  type ThinkingLevelValue,
+} from '@shared/schemas/settings.schema'
 import { LessonError, type ChatConfig } from '../agent/client'
 
 const SETTINGS_ROW_ID = 1
@@ -125,6 +136,24 @@ function pickValidSelection(entries = listEntriesOrdered()): CurrentSelection {
   const next = { entryId: first.id, modelId: first.modelId }
   writeCurrentSelection(next.entryId, next.modelId)
   return next
+}
+
+// 全局思考等级（设置页「Agent」或开关关闭时的对话框选择写入）
+function readGlobalThinkingLevel(): ThinkingLevelValue {
+  return getAgentSettings().thinkingLevel
+}
+
+// 按会话解析思考等级：开关关闭一律用全局值；开关打开时用会话保存的档位，未设置（空串）回落全局
+export function resolveSessionThinkingLevel(sessionId?: string | null): ThinkingLevelValue {
+  const globalLevel = readGlobalThinkingLevel()
+  if (!sessionId || !getSessionModelIsolated()) return globalLevel
+  const row = getDb()
+    .select({ thinkingLevel: learningSessions.thinkingLevel })
+    .from(learningSessions)
+    .where(eq(learningSessions.id, sessionId))
+    .get()
+  const parsed = ThinkingLevelSchema.safeParse(row?.thinkingLevel ?? '')
+  return parsed.success ? parsed.data : globalLevel
 }
 
 // 启动时迁移旧版数据：models 表（一条接口挂多个模型名）拆成 model_providers + model_entries；
@@ -279,7 +308,9 @@ function migrateSessionSelections(): void {
   }
 }
 
-export async function listModels(): Promise<ModelListDTO> {
+// 读取模型列表：sessionId 为空时返回全局值；开关打开时 currentEntryId / currentModelId / thinkingLevel
+// 均按该会话保存值解析（解析不到回落全局），保证对话框菜单展示的就是该会话实际生效值
+export async function listModels(sessionId?: string | null): Promise<ModelListDTO> {
   const providerRows = getDb().select().from(modelProviders).orderBy(asc(modelProviders.createdAt)).all()
   const entryRows = listEntriesOrdered()
   const providers = await Promise.all(
@@ -290,8 +321,34 @@ export async function listModels(): Promise<ModelListDTO> {
       )
     )
   )
+  const sessionModelIsolated = getSessionModelIsolated()
   const current = pickValidSelection(entryRows)
-  return { providers, currentEntryId: current.entryId, currentModelId: current.modelId }
+  let currentEntryId = current.entryId
+  let currentModelId = current.modelId
+  if (sessionModelIsolated && sessionId) {
+    const session = getDb()
+      .select({ modelId: learningSessions.modelId })
+      .from(learningSessions)
+      .where(eq(learningSessions.id, sessionId))
+      .get()
+    if (session?.modelId) {
+      try {
+        // 与 getSessionModelConfig 同一判定：会话模型可用才展示它，否则回落全局当前值
+        const resolved = await resolveByEntryId(session.modelId)
+        currentEntryId = resolved.id
+        currentModelId = resolved.model
+      } catch {
+        // 会话选的模型已不可用，回落全局当前值
+      }
+    }
+  }
+  return {
+    providers,
+    currentEntryId,
+    currentModelId,
+    sessionModelIsolated,
+    thinkingLevel: resolveSessionThinkingLevel(sessionId),
+  }
 }
 
 export async function saveModel(input: SaveModelInput): Promise<ModelProviderDTO> {
@@ -404,17 +461,52 @@ export function deleteModel(id: string): void {
   pickValidSelection()
 }
 
-// 对话框切换模型：记住到会话（可选）并更新全局当前模型
+// 对话框切换模型：开关关闭时只写全局当前模型；开关打开时传了会话只写该会话，
+// 没传会话（默认页新会话还未创建）写全局当前模型作为新会话初始值
 export function selectModel(input: SelectModelInput): void {
   const entry = getDb().select().from(modelEntries).where(eq(modelEntries.id, input.entryId)).get()
   if (!entry) throw new Error('模型不存在')
-  writeCurrentSelection(entry.id, entry.modelId)
-  if (input.sessionId) {
+  if (getSessionModelIsolated() && input.sessionId) {
     getDb()
       .update(learningSessions)
       .set({ modelId: entry.id, modelName: entry.modelId })
       .where(eq(learningSessions.id, input.sessionId))
       .run()
+    return
+  }
+  writeCurrentSelection(entry.id, entry.modelId)
+}
+
+// 对话框切换思考等级：开关打开且传了会话只写该会话；其余情况（开关关闭、或新会话还未创建）写全局
+export function setSessionThinkingLevel(input: SetSessionThinkingInput): void {
+  if (getSessionModelIsolated() && input.sessionId) {
+    getDb()
+      .update(learningSessions)
+      .set({ thinkingLevel: input.thinkingLevel })
+      .where(eq(learningSessions.id, input.sessionId))
+      .run()
+    return
+  }
+  saveGlobalThinkingLevel(input.thinkingLevel)
+}
+
+// 开关打开时新会话的初始选择：把全局当前模型与全局思考等级复制进会话；
+// 开关关闭时返回空值，新会话留空跟随全局
+export interface NewSessionModelDefaults {
+  // 新会话要保存的模型配置 id（model_entries.id）与模型名
+  entryId: string
+  modelName: string
+  // 新会话要保存的思考等级，空串表示留空跟随全局
+  thinkingLevel: string
+}
+
+export function getNewSessionModelDefaults(): NewSessionModelDefaults {
+  if (!getSessionModelIsolated()) return { entryId: '', modelName: '', thinkingLevel: '' }
+  const current = pickValidSelection()
+  return {
+    entryId: current.entryId,
+    modelName: current.modelId,
+    thinkingLevel: readGlobalThinkingLevel(),
   }
 }
 
@@ -473,22 +565,24 @@ export async function getCurrentModelConfig(): Promise<ResolvedModelConfig> {
   return resolveByEntryId(first.id)
 }
 
-// 取某个会话使用的模型：会话选了就用会话的，否则用全局当前模型
+// 取某个会话使用的模型：开关打开且会话选了可用模型才用会话的，否则用全局当前模型
 export async function getSessionModelConfig(sessionId: string): Promise<ResolvedModelConfig> {
-  const session = getDb().select().from(learningSessions).where(eq(learningSessions.id, sessionId)).get()
-  const entryId = session?.modelId ?? ''
-  if (entryId) {
-    try {
-      return await resolveByEntryId(entryId)
-    } catch {
-      // 会话选的模型已不可用，回落全局当前模型
+  if (getSessionModelIsolated()) {
+    const session = getDb().select().from(learningSessions).where(eq(learningSessions.id, sessionId)).get()
+    const entryId = session?.modelId ?? ''
+    if (entryId) {
+      try {
+        return await resolveByEntryId(entryId)
+      } catch {
+        // 会话选的模型已不可用，回落全局当前模型
+      }
     }
   }
   return getCurrentModelConfig()
 }
 
-// 组装主对话/学习流程共用的 ChatConfig
-function toChatConfig(model: ResolvedModelConfig): ChatConfig {
+// 组装主对话/学习流程共用的 ChatConfig（thinkingLevel 为本次调用要使用的思考等级）
+function toChatConfig(model: ResolvedModelConfig, thinkingLevel: ThinkingLevelValue): ChatConfig {
   return {
     baseUrl: model.baseUrl,
     apiKey: model.apiKey,
@@ -500,22 +594,26 @@ function toChatConfig(model: ResolvedModelConfig): ChatConfig {
     supportsReasoning: model.supportsReasoning,
     supportsVision: model.supportsVision,
     thinkingLevels: model.thinkingLevels,
+    thinkingLevel,
   }
 }
 
-// 主对话调用配置：取全局当前模型
+// 主对话调用配置：取全局当前模型与全局思考等级
 export async function loadChatConfig(): Promise<ChatConfig> {
   try {
-    return toChatConfig(await getCurrentModelConfig())
+    return toChatConfig(await getCurrentModelConfig(), readGlobalThinkingLevel())
   } catch {
     throw new LessonError('NOT_CONFIGURED', '请先在设置中配置模型（接口地址、API Key 与模型名称）')
   }
 }
 
-// 普通对话按会话选中的模型取配置（会话没选则用全局当前模型）
+// 普通对话按会话取配置：模型与思考等级都按该会话解析（开关关闭时均为全局值）
 export async function loadChatConfigForSession(sessionId: string): Promise<ChatConfig> {
   try {
-    return toChatConfig(await getSessionModelConfig(sessionId))
+    return toChatConfig(
+      await getSessionModelConfig(sessionId),
+      resolveSessionThinkingLevel(sessionId)
+    )
   } catch {
     throw new LessonError('NOT_CONFIGURED', '请先在设置中配置模型（接口地址、API Key 与模型名称）')
   }

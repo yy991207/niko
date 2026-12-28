@@ -3,7 +3,6 @@ import { Check, ChevronDown } from 'lucide-react'
 import {
   MODEL_THINKING_LEVEL_VALUES,
   THINKING_LEVELS,
-  type AgentSettingsDTO,
   type ModelEntryDTO,
   type ModelProviderDTO,
   type ThinkingLevelValue,
@@ -28,7 +27,8 @@ interface Props {
 export default function ChatModelMenu({ sessionId, className }: Props): ReactElement {
   const [providers, setProviders] = useState<ModelProviderDTO[]>([])
   const [currentEntryId, setCurrentEntryId] = useState('')
-  const [agentSettings, setAgentSettings] = useState<AgentSettingsDTO | null>(null)
+  // 当前会话实际生效的思考等级（由主进程按会话与开关规则解析），null 表示尚未拉到数据
+  const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevelValue | null>(null)
   const [busy, setBusy] = useState(false)
   // 下拉菜单宽度跟随各自胶囊触发器，避免菜单比胶囊更宽或更窄
   const modelTriggerRef = useRef<HTMLSpanElement | null>(null)
@@ -38,21 +38,20 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
 
   const reload = useCallback(async (): Promise<void> => {
     try {
-      const res = await window.tutorApi.listModels()
+      const res = await window.tutorApi.listModels(sessionId)
       setProviders(res.providers)
       setCurrentEntryId(res.currentEntryId)
-      const agent = await window.tutorApi.getAgentSettings()
-      setAgentSettings(agent)
+      setThinkingLevel(res.thinkingLevel)
     } catch {
       setProviders([])
     }
-  }, [])
+  }, [sessionId])
 
   useEffect(() => {
     void reload()
   }, [reload, sessionId])
 
-  // 设置页保存/删除模型配置或更新 Agent 设置后立即刷新下拉菜单数据
+  // 设置页保存/删除模型配置、切换独立开关或更新 Agent 设置后立即刷新下拉菜单数据
   useEffect(() => {
     const onConfigUpdated = (): void => {
       void reload()
@@ -64,7 +63,7 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
   const entries: ModelEntryDTO[] = providers.flatMap((provider) => provider.models)
   const providerNameById = new Map(providers.map((provider) => [provider.id, provider.name]))
   const current = entries.find((item) => item.id === currentEntryId) ?? null
-  const rawThinking = agentSettings?.thinkingLevel ?? 'medium'
+  const rawThinking = thinkingLevel ?? 'medium'
   // 当前模型可用的思考档位：不支持扩展思考时只能关闭；未开放档位不可选
   const allowedLevels: string[] = current
     ? [
@@ -78,7 +77,7 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
   const currentThinking =
     THINKING_LEVELS.find((item) => item.value === effectiveThinking) ?? THINKING_LEVELS[0]
 
-  // 选中项用模型配置 id 唯一标识，同时更新全局与当前会话
+  // 选中项用模型配置 id 唯一标识；开关关闭时写全局，开关打开时写当前会话
   const handleSelectModel = async (entryId: string): Promise<void> => {
     setBusy(true)
     try {
@@ -94,14 +93,18 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
     }
   }
 
-  const patchAgent = async (patch: Partial<AgentSettingsDTO>): Promise<void> => {
-    if (!agentSettings) return
-    const next = { ...agentSettings, ...patch }
-    setAgentSettings(next)
+  // 思考等级切换：按开关决定写回当前会话还是全局，失败时回滚到原档位
+  const handleSelectThinking = async (next: ThinkingLevelValue): Promise<void> => {
+    if (!thinkingLevel) return
+    const previous = thinkingLevel
+    setThinkingLevel(next)
     try {
-      await window.tutorApi.saveAgentSettings(next)
+      await window.tutorApi.setSessionThinkingLevel({
+        sessionId: sessionId ?? null,
+        thinkingLevel: next,
+      })
     } catch {
-      setAgentSettings(agentSettings)
+      setThinkingLevel(previous)
     }
   }
 
@@ -204,15 +207,13 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
         >
           <DropdownMenuRadioGroup
             value={effectiveThinking}
-            onValueChange={(value) =>
-              void patchAgent({ thinkingLevel: value as ThinkingLevelValue })
-            }
+            onValueChange={(value) => void handleSelectThinking(value as ThinkingLevelValue)}
           >
             {THINKING_LEVELS.filter((item) => allowedLevels.includes(item.value)).map((item) => (
               <DropdownMenuRadioItem
                 key={item.value}
                 value={item.value}
-                disabled={!agentSettings}
+                disabled={!thinkingLevel}
                 // 思考强度列表同样不显示选中圆点，改为整行高亮 + 右侧勾选表示当前选中
                 className="group pl-2 [&>span:first-child]:hidden data-[state=checked]:bg-accent data-[state=checked]:font-medium data-[state=checked]:text-foreground"
               >

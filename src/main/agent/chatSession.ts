@@ -17,6 +17,7 @@ import {
   type ChatConfig,
 } from './client'
 import { getAgentSettings, getEnabledTools } from '../services/settings'
+import { resolveSessionThinkingLevel } from '../services/models'
 import { a2uiTool } from './tools/a2ui'
 import { officeReadTool } from './tools/officeRead'
 import { createSaveArtifactTool } from './tools/saveArtifact'
@@ -667,6 +668,8 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
   const pi = await import('@earendil-works/pi-coding-agent')
   const { agentDir, cwd } = getPiDirs()
   const agentSettings = getAgentSettings()
+  // 该会话实际生效的思考等级（开关关闭时为全局值），同时进签名：变化后重建 Pi 会话
+  const sessionThinkingLevel = resolveSessionThinkingLevel(sessionId)
   const mcpConfig = await syncMcpServersToPiAdapter(agentDir)
   const extensionPaths = resolveEnabledPluginExtensions()
   const disabledTools = getDisabledTools()
@@ -686,6 +689,7 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
         extensionPaths,
         disabledTools,
         agentSettings,
+        sessionThinkingLevel,
         skillsSignature: getEnabledSkillsSignature(),
       })
     )
@@ -730,7 +734,7 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
     agentDir,
     modelRuntime: runtime,
     model,
-    thinkingLevel: resolveEffectiveThinkingLevel(agentSettings.thinkingLevel, config),
+    thinkingLevel: resolveEffectiveThinkingLevel(sessionThinkingLevel, config),
     sessionManager,
     settingsManager,
     resourceLoader,

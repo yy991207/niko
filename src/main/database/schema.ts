@@ -34,6 +34,8 @@ export const appSettings = sqliteTable('app_settings', {
   currentModelId: text('current_model_id').notNull().default(''),
   // 当前选中的模型名（与 currentModelId 共同定位配置下的某个模型）
   currentModelName: text('current_model_name').notNull().default(''),
+  // 设置页「大模型」开关：1=每个会话各自保存模型与思考等级，0=全部会话共用全局选择
+  sessionModelIsolated: integer('session_model_isolated').notNull().default(0),
 })
 
 // 模型接口配置（设置页「大模型」：接口格式 / Base URL / API Key），一个接口下可挂多个模型
@@ -85,6 +87,8 @@ export const learningSessions = sqliteTable('learning_sessions', {
   modelId: text('model_id').notNull().default(''),
   // 本会话选中的模型名，空串表示用全局当前模型
   modelName: text('model_name').notNull().default(''),
+  // 本会话选中的思考等级，空串表示未设置、回落全局思考等级
+  thinkingLevel: text('thinking_level').notNull().default(''),
   // 最近一次 AI 回复运行状态：idle / ing / success / error（左侧列表未悬停时展示）
   replyState: text('reply_state').notNull().default('idle'),
   // 答题进度（服务端运行时状态，JSON），刷新/重启后恢复

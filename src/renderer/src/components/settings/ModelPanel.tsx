@@ -92,6 +92,8 @@ function toFormEntry(entry: ModelEntryDTO): FormEntry {
 export default function ModelPanel({ open }: Props): ReactElement {
   const [providers, setProviders] = useState<ModelProviderDTO[]>([])
   const [currentEntryId, setCurrentEntryId] = useState('')
+  // 设置页「大模型」开关：每个会话是否各自保存模型与思考等级
+  const [sessionModelIsolated, setSessionModelIsolated] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [apiFormat, setApiFormat] = useState<ApiFormatValue>('openai-completions')
@@ -113,6 +115,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
       const res = await window.tutorApi.listModels()
       setProviders(res.providers)
       setCurrentEntryId(res.currentEntryId)
+      setSessionModelIsolated(res.sessionModelIsolated)
     } catch {
       setProviders([])
       setCurrentEntryId('')
@@ -388,6 +391,17 @@ export default function ModelPanel({ open }: Props): ReactElement {
     setFetchOpen(false)
   }
 
+  // 切换会话独立模型选择开关：乐观更新，失败回滚；成功后通知对话框菜单重新拉取
+  const handleToggleSessionModelIsolated = async (next: boolean): Promise<void> => {
+    setSessionModelIsolated(next)
+    try {
+      await window.tutorApi.setSessionModelIsolated({ on: next })
+      window.dispatchEvent(new Event('tutor:model-config-updated'))
+    } catch {
+      setSessionModelIsolated(!next)
+    }
+  }
+
   // 复制 API Key 输入框内容
   const handleCopyKey = async (): Promise<void> => {
     if (!apiKey.trim()) return
@@ -427,6 +441,20 @@ export default function ModelPanel({ open }: Props): ReactElement {
             <Plus className="h-4 w-4" />
             添加接口
           </Button>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 border-t border-border px-5 py-3">
+          <div className="min-w-0">
+            <div className="text-[13px]">不同会话独立模型选择</div>
+            <div className="mt-0.5 text-[12px] text-muted-foreground">
+              打开后每个会话各自保存模型与思考等级；关闭后所有会话共用全局选择
+            </div>
+          </div>
+          <Switch
+            checked={sessionModelIsolated}
+            onCheckedChange={(checked) => void handleToggleSessionModelIsolated(checked)}
+            aria-label="不同会话独立模型选择"
+          />
         </div>
 
         {providers.length === 0 ? (

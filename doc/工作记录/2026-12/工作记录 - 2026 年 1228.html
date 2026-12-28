@@ -176,3 +176,54 @@
       <li><code>npm run typecheck</code>（tsc --noEmit）通过。</li>
       <li>未验证项：Electron 运行态在 AI 回复过程中从侧边栏删除当前会话，确认主区域直接回到默认引导首页、不再出现「开始新的对话」与「AI 回复中」提示的实际界面效果未在真实界面点击验证。</li>
     </ul>
+
+    <hr />
+    <h1>追加：每个会话独立选择模型与思考等级开关</h1>
+    <h2>改动背景</h2>
+    <p>此前所有会话共用一份全局模型（<code>app_settings.current_model_id</code>）与全局思考等级（<code>app_settings.thinking_level</code>），对话中途换模型或换思考等级会影响全部会话。本次新增「不同会话独立模型选择」开关：<strong>开关打开 = 每个会话各自保存「模型 + 思考等级」；开关关闭 = 全部会话共享全局选择（与现状一致）</strong>。开关默认关闭，旧库数据与旧行为完全不变。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li>数据库字段（最小新增）：<code>src/main/database/schema.ts</code> 的 <code>appSettings</code> 新增 <code>sessionModelIsolated</code>（<code>session_model_isolated</code>，<code>INTEGER NOT NULL DEFAULT 0</code>，1=按会话独立，0=全局共享）；<code>learningSessions</code> 新增 <code>thinkingLevel</code>（<code>thinking_level</code>，<code>TEXT NOT NULL DEFAULT ''</code>，空串=未设置回落全局）。复用已有 <code>learning_sessions.model_id</code>（<code>model_entries.id</code>）与 <code>model_name</code>。</li>
+      <li>旧库迁移：<code>src/main/database/index.ts</code> 的 <code>CREATE_TABLES_SQL</code> 同步两列，并用现有 <code>ensureColumn</code> 补列（<code>app_settings.session_model_isolated</code>、<code>learning_sessions.thinking_level</code>），默认值同上，重复启动幂等。</li>
+      <li>开关读写：<code>src/main/services/settings.ts</code> 新增 <code>getSessionModelIsolated(): boolean</code>、<code>setSessionModelIsolated(on: boolean): void</code>（写 <code>app_settings</code> 同一行，模式同 <code>saveEnabledTools</code>），并新增 <code>saveGlobalThinkingLevel(level)</code> 只写全局思考等级，<code>getAgentSettings()</code> 的 <code>thinkingLevel</code> 继续表示全局值。</li>
+      <li>按会话解析（<code>src/main/services/models.ts</code>）：
+        <ul>
+          <li><code>resolveSessionThinkingLevel(sessionId)</code>：开关关闭 → 全局 <code>app_settings.thinking_level</code>；开关打开 → 该会话 <code>learning_sessions.thinking_level</code> 非空且通过 <code>ThinkingLevelSchema</code> 校验才用，否则回落全局。</li>
+          <li><code>listModels(sessionId?)</code>：返回体新增 <code>sessionModelIsolated</code> 与 <code>thinkingLevel</code>；<code>currentEntryId</code> / <code>currentModelId</code> / <code>thinkingLevel</code> 均按该 <code>sessionId</code> 与开关规则解析（会话模型用 <code>resolveByEntryId</code> 判定，与 <code>getSessionModelConfig</code> 同一口径，不可用即回落全局当前值），不传 <code>sessionId</code> 时返回全局值。</li>
+          <li><code>selectModel</code>：开关关闭 → 只写全局 <code>current_model_id</code> / <code>current_model_name</code>（不再顺带写会话，等同现状）；开关打开且传 <code>sessionId</code> → 只写该会话 <code>model_id</code> / <code>model_name</code>；开关打开但没传 <code>sessionId</code>（默认页新会话未创建）→ 写全局，作为新会话初始值。</li>
+          <li>新增 <code>setSessionThinkingLevel({ sessionId, thinkingLevel })</code>：开关打开且 <code>sessionId</code> 非空 → 只写该会话 <code>thinking_level</code>；其余情况（开关关闭、或新会话未创建）→ 写全局思考等级。</li>
+          <li><code>getSessionModelConfig</code>：开关打开且会话 <code>model_id</code> 能解析出可用配置才用会话模型，否则全局当前模型；开关关闭一律走全局当前模型。</li>
+          <li>新增 <code>getNewSessionModelDefaults()</code>：开关打开时返回全局当前模型（<code>entryId</code> / <code>modelName</code>）与全局思考等级，开关关闭时返回空值。</li>
+          <li><code>ChatConfig</code>（<code>src/main/agent/client.ts</code>）新增可选 <code>thinkingLevel</code>，由 <code>toChatConfig</code> 写入；<code>loadChatConfig()</code> 写全局思考等级，<code>loadChatConfigForSession(sessionId)</code> 写 <code>resolveSessionThinkingLevel(sessionId)</code> 的结果。</li>
+        </ul>
+      </li>
+      <li>新建会话带上初始选择：<code>src/main/services/library.ts</code> 的 <code>createChatSession</code> 改为插入 <code>model_id</code> / <code>model_name</code> / <code>thinking_level</code>，取值来自 <code>models.ts</code> 的 <code>getNewSessionModelDefaults()</code>（只做 <code>library → models</code> 单方向引用，不产生环；开关关闭时三列仍为空串，行为与现状一致）。</li>
+      <li>思考等级实际生效处改为按会话取：
+        <ul>
+          <li><code>src/main/agent/chatSession.ts</code> 的 <code>ensureChatSession(sessionId, config)</code>：直接调 <code>resolveSessionThinkingLevel(sessionId)</code> 得到 <code>sessionThinkingLevel</code>，既作为 Pi <code>createAgentSession</code> 的 <code>thinkingLevel</code>（仍经 <code>resolveEffectiveThinkingLevel</code> 按模型可用档位兜底），也写入会话签名（哈希对象新增 <code>sessionThinkingLevel</code>），使会话内切换思考等级后下次调用重建 Pi 会话。</li>
+          <li><code>src/main/agent/client.ts</code> 的 <code>runPiAgent</code>（一次性调用，无会话上下文）：改为 <code>resolveEffectiveThinkingLevel(config.thinkingLevel ?? agentSettings.thinkingLevel, config)</code>，按会话值来自 <code>loadChatConfigForSession</code> 组装的 <code>ChatConfig.thinkingLevel</code>（旁路问答 <code>btw.ts</code> 走这条）；连通性测试等手工构造的 <code>ChatConfig</code> 不带该字段，回落全局值。</li>
+        </ul>
+      </li>
+      <li>IPC / 类型 / preload：<code>shared/schemas/settings.schema.ts</code> 的 <code>ModelListDTOSchema</code> 增加 <code>sessionModelIsolated: z.boolean()</code> 与 <code>thinkingLevel: ThinkingLevelSchema</code>，新增 <code>ModelListInputSchema</code>（<code>z.string().nullable().optional()</code>，向后兼容不传参）、<code>SetSessionThinkingInputSchema</code>（<code>{ sessionId?, thinkingLevel }</code>）、<code>SetSessionModelIsolatedInputSchema</code>（<code>{ on: boolean }</code>）；<code>shared/schemas/ipc.ts</code> 新增通道 <code>IpcInvoke.sessionThinkingSet = 'models:set-session-thinking'</code>、<code>IpcInvoke.sessionModelIsolatedSet = 'models:set-session-isolated'</code>，<code>TutorBridgeApi</code> 增加 <code>setSessionThinkingLevel</code> / <code>setSessionModelIsolated</code> 并让 <code>listModels(sessionId?)</code> 透传，<code>IpcSchemas</code> 增加 <code>modelsList</code> / <code>sessionThinkingSet</code> / <code>sessionModelIsolatedSet</code> 校验；<code>src/main/ipc/index.ts</code> 与 <code>src/preload/index.ts</code> 同步注册与暴露（<code>models:list</code> 在 preload 里把缺省 <code>sessionId</code> 归一为 <code>null</code>）。</li>
+      <li>对话框菜单：<code>src/renderer/src/components/chat/ChatModelMenu.tsx</code> 的 <code>listModels(sessionId)</code> 取数据，展示用的当前模型与思考等级改用返回的 <code>currentEntryId</code> / <code>thinkingLevel</code>（不再用 <code>getAgentSettings()</code> 的全局值），保留模型可用档位 <code>allowedLevels</code> 与 <code>effectiveThinking</code> 兜底；切思考等级改调 <code>setSessionThinkingLevel({ sessionId, thinkingLevel })</code> 并乐观更新、失败回滚（不再走 <code>saveAgentSettings</code>，也不再整包回写 Agent 设置）；切模型仍走 <code>selectModel({ sessionId, entryId })</code>。</li>
+      <li>设置页开关：<code>src/renderer/src/components/settings/ModelPanel.tsx</code> 在「大模型」Card 顶部（标题区与接口列表之间）新增一行「不同会话独立模型选择」开关行，说明文案「打开后每个会话各自保存模型与思考等级；关闭后所有会话共用全局选择」，样式同 <code>AgentPanel.tsx</code> 的 Switch 行；开关初值取 <code>listModels()</code> 的 <code>sessionModelIsolated</code>，切换时乐观更新后调 <code>setSessionModelIsolated({ on })</code>，失败回滚，成功后 <code>window.dispatchEvent(new Event('tutor:model-config-updated'))</code> 让对话框菜单刷新。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul>
+      <li>会话未设置模型 / 思考等级（新库默认空串、旧会话未写过、或开关刚从关闭切到打开）→ 模型与思考等级均回落全局当前值，不报错。</li>
+      <li>会话保存的 <code>model_id</code> 指向已删除或配置不完整的模型 → <code>resolveByEntryId</code> 抛错被捕获后回落全局当前模型；<code>listModels</code> 用同一判定，菜单展示的即该会话实际生效值。</li>
+      <li>会话 <code>thinking_level</code> 存了非法值 → <code>ThinkingLevelSchema.safeParse</code> 失败后回落全局；最终下发给 Pi 前仍过 <code>resolveEffectiveThinkingLevel</code>，模型不支持的档位回落「关闭」。</li>
+      <li>渲染层切思考等级 / 切开关失败（IPC 抛错）→ 乐观更新的本地状态回滚为原值；开关关闭时所有写操作仍落 <code>app_settings</code>，行为与改动前一致。</li>
+      <li>旧库缺列 → <code>ensureColumn</code> 启动时按默认值补齐，不影响历史数据。</li>
+    </ul>
+    <h2>涉及模块</h2>
+    <p>数据库 schema 与迁移、设置服务、模型服务、会话服务（新建会话）、Agent 运行时（常驻会话与一次性调用）、IPC 通道 / 共享 Schema / preload 桥接、渲染层对话框模型菜单与设置页「大模型」面板。</p>
+    <h2>影响范围</h2>
+    <p>开关关闭（默认）时所有路径行为与改动前一致：全局模型 + 全局思考等级、模型列表返回全局值、对话框写全局、新会话留空跟随全局。开关打开后：每会话独立保存模型与思考等级，新会话创建时复制当时的全局模型与全局思考等级作为初始值。不改 HTTP / WebSocket 协议，不改既有表结构（只新增两列），不改 <code>SkillsPanel</code> / <code>StudyPage</code> / <code>AppSidebar</code>，不改 <code>AgentPanel</code> 的全局思考等级入口，不新增依赖。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npm run typecheck</code>（tsc --noEmit）通过。</li>
+      <li><code>npx electron-vite build</code> 通过，主进程 / preload / 渲染层均无循环依赖告警（<code>client.ts</code> 未反向引用 <code>models.ts</code>，改用 <code>ChatConfig.thinkingLevel</code> 承载按会话解析结果）。</li>
+      <li>用 better-sqlite3 内存库单独验证：新库 <code>CREATE_TABLES_SQL</code>（含新列）可重复执行；模拟旧库（无两列）执行 <code>ALTER TABLE ... ADD COLUMN</code> 补列成功，默认值为 <code>0</code> 与 <code>''</code>，补列后读写正常。</li>
+      <li>未验证项：Electron 运行态打开 / 关闭开关后，在设置页「大模型」面板点击开关、对话框切换模型与思考等级、新建会话带上初始值的端到端效果；同一会话内切换思考等级后 Pi 会话重建与请求参数是否按该档位发出的实际链路；开关打开时旧会话（<code>model_id</code> 与 <code>thinking_level</code> 为空）回落全局的界面展示。</li>
+    </ul>

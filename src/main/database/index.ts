@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS app_settings (
   compaction_enabled INTEGER NOT NULL DEFAULT 1,
   compaction_threshold INTEGER NOT NULL DEFAULT 80,
   current_model_id TEXT NOT NULL DEFAULT '',
-  current_model_name TEXT NOT NULL DEFAULT ''
+  current_model_name TEXT NOT NULL DEFAULT '',
+  session_model_isolated INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS model_providers (
   id TEXT PRIMARY KEY,
@@ -74,7 +75,8 @@ CREATE TABLE IF NOT EXISTS learning_sessions (
   updated_at INTEGER NOT NULL
 ,
   model_id TEXT NOT NULL DEFAULT '',
-  model_name TEXT NOT NULL DEFAULT ''
+  model_name TEXT NOT NULL DEFAULT '',
+  thinking_level TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS artifacts (
   id TEXT PRIMARY KEY,
@@ -230,6 +232,10 @@ export function initDatabase(): AppDb {
   }
   // 旧库补列：当前选中的模型名（与 current_model_id 一起表达选中项）
   ensureColumn(sqlite, 'app_settings', 'current_model_name', "TEXT NOT NULL DEFAULT ''")
+  // 旧库补列：会话独立模型选择开关（0=全部会话共用全局选择）
+  ensureColumn(sqlite, 'app_settings', 'session_model_isolated', 'INTEGER NOT NULL DEFAULT 0')
+  // 旧库补列：会话选中的思考等级（空串表示未设置、回落全局）
+  ensureColumn(sqlite, 'learning_sessions', 'thinking_level', "TEXT NOT NULL DEFAULT ''")
   // 回填历史会话-产物关联（幂等）：产物创建会话 + 会话默认产物
   sqlite.exec(`
 INSERT OR IGNORE INTO session_artifacts (session_id, artifact_id, created_at)

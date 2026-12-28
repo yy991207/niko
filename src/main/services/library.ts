@@ -25,6 +25,7 @@ import { disposeChatSession, truncateChatSession } from '../agent/chatSession'
 import { abortSessionControllers } from '../agent/sessionAbort'
 import { setSessionRunState } from './sessionRunState'
 import { deleteChatAttachments } from './chatAttachments'
+import { getNewSessionModelDefaults } from './models'
 
 const SessionStatusSchema = z.enum(['IN_PROGRESS', 'MASTERED'])
 
@@ -206,6 +207,8 @@ export function createChatSession(title: string): string {
   const ownerId = requireAccountId()
   const id = randomUUID()
   const now = Date.now()
+  // 开关打开时把当前全局模型与思考等级复制进新会话；开关关闭时为空，会话跟随全局
+  const modelDefaults = getNewSessionModelDefaults()
   getDb()
     .insert(learningSessions)
     .values({
@@ -215,6 +218,9 @@ export function createChatSession(title: string): string {
       chapter: title.slice(0, 60),
       status: 'IN_PROGRESS',
       artifactId: '',
+      modelId: modelDefaults.entryId,
+      modelName: modelDefaults.modelName,
+      thinkingLevel: modelDefaults.thinkingLevel,
       createdAt: now,
       updatedAt: now,
     })

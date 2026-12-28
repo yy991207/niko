@@ -32,10 +32,13 @@ const api: TutorBridgeApi = {
   importMcpServers: (input) => ipcRenderer.invoke(IpcInvoke.mcpImport, input),
 
   // 1.2 模型配置（多条模型，对话框选择当前模型）
-  listModels: () => ipcRenderer.invoke(IpcInvoke.modelsList),
+  // 传 sessionId 时按该会话解析当前生效的模型与思考等级
+  listModels: (sessionId) => ipcRenderer.invoke(IpcInvoke.modelsList, sessionId ?? null),
   saveModel: (input) => ipcRenderer.invoke(IpcInvoke.modelSave, input),
   deleteModel: (id) => ipcRenderer.invoke(IpcInvoke.modelDelete, id),
   selectModel: (input) => ipcRenderer.invoke(IpcInvoke.modelSelect, input),
+  setSessionThinkingLevel: (input) => ipcRenderer.invoke(IpcInvoke.sessionThinkingSet, input),
+  setSessionModelIsolated: (input) => ipcRenderer.invoke(IpcInvoke.sessionModelIsolatedSet, input),
   fetchModelList: (input) => ipcRenderer.invoke(IpcInvoke.modelsFetchAvailable, input),
 
   // 1.2.1 Agent 设置（AGENTS.md、压缩阈值、失败重试）

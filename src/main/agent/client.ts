@@ -46,6 +46,8 @@ export interface ChatConfig {
   supportsVision: boolean
   // 可用的思考档位（关闭档固定可用）
   thinkingLevels: string[]
+  // 本次调用要使用的思考等级：由 services/models 按会话解析得到，缺省时用设置页全局值
+  thinkingLevel?: ThinkingLevelValue
 }
 
 export interface ChatMessage {
@@ -399,7 +401,8 @@ async function runPiAgent(
     agentDir,
     modelRuntime: runtime,
     model,
-    thinkingLevel: resolveEffectiveThinkingLevel(agentSettings.thinkingLevel, config),
+    // 一次性调用拿不到会话上下文，思考等级由 ChatConfig 传入（loadChatConfigForSession 已按会话解析）
+    thinkingLevel: resolveEffectiveThinkingLevel(config.thinkingLevel ?? agentSettings.thinkingLevel, config),
     sessionManager: pi.SessionManager.inMemory(cwd),
     settingsManager,
     resourceLoader,
