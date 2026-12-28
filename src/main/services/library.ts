@@ -309,11 +309,12 @@ export function appendChatMessage(
   kind: 'text' | 'artifact' | 'compact' = 'text',
   trace?: ChatTraceSnapshot | null,
   artifactPath = '',
-  metrics?: ChatReplyMetrics
+  metrics?: ChatReplyMetrics,
+  createdAt?: number
 ): string {
   const traceItems = trace?.items ?? []
   if (!content.trim() && traceItems.length === 0) return ''
-  const now = Date.now()
+  const now = createdAt ?? Date.now()
   const id = randomUUID()
   getDb()
     .insert(chatMessages)

@@ -485,12 +485,24 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           }`
         }
         const piText = buildModelPromptText(messageText, input.images?.length ?? 0)
+        // 排队消息在用户提交时就确定落库时间；送达时按该时间落库，避免排在前面已生成的回复之后
+        const queuedCreatedAt = Date.now()
         const items = await enqueueChatSessionMessage(input.session_id, config, {
           text: messageText,
           piText,
           ...(input.images?.length ? { images: input.images } : {}),
           onDelivered: () => {
-            const userMessageId = appendChatMessage(input.session_id, 'user', messageText)
+            const userMessageId = appendChatMessage(
+              input.session_id,
+              'user',
+              messageText,
+              null,
+              'text',
+              null,
+              '',
+              undefined,
+              queuedCreatedAt
+            )
             if (userMessageId && input.images?.length) {
               try {
                 saveMessageImages(userMessageId, input.images)
