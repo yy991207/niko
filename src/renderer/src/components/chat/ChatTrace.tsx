@@ -572,7 +572,22 @@ export default function ChatTrace({
   const stepCount =
     items.filter((item) => item.kind !== 'thinking' && item.kind !== 'source').length +
     (sourceItems.length > 0 ? 1 : 0)
-  const title = running ? '正在思考…' : '思考过程'
+  // 一级标题跟随当前真实执行项：子 agent > 工具 > 进度 > 思考内容 > 固定文案
+  const liveItem = running
+    ? [...items].reverse().find((item) =>
+        (item.kind === 'subagent' || item.kind === 'tool') && item.status === 'running'
+      ) ??
+      [...items].reverse().find((item) => item.kind === 'progress') ??
+      [...items].reverse().find((item) => item.kind === 'thinking')
+    : undefined
+  const title = (() => {
+    if (!running) return '思考过程'
+    if (liveItem?.kind === 'subagent') return `运行 ${liveItem.agent || '子 agent'}`
+    if (liveItem?.kind === 'tool') return `正在调用 ${liveItem.name}`
+    if (liveItem?.kind === 'progress') return liveItem.text
+    if (liveItem?.kind === 'thinking') return '正在思考…'
+    return '正在思考…'
+  })()
   const meta = [
     ...(running ? [] : [`共用时 ${formatDuration(durationMs)}`]),
     ...(stepCount > 0 ? [`${stepCount} 步`] : []),
