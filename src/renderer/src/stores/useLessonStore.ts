@@ -295,6 +295,20 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
   }
 
   // 发送/重新生成共用的成功收尾：挂载思考过程、按位置追加 AI 回复并刷新会话列表
+  // 从本地乐观的用户消息平滑切换到落库消息 id：只替换 id，不重建消息对象，避免 id 变化时整行重挂/闪烁
+  const replaceOptimisticUserId = (
+    list: ChatMessage[],
+    optimisticUserId: string,
+    persistedUserId?: string
+  ): ChatMessage[] => {
+    if (!persistedUserId) return list
+    const index = list.findIndex((m) => m.id === optimisticUserId)
+    if (index < 0) return list
+    const next = list.slice()
+    next[index] = { ...next[index], id: persistedUserId }
+    return next
+  }
+
   const completeConversationReply = (
     res: ConversationReply,
     options: {
@@ -318,9 +332,11 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     }
     // 实时面板展开态迁移到落库消息 id（成功路径已知消息 id，快照与当前面板二选一）
     migrateLiveTraceToMessage(res.sessionId, replyId, live && live.items.length > 0 ? live : null)
-    set((state) => {
-      const base = options.beforeAppend ? options.beforeAppend(state.messages) : state.messages
-      // 若 session:updated 回拉已先拿到落库消息（含思考过程），不再重复追加
+      set((state) => {
+        const base = options.beforeAppend
+          ? options.beforeAppend(state.messages)
+          : state.messages
+        // 若 session:updated 回拉已先拿到落库消息（含思考过程），不再重复追加
       if (base.some((m) => m.id === replyId)) {
         return { chatThinking: false, chatTrace: null, sessionId: res.sessionId }
       }
@@ -1014,13 +1030,11 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
           },
           targetSessionId
         )
-        // 服务端落库后的用户消息 id（隐藏消息不落库）：替换本地临时 id，消息被移除时说明已被历史截断
+        // 服务端落库后的用户消息 id（隐藏消息不落库）：平滑替换本地临时 id，消息被移除时说明已被历史截断
         const persistedUserId = hidden ? undefined : res.user_message_id
         completeConversationReply(res, {
           beforeAppend: (list) =>
-            persistedUserId
-              ? list.map((m) => (m.id === optimisticUserId ? { ...m, id: persistedUserId } : m))
-              : list,
+            replaceOptimisticUserId(list, optimisticUserId, persistedUserId),
         })
       } catch (err) {
         finalizeConversationFailure(err, targetSessionId, seq)

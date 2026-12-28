@@ -57,14 +57,18 @@ export default function ChatAutoScroll({
     lastUserCountRef.current = userMessageCount
   }, [userMessageCount])
 
-  // 内容更新后贴底：等一帧让 DOM 高度稳定再滚，避免滚到旧高度
+  // 内容更新后贴底：发送新消息时立刻滚动一次，让气泡与输入框的衔接不等下一帧；
+  // 流式思考/回复更新时等一帧让 DOM 高度稳定再滚，避免滚到旧高度
   useEffect(() => {
     if (!active || !followRef.current) return
+    if (userMessageCount > lastUserCountRef.current) {
+      scrollToEnd({ behavior: 'auto' })
+    }
     const frame = requestAnimationFrame(() => {
       if (followRef.current) scrollToEnd({ behavior: 'auto' })
     })
     return () => cancelAnimationFrame(frame)
-  }, [tick, active, scrollToEnd])
+  }, [tick, userMessageCount, active, scrollToEnd])
 
   return null
 }
