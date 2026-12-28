@@ -461,6 +461,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         // 回复进行中时由 compactChatSession 先触发 stop 逻辑（abort 控制器）再压缩
         const result = await compactChatSession(input.session_id, config, () => {
           abortControllers(input.session_id)
+          broadcastSessionInterrupted(input.session_id)
         })
         // 压缩记录由 setCompactionListener 统一落库（手动与自动压缩共用），这里只刷新用量与会话
         await broadcastSessionUsage(input.session_id)
@@ -478,6 +479,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         // 落库后广播 session:updated（随后 conversationSend 的 response 也会返回），页面据此回拉消息
         if (session_id) assertSessionOwned(session_id)
         const count = abortControllers(session_id ?? null)
+        if (session_id && count > 0) broadcastSessionInterrupted(session_id)
         reply({ interrupted: count })
         return
       }
@@ -705,4 +707,14 @@ export function disconnectAllClients(): void {
   }
   clients.clear()
   clientTokens.clear()
+}
+
+// 用户主动停止 / 手动压缩（/compact）时中止会话请求：单独的 interrupt 消息没有 response，
+// 由本广播直接把运行状态改为 idle，避免随后 conversationSend 的 catch 把用户主动停止误标为「失败」
+export function broadcastSessionInterrupted(sessionId: string): void {
+  broadcast({
+    type: AgentServerEvent.sessionRunState,
+    session_id: sessionId,
+    payload: { session_id: sessionId, state: 'idle' },
+  })
 }

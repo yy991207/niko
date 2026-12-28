@@ -248,8 +248,8 @@ export default function AppSidebar({
                   onClick={batchMode ? undefined : () => handleOpenSession(session.id)}
                   className={cn(
                     'flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-black/10',
-                    // 右侧预留给悬停出现的更多操作按钮，避免标题省略号被三点按钮压住
-                    batchMode ? 'px-2.5' : 'pl-2.5 pr-10'
+                    // 右侧预留给状态徽标/悬停三点按钮，避免标题省略号被压住
+                    batchMode ? 'px-2.5' : 'pl-2.5 pr-20'
                   )}
                 >
                   <span
@@ -269,8 +269,7 @@ export default function AppSidebar({
                     {/* 未悬停时展示最近一次回复状态；鼠标悬停/聚焦/菜单打开时让位给三点操作按钮 */}
                     {session.replyState !== 'idle' && (
                       <div
-                        className="absolute right-1.5 top-2 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0"
-                        data-state={undefined}
+                        className="pointer-events-none absolute right-1.5 top-4 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0"
                       >
                         {session.replyState === 'ing' ? (
                           <Badge variant="secondary" aria-label="回复中" title="回复中">
