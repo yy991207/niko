@@ -90,7 +90,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
   const compactingMessage = useLessonStore((s) => s.compactingMessage)
   const compactingInfo = useLessonStore((s) => s.compactingInfo)
   const compactSession = useLessonStore((s) => s.compactSession)
-  const chatTrace = useLessonStore((s) => s.chatTrace)
   const tokenUsage = useLessonStore((s) => s.tokenUsage)
   const chatSpeech = useLessonStore((s) => s.chatSpeech)
   const speakChatMessage = useLessonStore((s) => s.speakChatMessage)
@@ -620,7 +619,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
             <ChatMessageList
               messages={messages}
               chatThinking={chatThinking}
-              chatTrace={chatTrace}
               compacting={compacting}
               compactingMessage={compactingMessage}
               compactingInfo={compactingInfo}

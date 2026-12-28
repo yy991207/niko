@@ -269,3 +269,43 @@
       <li>静态自查：逐项核对 <code>ChatMessageList</code> 的 props 来源与引用稳定性（见上节），并逐条比对搬迁前后的 JSX 结构、条件分支与回调入参。</li>
       <li>未验证项：Electron 运行态在长会话里连续打字的实际帧率 / 卡顿改善（需真实界面 + React DevTools Profiler 确认 <code>ChatMessageList</code> 未重渲染）；编辑用户消息重发、重试 AI 回复（含产物 deferActions 场景）、点读语音、A2UI 交互、<code>/compact</code> 压缩中气泡、错误提示条三种操作、产物目录与用户发言目录跳转、自动贴底滚动在拆分后的真实界面点击验证。</li>
     </ul>
+
+    <hr />
+    <h1>追加：修复流式思考时界面卡顿（实时思考面板与自动贴底订阅拆分）</h1>
+    <h2>改动背景</h2>
+    <p>思考过程流式更新时 <code>TraceRecorder.scheduleEmit</code> 每 120ms 推送一次整份 trace 快照（<code>chat:trace</code>），store 的 <code>onChatTrace</code> 执行 <code>set({ chatTrace })</code>，流式思考期间每秒约 8 次更新。<code>StudyPage</code> 订阅了 <code>chatTrace</code> 并作为 prop 传给 <code>ChatMessageList</code>，而 <code>ChatMessageList</code> 虽然用 <code>React.memo</code> 导出，prop 引用每次都变导致整段历史消息（全部 <code>ChatMessage</code> / <code>Markdown</code> / 产物卡片 / TOC）跟着每 120ms 全量重渲染，<code>ChatAutoScroll</code> 也同步反复贴底，表现为思考过程流式更新时界面一卡一卡。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>StudyPage.tsx</code>：删除 <code>const chatTrace = useLessonStore((s) =&gt; s.chatTrace)</code> 与传给 <code>ChatMessageList</code> 的 <code>chatTrace={chatTrace}</code>；文件内其它位置不再引用 <code>chatTrace</code>（已全量核对）。</li>
+      <li><code>ChatMessageList.tsx</code>：从 props 接口与解构中移除 <code>chatTrace</code>，移除 <code>lastTraceItem</code> 及 <code>followTick</code> 里的 trace 部分，仅保留消息侧指纹 <code>messageTick</code>（<code>messages.length</code>、最后一条消息 <code>text.length</code>、<code>chatThinking ? 'thinking' : ''</code>）；原 <code>&lt;ChatAutoScroll tick={followTick} ... /&gt;</code> 换成 <code>&lt;TraceAutoScroll messageTick={messageTick} userMessageCount={userMessageCount} active /&gt;</code>；原 <code>{chatThinking &amp;&amp; (&lt;MessageScrollerItem&gt;&lt;ChatTrace ... /&gt;&lt;/MessageScrollerItem&gt;)}</code> 换成 <code>&lt;LiveTracePanel /&gt;</code>（渲染位置仍在 <code>MessageScrollerContent</code> 末尾、<code>MessageScrollerProvider</code> 内部）；清理不再使用的 <code>ChatTrace</code> 导入与 <code>TraceItem</code> 类型导入。</li>
+      <li>新增 <code>src/renderer/src/components/chat/LiveTracePanel.tsx</code>：自己用 <code>useLessonStore</code> 订阅 <code>chatThinking</code> 与 <code>chatTrace</code>；<code>chatThinking</code> 为假直接返回 <code>null</code>，为真时渲染 <code>&lt;MessageScrollerItem&gt;&lt;ChatTrace items={chatTrace?.items ?? []} durationMs={chatTrace?.durationMs ?? 0} running={chatTrace ? chatTrace.running : true} traceKey={chatTrace?.traceKey} className="min-w-0 flex-1" /&gt;&lt;/MessageScrollerItem&gt;</code>，入参与 <code>className</code> 与改动前完全一致；组件用 <code>memo</code> 导出。</li>
+      <li>新增 <code>src/renderer/src/components/chat/TraceAutoScroll.tsx</code>：用 <code>useLessonStore</code> 的选择器单独订阅 <code>chatTrace</code>，选择器直接返回 trace 指纹字符串（<code>items.length</code>、最后一项 <code>JSON.stringify</code> 长度、<code>running ? 'running' : ''</code>，等价原 <code>followTick</code> 里对 trace 的算法），与 <code>ChatMessageList</code> 传入的 <code>messageTick</code> 拼成 <code>tick</code> 后传给唯一一个 <code>&lt;ChatAutoScroll tick={`${messageTick}:${traceTick}`} userMessageCount={userMessageCount} active={active} /&gt;</code>；<code>ChatAutoScroll</code> 仍只有一个实例，跟随 / 打断（<code>followRef</code>）状态不分裂。</li>
+      <li>关键处写简洁中文注释（消息侧指纹与 trace 侧指纹职责分工、LiveTracePanel 独立订阅目的、TraceAutoScroll 单实例原因），不用 emoji；保持 2 空格、单引号、无分号风格。</li>
+    </ul>
+    <h2>流式思考时的重渲染范围</h2>
+    <ul>
+      <li>重渲染：<code>LiveTracePanel</code>（订阅 <code>chatThinking</code> / <code>chatTrace</code>，每次快照更新重建 <code>ChatTrace</code>，与原行为一致）；<code>TraceAutoScroll</code> 仅在 trace 指纹字符串变化时重渲染（选择器返回字符串，zustand 按 <code>Object.is</code> 比较），随之渲染的 <code>ChatAutoScroll</code> 也很轻量，其 <code>useEffect</code> 只在 <code>tick</code> 真的变化时 fire。</li>
+      <li>不重渲染：<code>StudyPage</code>（不再订阅 <code>chatTrace</code>，trace 事件只 <code>set({ chatTrace })</code>，其它切片引用不变）；<code>ChatMessageList</code>（<code>memo</code> 浅比较，props 中已无任何随流式思考高频变化的字段）；整段历史 <code>ChatMessage</code> / <code>Markdown</code> / 产物卡片 / <code>ArtifactToc</code> / <code>UserMessageToc</code> 均不重渲染。</li>
+      <li>改动后 <code>ChatMessageList</code> 的 props 逐项：<code>messages</code>、<code>chatThinking</code>、<code>compacting</code>、<code>compactingMessage</code>、<code>compactingInfo</code>、<code>tokenUsage</code>、<code>sessionArtifacts</code>、<code>chatSpeech</code>、<code>error</code>、<code>errorCode</code>、<code>previewArtifactId</code>、<code>previewableAttachmentNames</code>、<code>chatWidth</code>，回调 <code>onRetryError</code>、<code>onOpenSettings</code>、<code>onClearError</code>、<code>onPreviewArtifact</code>、<code>onToggleArtifactPreview</code>、<code>onEditMessage</code>、<code>onRetryReply</code>、<code>onA2uiAction</code>、<code>onSpeakMessage</code>。流式思考期间这些值引用全部不变（<code>chatThinking</code> 只在开始 / 结束思考时翻转，<code>messages</code> 只在正文增量 / 落库时变）。</li>
+      <li>打字（<code>drafts</code> 变化）时：<code>StudyPage</code> 重渲染但 <code>ChatMessageList</code> 的 props 引用稳定被 <code>memo</code> 跳过；<code>LiveTracePanel</code> 与 <code>TraceAutoScroll</code> 不是 <code>StudyPage</code> 的子元素（分别在 <code>ChatMessageList</code> 内部渲染），也不订阅草稿，均不重渲染。</li>
+    </ul>
+    <h2>贴底行为等价性</h2>
+    <ul>
+      <li>改动前 <code>tick = [messages.length, lastMessage.text.length, chatTrace.items.length, lastTraceItemJSON 长度, chatThinking ? 'thinking' : ''].join(':')</code>，五项全部由 <code>ChatMessageList</code> 每次渲染重算。</li>
+      <li>改动后 <code>tick = messageTick + ':' + traceTick</code>：<code>messageTick = [messages.length, lastMessage.text.length, chatThinking ? 'thinking' : ''].join(':')</code>，<code>traceTick = [chatTrace.items.length, lastTraceItemJSON 长度, running ? 'running' : ''].join(':')</code>。原五项全部保留在同一字符串的两段里，各段数值字段不含分隔符，字符串相等关系与原组合一一对应；另新增 <code>running</code> 状态位，只在 running 翻转（思考结束）时多触发一次贴底（贴底本身幂等，且思考结束已有 <code>chatThinking</code> 变化触发），不改变最终滚动位置。</li>
+      <li>消息变化、思考内容变化（条目数或最后一项内容长度变化）、思考结束都会改变 <code>tick</code> 触发贴底；用户上翻打断后不再跟随、发送新消息 <code>userMessageCount</code> 增加恢复跟随的逻辑由同一份 <code>ChatAutoScroll</code> 承担，与原实现一致。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>未新增 / 修改任何错误分支与兜底逻辑。<code>chatTrace</code> 为 <code>null</code> 但 <code>chatThinking</code> 为真时 <code>LiveTracePanel</code> 仍渲染空 items、<code>running = true</code> 的 <code>ChatTrace</code>（等待快照期间的占位，与原 <code>chatTrace ? chatTrace.running : true</code> 写法一致）；<code>chatThinking</code> 为假时返回 <code>null</code>，与原条件渲染一致。<code>TraceAutoScroll</code> 的选择器对 <code>chatTrace</code> 为空安全（可选链 + 0 回落），不会抛错，也不缓存 / 冻结任何 store 值。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层学习页（<code>StudyPage.tsx</code>）、对话消息列表（<code>components/chat/ChatMessageList.tsx</code>）与新增的 <code>components/chat/LiveTracePanel.tsx</code>、<code>components/chat/TraceAutoScroll.tsx</code>。</p>
+    <h2>影响范围</h2>
+    <p>只改重渲染范围与订阅位置：实时思考面板的渲染参数（<code>items</code> / <code>durationMs</code> / <code>running</code> / <code>traceKey</code> / <code>className</code>）、DOM 包裹层级与位置、<code>MessageScrollerProvider</code> 的 <code>autoScroll</code> / <code>defaultScrollPosition</code>、<code>ChatAutoScroll</code> 的跟随 / 打断逻辑、历史消息与产物卡片 / TOC / 错误条 / 重试编辑朗读逻辑全部不变。不改 <code>trace.ts</code>、<code>wsServer.ts</code>、<code>useLessonStore.ts</code>、<code>ChatTrace.tsx</code>、<code>ChatAutoScroll.tsx</code>、后端与数据库，不新增依赖。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npm run typecheck</code>（<code>tsc --noEmit</code>）通过。</li>
+      <li><code>npm run build</code>（<code>electron-vite build</code>）通过，主进程 / preload / 渲染层均构建成功。</li>
+      <li><code>npx tsc --noEmit --noUnusedLocals</code> 检查改动与新增文件无残留未使用变量 / 导入。</li>
+      <li>静态自查：全量检索 <code>chatTrace</code> 在渲染层的引用，确认只剩 <code>useLessonStore.ts</code>、<code>App.tsx</code> 的 <code>chat:trace</code> 监听以及新增的 <code>LiveTracePanel</code> / <code>TraceAutoScroll</code>；逐项核对 <code>ChatMessageList</code> 的 props 列表与 <code>tick</code> 组成。</li>
+      <li>未验证项：Electron 运行态下流式思考时的实际帧率 / 卡顿改善（需 React DevTools Profiler 确认仅 <code>LiveTracePanel</code> 与 <code>TraceAutoScroll</code> 重渲染）；实时思考面板展开 / 收起与滚动跟随、思考结束后 <code>LiveTracePanel</code> 隐藏的界面表现；自动贴底在消息流、思考流、思考结束、用户上翻打断与发送新消息恢复跟随各场景的真实滚动效果。</li>
+    </ul>

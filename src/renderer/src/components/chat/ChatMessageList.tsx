@@ -1,18 +1,14 @@
 import { Fragment, memo, useMemo, type ReactElement } from 'react'
 import { CircleAlert, TriangleAlert } from 'lucide-react'
 import type { ArtifactDTO, ChatImageMeta } from '@shared/schemas/ipc'
-import type {
-  CompactingPayload,
-  SessionTokenUsage,
-  TraceItem,
-} from '@shared/schemas/agent.schema'
+import type { CompactingPayload, SessionTokenUsage } from '@shared/schemas/agent.schema'
 import type { A2uiActionPayload } from '@renderer/utils/a2ui'
 import type { ChatMessage as ChatMessageRecord } from '../../stores/useLessonStore'
 import { Button } from '../ui/button'
 import StatusBanner from './StatusBanner'
 import ChatMessage, { ChatMessageActions } from './ChatMessage'
-import ChatTrace from './ChatTrace'
-import ChatAutoScroll from './ChatAutoScroll'
+import LiveTracePanel from './LiveTracePanel'
+import TraceAutoScroll from './TraceAutoScroll'
 import UserMessageToc from './UserMessageToc'
 import ArtifactToc from './ArtifactToc'
 import {
@@ -29,7 +25,6 @@ import { Message, MessageContent } from '../ui/message'
 interface ChatMessageListProps {
   messages: ChatMessageRecord[]
   chatThinking: boolean
-  chatTrace: { items: TraceItem[]; durationMs: number; running: boolean; traceKey: string } | null
   compacting: boolean
   compactingMessage: string | null
   compactingInfo: CompactingPayload | null
@@ -57,7 +52,6 @@ interface ChatMessageListProps {
 function ChatMessageList({
   messages,
   chatThinking,
-  chatTrace,
   compacting,
   compactingMessage,
   compactingInfo,
@@ -94,14 +88,12 @@ function ChatMessageList({
     [messages]
   )
 
-  // 自动贴底的内容指纹：消息文本、思考过程变化时都会改变
+  // 消息侧自动贴底指纹：消息条数、最后一条文本长度、思考开关；
+  // 思考过程高频变化的部分由 TraceAutoScroll 独立订阅，避免整段历史消息跟着重渲染
   const lastMessage = messages[messages.length - 1]
-  const lastTraceItem = chatTrace?.items[chatTrace.items.length - 1]
-  const followTick = [
+  const messageTick = [
     messages.length,
     lastMessage?.text.length ?? 0,
-    chatTrace?.items.length ?? 0,
-    lastTraceItem ? JSON.stringify(lastTraceItem).length : 0,
     chatThinking ? 'thinking' : '',
   ].join(':')
   const userMessageCount = messages.reduce((count, item) => count + (item.role === 'user' ? 1 : 0), 0)
@@ -201,7 +193,7 @@ function ChatMessageList({
   return (
     <MessageScrollerProvider autoScroll defaultScrollPosition="end">
       <MessageScroller>
-        <ChatAutoScroll tick={followTick} userMessageCount={userMessageCount} active />
+        <TraceAutoScroll messageTick={messageTick} userMessageCount={userMessageCount} active />
         <MessageScrollerViewport>
           <MessageScrollerContent className="mx-auto w-full max-w-[760px] gap-6 px-6 py-6">
             {/* 错误提示条 */}
@@ -336,18 +328,8 @@ function ChatMessageList({
               </>
             )}
 
-            {/* 进行中的思考过程：等待回复时直接显示思考面板，随步骤实时更新 */}
-            {chatThinking && (
-              <MessageScrollerItem>
-                <ChatTrace
-                  items={chatTrace?.items ?? []}
-                  durationMs={chatTrace?.durationMs ?? 0}
-                  running={chatTrace ? chatTrace.running : true}
-                  traceKey={chatTrace?.traceKey}
-                  className="min-w-0 flex-1"
-                />
-              </MessageScrollerItem>
-            )}
+            {/* 进行中的思考过程：由 LiveTracePanel 自己订阅 chatTrace，高频更新不带动消息列表重渲染 */}
+            <LiveTracePanel />
           </MessageScrollerContent>
         </MessageScrollerViewport>
         <MessageScrollerButton />
