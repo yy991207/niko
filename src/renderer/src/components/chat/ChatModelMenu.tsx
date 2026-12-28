@@ -151,21 +151,21 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
                   value={item.id}
                   disabled={busy}
                   // 模型列表不显示选中圆点，改为整行高亮 + 右侧勾选表示当前选中
-                  className="group pl-2 [&>span:first-child]:hidden data-[state=checked]:bg-accent data-[state=checked]:font-medium data-[state=checked]:text-foreground"
+                  className="group p-0 [&>span:first-child]:hidden data-[state=checked]:bg-accent data-[state=checked]:font-medium data-[state=checked]:text-foreground"
                 >
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <span className="flex min-w-0 flex-1 items-center">
+                      <span className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5">
                         <span className="min-w-0 flex-1 truncate">
                           {item.displayName || item.modelId}
                         </span>
+                        <Check className="hidden shrink-0 opacity-60 group-data-[state=checked]:block" />
                       </span>
                     </TooltipTrigger>
                     <TooltipContent side="left">
                       提供商：{providerNameById.get(item.providerId) || '未知提供商'}
                     </TooltipContent>
                   </Tooltip>
-                  <Check className="hidden shrink-0 opacity-60 group-data-[state=checked]:block" />
                 </DropdownMenuRadioItem>
               ))
             )}
