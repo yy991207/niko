@@ -135,7 +135,7 @@
   overflow-x: auto;
   border: 1px solid hsl(var(--border));
   border-radius: 0.6rem;
-  background: hsl(0 0% 97.5%);
+  background: hsl(var(--muted));
   line-height: 1.6;
 }
 
