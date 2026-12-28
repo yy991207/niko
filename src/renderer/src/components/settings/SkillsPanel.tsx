@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactElement } from 'react'
-import { FileUp, Pencil, Trash2 } from 'lucide-react'
+import { FileUp, Maximize2, Minimize2, Pencil, Trash2 } from 'lucide-react'
 import type { SkillDTO } from '@shared/schemas/settings.schema'
+import { cn } from '../../lib/utils'
 import { Button } from '../ui/button'
 import { Card } from '../ui/card'
 import { ScrollArea } from '../ui/scroll-area'
@@ -30,6 +31,7 @@ export default function SkillsPanel({ open }: Props): ReactElement {
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<SkillDTO | null>(null)
+  const [expanded, setExpanded] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const reload = useCallback(async (): Promise<void> => {
@@ -47,6 +49,7 @@ export default function SkillsPanel({ open }: Props): ReactElement {
   }, [open, reload])
 
   const closeFiles = (): void => {
+    setExpanded(false)
     setExpandedId(null)
     setFiles({})
     setSelectedPath(null)
@@ -63,6 +66,7 @@ export default function SkillsPanel({ open }: Props): ReactElement {
     try {
       const next = await window.tutorApi.getSkillFiles({ id: skill.id })
       setExpandedId(skill.id)
+      setExpanded(false)
       setFiles(next)
       const paths = Object.keys(next)
       const first = paths.includes('SKILL.md') ? 'SKILL.md' : paths[0] ?? null
@@ -259,11 +263,27 @@ export default function SkillsPanel({ open }: Props): ReactElement {
                           </div>
                         </ScrollArea>
                         <div className="flex min-w-0 flex-1 flex-col gap-2">
+                          <div className="flex items-center justify-end">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-expanded={expanded}
+                              aria-label={expanded ? '收起技能文件编辑区' : '放大技能文件编辑区'}
+                              title={expanded ? '收起' : '放大'}
+                              onClick={() => setExpanded((prev) => !prev)}
+                            >
+                              {expanded ? <Minimize2 /> : <Maximize2 />}
+                            </Button>
+                          </div>
                           <Textarea
                             value={draft}
                             onChange={(event) => setDraft(event.target.value)}
                             aria-label="技能文件内容"
-                            className="max-h-[280px] min-h-[180px] resize-none font-mono text-[12px] leading-relaxed"
+                            className={cn(
+                              'resize-none font-mono text-[12px] leading-relaxed transition-[max-height,min-height] duration-200',
+                              expanded ? 'min-h-[420px] max-h-[60vh]' : 'max-h-[280px] min-h-[180px]'
+                            )}
                           />
                           <div className="flex justify-end">
                             <Button
