@@ -17,7 +17,10 @@ interface PendingRequest {
 }
 
 class AgentSocket {
+  // 当前已连上的唯一连接
   private ws: WebSocket | null = null
+  // 正在建立中的连接：用于 setUrl 替换时主动作废/关闭，避免并发创建多条连接同时收事件
+  private pendingSocket: WebSocket | null = null
   private connecting: Promise<void> | null = null
   private listeners = new Map<string, Set<EventListener>>()
   private pending = new Map<string, PendingRequest>()
@@ -42,20 +45,32 @@ class AgentSocket {
         return ''
       }
     })()
+    const enabled = token.length > 0
+    // 地址与启用状态都没变：幂等处理。App 登录态与 ensureConfigured 自愈补配可能同时用同一地址调用，
+    // 若在这里重建连接，会把仍在连接中的旧 socket 遗弃在后端继续广播，同一页面收到多份重复事件
+    if (this.url === url && this.enabled === enabled) {
+      if (this.enabled && this.listeners.size > 0) {
+        void this.ensureConnected().catch(() => this.scheduleReconnect())
+      }
+      return
+    }
     this.url = url
-    this.enabled = token.length > 0
+    this.enabled = enabled
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
     }
-    const ws = this.ws
+    // 已连上的与仍在连接中的 socket 都要关闭；先清空字段再 close，旧连接的回调会被识别为过期连接直接忽略
+    const closing = [this.ws, this.pendingSocket]
     this.ws = null
+    this.pendingSocket = null
     this.connecting = null
     for (const [, p] of this.pending) {
       p.reject(new Error('登录状态已变更，请重新操作'))
     }
     this.pending.clear()
-    if (ws) {
+    for (const ws of closing) {
+      if (!ws) continue
       try {
         ws.close()
       } catch {
@@ -101,26 +116,43 @@ class AgentSocket {
     this.connecting = new Promise((resolve, reject) => {
       let settled = false
       const ws = new WebSocket(this.url)
+      this.pendingSocket = ws
       ws.onopen = () => {
+        // 已被 setUrl 替换的过期连接：直接关闭，不接管为当前连接
+        if (this.pendingSocket !== ws) {
+          try {
+            ws.close()
+          } catch {
+            // 忽略关闭失败
+          }
+          return
+        }
+        this.pendingSocket = null
         this.ws = ws
         this.connecting = null
         settled = true
         resolve()
       }
       ws.onerror = () => {
-        if (!settled) {
+        if (!settled && this.pendingSocket === ws) {
+          this.pendingSocket = null
           settled = true
           this.connecting = null
           reject(new Error('无法连接本地教学服务，请重启应用'))
         }
       }
       ws.onclose = () => {
-        if (this.ws === ws) this.ws = null
+        const wasPending = this.pendingSocket === ws
+        const wasCurrent = this.ws === ws
+        if (wasPending) this.pendingSocket = null
+        if (wasCurrent) this.ws = null
         if (!settled) {
           settled = true
           this.connecting = null
           reject(new Error('与本地教学服务的连接已断开'))
         }
+        // 过期连接（已被替换/作废）的关闭不影响当前连接，也不触发重连与请求失败
+        if (!wasPending && !wasCurrent) return
         for (const [, p] of this.pending) {
           p.reject(new Error('与本地教学服务的连接已断开'))
         }
@@ -128,6 +160,8 @@ class AgentSocket {
         this.scheduleReconnect()
       }
       ws.onmessage = (event) => {
+        // 只处理当前连接的消息：过期的旧连接即使还收到推送也直接丢弃，避免同一事件被重复消费
+        if (this.ws !== ws) return
         if (typeof event.data === 'string') this.handleMessage(event.data)
       }
     })

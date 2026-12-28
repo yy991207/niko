@@ -283,6 +283,8 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         // 本轮正文流式增量：先累积到缓冲，与旁路问答一致的约 50ms 合并广播一次，避免每个 token 一次推送
         let deltaBuffer = ''
         let deltaTimer: ReturnType<typeof setTimeout> | null = null
+        // 已广播的正文增量序号：每 flush 一次自增，随 payload 下发供前端去重
+        let deltaSeq = 0
         // 立即广播缓冲中的正文增量：整轮结束、分段落库、异常落库前都要先 flush，保证不丢字、不乱序
         const flushChatDelta = (): void => {
           if (deltaTimer) {
@@ -293,7 +295,8 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           // 先取出并清空缓冲再广播，防止 flush 重入把同一段增量广播两次
           const delta = deltaBuffer
           deltaBuffer = ''
-          broadcastChatDelta({ session_id: sid, delta })
+          deltaSeq += 1
+          broadcastChatDelta({ session_id: sid, delta, seq: deltaSeq })
         }
         const queueChatDelta = (delta: string): void => {
           if (!delta || !sid) return

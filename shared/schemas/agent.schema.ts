@@ -130,6 +130,8 @@ export type ChatTracePayload = z.infer<typeof ChatTracePayloadSchema>
 export const ChatDeltaPayloadSchema = z.object({
   session_id: z.string(),
   delta: z.string(),
+  // 本轮主对话流式增量的递增序号（从 1 开始）：前端据此丢弃重复/乱序到达的同一段增量
+  seq: z.number().int().positive(),
 })
 export type ChatDeltaPayload = z.infer<typeof ChatDeltaPayloadSchema>
 

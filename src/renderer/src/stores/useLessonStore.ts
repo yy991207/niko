@@ -293,6 +293,8 @@ let turnSeq = 0
 let optimisticImageIds: string[] = []
 // 当前会话的流式正文是否已收口：停止/完成/切换会话后置真，屏蔽随后到达的残留 chat:delta，避免流式气泡复活
 let chatStreamClosed = true
+// 已接收的最大正文增量序号：同一 seq 只追加一次，重复连接/重复推送到达的同一段增量直接丢弃
+let lastChatDeltaSeq = 0
 
 const buildLessonStore = () => create<LessonState>((set, get) => {
   // 对话区点读语音的请求序号：重复点击/切换消息时让过期的合成结果失效
@@ -599,6 +601,9 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       if (!state.sessionId || payload.session_id !== state.sessionId) return
       if (!state.chatThinking || chatStreamClosed) return
       if (!payload.delta) return
+      // 只接受更新的增量：同一 seq 或更早的迟到增量说明已重复接收，丢弃避免正文重复拼接
+      if (payload.seq <= lastChatDeltaSeq) return
+      lastChatDeltaSeq = payload.seq
       const sessionId = payload.session_id
       const delta = payload.delta
       set((prev) => ({
@@ -716,6 +721,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
             const activeTrace = state.active_trace
             // 该会话仍在生成：重新接收流式正文增量（只展示刷新后的后续增量）
             chatStreamClosed = false
+            lastChatDeltaSeq = 0
             if (activeTrace && activeTrace.running) {
               const traceKey = liveTraceKey(detail.id)
               liveTraceSnapshot = { traceKey, items: activeTrace.items }
@@ -1050,6 +1056,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       stopChatSpeech()
       // 新一轮开始：重新接收流式正文增量
       chatStreamClosed = false
+      lastChatDeltaSeq = 0
       // 本地乐观用户消息的临时 id：拿到服务端返回的落库消息 id 后替换，后续编辑历史消息才能定位到库内记录
       const optimisticUserId = nextMessageId()
       // 乐观图片：登记本地预览 URL，让刚发出的消息立即显示缩略图
@@ -1128,6 +1135,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       const retryTrace = get().messages.find((m) => m.id === assistantMessageId)?.trace
       // 新一轮开始：重新接收流式正文增量
       chatStreamClosed = false
+      lastChatDeltaSeq = 0
       set((state) => {
         const retryIndex = state.messages.findIndex((m) => m.id === assistantMessageId)
         // 本地乐观：删除该条 AI 回复及其后全部消息，不新增用户气泡
