@@ -201,34 +201,63 @@ export default function SkillsPanel({ open }: Props): ReactElement {
               <li key={item.id} className="px-5 py-3">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-[13px] font-medium">{item.name}</div>
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate text-[13px] font-medium">{item.name}</span>
+                      {item.builtin && (
+                        <span className="shrink-0 rounded border border-border px-1 text-[10px] leading-4 text-muted-foreground">
+                          内置
+                        </span>
+                      )}
+                    </div>
                     <div className="mt-0.5 truncate text-[11px] leading-5 text-muted-foreground">
                       {item.description || '无描述'} · {item.fileCount} 个文件
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      disabled={busy}
-                      aria-label={expandedId === item.id ? '收起技能文件' : '查看或编辑技能文件'}
-                      title={expandedId === item.id ? '收起文件' : '查看/编辑文件'}
-                      onClick={() => void openFiles(item)}
+                    {/* 内置技能不可编辑：禁用按钮并用外层 title 提示（禁用按钮自身不触发悬浮提示） */}
+                    <span
+                      title={item.builtin ? '内置技能不可编辑' : undefined}
+                      className={cn('inline-flex', item.builtin && 'cursor-not-allowed')}
                     >
-                      <Pencil />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      disabled={busy}
-                      aria-label="删除技能"
-                      title="删除"
-                      onClick={() => setDeleteTarget(item)}
-                    >
-                      <Trash2 />
-                    </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        disabled={busy || item.builtin}
+                        className={cn(item.builtin && 'pointer-events-none')}
+                        aria-label={expandedId === item.id ? '收起技能文件' : '查看或编辑技能文件'}
+                        title={item.builtin ? undefined : expandedId === item.id ? '收起文件' : '查看/编辑文件'}
+                        onClick={() => void openFiles(item)}
+                      >
+                        <Pencil />
+                      </Button>
+                    </span>
+                    {item.builtin ? (
+                      <span title="内置技能不可删除" className="inline-flex cursor-not-allowed">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          disabled
+                          className="pointer-events-none"
+                          aria-label="内置技能不可删除"
+                        >
+                          <Trash2 />
+                        </Button>
+                      </span>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        disabled={busy}
+                        aria-label="删除技能"
+                        title="删除"
+                        onClick={() => setDeleteTarget(item)}
+                      >
+                        <Trash2 />
+                      </Button>
+                    )}
                     <Switch
                       checked={item.enabled}
                       disabled={busy}

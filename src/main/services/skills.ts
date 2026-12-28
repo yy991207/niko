@@ -1,13 +1,17 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, posix } from 'node:path'
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path'
 import AdmZip from 'adm-zip'
 import { and, asc, eq } from 'drizzle-orm'
 import { getDb } from '../database'
 import { skillConfigs } from '../database/schema'
 import { requireAccountId } from './auth'
+import { BUILTIN_SKILL_NAMES } from './builtinSkills'
 import { getPiDirs } from '../agent/client'
 import type { SkillDTO } from '@shared/schemas/settings.schema'
+
+export { ensureBuiltinSkills } from './builtinSkills'
 
 // 技能文件集合：相对路径（统一用 /，以 SKILL.md 或根 .md 为根）-> 文本内容
 type SkillFiles = Record<string, string>
@@ -90,6 +94,7 @@ function toDTO(row: typeof skillConfigs.$inferSelect): SkillDTO {
     name: row.name,
     description: extractDescription(files),
     enabled: row.enabled === 1,
+    builtin: row.builtin === 1,
     fileCount: Object.keys(files).length,
     createdAt: row.createdAt,
   }
@@ -342,11 +347,12 @@ export function saveSkillFile(id: string, relPath: string, content: string): voi
   const ownerId = requireAccountId()
   const db = getDb()
   const row = db
-    .select({ files: skillConfigs.files })
+    .select({ files: skillConfigs.files, builtin: skillConfigs.builtin })
     .from(skillConfigs)
     .where(and(eq(skillConfigs.id, id), eq(skillConfigs.ownerId, ownerId)))
     .get()
   if (!row) throw new Error('技能配置不存在')
+  if (row.builtin === 1) throw new Error('内置技能不可编辑')
   const files = parseFiles(row.files)
   const safePath = safeRelativePath(relPath)
   if (!Object.hasOwn(files, safePath)) throw new Error(`技能文件不存在：${relPath}`)
@@ -369,11 +375,17 @@ export function setSkillEnabled(id: string, enabled: boolean): void {
 
 export function deleteSkill(id: string): void {
   const ownerId = requireAccountId()
-  const result = getDb()
-    .delete(skillConfigs)
+  const db = getDb()
+  const row = db
+    .select({ builtin: skillConfigs.builtin })
+    .from(skillConfigs)
+    .where(and(eq(skillConfigs.id, id), eq(skillConfigs.ownerId, ownerId)))
+    .get()
+  if (!row) throw new Error('技能配置不存在')
+  if (row.builtin === 1) throw new Error('内置技能不可删除')
+  db.delete(skillConfigs)
     .where(and(eq(skillConfigs.id, id), eq(skillConfigs.ownerId, ownerId)))
     .run()
-  if (result.changes === 0) throw new Error('技能配置不存在')
 }
 
 // 导入 zip 里的全部技能：内容存 SQLite，files 的 key 以 SKILL.md 所在目录为根
@@ -381,6 +393,12 @@ export function importSkillZip(base64: string, fileName?: string): SkillDTO[] {
   const ownerId = requireAccountId()
   const files = readZipFiles(base64)
   const skills = discoverSkills(files)
+  // 与内置技能同名直接拒绝整包导入，避免覆盖内置技能；校验通过前不写入任何行
+  for (const skill of skills) {
+    if (BUILTIN_SKILL_NAMES.has(skill.name)) {
+      throw new Error(`技能名与内置技能冲突：${skill.name}`)
+    }
+  }
   const db = getDb()
   const now = Date.now()
   const created: (typeof skillConfigs.$inferSelect)[] = []
@@ -391,6 +409,7 @@ export function importSkillZip(base64: string, fileName?: string): SkillDTO[] {
       name: skill.name,
       dirPath: '',
       enabled: 1,
+      builtin: 0,
       files: JSON.stringify(skill.files),
       createdAt: now,
     }
@@ -398,6 +417,90 @@ export function importSkillZip(base64: string, fileName?: string): SkillDTO[] {
     created.push(row)
   }
   return created.map(toDTO)
+}
+
+// agent 下载技能的约定导入目录：取系统用户主目录下的固定位置；读取前不主动创建（由 agent 自行 mkdir -p）
+export function getSkillImportDir(): string {
+  return join(homedir(), '.ai-tutor', 'skill-imports')
+}
+
+export interface SkillInstallResult {
+  installed: { name: string; updated: boolean }[]
+  failed: { name?: string; error: string }[]
+}
+
+// 供 agent 工具调用：从本机导入目录里的 zip 安装技能到当前账户；
+// 当前账户已有同名非内置技能则更新 files（保留 id 与开关），与内置技能同名则记入 failed
+export function installSkillZipFromPath(zipPath: string): SkillInstallResult {
+  if (typeof zipPath !== 'string' || !zipPath.trim()) {
+    throw new Error('zipPath 必须是非空的 zip 文件绝对路径')
+  }
+  if (!isAbsolute(zipPath)) throw new Error('zipPath 必须是绝对路径')
+  const resolved = resolve(zipPath)
+  const importDir = resolve(getSkillImportDir())
+  // 用相对路径判断归属：既防 .. 越界，也避免前缀相同的兄弟目录（如 skill-imports-xxx）绕过
+  const rel = relative(importDir, resolved)
+  if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
+    throw new Error(`zipPath 必须位于导入目录 ${getSkillImportDir()} 之内`)
+  }
+  let stat: ReturnType<typeof statSync>
+  try {
+    stat = statSync(resolved)
+  } catch {
+    throw new Error(`压缩包不存在：${resolved}`)
+  }
+  if (!stat.isFile()) throw new Error(`不是有效的压缩包文件：${resolved}`)
+  if (stat.size > MAX_BASE64_SIZE) throw new Error('压缩包不能超过 20MB')
+  let base64: string
+  try {
+    base64 = readFileSync(resolved).toString('base64')
+  } catch (err) {
+    throw new Error(`读取压缩包失败：${err instanceof Error ? err.message : '未知错误'}`)
+  }
+  const files = readZipFiles(base64)
+  const skills = discoverSkills(files)
+  const ownerId = requireAccountId()
+  const db = getDb()
+  const installed: { name: string; updated: boolean }[] = []
+  const failed: { name?: string; error: string }[] = []
+  for (const skill of skills) {
+    const conflictMessage = `技能名与内置技能冲突：${skill.name}`
+    if (BUILTIN_SKILL_NAMES.has(skill.name)) {
+      failed.push({ name: skill.name, error: conflictMessage })
+      continue
+    }
+    const existing = db
+      .select({ id: skillConfigs.id, builtin: skillConfigs.builtin })
+      .from(skillConfigs)
+      .where(and(eq(skillConfigs.ownerId, ownerId), eq(skillConfigs.name, skill.name)))
+      .get()
+    if (existing) {
+      if (existing.builtin === 1) {
+        failed.push({ name: skill.name, error: conflictMessage })
+        continue
+      }
+      db.update(skillConfigs)
+        .set({ files: JSON.stringify(skill.files) })
+        .where(eq(skillConfigs.id, existing.id))
+        .run()
+      installed.push({ name: skill.name, updated: true })
+      continue
+    }
+    db.insert(skillConfigs)
+      .values({
+        id: randomUUID(),
+        ownerId,
+        name: skill.name,
+        dirPath: '',
+        enabled: 1,
+        builtin: 0,
+        files: JSON.stringify(skill.files),
+        createdAt: Date.now(),
+      })
+      .run()
+    installed.push({ name: skill.name, updated: false })
+  }
+  return { installed, failed }
 }
 
 // 路径归一化防穿越：只允许相对路径且不含 .. / 绝对路径

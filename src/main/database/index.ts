@@ -129,11 +129,13 @@ CREATE TABLE IF NOT EXISTS skill_configs (
   name TEXT NOT NULL,
   dir_path TEXT NOT NULL DEFAULT '',
   enabled INTEGER NOT NULL DEFAULT 1,
+  builtin INTEGER NOT NULL DEFAULT 0,
   files TEXT NOT NULL DEFAULT '{}',
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS mcp_servers (
   id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL DEFAULT '',
   name TEXT NOT NULL,
   encrypted_config TEXT NOT NULL DEFAULT '',
   enabled INTEGER NOT NULL DEFAULT 1,
@@ -204,6 +206,10 @@ export function initDatabase(): AppDb {
   ensureColumn(sqlite, 'skill_configs', 'files', "TEXT NOT NULL DEFAULT '{}'")
   // 旧库补列：技能归属账户（按账户隔离）
   ensureColumn(sqlite, 'skill_configs', 'owner_id', "TEXT NOT NULL DEFAULT ''")
+  // 旧库补列：系统内置技能标记（1=内置）
+  ensureColumn(sqlite, 'skill_configs', 'builtin', 'INTEGER NOT NULL DEFAULT 0')
+  // 旧库补列：MCP 配置归属账户（按账户隔离）
+  ensureColumn(sqlite, 'mcp_servers', 'owner_id', "TEXT NOT NULL DEFAULT ''")
   // 旧库补列：设置页「Agent」的 AGENTS.md、思考强度、压缩与重试开关
   ensureColumn(sqlite, 'app_settings', 'agents_md', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'app_settings', 'thinking_level', "TEXT NOT NULL DEFAULT 'medium'")

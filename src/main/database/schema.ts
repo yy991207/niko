@@ -173,6 +173,8 @@ export const skillConfigs = sqliteTable('skill_configs', {
   name: text('name').notNull(),
   dirPath: text('dir_path').notNull().default(''),
   enabled: integer('enabled').notNull().default(1),
+  // 1=系统内置技能（不可删除、不可编辑，可开关）
+  builtin: integer('builtin').notNull().default(0),
   files: text('files').notNull().default('{}'),
   createdAt: integer('created_at').notNull(),
 })
@@ -190,6 +192,8 @@ export const btwMessages = sqliteTable('btw_messages', {
 // MCP 服务器配置（传输方式、命令/URL、环境变量、请求头整体加密存 config_json）
 export const mcpServers = sqliteTable('mcp_servers', {
   id: text('id').primaryKey(),
+  // 所属账户 id（MCP 配置按账户隔离）
+  ownerId: text('owner_id').notNull().default(''),
   name: text('name').notNull(),
   encryptedConfig: text('encrypted_config').notNull().default(''),
   enabled: integer('enabled').notNull().default(1),

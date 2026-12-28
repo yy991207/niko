@@ -6,6 +6,8 @@ import { registerIpcHandlers } from './ipc'
 import { initLogger, logger } from './logger'
 import { startAgentWsServer, stopAgentWsServer } from './agent/wsServer'
 import { ensureDefaultModels } from './services/models'
+import { ensureBuiltinSkills } from './services/builtinSkills'
+import { migrateLegacyMcpOwners } from './services/mcp'
 import { disposeAllChatSessions } from './agent/chatSession'
 
 function createWindow(): void {
@@ -66,6 +68,10 @@ if (!app.requestSingleInstanceLock()) {
     ensureDefaultModels()
     // 首次启动创建默认账号 root / 123456，并把历史数据回填给 root
     ensureDefaultAccount()
+    // 为所有账户补齐系统内置技能（skill-installer / mcp-installer）
+    ensureBuiltinSkills()
+    // 旧版未归属账户的 MCP 配置归给最早创建的账户
+    migrateLegacyMcpOwners()
     registerIpcHandlers()
     // Agent 服务与页面通过本地 WebSocket 通信（模型调用、流式输出、打断）
     startAgentWsServer()

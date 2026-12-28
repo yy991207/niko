@@ -437,5 +437,90 @@
       <li>静态自查：全仓 grep <code>scrollAnchor</code> 只剩 <code>ui/message-scroller.tsx</code> 的默认值定义与两处注释；解压阅读 <code>@shadcn/react/dist/message-scroller/index.js</code> 中 <code>handleContentChange</code> / <code>handleResize</code> / <code>scrollToElement</code> / <code>Ue</code>（可见性快照，依赖 <code>IntersectionObserver</code> + <code>data-message-id</code>，不依赖锚点）逐条核对上述分支走向（见「行为自查」一节）。</li>
       <li>未验证项：Electron 运行态下真实回复结束后视口不再上跳的观感（含长会话历史消息很多、用户消息 id 乐观 → 落库替换的场景）；<code>/compact</code> 压缩过程中临时气泡的滚动表现；用户发言目录高亮在滚动 / 跳转过程中的实时切换效果与「视口内无用户消息时回落最新一条」是否符合预期；自动贴底在发送、流式回复、回复结束、用户上翻打断后发送新消息恢复跟随各场景的真实滚动效果。</li>
     </ul>
+
+    <hr />
+    <h1>追加：系统内置技能（可关闭、不可删、不可编辑）+ Agent 自行安装 Skill / MCP 到当前账户</h1>
+
+    <h2>改动背景</h2>
+    <p>此前技能只能由用户在设置页手动导入 zip，MCP 配置也只有一份全局列表、不区分账户。本次新增：每账户自动内置两个系统技能 <code>skill-installer</code> 与 <code>mcp-installer</code>（教模型处理「帮我下载/安装 skill」「帮我配置/添加 MCP」需求，内置技能可开关、不可删除、不可编辑）；MCP 配置按账户隔离并迁移旧数据；新增两个 agent 工具 <code>skill_install</code> 与 <code>mcp_install</code>，让模型可以把下载/解析好的技能和 MCP 配置直接安装到当前账户。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li>数据字段（最小）：
+        <ul>
+          <li><code>src/main/database/schema.ts</code>：<code>skillConfigs</code> 新增 <code>builtin</code>（<code>integer</code>，默认 0，1=系统内置）；<code>mcpServers</code> 新增 <code>ownerId</code>（<code>text</code>，默认空串，MCP 按账户隔离）。</li>
+          <li><code>src/main/database/index.ts</code>：<code>CREATE_TABLES_SQL</code> 同步两列，并用现有 <code>ensureColumn</code> 为旧库补列（<code>skill_configs.builtin</code>、<code>mcp_servers.owner_id</code>）。</li>
+        </ul>
+      </li>
+      <li>内置技能：
+        <ul>
+          <li>新增 <code>src/main/services/builtinSkills.ts</code>：<code>BUILTIN_SKILLS</code>（两份 SKILL.md 常量，均含 <code>name</code> + 非空 <code>description</code>，长度 112 / 91 字符，远小于 1024 上限）、<code>BUILTIN_SKILL_NAMES</code>（内置技能名集合，供重名拦截）、<code>ensureBuiltinSkills(accountId?)</code>：不传 <code>accountId</code> 时遍历 <code>accounts</code> 表全部账户，按 <code>owner_id + builtin = 1 + name</code> 查询，不存在插入（<code>enabled = 1</code>、<code>builtin = 1</code>、<code>files = { 'SKILL.md': 内容 }</code>、<code>id = randomUUID()</code>、<code>createdAt = Date.now()</code>），已存在则刷新 <code>files</code> 为最新内置内容并保留 <code>id</code> 与 <code>enabled</code>。</li>
+          <li><code>skill-installer</code> SKILL.md 要点：解析用户给的技能名 / 仓库 / zip 链接 → 用 bash（curl/wget；git 仓库先 clone 再 zip 打包）下载到约定导入目录 <code>~/.ai-tutor/skill-imports/</code>（命名 <code>&lt;skill-name&gt;.zip</code>，目录不存在先 <code>mkdir -p</code>）→ 调 <code>skill_install({ zipPath })</code> → 向用户回报新增/更新与失败项，提示可在「设置 → 技能配置」查看、开关、删除，下一次对话生效；强调以工具返回为准、不要假装成功、失败按错误信息修正。</li>
+          <li><code>mcp-installer</code> SKILL.md 要点：从用户描述或已知文档确定服务名（仅字母/数字/下划线/连字符）与传输方式（stdio：command + args + env；http：url + headers）→ 调 <code>mcp_install(...)</code> → 回报结果并提示可在「设置 → MCP 配置」查看/开关/删除，下一次对话生效；缺少必要信息（stdio 无启动命令、http 无合法 URL、服务名不合法）先问用户，不要编造。</li>
+          <li><code>src/main/services/skills.ts</code> 再导出 <code>ensureBuiltinSkills</code>（保持从 skills 模块导入的契约）。</li>
+        </ul>
+      </li>
+      <li>启动与账户创建：<code>src/main/index.ts</code> 在 <code>ensureDefaultAccount()</code> 之后（确保默认账号已存在）调用 <code>ensureBuiltinSkills()</code> 与 <code>migrateLegacyMcpOwners()</code>；<code>src/main/services/auth.ts</code> 的 <code>createAccount</code> 创建成功后将新账户传给 <code>ensureBuiltinSkills(accountId)</code>。</li>
+      <li>约束逻辑（<code>src/main/services/skills.ts</code>）：
+        <ul>
+          <li><code>deleteSkill(id)</code>：命中 <code>builtin = 1</code> 抛「内置技能不可删除」。</li>
+          <li><code>saveSkillFile(id, relPath, content)</code>：命中 <code>builtin = 1</code> 抛「内置技能不可编辑」。</li>
+          <li><code>setSkillEnabled</code> 保持可用（内置技能可开关）。</li>
+          <li><code>toDTO</code> 与 <code>shared/schemas/settings.schema.ts</code> 的 <code>SkillDTO</code> 新增 <code>builtin: boolean</code>。</li>
+          <li><code>importSkillZip</code> 发现与内置技能同名的技能时整包拒绝并报错「技能名与内置技能冲突：&lt;name&gt;」（校验通过前不写入任何行）。</li>
+          <li>新增导出 <code>getSkillImportDir()</code>（返回 <code>~/.ai-tutor/skill-imports</code>，读取前不创建）与 <code>installSkillZipFromPath(zipPath)</code>：校验非空、绝对路径、<code>resolve</code> 后位于导入目录内（用 <code>path.relative</code> 判断，允许子目录并防止前缀相同的兄弟目录绕过）、文件存在、是文件且 ≤ 20MB；读文件转 base64 后复用现有 <code>readZipFiles</code> + <code>discoverSkills</code>（保留全部既有校验）；写库用 <code>requireAccountId()</code>，当前账户已有同名非内置技能 → 更新 <code>files</code>（保留 id 与 enabled），否则新增（<code>enabled = 1</code>、<code>builtin = 0</code>）；与内置技能同名 → 跳过并记入 <code>failed</code>，不影响其它技能；返回 <code>{ installed: { name, updated }[], failed: { name?, error }[] }</code>。</li>
+        </ul>
+      </li>
+      <li>MCP 按账户隔离（<code>src/main/services/mcp.ts</code>）：
+        <ul>
+          <li><code>listMcpServers()</code> 只返回当前账户（<code>requireAccountId()</code>）的行；<code>saveMcpServer</code> 新增写 <code>ownerId</code>、更新按 <code>id + ownerId</code> 匹配、同名冲突校验限定在当前账户；<code>deleteMcpServer</code> 按 <code>id + ownerId</code> 删除，未命中抛「MCP 配置不存在」；<code>importMcpServers</code> 的 existingRows 与写入均按当前账户。</li>
+          <li><code>syncMcpServersToPiAdapter(agentDir)</code> 只同步当前账户且 <code>enabled = 1</code> 的行；<code>src/main/agent/client.ts</code> 的一次性调用点 <code>runPiAgent</code> 加 <code>getCurrentAccount()</code> 守卫（无登录账户上下文时跳过 MCP 同步，不阻断主流程）；<code>chatSession.ensureChatSession</code> 处于已登录的对话流程内，直接按当前账户同步。</li>
+          <li>导出 <code>migrateLegacyMcpOwners()</code>：把 <code>owner_id = ''</code> 的 <code>mcp_servers</code> 行更新为 <code>accounts</code> 表里最早创建（<code>createdAt</code> 最小）的账户 id，无账户时不动。</li>
+          <li>新增 <code>installMcpServerForAgent(input)</code>：复用 <code>normalizeInput</code> 校验与 <code>encryptKey</code> 加密；服务名按现有规则校验 <code>/^[A-Za-z0-9_-]{1,40}$/</code>（错误文案「名称只能包含字母、数字、下划线和连字符」）；按 <code>ownerId + name</code> 查找，存在则更新 <code>encryptedConfig</code> 并置 <code>enabled = 1</code>（保留 id、createdAt），否则插入新行（<code>enabled = 1</code>）；返回 <code>{ name, updated }</code>。</li>
+        </ul>
+      </li>
+      <li>两个 agent 工具（新文件，主进程执行，当前账户统一用 <code>requireAccountId()</code>，不接受模型传入的 ownerId）：
+        <ul>
+          <li><code>src/main/agent/tools/skillInstall.ts</code>：<code>skill_install</code>，入参 <code>{ zipPath: string }</code>（本机绝对路径，必须位于 <code>~/.ai-tutor/skill-imports/</code> 下的 zip），调用 <code>installSkillZipFromPath</code>，返回含 installed/failed 的 JSON 文本，校验或解包出错直接抛 Error 说明原因。</li>
+          <li><code>src/main/agent/tools/mcpInstall.ts</code>：<code>mcp_install</code>，入参 <code>{ name, transport: 'stdio'|'http', command?, args?, env?, url?, headers? }</code>，规整为 <code>McpServerInput</code> 后调用 <code>installMcpServerForAgent</code>，返回 <code>{ name, updated }</code> 的 JSON 文本。</li>
+          <li><code>shared/schemas/settings.schema.ts</code> 的 <code>BUILTIN_TOOLS</code> 增加 <code>{ name: 'skill_install', label: '安装技能' }</code> 与 <code>{ name: 'mcp_install', label: '安装 MCP' }</code>；<code>src/main/agent/chatSession.ts</code> 的 <code>buildCustomTools</code> 按 <code>enabledTools</code> 注入两个工具（与 <code>office_read</code> 同写法）。</li>
+        </ul>
+      </li>
+      <li>前端 <code>src/renderer/src/components/settings/SkillsPanel.tsx</code>：名称旁显示「内置」小标记；内置技能的编辑/查看文件按钮禁用，外层 <code>span</code> 的 title 提示「内置技能不可编辑」；删除按钮禁用并提示「内置技能不可删除」；开关（Switch）仍可用；其它技能行为不变。<code>McpPanel</code> 无需改逻辑（list 自动按账户返回）。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li><code>installSkillZipFromPath</code>：非绝对路径、越出导入目录（含前缀相同的兄弟目录）、文件不存在 / 非文件、超过 20MB、读取失败均抛中文错误；zip 结构、路径穿越、符号链接、文件类型、SKILL.md description 等校验完全复用现有 <code>readZipFiles</code> / <code>discoverSkills</code>；单个技能与内置技能同名只记入 <code>failed</code> 不中断其它技能。</li>
+      <li><code>importSkillZip</code>：命中内置技能重名时抛「技能名与内置技能冲突：&lt;name&gt;」，在写库前校验，不会产生半截导入。</li>
+      <li><code>deleteSkill</code> / <code>saveSkillFile</code>：行不存在报「技能配置不存在」，内置行分别报「内置技能不可删除」/「内置技能不可编辑」。</li>
+      <li><code>deleteMcpServer</code>：按 <code>id + ownerId</code> 删除未命中时抛「MCP 配置不存在」（跨账户删除也会被拦截）。</li>
+      <li><code>installMcpServerForAgent</code>：服务名不合法、stdio 无启动命令、http 地址非 http(s) 均由校验抛错；加密失败按原 <code>encryptKey</code> 行为抛出。</li>
+      <li><code>runPiAgent</code> 的 MCP 同步用 <code>getCurrentAccount()</code> 判空：无账户时跳过而非报「请先登录」，避免未登录的一次性调用失败；有账户时仍严格 <code>requireAccountId()</code>。</li>
+    </ul>
+
+    <h2>涉及模块</h2>
+    <p>主进程：数据库 schema / 建表与补列、技能服务（内置技能 + 导入/安装）、MCP 服务（账户隔离 + 迁移 + agent 安装）、认证服务（建账户补内置技能）、Agent 工具与 <code>buildCustomTools</code>、启动入口；共享层：设置 DTO / 工具清单 schema；渲染层：设置页技能面板。未新增依赖、未新增无关表/字段。</p>
+
+    <h2>影响范围</h2>
+    <ul>
+      <li>旧库启动时自动补 <code>skill_configs.builtin</code> 与 <code>mcp_servers.owner_id</code> 两列，并为全部已有账户补齐两个内置技能；旧 <code>owner_id = ''</code> 的 MCP 配置归给最早账户，升级后原用户的 MCP 配置仍可见。</li>
+      <li>技能导入新增内置重名拦截；内置技能不可删、不可改文件，但可开关、可物化进 Pi 会话。</li>
+      <li>MCP 配置（列表、保存、删除、导入、同步到 pi-mcp-adapter）全部按登录账户隔离：切换账户后互不可见，且只同步当前账户启用的服务器。</li>
+      <li>设置页「工具」自动出现「安装技能」「安装 MCP」两项开关（默认启用）。</li>
+      <li>不涉及无关模块，不改学生/课程/对话主流程、不改既有 MCP 表单字段与 DTO 结构（仅 <code>SkillDTO</code> 增加 <code>builtin</code>）。</li>
+    </ul>
+
+    <h2>循环依赖与规避</h2>
+    <p>既有依赖链为 <code>skills.ts → auth.ts</code>；若 <code>auth.ts</code> 直接引入 <code>skills.ts</code> 的 <code>ensureBuiltinSkills</code> 会形成循环。因此把内置技能内容常量与 <code>ensureBuiltinSkills</code> 放到独立模块 <code>src/main/services/builtinSkills.ts</code>（只依赖 <code>database</code> 与 <code>schema</code>，不依赖 <code>auth</code>）：<code>auth.ts → builtinSkills.ts</code>、<code>skills.ts → auth.ts</code> 与 <code>skills.ts → builtinSkills.ts</code>、<code>mcp.ts → auth.ts</code>，均为单向无环；<code>skills.ts</code> 再导出 <code>ensureBuiltinSkills</code> 保持调用方契约。启动入口 <code>index.ts</code> 在 <code>ensureDefaultAccount()</code> 之后调用 <code>ensureBuiltinSkills()</code> 与 <code>migrateLegacyMcpOwners()</code>，确保新库首次启动即可拿到默认账户与内置技能。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npm run typecheck</code>（<code>tsc --noEmit</code>）通过。</li>
+      <li><code>npx tsc --noEmit --noUnusedLocals</code> 检查改动文件无新增未使用变量 / 导入（仅剩 <code>shared/schemas/ipc.ts</code>、<code>src/main/agent/sessionRunState.ts</code> 两处改动前已存在的报错）。</li>
+      <li>脚本核对两份内置 SKILL.md 的 frontmatter：<code>name</code> 分别为 <code>skill-installer</code> / <code>mcp-installer</code>，<code>description</code> 长度 112 / 91（≤ 1024），可被现有 frontmatter 解析器识别。</li>
+      <li>静态自查：核对 <code>syncMcpServersToPiAdapter</code> 全部调用点（<code>chatSession.ensureChatSession</code> 在已登录对话流程内；<code>client.runPiAgent</code> 加当前账户判空）；核对 <code>McpPanel</code> 无需改逻辑；核对 <code>BUILTIN_TOOLS</code> 新增项在「工具」面板自动展示。</li>
+      <li>未验证项：Electron 运行态下首次启动 / 旧库升级后内置技能插入与内容刷新、<code>owner_id = ''</code> 的 MCP 配置迁移结果；agent 真实对话中调用 <code>skill_install</code>（bash 下载 + 调工具）与 <code>mcp_install</code> 的端到端流程，以及安装失败（缺 SKILL.md、description 为空、与内置技能同名）时模型按错误修正的表现；新建账户自动带内置技能、多账户切换后 MCP 列表与 pi-mcp-adapter 配置隔离；设置页内置技能「内置」标记、禁用按钮与悬浮提示的视觉表现。</li>
+    </ul>
   </body>
 </html>

@@ -15,6 +15,7 @@ import {
   skillConfigs,
 } from '../database/schema'
 import type { AccountDTO } from '@shared/schemas/ipc'
+import { ensureBuiltinSkills } from './builtinSkills'
 
 const SETTINGS_ROW_ID = 1
 const DEFAULT_USERNAME = 'root'
@@ -141,7 +142,10 @@ export function createAccount(username: string, password: string): AccountDTO {
   if (exists) {
     throw new Error('账号已存在，请换一个用户名')
   }
-  return insertAccount(name, password)
+  const account = insertAccount(name, password)
+  // 新账户直接内置系统技能（skill-installer / mcp-installer）
+  ensureBuiltinSkills(account.id)
+  return account
 }
 
 // 删除账户：禁止删除 root 与当前登录账户，同时清理该账户的全部本地数据与音频缓存

@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, eq } from 'drizzle-orm'
 import { getDb } from '../database'
-import { mcpServers } from '../database/schema'
+import { accounts, mcpServers } from '../database/schema'
+import { requireAccountId } from './auth'
 import { decryptKey, encryptKey } from './settings'
 import type {
   McpImportResult,
@@ -22,6 +23,9 @@ interface StoredMcpConfig {
   url: string
   headers: Record<string, string>
 }
+
+// 服务器名只允许字母、数字、下划线、连字符（Pi 用它拼工具名 mcp__<server>__<tool>）
+const MCP_NAME_PATTERN = /^[A-Za-z0-9_-]{1,40}$/
 
 // 校验并规整表单输入：stdio 必须有命令，http 必须是 http(s) 地址
 function normalizeInput(input: McpServerInput): StoredMcpConfig {
@@ -72,34 +76,47 @@ async function toDTO(row: typeof mcpServers.$inferSelect): Promise<McpServerConf
 }
 
 export async function listMcpServers(): Promise<McpServerConfigDTO[]> {
-  const rows = getDb().select().from(mcpServers).orderBy(asc(mcpServers.createdAt)).all()
+  const ownerId = requireAccountId()
+  const rows = getDb()
+    .select()
+    .from(mcpServers)
+    .where(eq(mcpServers.ownerId, ownerId))
+    .orderBy(asc(mcpServers.createdAt))
+    .all()
   return Promise.all(rows.map(toDTO))
 }
 
 export async function saveMcpServer(input: SaveMcpInput): Promise<McpServerConfigDTO> {
   const config = normalizeInput(input)
+  const ownerId = requireAccountId()
   const name = input.name.trim()
   const db = getDb()
   const duplicated = db
     .select()
     .from(mcpServers)
+    .where(eq(mcpServers.ownerId, ownerId))
     .all()
     .find((row) => row.name === name && row.id !== input.id)
   if (duplicated) throw new Error(`已存在同名的 MCP 服务器：${name}`)
 
   const encryptedConfig = await encryptKey(JSON.stringify(config))
   if (input.id) {
-    const row = db.select().from(mcpServers).where(eq(mcpServers.id, input.id)).get()
+    const row = db
+      .select()
+      .from(mcpServers)
+      .where(and(eq(mcpServers.id, input.id), eq(mcpServers.ownerId, ownerId)))
+      .get()
     if (!row) throw new Error('MCP 服务器配置不存在')
     const next = { ...row, name, encryptedConfig, enabled: input.enabled ? 1 : 0 }
     db.update(mcpServers)
       .set({ name, encryptedConfig, enabled: next.enabled })
-      .where(eq(mcpServers.id, input.id))
+      .where(and(eq(mcpServers.id, input.id), eq(mcpServers.ownerId, ownerId)))
       .run()
     return toDTO(next)
   }
   const row = {
     id: randomUUID(),
+    ownerId,
     name,
     encryptedConfig,
     enabled: input.enabled ? 1 : 0,
@@ -110,14 +127,75 @@ export async function saveMcpServer(input: SaveMcpInput): Promise<McpServerConfi
 }
 
 export function deleteMcpServer(id: string): void {
-  getDb().delete(mcpServers).where(eq(mcpServers.id, id)).run()
+  const ownerId = requireAccountId()
+  const result = getDb()
+    .delete(mcpServers)
+    .where(and(eq(mcpServers.id, id), eq(mcpServers.ownerId, ownerId)))
+    .run()
+  if (result.changes === 0) throw new Error('MCP 配置不存在')
+}
+
+// 旧数据迁移：把未归属账户（owner_id = ''）的 MCP 配置归给 accounts 表里最早的账户，无账户时不动
+export function migrateLegacyMcpOwners(): void {
+  const earliest = getDb()
+    .select({ id: accounts.id })
+    .from(accounts)
+    .orderBy(asc(accounts.createdAt))
+    .limit(1)
+    .get()
+  if (!earliest) return
+  getDb()
+    .update(mcpServers)
+    .set({ ownerId: earliest.id })
+    .where(eq(mcpServers.ownerId, ''))
+    .run()
+}
+
+// 供 agent 工具调用：按当前账户 + 名称安装（已存在则更新配置并启用，保留 id 与 createdAt）
+export async function installMcpServerForAgent(
+  input: McpServerInput & { name: string }
+): Promise<{ name: string; updated: boolean }> {
+  const name = input.name.trim()
+  if (!MCP_NAME_PATTERN.test(name)) throw new Error('名称只能包含字母、数字、下划线和连字符')
+  const config = normalizeInput(input)
+  const ownerId = requireAccountId()
+  const encryptedConfig = await encryptKey(JSON.stringify(config))
+  const db = getDb()
+  const existing = db
+    .select()
+    .from(mcpServers)
+    .where(and(eq(mcpServers.ownerId, ownerId), eq(mcpServers.name, name)))
+    .get()
+  if (existing) {
+    db.update(mcpServers)
+      .set({ encryptedConfig, enabled: 1 })
+      .where(and(eq(mcpServers.id, existing.id), eq(mcpServers.ownerId, ownerId)))
+      .run()
+    return { name, updated: true }
+  }
+  db.insert(mcpServers)
+    .values({
+      id: randomUUID(),
+      ownerId,
+      name,
+      encryptedConfig,
+      enabled: 1,
+      createdAt: Date.now(),
+    })
+    .run()
+  return { name, updated: false }
 }
 
 // 供 Agent 调用：把启用的 MCP 服务器同步成 pi-mcp-adapter 的配置文件（mcp-adapter.json），
 // 写入 agentDir 并返回序列化内容（用于会话签名判断配置是否变化）；
 // directTools 用 'search'：工具不常驻上下文，由模型按需搜索激活，避免大量 MCP 工具撑爆上下文窗口
 export async function syncMcpServersToPiAdapter(agentDir: string): Promise<string> {
-  const rows = getDb().select().from(mcpServers).where(eq(mcpServers.enabled, 1)).all()
+  const ownerId = requireAccountId()
+  const rows = getDb()
+    .select()
+    .from(mcpServers)
+    .where(and(eq(mcpServers.ownerId, ownerId), eq(mcpServers.enabled, 1)))
+    .all()
   const servers: Record<string, Record<string, unknown>> = {}
   for (const row of rows) {
     const dto = await toDTO(row)
@@ -163,7 +241,12 @@ export async function importMcpServers(jsonText: string): Promise<McpImportResul
   const entries = Object.entries(servers as Record<string, unknown>)
   if (entries.length === 0) throw new Error('mcpServers 里没有可导入的服务器')
 
-  const existingRows = getDb().select().from(mcpServers).all()
+  const ownerId = requireAccountId()
+  const existingRows = getDb()
+    .select()
+    .from(mcpServers)
+    .where(eq(mcpServers.ownerId, ownerId))
+    .all()
   const imported: string[] = []
   const errors: string[] = []
   const asString = (value: unknown): string => (typeof value === 'string' ? value : '')
@@ -181,7 +264,7 @@ export async function importMcpServers(jsonText: string): Promise<McpImportResul
 
   for (const [name, rawConfig] of entries) {
     try {
-      if (!/^[A-Za-z0-9_-]{1,40}$/.test(name)) throw new Error('名称只能包含字母、数字、下划线和连字符')
+      if (!MCP_NAME_PATTERN.test(name)) throw new Error('名称只能包含字母、数字、下划线和连字符')
       if (!rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
         throw new Error('配置必须是对象')
       }

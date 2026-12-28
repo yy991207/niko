@@ -20,6 +20,8 @@ import { getAgentSettings, getEnabledTools } from '../services/settings'
 import { resolveSessionThinkingLevel } from '../services/models'
 import { a2uiTool } from './tools/a2ui'
 import { officeReadTool } from './tools/officeRead'
+import { skillInstallTool } from './tools/skillInstall'
+import { mcpInstallTool } from './tools/mcpInstall'
 import { createSaveArtifactTool } from './tools/saveArtifact'
 import { syncMcpServersToPiAdapter } from '../services/mcp'
 import { resolveEnabledPluginExtensions } from './plugins'
@@ -660,6 +662,8 @@ function buildCustomTools(sessionId: string) {
     ...(enabledTools.includes('a2ui') ? [a2uiTool] : []),
     ...(enabledTools.includes('save_artifact') ? [createSaveArtifactTool(sessionId)] : []),
     ...(enabledTools.includes('office_read') ? [officeReadTool] : []),
+    ...(enabledTools.includes('skill_install') ? [skillInstallTool] : []),
+    ...(enabledTools.includes('mcp_install') ? [mcpInstallTool] : []),
   ]
   return tools.length > 0 ? tools : undefined
 }

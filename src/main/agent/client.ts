@@ -6,6 +6,7 @@ import type { LessonErrorCode } from '@shared/schemas/ipc'
 import type { ChatImage } from '@shared/schemas/event.schema'
 import { logger } from '../logger'
 import { syncMcpServersToPiAdapter } from '../services/mcp'
+import { getCurrentAccount } from '../services/auth'
 import { resolveEnabledPluginExtensions } from './plugins'
 import { getAgentSettings, getEnabledTools } from '../services/settings'
 import {
@@ -372,7 +373,8 @@ async function runPiAgent(
   // 设置页配置的 MCP 服务器：每次调用前同步到 pi-mcp-adapter 的配置文件，保存后下一次调用自动生效
   // 旁路纯文本问答（noTools='all'）不加载扩展与 MCP，避免任何工具调用
   const noToolsAll = options.noTools === 'all'
-  if (!noToolsAll) await syncMcpServersToPiAdapter(agentDir)
+  // MCP 配置按当前账户隔离：无登录账户上下文（如未登录时的一次性调用）时跳过同步
+  if (!noToolsAll && getCurrentAccount()) await syncMcpServersToPiAdapter(agentDir)
   const extensionPaths = noToolsAll ? [] : resolveEnabledPluginExtensions()
   // 一次性调用也按当前账户加载启用的技能；未登录或物化失败时忽略，不阻断主流程
   let skillPaths: string[] = []

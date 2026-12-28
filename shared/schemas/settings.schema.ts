@@ -78,6 +78,8 @@ export const SkillDTOSchema = z.object({
   // SKILL.md frontmatter 的 description，供设置页展示与 Pi 注入系统提示词
   description: z.string(),
   enabled: z.boolean(),
+  // 1=系统内置技能（不可删除、不可编辑，可开关）
+  builtin: z.boolean(),
   fileCount: z.number(),
   createdAt: z.number(),
 })
@@ -225,6 +227,8 @@ export const BUILTIN_TOOLS = [
   { name: 'a2ui', label: 'A2UI 界面' },
   { name: 'save_artifact', label: '生成文档产物' },
   { name: 'office_read', label: 'office文件读写' },
+  { name: 'skill_install', label: '安装技能' },
+  { name: 'mcp_install', label: '安装 MCP' },
 ] as const
 
 export const ToolConfigDTOSchema = z.object({
