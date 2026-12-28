@@ -245,6 +245,14 @@ export function getDb(): AppDb {
   return appDb
 }
 
+// 原生 SQLite 连接：需要执行原生 SQL（含命名参数绑定）时使用
+export function getRawDb(): Database.Database {
+  if (!sqlite) {
+    throw new Error('数据库尚未初始化')
+  }
+  return sqlite
+}
+
 export function closeDatabase(): void {
   sqlite?.close()
   sqlite = null

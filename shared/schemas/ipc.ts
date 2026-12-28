@@ -105,6 +105,7 @@ export const IpcInvoke = {
   sessionsDeleteMany: 'sessions:delete-many',
   sessionMessages: 'sessions:messages',
   sessionUsage: 'sessions:usage',
+  sessionExport: 'sessions:export',
   artifactsList: 'artifacts:list',
   artifactGet: 'artifacts:get',
   artifactReadByPath: 'artifacts:read-by-path',
@@ -320,6 +321,8 @@ export interface TutorBridgeApi {
   listSessionMessages: (sessionId: string) => Promise<ChatMessageDTO[]>
   // 会话级 token 用量统计（底部输入框下方展示）
   getSessionUsage: (sessionId: string) => Promise<SessionTokenUsage>
+  // 导出会话记录：弹出系统另存为，把会话与聊天记录写成 JSON 文件
+  exportSession: (sessionId: string) => Promise<{ success: boolean; path?: string; message?: string }>
   listArtifacts: () => Promise<ArtifactDTO[]>
   getArtifact: (id: string) => Promise<ArtifactDetailDTO | null>
   // 按库内虚拟路径读取产物内容（打开文件统一走路径）

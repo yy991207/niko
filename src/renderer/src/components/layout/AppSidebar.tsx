@@ -5,6 +5,7 @@ import {
   ChevronsUpDown,
   CircleAlert,
   CircleCheck,
+  Download,
   EllipsisVertical,
   Loader2,
   ListChecks,
@@ -90,6 +91,8 @@ export default function AppSidebar({
   const [batchMode, setBatchMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false)
+  // 正在导出会话记录的会话 id，导出中禁用该项避免重复点击
+  const [exportingId, setExportingId] = useState<string | null>(null)
   const [themeMenuOpen, setThemeMenuOpen] = useState(false)
   const theme = useThemeStore((s) => s.theme)
   const setTheme = useThemeStore((s) => s.setTheme)
@@ -135,6 +138,21 @@ export default function AppSidebar({
   const handleOpenSession = (id: string): void => {
     void loadSession(id)
     onNavigate('study')
+  }
+
+  const handleExportSession = async (session: LearningSessionDTO): Promise<void> => {
+    setExportingId(session.id)
+    try {
+      const result = await window.tutorApi.exportSession(session.id)
+      // 用户取消保存不提示；真正的失败把主进程返回的原因打印出来
+      if (!result.success && result.message) {
+        console.error('导出会话记录失败：', result.message)
+      }
+    } catch (err) {
+      console.error('导出会话记录失败：', err)
+    } finally {
+      setExportingId(null)
+    }
   }
 
   const enterBatchMode = (): void => {
@@ -294,6 +312,12 @@ export default function AppSidebar({
                       <DropdownMenuContent align="end" side="bottom">
                         <DropdownMenuItem onSelect={enterBatchMode}>
                           <ListChecks /> 批量操作
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          disabled={exportingId === session.id}
+                          onSelect={() => void handleExportSession(session)}
+                        >
+                          <Download /> 导出会话记录
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem

@@ -55,6 +55,7 @@ const api: TutorBridgeApi = {
   deleteSessions: (ids) => ipcRenderer.invoke(IpcInvoke.sessionsDeleteMany, { ids }),
   listSessionMessages: (sessionId) => ipcRenderer.invoke(IpcInvoke.sessionMessages, sessionId),
   getSessionUsage: (sessionId) => ipcRenderer.invoke(IpcInvoke.sessionUsage, sessionId),
+  exportSession: (sessionId) => ipcRenderer.invoke(IpcInvoke.sessionExport, sessionId),
   listArtifacts: () => ipcRenderer.invoke(IpcInvoke.artifactsList),
   getArtifact: (id) => ipcRenderer.invoke(IpcInvoke.artifactGet, id),
   readArtifactByPath: (path) => ipcRenderer.invoke(IpcInvoke.artifactReadByPath, { path }),

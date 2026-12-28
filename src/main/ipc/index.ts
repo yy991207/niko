@@ -41,6 +41,7 @@ import {
 } from '../services/auth'
 import { disconnectAllClients } from '../agent/wsServer'
 import { getSessionTokenUsage } from '../services/sessionUsage'
+import { exportSessionRecord } from '../services/sessionExport'
 import {
   deleteMcpServer,
   importMcpServers,
@@ -240,6 +241,7 @@ export function registerIpcHandlers(): void {
     assertSessionOwned(String(id))
     return getSessionTokenUsage(String(id))
   })
+  handle(IpcInvoke.sessionExport, (_event, id) => exportSessionRecord(String(id)))
   handle(IpcInvoke.artifactsList, () => listArtifacts())
   handle(IpcInvoke.artifactGet, (_event, id) => getArtifact(String(id)))
   // 按库内虚拟路径读取产物内容

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>工作记录 - 2026 年 1228</title>
+    <style>
+      body { font-family: -apple-system, "PingFang SC", sans-serif; max-width: 880px; margin: 32px auto; padding: 0 20px; line-height: 1.7; color: #222; }
+      h1 { font-size: 22px; }
+      h2 { font-size: 16px; margin-top: 24px; }
+      code { background: #f4f4f4; padding: 1px 4px; border-radius: 4px; }
+      ul { padding-left: 20px; }
+    </style>
+  </head>
+  <body>
+    <h1>工作记录 - 2026 年 1228</h1>
+
+    <h2>改动背景</h2>
+    <p>会话列表的三点（⋮）菜单只有「批量操作」「删除」，无法把某个会话的聊天记录导出留存。本次在菜单里新增「导出会话记录」：主进程用一条 SQL 从 SQLite 拼出整份记录（会话信息 + 关联产物地址 + 聊天消息 + /btw 旁路问答），弹系统「另存为」对话框写成 JSON 文件。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li>新增 <code>src/main/services/sessionExport.ts</code>：<code>exportSessionRecord(sessionId)</code>，先做归属校验，再执行 <code>EXPORT_SESSION_SQL</code>（<code>json_object</code> / <code>json_group_array</code> 聚合，消息与旁路问答按 <code>created_at, rowid</code> 升序），默认文件名 <code>会话-&lt;章节&gt;-YYYYMMDD.json</code>（章节非法字符替换为下划线，空章节用「未命名」），<code>dialog.showSaveDialog</code> 后 <code>writeFile</code> 落盘。</li>
+      <li>导出内容：<code>session</code>（含 <code>artifacts</code> 只导 id/title/path 地址）、<code>exported_at</code>、<code>messages</code>（含 trace、耗时、token、图片 <code>{id,name}</code> 清单，不导原图 data URL）、<code>btw_messages</code>；空集合返回 <code>[]</code>。</li>
+      <li><code>src/main/database/index.ts</code> 新增 <code>getRawDb()</code>，用于执行带命名参数的原生 SQL。</li>
+      <li>IPC 打通：<code>shared/schemas/ipc.ts</code> 新增 <code>IpcInvoke.sessionExport = 'sessions:export'</code> 与 <code>TutorBridgeApi.exportSession</code>；<code>src/preload/index.ts</code>、<code>src/main/ipc/index.ts</code> 同步注册。</li>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：会话三点菜单在「批量操作」与「删除」之间新增「导出会话记录」（Download 图标），加 <code>exportingId</code> 状态避免重复点击。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>会话不属于当前账户时直接返回 <code>{ success: false, message: '会话不存在' }</code>，不弹保存框。</li>
+      <li>用户取消保存返回 <code>{ success: false }</code>，渲染层不报错；真正失败由渲染层 <code>console.error</code> 记录原因。</li>
+      <li>SQL 未命中会话（记录为空）返回失败，避免写出空文件。</li>
+    </ul>
+
+    <h2>涉及模块</h2>
+    <p>主进程会话导出服务、数据库连接工具、IPC 通道与 preload 桥接、渲染层侧栏会话菜单。</p>
+
+    <h2>影响范围</h2>
+    <p>只新增导出能力；不改数据库结构，不改现有会话/消息读写与删除逻辑，不新增依赖。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npm run typecheck</code>（tsc --noEmit）通过。</li>
+      <li>用 better-sqlite3 内存库跑 <code>EXPORT_SESSION_SQL</code>：空会话（messages / btw_messages / artifacts 均为 <code>[]</code>）、含产物 + 两条消息（含 trace 与 images 清单）+ 一条旁路问答，JSON 结构与字段正确。</li>
+      <li>未验证项：Electron 运行态点击「导出会话记录」后系统另存为对话框与落盘文件的实际效果。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>feat(Session): 会话三点菜单新增导出会话记录为 JSON 文件</code></p>
+  </body>
+</html>
