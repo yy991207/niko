@@ -345,5 +345,28 @@
       <li>静态自查：核对 <code>collapsible.tsx</code> 的 <code>cn</code> 合并与 props 透传（<code>className</code> 已解构，<code>...props</code> 不含 <code>className</code>，ref 随 props 透传给 Radix）；核对 <code>trace.tsx</code> 动画类无重复、<code>overflow-hidden</code> 保留；核对全仓 <code>Collapsible</code> 使用位置。</li>
       <li>未验证项：Electron 运行态下实际展开/收起的动画观感与「不闪」效果（需真实界面点开 Trace 各层级折叠项、压缩摘要，在实时思考面板运行中展开/收起观察标题是否被顶走）；<code>prefers-reduced-motion: reduce</code> 系统设置下的表现；快速连续点击展开/收起时动画与 Radix 卸载时序的表现。</li>
     </ul>
+
+    <hr />
+    <h1>追加：修复折叠动画未生效（keyframes 定义位置不对）</h1>
+    <h2>改动背景</h2>
+    <p>上一轮把 <code>data-[state=open]:animate-collapsible-down</code> 等类加到 <code>CollapsibleContent</code> 上并把 keyframes 写在 <code>index.css</code>，但 <code>animate-collapsible-down</code> 不是 Tailwind 内置动画，<code>tailwind.config.js</code> 的 <code>theme.extend</code> 里也没有定义，Tailwind 不会为这个变体类生成任何 CSS，导致展开/收起仍无过渡，问题未解决。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>tailwind.config.js</code>：在 <code>theme.extend</code> 新增 <code>keyframes.collapsible-down / collapsible-up</code>（高度在 0 与 <code>var(--radix-collapsible-content-height)</code> 之间过渡）与 <code>animation.collapsible-down</code>（220ms）、<code>animation.collapsible-up</code>（180ms），缓动 <code>cubic-bezier(0.32, 0.72, 0, 1)</code>。</li>
+      <li><code>src/renderer/src/index.css</code>：移除上一轮写在其中的重复 <code>@keyframes collapsible-*</code> 与 <code>.animate-collapsible-*</code>，改为注释指向配置位置；<code>prefers-reduced-motion</code> 的 <code>*</code> 规则仍覆盖这两个动画。</li>
+      <li><code>ui/collapsible.tsx</code> 的类名与 <code>ChatTrace.tsx</code> 的 <code>PIN_DURATION_MS = 260</code> 均保持不变。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无新增兜底；仅是样式定义位置修正。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层 Tailwind 配置与全局样式。</p>
+    <h2>影响范围</h2>
+    <p>仅影响折叠面板展开/收起的高度过渡是否生成；不改变任何组件行为、逻辑与数据。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npm run typecheck</code> 通过。</li>
+      <li>用 <code>npx tailwindcss -i src/renderer/src/index.css -o /tmp/tw-check.css --config tailwind.config.js</code> 构建 CSS，确认已生成 <code>.data-[state=open]:animate-collapsible-down[data-state="open"]</code> / closed 规则以及 <code>@keyframes collapsible-down / collapsible-up</code>。</li>
+      <li>未验证项：Electron 运行态下展开/收起的实际动画观感未在真实界面点击确认。</li>
+    </ul>
   </body>
 </html>

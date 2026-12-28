@@ -55,6 +55,21 @@ module.exports = {
           foreground: 'hsl(var(--sidebar-foreground))',
         },
       },
+      keyframes: {
+        // 折叠内容展开/收起：高度在 0 与 Radix 注入的内容高度之间过渡
+        'collapsible-down': {
+          from: { height: '0' },
+          to: { height: 'var(--radix-collapsible-content-height)' },
+        },
+        'collapsible-up': {
+          from: { height: 'var(--radix-collapsible-content-height)' },
+          to: { height: '0' },
+        },
+      },
+      animation: {
+        'collapsible-down': 'collapsible-down 220ms cubic-bezier(0.32, 0.72, 0, 1)',
+        'collapsible-up': 'collapsible-up 180ms cubic-bezier(0.32, 0.72, 0, 1)',
+      },
       borderRadius: {
         lg: 'var(--radius)',
         md: 'calc(var(--radius) - 2px)',
