@@ -568,11 +568,11 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
                       onCancelEdit={handleCancelEdit}
                       onPreviewArtifact={(name) => void openArtifactByName(name)}
                     />
+                    <p className="mt-3 text-center text-[11px] text-muted-foreground/70">
+                      内容由 AI 生成，请核实重要信息
+                    </p>
                   </div>
                 </div>
-                <p className="pt-10 text-center text-[11px] text-muted-foreground/70">
-                  内容由 AI 生成，请核实重要信息
-                </p>
               </div>
             </ScrollArea>
           ) : (
@@ -909,6 +909,9 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
               injectedFiles={injectedFiles}
               onPreviewArtifact={(name) => void openArtifactByName(name)}
             />
+            <p className="mt-1 text-center text-[11px] text-muted-foreground/70">
+              内容由 AI 生成，请核实重要信息
+            </p>
           </div>
         )}
       </section>
