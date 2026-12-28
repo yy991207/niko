@@ -189,3 +189,10 @@ header input,
 header [role='button'] {
   -webkit-app-region: no-drag;
 }
+
+/* 全屏浮层（Streamdown 表格/图表全屏预览）盖在顶部拖拽标题栏上方，
+   必须显式声明 no-drag，否则该区域的点击会被系统当拖拽窗框吞掉、按钮无响应 */
+[data-streamdown='table-fullscreen'],
+[data-streamdown='mermaid-fullscreen'] {
+  -webkit-app-region: no-drag;
+}

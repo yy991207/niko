@@ -262,7 +262,8 @@ export default function ArtifactPreviewPanel({
 
   if (fullscreen) {
     return (
-      <div className="fixed inset-0 z-50 flex min-h-0 flex-col bg-background">
+      // 全屏层盖住顶部拖拽标题栏，需声明 no-drag，否则顶部按钮点击会被窗框拖拽吞掉
+      <div className="fixed inset-0 z-50 flex min-h-0 flex-col bg-background [-webkit-app-region:no-drag]">
         {header}
         {body}
       </div>
