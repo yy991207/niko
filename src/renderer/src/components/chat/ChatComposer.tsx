@@ -262,6 +262,7 @@ export default function ChatComposer({
   )
 
   // 内容或展开状态变化时重新测量高度：两行内保持两行，超过两行自动展开四行，手动放大固定十行
+  // 高度过渡期间实时同步文字渲染层与实际编辑高度，避免文字/光标在动画中出现错位空白
   useLayoutEffect(() => {
     const el = innerRef.current
     if (!el) return
@@ -286,6 +287,30 @@ export default function ChatComposer({
     setRows(nextRows)
     el.style.height = `${nextHeight}px`
     el.style.overflowY = contentHeight > nextHeight ? 'auto' : 'hidden'
+
+    let frame = 0
+    const syncHighlight = (): void => {
+      if (highlightRef.current && innerRef.current) {
+        highlightRef.current.style.height = `${innerRef.current.getBoundingClientRect().height}px`
+        highlightRef.current.scrollTop = innerRef.current.scrollTop
+      }
+    }
+    const onTransitionEnd = (): void => {
+      syncHighlight()
+      el.removeEventListener('transitionend', onTransitionEnd)
+    }
+    // 高度过渡期间持续校正渲染层，过渡结束后同步最终高度并移除监听
+    const tick = (): void => {
+      syncHighlight()
+      frame = requestAnimationFrame(tick)
+    }
+    el.addEventListener('transitionend', onTransitionEnd)
+    if (previousHeight !== nextHeight) frame = requestAnimationFrame(tick)
+    return () => {
+      cancelAnimationFrame(frame)
+      el.removeEventListener('transitionend', onTransitionEnd)
+      syncHighlight()
+    }
   }, [value, expanded])
 
   const toggleExpanded = (): void => {
