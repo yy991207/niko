@@ -16,6 +16,7 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu'
 import { InputGroupButton } from '../ui/input-group'
+import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { cn } from '@renderer/lib/utils'
 
 interface Props {
@@ -51,7 +52,17 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
     void reload()
   }, [reload, sessionId])
 
+  // 设置页保存/删除模型配置或更新 Agent 设置后立即刷新下拉菜单数据
+  useEffect(() => {
+    const onConfigUpdated = (): void => {
+      void reload()
+    }
+    window.addEventListener('tutor:model-config-updated', onConfigUpdated)
+    return () => window.removeEventListener('tutor:model-config-updated', onConfigUpdated)
+  }, [reload])
+
   const entries: ModelEntryDTO[] = providers.flatMap((provider) => provider.models)
+  const providerNameById = new Map(providers.map((provider) => [provider.id, provider.name]))
   const current = entries.find((item) => item.id === currentEntryId) ?? null
   const rawThinking = agentSettings?.thinkingLevel ?? 'medium'
   // 当前模型可用的思考档位：不支持扩展思考时只能关闭；未开放档位不可选
@@ -142,7 +153,18 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
                   // 模型列表不显示选中圆点，改为整行高亮 + 右侧勾选表示当前选中
                   className="group pl-2 [&>span:first-child]:hidden data-[state=checked]:bg-accent data-[state=checked]:font-medium data-[state=checked]:text-foreground"
                 >
-                  <span className="min-w-0 flex-1 truncate">{item.displayName || item.modelId}</span>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="flex min-w-0 flex-1 items-center">
+                        <span className="min-w-0 flex-1 truncate">
+                          {item.displayName || item.modelId}
+                        </span>
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent side="left">
+                      提供商：{providerNameById.get(item.providerId) || '未知提供商'}
+                    </TooltipContent>
+                  </Tooltip>
                   <Check className="hidden shrink-0 opacity-60 group-data-[state=checked]:block" />
                 </DropdownMenuRadioItem>
               ))
@@ -154,7 +176,10 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
       {/* 思考强度菜单 */}
       <DropdownMenu
         onOpenChange={(open) => {
-          if (open) setThinkingWidth(thinkingTriggerRef.current?.getBoundingClientRect().width ?? null)
+          if (open) {
+            void reload()
+            setThinkingWidth(thinkingTriggerRef.current?.getBoundingClientRect().width ?? null)
+          }
         }}
       >
         <span ref={thinkingTriggerRef} className="inline-flex">

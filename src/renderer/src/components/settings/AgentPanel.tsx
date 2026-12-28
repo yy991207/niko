@@ -56,6 +56,7 @@ export default function AgentPanel({ open }: Props): ReactElement {
         retryEnabled: next.retryEnabled ?? retryEnabled,
         compactionThreshold: thresholdValue,
       })
+      window.dispatchEvent(new Event('tutor:model-config-updated'))
       setMsg({ ok: true, text: '已保存，下一次对话生效' })
     } catch {
       setMsg({ ok: false, text: '保存失败，请重试' })

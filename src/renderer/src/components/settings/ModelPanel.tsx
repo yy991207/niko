@@ -88,15 +88,6 @@ function toFormEntry(entry: ModelEntryDTO): FormEntry {
   }
 }
 
-// 显示名兜底：接口名称留空时用主机名
-function defaultProviderName(baseUrl: string): string {
-  try {
-    return new URL(baseUrl).host
-  } catch {
-    return '模型接口'
-  }
-}
-
 // 设置页「大模型」：每个接口（接口格式 / Base URL / API Key）下可挂多个独立配置的模型
 export default function ModelPanel({ open }: Props): ReactElement {
   const [providers, setProviders] = useState<ModelProviderDTO[]>([])
@@ -190,8 +181,8 @@ export default function ModelPanel({ open }: Props): ReactElement {
     baseUrl: string
     models: SaveModelEntryInput[]
   } | null => {
-    if (!name.trim() && !baseUrl.trim()) {
-      setMsg({ ok: false, text: '请填写接口名称和 Base URL' })
+    if (!name.trim()) {
+      setMsg({ ok: false, text: '请填写提供商' })
       return null
     }
     if (!baseUrl.trim()) {
@@ -229,10 +220,15 @@ export default function ModelPanel({ open }: Props): ReactElement {
         setMsg({ ok: false, text: '最大输出 Token 需在 1 ~ 2000000 之间' })
         return null
       }
+      const displayName = item.displayName.trim()
+      if (!displayName) {
+        setMsg({ ok: false, text: '请填写显示名称' })
+        return null
+      }
       models.push({
         id: item.id,
         modelId,
-        displayName: item.displayName.trim() || modelId,
+        displayName,
         contextWindow,
         maxOutputTokens,
         supportsReasoning: item.supportsReasoning,
@@ -240,8 +236,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
         thinkingLevels: (item.supportsReasoning ? item.thinkingLevels : []) as SaveModelEntryInput['thinkingLevels'],
       })
     }
-    const finalName = name.trim() || defaultProviderName(baseUrl.trim())
-    return { name: finalName, apiFormat, baseUrl: baseUrl.trim(), models }
+    return { name: name.trim(), apiFormat, baseUrl: baseUrl.trim(), models }
   }
 
   const handleSave = async (): Promise<void> => {
@@ -263,6 +258,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
         models: payload.models,
       })
       setMsg({ ok: true, text: editingId ? '已更新接口配置' : '已添加接口配置' })
+      window.dispatchEvent(new Event('tutor:model-config-updated'))
       resetForm()
       await reload()
     } catch (err) {
@@ -281,6 +277,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
       await window.tutorApi.deleteModel(provider.id)
       if (editingId === provider.id) resetForm()
       setMsg({ ok: true, text: `已删除接口配置 ${provider.name}` })
+      window.dispatchEvent(new Event('tutor:model-config-updated'))
       await reload()
     } catch {
       setMsg({ ok: false, text: '删除失败，请重试' })
@@ -529,7 +526,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
             </div>
             <div className="min-w-0 space-y-1">
               <Label htmlFor="model-provider-name" className="text-[12px] font-normal text-muted-foreground">
-                接口名称
+                提供商 *
               </Label>
               <Input
                 id="model-provider-name"
@@ -537,7 +534,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
                 onChange={(event) => setName(event.target.value)}
                 maxLength={60}
                 placeholder="如 OpenCode Go"
-                aria-label="接口名称"
+                aria-label="提供商"
                 className="h-9 text-[13px]"
               />
             </div>
@@ -546,7 +543,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
           <div className="space-y-1">
             <div className="flex items-center justify-between">
               <Label htmlFor="model-api-key" className="text-[12px] font-normal text-muted-foreground">
-                API Key
+                API Key *
               </Label>
               <Button
                 type="button"
@@ -588,7 +585,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
 
           <div className="space-y-1">
             <Label htmlFor="model-base-url" className="text-[12px] font-normal text-muted-foreground">
-              Base URL
+              Base URL *
             </Label>
             <Input
               id="model-base-url"
