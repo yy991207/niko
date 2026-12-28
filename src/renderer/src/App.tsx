@@ -4,7 +4,7 @@ import AppSidebar, { type AppView } from './components/layout/AppSidebar'
 import LoginPage from './components/LoginPage'
 import StudyPage from './pages/StudyPage'
 import LibraryPage from './pages/LibraryPage'
-import type { AuthState } from '@shared/schemas/ipc'
+import type { AuthState, LearningSessionDTO } from '@shared/schemas/ipc'
 import { useSettingsStore } from './stores/useSettingsStore'
 import { useLessonStore } from './stores/useLessonStore'
 import { agentSocket } from './agent/agentSocket'
@@ -99,11 +99,15 @@ export default function App(): ReactElement {
     const offConversationQueue = agentSocket.on(AgentServerEvent.conversationQueue, (payload) =>
       useLessonStore.getState().onConversationQueue(payload as ConversationQueuePayload)
     )
+    const offSessionRunState = agentSocket.on(AgentServerEvent.sessionRunState, (payload) =>
+      useLessonStore.getState().onSessionRunState(payload as { session_id: string; state: LearningSessionDTO['replyState'] })
+    )
     return () => {
       offSessionUpdated()
       offSessionCreated()
       offChatTrace()
       offSessionUsage()
+      offSessionRunState()
       offBtwUpdated()
       offBtwDelta()
       offCompacting()

@@ -98,6 +98,8 @@ interface LessonState {
   onChatTrace: (payload: ChatTracePayload) => void
   // 服务端推送会话 token 用量变化（每轮模型回复完成或上下文变化时实时更新）
   onSessionUsage: (payload: SessionUsageEventPayload) => void
+  // 会话最近一次 AI 回复状态变更（ing / success / error），实时更新左侧列表状态标记
+  onSessionRunState: (payload: { session_id: string; state: LearningSessionDTO['replyState'] }) => void
   deleteSession: (id: string) => Promise<void>
   deleteSessions: (ids: string[]) => Promise<void>
   newSession: () => void
@@ -579,6 +581,15 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     onSessionUsage: (payload) => {
       if (get().sessionId !== payload.session_id) return
       set({ tokenUsage: payload.usage })
+    },
+
+    onSessionRunState: (payload) => {
+      // 只更新左侧会话列表里的状态标记，不切换当前页面
+      set((state) => ({
+        sessions: state.sessions.map((item) =>
+          item.id === payload.session_id ? { ...item, replyState: payload.state } : item
+        ),
+      }))
     },
 
     loadSession: async (id) => {

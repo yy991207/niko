@@ -23,6 +23,7 @@ import { TraceItemSchema } from '@shared/schemas/agent.schema'
 import type { TraceItem } from '@shared/schemas/agent.schema'
 import { disposeChatSession, truncateChatSession } from '../agent/chatSession'
 import { abortSessionControllers } from '../agent/sessionAbort'
+import { setSessionRunState } from './sessionRunState'
 import { deleteChatAttachments } from './chatAttachments'
 
 const SessionStatusSchema = z.enum(['IN_PROGRESS', 'MASTERED'])
@@ -45,6 +46,9 @@ export function listSessions(): LearningSessionDTO[] {
     updated_at: row.updatedAt,
     accuracy: null,
     modelId: row.modelId ?? '',
+    replyState: (['idle', 'ing', 'success', 'error'].includes(row.replyState)
+      ? row.replyState
+      : 'idle') as LearningSessionDTO['replyState'],
   }))
 }
 
@@ -190,6 +194,9 @@ export function getSession(id: string): LearningSessionDetailDTO | null {
     updated_at: row.updatedAt,
     accuracy: null,
     modelId: row.modelId ?? '',
+    replyState: (['idle', 'ing', 'success', 'error'].includes(row.replyState)
+      ? row.replyState
+      : 'idle') as LearningSessionDTO['replyState'],
     artifacts: sessionArtifactList,
   }
 }
@@ -475,6 +482,7 @@ function deleteOwnedSessions(ids: string[]): string[] {
   // 先中止运行中请求，避免删除后旧回复继续落库并广播 session:updated / chat:trace 抢占当前页面
   for (const sid of owned) {
     abortSessionControllers(sid)
+    setSessionRunState(sid, 'idle')
     disposeChatSession(sid)
     deleteChatAttachments(sid)
   }

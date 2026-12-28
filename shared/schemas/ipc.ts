@@ -160,6 +160,7 @@ export const LearningSessionDTOSchema = z.object({
   updated_at: z.number(),
   accuracy: z.number().nullable(), // 本节正确率（0~1），无答题记录时为 null
   modelId: z.string(), // 本会话选中的模型 id，空串表示跟随全局当前模型
+  replyState: z.enum(['idle', 'ing', 'success', 'error']), // 最近一次 AI 回复状态，供左侧列表展示
 })
 export type LearningSessionDTO = z.infer<typeof LearningSessionDTOSchema>
 

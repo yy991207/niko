@@ -49,6 +49,8 @@ import {
   isGenerating,
 } from '../services/sessionActivity'
 import { setSessionAbortRegistry } from './sessionAbort'
+import { setSessionRunStateBroadcaster } from './sessionRunState'
+import { getSessionRunState, setSessionRunState } from '../services/sessionRunState'
 import { logger } from '../logger'
 import { TraceRecorder, type TraceSnapshot } from '../services/trace'
 import { saveChatAttachments, stripAttachmentBlock } from '../services/chatAttachments'
@@ -257,7 +259,10 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         const controller = new AbortController()
         let untrack = trackController(input.session_id ?? '__new__', controller)
         let trackedSessionId = input.session_id ?? null
-        if (trackedSessionId) incPendingConversation(trackedSessionId)
+        if (trackedSessionId) {
+          incPendingConversation(trackedSessionId)
+          setSessionRunState(trackedSessionId, 'ing')
+        }
         // 本轮 AI 回复的思考过程（步骤 / 思考内容），变化时实时推给页面
         let trace: TraceRecorder | null = null
         let sid: string | null = null
@@ -317,6 +322,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             userMessageId = appendChatMessage(sid, 'user', messageText)
             trackedSessionId = sid
             incPendingConversation(sid)
+            setSessionRunState(sid, 'ing')
             broadcastSessionCreated(sid)
           }
           // 用户消息图片随消息一并落库，失败只记日志（不打印 base64），不影响对话主流程
@@ -371,6 +377,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             ...(assistantMessageId ? { assistant_message_id: assistantMessageId } : {}),
           }
           reply(response)
+          setSessionRunState(sid, 'success')
           broadcastSessionUpdated(sid)
         } catch (err) {
           // 停止/报错/超时/强制打断：把已生成的部分正文与思考过程快照落库为一条 assistant 消息
@@ -395,8 +402,13 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           }
           throw err
         } finally {
+          if (trackedSessionId) {
+            decPendingConversation(trackedSessionId)
+            if (getPendingConversations(trackedSessionId) === 0 && getSessionRunState(trackedSessionId) === 'ing') {
+              setSessionRunState(trackedSessionId, 'error')
+            }
+          }
           if (trace) trace.finish()
-          if (trackedSessionId) decPendingConversation(trackedSessionId)
           untrack()
         }
         return
@@ -543,6 +555,14 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
 export function startAgentWsServer(): void {
   // 注册会话删除时的运行中请求中止入口，避免删除后旧回复继续广播
   setSessionAbortRegistry({ abort: abortControllers })
+  // 注册会话运行状态广播：页面左侧列表实时显示 ing / success / error
+  setSessionRunStateBroadcaster((sessionId, state) => {
+    broadcast({
+      type: AgentServerEvent.sessionRunState,
+      session_id: sessionId,
+      payload: { session_id: sessionId, state },
+    })
+  })
   setQueueListener((payload) => {
     broadcast({
       type: AgentServerEvent.conversationQueue,
@@ -664,6 +684,7 @@ export function stopAgentWsServer(): void {
   }
   abortControllers(null)
   setSessionAbortRegistry(null)
+  setSessionRunStateBroadcaster(null)
   for (const ws of clients) {
     ws.close()
   }

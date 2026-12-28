@@ -209,6 +209,8 @@ export function initDatabase(): AppDb {
   // 旧库补列：会话选中的模型 id 与模型名
   ensureColumn(sqlite, 'learning_sessions', 'model_id', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'learning_sessions', 'model_name', "TEXT NOT NULL DEFAULT ''")
+  // 旧库补列：会话最近一次回复运行状态
+  ensureColumn(sqlite, 'learning_sessions', 'reply_state', "TEXT NOT NULL DEFAULT 'idle'")
   // 旧库存在已废弃的 models 表时补齐多模型名字段，供 ensureDefaultModels 迁移；新库已无该表，直接跳过
   const hasLegacyModelsTable =
     sqlite

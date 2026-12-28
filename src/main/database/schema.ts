@@ -85,6 +85,8 @@ export const learningSessions = sqliteTable('learning_sessions', {
   modelId: text('model_id').notNull().default(''),
   // 本会话选中的模型名，空串表示用全局当前模型
   modelName: text('model_name').notNull().default(''),
+  // 最近一次 AI 回复运行状态：idle / ing / success / error（左侧列表未悬停时展示）
+  replyState: text('reply_state').notNull().default('idle'),
   // 答题进度（服务端运行时状态，JSON），刷新/重启后恢复
   quizStateJson: text('quiz_state_json').notNull().default(''),
   // 答题页 UI 进度（题号/队列/是否完成，JSON）

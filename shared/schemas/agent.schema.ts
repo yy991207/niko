@@ -17,6 +17,8 @@ export const AgentServerEvent = {
   chatTrace: 'chat:trace',
   // 会话级 token 用量更新（每轮模型回复完成或上下文变化时推送）
   sessionUsage: 'session:usage',
+  // 会话最近一次 AI 回复状态（ing / success / error），用于左侧会话列表展示
+  sessionRunState: 'session:run-state',
   // 旁路问答（/btw）消息新增或状态变化（pending / done / error）时推送
   btwUpdated: 'btw:updated',
   // 旁路问答流式正文增量

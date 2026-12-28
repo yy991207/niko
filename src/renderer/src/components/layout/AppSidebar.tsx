@@ -3,7 +3,10 @@ import {
   Check,
   ChevronRight,
   ChevronsUpDown,
+  CircleAlert,
+  CircleCheck,
   EllipsisVertical,
+  Loader2,
   ListChecks,
   LogOut,
   Library,
@@ -17,6 +20,7 @@ import type { AccountDTO, LearningSessionDTO } from '@shared/schemas/ipc'
 import { useLessonStore } from '../../stores/useLessonStore'
 import { formatMonthDayTime } from '../../utils/time'
 import { cn } from '@renderer/lib/utils'
+import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { ScrollArea } from '../ui/scroll-area'
 import { Checkbox } from '../ui/checkbox'
@@ -261,30 +265,56 @@ export default function AppSidebar({
                   </span>
                 </button>
                 {!batchMode && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label="更多操作"
-                        className="absolute right-1 top-1.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100"
+                  <>
+                    {/* 未悬停时展示最近一次回复状态；鼠标悬停/聚焦/菜单打开时让位给三点操作按钮 */}
+                    {session.replyState !== 'idle' && (
+                      <div
+                        className="absolute right-1.5 top-2 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0"
+                        data-state={undefined}
                       >
-                        <EllipsisVertical />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" side="bottom">
-                      <DropdownMenuItem onSelect={enterBatchMode}>
-                        <ListChecks /> 批量操作
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        onSelect={() => setDeleteTarget(session)}
-                        className="text-destructive"
-                      >
-                        <Trash2 /> 删除
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                        {session.replyState === 'ing' ? (
+                          <Badge variant="secondary" aria-label="回复中" title="回复中">
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            回复中
+                          </Badge>
+                        ) : session.replyState === 'success' ? (
+                          <Badge variant="success" aria-label="已完成" title="已完成">
+                            <CircleCheck className="h-3 w-3" />
+                            已完成
+                          </Badge>
+                        ) : (
+                          <Badge variant="destructive" aria-label="失败" title="失败">
+                            <CircleAlert className="h-3 w-3" />
+                            失败
+                          </Badge>
+                        )}
+                      </div>
+                    )}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="更多操作"
+                          className="absolute right-1 top-1.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100"
+                        >
+                          <EllipsisVertical />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" side="bottom">
+                        <DropdownMenuItem onSelect={enterBatchMode}>
+                          <ListChecks /> 批量操作
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onSelect={() => setDeleteTarget(session)}
+                          className="text-destructive"
+                        >
+                          <Trash2 /> 删除
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </>
                 )}
               </div>
             )
