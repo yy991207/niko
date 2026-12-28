@@ -306,9 +306,9 @@ export default function SkillsPanel({ open }: Props): ReactElement {
                             aria-label="技能文件内容"
                             className={cn(
                               // 文本域撑满编辑列，去掉自身边框与圆角，融入外框
-                              'h-full min-h-0 flex-1 resize-none rounded-none border-0 bg-transparent focus-visible:ring-0',
+                              'h-full min-h-0 flex-1 resize-none rounded-none border-0 bg-transparent',
                               // 顶部留出按钮组高度，避免文字被右上角按钮压住
-                              'pt-10 font-mono text-[12px] leading-relaxed'
+                              'pt-10 font-mono text-[12px] leading-relaxed focus-visible:ring-0'
                             )}
                           />
                         </div>
