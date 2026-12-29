@@ -27,7 +27,7 @@ export function buildModelPromptText(text: string, imageCount: number): string {
     const parsed: { name: string; line: string }[] = []
     let valid = lines.length > 0
     for (const line of lines) {
-      const match = line.match(/^- (.+?)（(\d+(?:\.\d+)? (?:KB|MB))）(?: 路径：.+)?$/)
+      const match = line.match(/^- (.+?)（(\d+(?:\.\d+)? (?:KB|MB))） 路径：(.+?)；读取方式：.+$/)
       if (!match) {
         valid = false
         break

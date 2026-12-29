@@ -73,6 +73,8 @@ interface ChatMessageProps {
   // 可点击在右侧预览的资料库文档文件名集合与回调
   previewableAttachments?: Set<string>
   onPreviewArtifact?: (fileName: string) => void
+  // 点击本地附件时用系统默认程序打开
+  onOpenLocalFile?: (path: string) => void
 }
 
 // AI Elements MessageAction：消息底部的小图标操作按钮 + Tooltip
@@ -190,6 +192,7 @@ export default function ChatMessage({
   contextWindow,
   previewableAttachments,
   onPreviewArtifact,
+  onOpenLocalFile,
 }: ChatMessageProps): ReactElement {
   const [copied, setCopied] = useState(false)
   const [previewImage, setPreviewImage] = useState<{ src: string; title: string } | null>(null)
@@ -291,30 +294,42 @@ export default function ChatMessage({
                     // 非图片附件按格式渲染对应图标与类型名（PDF / Word / 表格等）
                     const kind = attachmentKindOf(attachment.name)
                     const KindIcon = kind.icon
+                    // 资料库附件走右侧预览，本地附件走系统默认程序打开
                     const canPreview =
                       !attachment.isImage &&
                       Boolean(previewableAttachments?.has(attachment.name)) &&
                       Boolean(onPreviewArtifact)
+                    // 仅本机绝对路径可用系统默认程序打开，排除资料库虚拟路径（artifacts/...）
+                    const canOpenLocal =
+                      !attachment.isImage &&
+                      !canPreview &&
+                      Boolean(attachment.path?.startsWith('/')) &&
+                      Boolean(onOpenLocalFile)
+                    const clickable = canPreview || canOpenLocal
+                    const handleOpen = (): void => {
+                      if (canPreview) onPreviewArtifact?.(attachment.name)
+                      else if (canOpenLocal && attachment.path) onOpenLocalFile?.(attachment.path)
+                    }
                     return (
                       <Attachment
                         key={`${attachment.name}-${index}`}
                         size="sm"
                         className={cn(
                           'w-[200px] shrink-0 bg-background/60',
-                          canPreview &&
+                          clickable &&
                             'cursor-pointer transition-colors hover:border-input hover:bg-accent/60'
                         )}
-                        role={canPreview ? 'button' : undefined}
-                        tabIndex={canPreview ? 0 : undefined}
-                        aria-label={canPreview ? `在右侧预览 ${attachment.name}` : undefined}
-                        title={canPreview ? '点击在右侧预览文档' : undefined}
-                        onClick={canPreview ? () => onPreviewArtifact?.(attachment.name) : undefined}
+                        role={clickable ? 'button' : undefined}
+                        tabIndex={clickable ? 0 : undefined}
+                        aria-label={canPreview ? `在右侧预览 ${attachment.name}` : canOpenLocal ? `用系统默认程序打开 ${attachment.name}` : undefined}
+                        title={canPreview ? '点击在右侧预览文档' : canOpenLocal ? '点击用系统默认程序打开' : undefined}
+                        onClick={clickable ? handleOpen : undefined}
                         onKeyDown={
-                          canPreview
+                          clickable
                             ? (event) => {
                                 if (event.key === 'Enter' || event.key === ' ') {
                                   event.preventDefault()
-                                  onPreviewArtifact?.(attachment.name)
+                                  handleOpen()
                                 }
                               }
                             : undefined

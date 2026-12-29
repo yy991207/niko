@@ -226,6 +226,7 @@ export const BUILTIN_TOOLS = [
   { name: 'ls', label: '列出目录' },
   { name: 'a2ui', label: 'A2UI 界面' },
   { name: 'save_artifact', label: '生成文档产物' },
+  { name: 'read_artifact', label: '查询资料库产物' },
   { name: 'office_read', label: 'office文件读写' },
   { name: 'skill_install', label: '安装技能' },
   { name: 'mcp_install', label: '安装 MCP' },

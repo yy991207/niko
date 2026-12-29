@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { IpcInvoke, type TutorBridgeApi } from '@shared/schemas/ipc'
 import { AGENT_WS_DEFAULT_PORT } from '@shared/schemas/agent.schema'
 
@@ -74,6 +74,9 @@ const api: TutorBridgeApi = {
   deleteArtifact: (id) => ipcRenderer.invoke(IpcInvoke.artifactDelete, id),
   deleteArtifacts: (ids) => ipcRenderer.invoke(IpcInvoke.artifactsDeleteMany, { ids }),
   getChatImage: (imageId) => ipcRenderer.invoke(IpcInvoke.chatImageGet, imageId),
+  // 附件路径直传：把渲染进程的 File 还原为本机绝对路径
+  getFilePathForFile: (file) => webUtils.getPathForFile(file),
+  openLocalFile: (path) => ipcRenderer.invoke(IpcInvoke.localFileOpen, path),
 }
 
 contextBridge.exposeInMainWorld('tutorApi', api)

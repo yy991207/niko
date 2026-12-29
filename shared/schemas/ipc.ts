@@ -147,6 +147,8 @@ export const IpcInvoke = {
   artifactsDeleteMany: 'artifacts:delete-many',
   // 对话图片（data URL 存本地 SQLite，按消息 id 读取用于查看大图）
   chatImageGet: 'chat:image:get',
+  // 用系统默认程序打开本机文件（仅传绝对路径，不传文件内容）
+  localFileOpen: 'local-file:open',
 } as const
 
 // ========== 下行语音载荷（主对话朗读） ==========
@@ -377,6 +379,10 @@ export interface TutorBridgeApi {
   deleteArtifacts: (ids: string[]) => Promise<{ success: boolean }>
   // 读取用户消息图片（大图查看）
   getChatImage: (imageId: string) => Promise<string | null>
+  // 获取浏览器 File 对象对应的本机绝对路径（附件路径直传）
+  getFilePathForFile: (file: File) => string
+  // 用系统默认程序打开本机文件
+  openLocalFile: (path: string) => Promise<{ success: boolean; error?: string }>
 }
 
 // 运行时校验用的输入 Schema（主进程 IPC 入口统一用它们校验）

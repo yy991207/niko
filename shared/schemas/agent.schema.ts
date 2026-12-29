@@ -135,12 +135,13 @@ export const ChatDeltaPayloadSchema = z.object({
 })
 export type ChatDeltaPayload = z.infer<typeof ChatDeltaPayloadSchema>
 
-// 附件载荷：本地文件传 base64 内容，资料库产物只传 SQLite 里的虚拟路径
+// 附件载荷：本地文件传绝对路径，资料库产物传 SQLite 虚拟路径
 const ChatAttachmentPayloadSchema = z
   .object({
     name: z.string().min(1),
     data_base64: z.string().min(1).optional(),
     path: z.string().min(1).optional(),
+    size: z.number().optional(), // 本地文件字节数，仅用于展示大小标签
   })
   .refine((value) => Boolean(value.data_base64 || value.path), {
     message: '附件需要提供 data_base64 或 path',
@@ -154,7 +155,7 @@ export const ConversationSendPayloadSchema = z.object({
   hidden: z.boolean().optional(),
   // 随消息发送给模型的内联图片（base64，不落库）
   images: z.array(ChatImageSchema).max(5).optional(),
-  // 非图片附件：主进程保存到本机绝对路径，并把路径与读取方式写进消息文本
+  // 非图片附件：路径直传，主进程只拼路径与读取方式清单
   attachments: z.array(ChatAttachmentPayloadSchema).max(5).optional(),
   // 编辑历史用户消息后重发：截断该条及其后所有历史，并重置 Pi 会话上下文
   edit_target_message_id: z.string().optional(),

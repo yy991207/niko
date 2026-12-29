@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>工作记录 - 2026 年 1229</title>
+    <style>
+      body { font-family: -apple-system, "PingFang SC", sans-serif; max-width: 880px; margin: 32px auto; padding: 0 20px; line-height: 1.7; color: #222; }
+      h1 { font-size: 22px; }
+      h2 { font-size: 16px; margin-top: 24px; }
+      code { background: #f4f4f4; padding: 1px 4px; border-radius: 4px; }
+      ul { padding-left: 20px; }
+    </style>
+  </head>
+  <body>
+    <h1>工作记录 - 2026 年 1229</h1>
+
+    <h2>改动背景</h2>
+    <p>会话中本地上传文件此前走「渲染进程读 base64 → WS 传输 → 主进程落盘副本 → 清单写副本绝对路径」，资料库产物也先转 base64 落盘副本再给模型读，存在不必要的传输与文件复制，且用户点击本地附件没有唤起系统查看器的入口。本次统一重构为路径直传：本地文件传本机绝对路径，资料库产物传 SQLite 虚拟路径，主进程只生成带路径与读取方式的清单；同时新增 <code>read_artifact</code> 工具让模型直接查库读取产物正文（分页列表 + 分段详情），并补齐用户点击附件打开/预览的两端交互。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>shared/schemas/ipc.ts</code>、<code>src/preload/index.ts</code>、<code>src/main/ipc/index.ts</code>：新增 <code>getFilePathForFile</code>（Electron <code>webUtils.getPathForFile</code>）与 <code>local-file:open</code>（主进程 <code>shell.openPath</code>，返回 <code>{ success, error }</code>）；<code>shared/schemas/agent.schema.ts</code> 的 <code>ChatAttachmentPayloadSchema</code> 增加可选 <code>size</code>。</li>
+      <li><code>src/renderer/src/utils/chatAttachments.ts</code>：<code>normalizeAttachmentFile</code> 在重建 File 之前取原路径并用 WeakMap 记录，导出 <code>getLocalFilePath</code>；<code>prepareChatAttachments</code> 移除 <code>readBase64</code>，本地磁盘文件直接传 <code>{ name, path, size }</code>，资料库产物仍传虚拟 <code>path</code>，内存 File 无路径时跳过；<code>parseChatMessageAttachments</code> 正则捕获清单里的路径段。</li>
+      <li><code>src/main/services/chatAttachments.ts</code>：移除 <code>saveChatAttachments</code> 与 <code>deleteChatAttachments</code>，保留清单格式与 <code>stripAttachmentBlock</code>，新增 <code>buildAttachmentManifest</code>（本地文件提示用 read / office_read，资料库虚拟路径提示用 read_artifact）。</li>
+      <li><code>src/main/agent/wsServer.ts</code>：<code>resolveAttachmentPayloads</code> 按 <code>isAbsolute</code> 区分本地绝对路径与资料库虚拟路径，不读文件内容、不落盘；<code>conversationSend</code> 与 <code>conversationQueueAdd</code> 两处均改用 <code>buildAttachmentManifest</code>；<code>src/main/services/library.ts</code> 删除会话时不再清理附件目录；<code>src/main/services/conversation.ts</code> 清单正则同步为捕获路径段。</li>
+      <li><code>src/main/services/library.ts</code>：新增 <code>listArtifactsPage</code>（显式元数据列，不读 content，按 <code>updated_at DESC</code> 分页，返回 <code>total</code>）与 <code>getArtifactContentSlice</code>（按 id 或虚拟路径 + <code>owner_id</code> 查询，返回字符切片、<code>total_chars</code>、<code>truncated</code>、<code>next_offset</code>）。</li>
+      <li>新增 <code>src/main/agent/tools/readArtifact.ts</code>：<code>read_artifact</code> 工具，<code>action=list/detail</code>，详情按 <code>offset/limit</code> 字符切片查看正文，注册进 <code>shared/schemas/settings.schema.ts</code> 的 <code>BUILTIN_TOOLS</code> 与 <code>src/main/agent/chatSession.ts</code> 的 <code>buildCustomTools</code>。</li>
+      <li><code>src/renderer/src/components/chat/ChatMessage.tsx</code>、<code>ChatMessageList.tsx</code>、<code>ChatComposer.tsx</code>、<code>src/renderer/src/pages/StudyPage.tsx</code>：资料库附件仍点击右侧预览；本地附件（消息气泡与待发送区）点击调用 <code>window.tutorApi.openLocalFile</code>，仅对以 <code>/</code> 开头的本机绝对路径开放。</li>
+    </ul>
+
+    <hr />
+    <h1>追加：移除本地附件大小限制，发送瞬间即可点击查看</h1>
+    <h2>改动背景</h2>
+    <p>本地附件改为路径直传后，<code>ChatComposer</code> 仍保留 10MB 体积校验，超大文件（如 10MB 以上的 <code>index.html</code>）会被跳过；同时乐观用户消息末尾的 <code>[附件]</code> 清单仍是旧格式（只有文件名与大小），生成期间解析不出附件卡片，需要等回复结束、落库消息回拉后才能点击。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li>新增 <code>shared/utils/attachmentManifest.ts</code>：把清单生成逻辑（<code>formatSizeLabel</code> / <code>attachmentHint</code> / <code>buildAttachmentManifest</code>）从主进程抽到前后端共享层，扩展名解析改用纯字符串实现以避免渲染进程依赖 <code>node:path</code>；<code>src/main/services/chatAttachments.ts</code> 仅保留 <code>stripAttachmentBlock</code> 并 re-export 共享函数，清单格式完全不变。</li>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：乐观消息末尾直接用共享 <code>buildAttachmentManifest</code> 生成与主进程一致的完整清单（含路径与读取方式），只列出确有路径的附件；发送瞬间气泡就渲染可点击卡片，无需等回复结束。同步修正过时注释。</li>
+      <li><code>src/renderer/src/components/chat/ChatComposer.tsx</code>：删除 <code>MAX_FILE_SIZE</code> 及两处 10MB 体积校验与提示，保留 <code>MAX_FILES = 5</code>。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul>
+      <li>超大文件不再有前端体积拦截，模型按清单路径读取时可能读到超大文件，属路径直传的预期行为。</li>
+    </ul>
+    <h2>涉及模块</h2>
+    <p>前后端共享清单工具、会话页发送编排、输入框附件校验。</p>
+    <h2>影响范围</h2>
+    <p>仅影响非图片附件的大小上限与乐观消息清单格式；不新增表/字段，服务端重建清单与点击行为不变；旧格式清单仍不解析。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npm run typecheck</code>（tsc --noEmit）通过。</li>
+      <li>未验证项：Electron 运行态上传超过 10MB 文件及生成期间点击附件卡片的实际效果。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <p><code>fix (Chat): 移除本地附件大小限制，发送瞬间即可点击查看附件</code></p>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>内存构造的 File（资料库产物、粘贴图片等）没有磁盘路径，非图片附件跳过发送并计入 <code>skipped</code>；图片仍按既有 base64 内联链路发送。</li>
+      <li>原文件被移动或删除后路径失效，历史消息的附件路径会打不开，这是路径直传的预期行为。</li>
+      <li><code>shell.openPath</code> 返回非空错误串时，<code>StudyPage</code> 仅 <code>console.warn</code> 记录，不弹额外提示。</li>
+    </ul>
+
+    <h2>涉及模块</h2>
+    <p>主进程附件清单服务、WebSocket 附件处理、资料库查询服务与内置工具、IPC 与 preload 桥接、渲染层输入/消息附件组件与会话页。</p>
+
+    <h2>影响范围</h2>
+    <p>不新增数据库表或集合，不维护额外业务字段；仅改变非图片附件的路径传递与查看方式，图片内联与资料库右侧预览逻辑不变；旧消息里的旧格式清单不再被前端解析为附件条目。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npm run typecheck</code>（tsc --noEmit）通过。</li>
+      <li>未验证项：Electron 运行态真实选择本地文件后 WS 清单内容、点击附件调用 <code>shell.openPath</code> 的实际效果、模型调用 <code>read_artifact</code> 分段读取长文档的实际表现。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>feat (Chat): 本地与资料库附件改为路径直传并支持点击打开，新增 read_artifact 分段查询工具</code></p>
+  </body>
+</html>

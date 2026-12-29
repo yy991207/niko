@@ -42,6 +42,7 @@ interface ChatMessageListProps {
   onOpenSettings: () => void
   onClearError: () => void
   onPreviewArtifact: (fileName: string) => void
+  onOpenLocalFile?: (path: string) => void
   onToggleArtifactPreview: (artifactId: string) => void
   onEditMessage: (text: string, messageId: string, images?: ChatImageMeta[]) => void
   onRetryReply: (assistantMessageId: string, promptText: string) => void
@@ -68,6 +69,7 @@ function ChatMessageList({
   onOpenSettings,
   onClearError,
   onPreviewArtifact,
+  onOpenLocalFile,
   onToggleArtifactPreview,
   onEditMessage,
   onRetryReply,
@@ -266,6 +268,7 @@ function ChatMessageList({
                       durationMs={message.durationMs}
                       previewableAttachments={previewableAttachmentNames}
                       onPreviewArtifact={onPreviewArtifact}
+                      onOpenLocalFile={onOpenLocalFile}
                       actionsBusy={chatThinking}
                       onEdit={
                         message.role === 'user' && message.kind === 'text'

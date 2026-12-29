@@ -21,6 +21,7 @@ import ArtifactPreviewPanel from '../components/artifacts/ArtifactPreviewPanel'
 import { formatA2uiActionMessage, type A2uiActionPayload } from '@renderer/utils/a2ui'
 import {
   getLibraryAttachment,
+  getLocalFilePath,
   isImageFile,
   normalizeAttachmentFile,
   parseChatMessageAttachments,
@@ -28,6 +29,11 @@ import {
   prepareChatImages,
   type ChatAttachmentPayload,
 } from '@renderer/utils/chatAttachments'
+import {
+  buildAttachmentManifest,
+  formatSizeLabel,
+  type AttachmentManifestItem,
+} from '@shared/utils/attachmentManifest'
 import { loadChatImage } from '@renderer/utils/chatImageCache'
 import type { ChatImage } from '@shared/schemas/event.schema'
 
@@ -254,6 +260,12 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     },
     [openArtifactByName]
   )
+  // 点击本地附件：交给主进程用系统默认程序打开
+  const handleOpenLocalFile = useCallback((path: string): void => {
+    void window.tutorApi.openLocalFile(path).then((res) => {
+      if (!res.success) console.warn('打开本地文件失败', res.error)
+    })
+  }, [])
   // 点击产物卡片切换右侧预览（打开/收起），只依赖稳定的 setState
   const handleToggleArtifactPreview = useCallback((artifactId: string): void => {
     setPreviewArtifactId((current) => (current === artifactId ? null : artifactId))
@@ -372,7 +384,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     let prepared: Awaited<ReturnType<typeof prepareChatImages>> = []
     let preparedAttachments: ChatAttachmentPayload[] = []
     try {
-      // 图片走内联 base64；非图片附件转 base64 交给主进程落盘，由模型按清单读取
+      // 图片走内联 base64；非图片附件路径直传，由模型按清单里的路径读取
       // 资料库产物附件不内联图片，只传其在 SQLite 里的路径
       prepared = await prepareChatImages(
         files.filter((file) => isImageFile(file) && !getLibraryAttachment(file))
@@ -385,12 +397,32 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     }
     const images = prepared.map((item) => item.chatImage)
     const imagePreviewUrls = prepared.map((item) => item.dataUrl)
-    const attachmentText =
-      files.length === 0
-        ? ''
-        : `\n\n[附件]\n${files
-            .map((file) => `- ${file.name}（${Math.max(1, Math.round(file.size / 1024))} KB）`)
-            .join('\n')}`
+    // 乐观消息末尾的清单与主进程格式一致：只列出确有路径的附件
+    const manifestItems: AttachmentManifestItem[] = []
+    for (const file of files) {
+      const libraryRef = getLibraryAttachment(file)
+      if (libraryRef) {
+        manifestItems.push({
+          name: file.name,
+          path: libraryRef.path,
+          sizeLabel: formatSizeLabel(file.size),
+          isLibrary: true,
+        })
+        continue
+      }
+      const localPath = getLocalFilePath(file) || window.tutorApi.getFilePathForFile(file)
+      if (localPath) {
+        manifestItems.push({
+          name: file.name,
+          path: localPath,
+          sizeLabel: formatSizeLabel(file.size),
+          isLibrary: false,
+        })
+      }
+    }
+    const attachmentText = manifestItems.length
+      ? buildAttachmentManifest(manifestItems)
+      : ''
     const value = (raw || '请查看我上传的附件。') + attachmentText
     const editTargetId = editingMessageId
     if (editTargetId) {
@@ -607,6 +639,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
                       editing={Boolean(editingMessageId)}
                       onCancelEdit={handleCancelEdit}
                       onPreviewArtifact={handlePreviewArtifact}
+                      onOpenLocalFile={handleOpenLocalFile}
                     />
                     <p className="mt-3 text-center text-[11px] text-muted-foreground/70">
                       内容由 AI 生成，请核实重要信息
@@ -634,6 +667,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
               onOpenSettings={onOpenSettings}
               onClearError={clearError}
               onPreviewArtifact={handlePreviewArtifact}
+              onOpenLocalFile={handleOpenLocalFile}
               onToggleArtifactPreview={handleToggleArtifactPreview}
               onEditMessage={handleEditMessage}
               onRetryReply={handleRetryReply}
@@ -668,6 +702,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
               onCancelEdit={handleCancelEdit}
               injectedFiles={injectedFiles}
               onPreviewArtifact={handlePreviewArtifact}
+              onOpenLocalFile={handleOpenLocalFile}
             />
             <p className="mt-1 text-center text-[11px] text-muted-foreground/70">
               内容由 AI 生成，请核实重要信息

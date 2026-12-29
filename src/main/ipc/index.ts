@@ -1,4 +1,4 @@
-import { ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { IpcInvoke, IpcSchemas, type AuthState } from '@shared/schemas/ipc'
 import {
   getAgentSettings,
@@ -315,4 +315,10 @@ export function registerIpcHandlers(): void {
   })
   // 用户消息图片：读取原图供已发送图片点击查看大图
   handle(IpcInvoke.chatImageGet, (_event, id) => getChatImage(String(id)))
+  // 用系统默认程序打开本机文件；openPath 返回空串表示成功，否则返回错误原因
+  handle(IpcInvoke.localFileOpen, async (_event, raw) => {
+    const path = String(raw ?? '')
+    const error = await shell.openPath(path)
+    return { success: !error, error: error || undefined }
+  })
 }

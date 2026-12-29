@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path'
 import { WebSocketServer, WebSocket } from 'ws'
 import {
   AGENT_WS_DEFAULT_PORT,
@@ -54,7 +55,7 @@ import { setSessionRunStateBroadcaster } from './sessionRunState'
 import { getSessionRunState, setSessionRunState } from '../services/sessionRunState'
 import { logger } from '../logger'
 import { TraceRecorder, type TraceSnapshot } from '../services/trace'
-import { saveChatAttachments, stripAttachmentBlock } from '../services/chatAttachments'
+import { buildAttachmentManifest, formatSizeLabel, stripAttachmentBlock } from '../services/chatAttachments'
 import { getSessionTokenUsage } from '../services/sessionUsage'
 import {
   listBtwMessages,
@@ -65,24 +66,34 @@ import {
 // Agent WebSocket 服务：页面与 Agent 服务的统一通信通道（流式输出、打断）
 // 只监听本机回环地址，端口可用环境变量 AI_TUTOR_WS_PORT 覆盖
 
-// 附件载荷：本地文件带 base64 内容；资料库产物只传 SQLite 虚拟路径，这里复用产物读取逻辑取出正文，
-// 再交给现有 saveChatAttachments 落盘并生成带路径与读取方式的附件清单
-type AttachmentPayload = { name: string; data_base64?: string; path?: string }
-function resolveAttachmentPayloads(
-  attachments: AttachmentPayload[]
-): { name: string; data_base64: string }[] {
-  const resolved: { name: string; data_base64: string }[] = []
+// 附件路径直传：绝对路径保留本机原路径，相对路径为资料库 SQLite 虚拟路径，不读正文、不落盘
+type AttachmentPayload = { name: string; data_base64?: string; path?: string; size?: number }
+function resolveAttachmentPayloads(attachments: AttachmentPayload[]): {
+  name: string
+  path: string
+  sizeLabel: string
+  isLibrary: boolean
+}[] {
+  const resolved: { name: string; path: string; sizeLabel: string; isLibrary: boolean }[] = []
   for (const item of attachments) {
-    if (item.data_base64) {
-      resolved.push({ name: item.name, data_base64: item.data_base64 })
+    if (!item.path) continue
+    if (isAbsolute(item.path)) {
+      // 本机文件直接用原路径，大小按前端传来的字节数展示
+      resolved.push({
+        name: item.name,
+        path: item.path,
+        sizeLabel: typeof item.size === 'number' ? formatSizeLabel(item.size) : '0 KB',
+        isLibrary: false,
+      })
       continue
     }
-    if (!item.path) continue
+    // 资料库虚拟路径：按路径查元数据取正文长度，不落盘
     const detail = getArtifactByPath(item.path)
-    if (!detail) continue
     resolved.push({
-      name: item.name || `${detail.title}.${detail.format}`,
-      data_base64: Buffer.from(detail.content, 'utf-8').toString('base64'),
+      name: item.name || (detail ? `${detail.title}.${detail.format}` : item.path),
+      path: item.path,
+      sizeLabel: detail ? formatSizeLabel(detail.content.length) : '0 KB',
+      isLibrary: true,
     })
   }
   return resolved
@@ -333,13 +344,13 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           // 历史上下文由常驻 Pi 会话自己维护，这里不再拼接历史消息
           const titleText = stripAttachmentBlock(input.message).trim()
           sid = sessionId ?? createChatSession(input.hidden ? '界面操作' : titleText || '新对话')
-          // 非图片附件落盘：把含绝对路径与读取方式的清单拼回消息末尾（重新生成不重复落盘）
+          // 附件路径直传：把含原路径/虚拟路径与读取方式的清单拼回消息末尾（重新生成不重复拼清单）
           let messageText = input.message
           if (!regenerating && input.attachments?.length) {
             const resolvedAttachments = resolveAttachmentPayloads(input.attachments)
             messageText = `${stripAttachmentBlock(input.message)}${
               resolvedAttachments.length
-                ? saveChatAttachments(sid, resolvedAttachments)
+                ? buildAttachmentManifest(resolvedAttachments)
                 : ''
             }`
           }
@@ -540,13 +551,13 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         const input = ConversationQueueAddPayloadSchema.parse(payload)
         assertSessionOwned(input.session_id)
         const config = await loadChatConfigForSession(input.session_id)
-        // 附件与正常发送一致先落盘并拼清单文本；图片与消息在真正送达模型时才落库
+        // 附件路径直传，与正常发送一致拼清单文本；图片与消息在真正送达模型时才落库
         let messageText = input.message
         if (input.attachments?.length) {
           const resolvedAttachments = resolveAttachmentPayloads(input.attachments)
           messageText = `${stripAttachmentBlock(input.message)}${
             resolvedAttachments.length
-              ? saveChatAttachments(input.session_id, resolvedAttachments)
+              ? buildAttachmentManifest(resolvedAttachments)
               : ''
           }`
         }

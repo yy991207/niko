@@ -24,7 +24,6 @@ import type { TraceItem } from '@shared/schemas/agent.schema'
 import { disposeChatSession, truncateChatSession } from '../agent/chatSession'
 import { abortSessionControllers } from '../agent/sessionAbort'
 import { setSessionRunState } from './sessionRunState'
-import { deleteChatAttachments } from './chatAttachments'
 import { getNewSessionModelDefaults } from './models'
 
 const SessionStatusSchema = z.enum(['IN_PROGRESS', 'MASTERED'])
@@ -70,7 +69,23 @@ function countContentBlocks(blocks: { type?: string }[]): number {
   return blocks.filter((block) => block.type !== 'COURSE_OUTLINE').length
 }
 
-function toArtifactDTO(row: typeof artifacts.$inferSelect): ArtifactDTO {
+// 仅依赖元数据列，分页查询可不读 content
+const ARTIFACT_META_COLUMNS = {
+  id: artifacts.id,
+  sessionId: artifacts.sessionId,
+  title: artifacts.title,
+  kind: artifacts.kind,
+  format: artifacts.format,
+  path: artifacts.path,
+  blocksJson: artifacts.blocksJson,
+  createdAt: artifacts.createdAt,
+  updatedAt: artifacts.updatedAt,
+}
+type ArtifactMetaRow = {
+  [K in keyof typeof ARTIFACT_META_COLUMNS]: typeof artifacts.$inferSelect[K]
+}
+
+function toArtifactDTO(row: ArtifactMetaRow): ArtifactDTO {
   return {
     id: row.id,
     // 源对话被删除后 session_id 为空串，对外统一为 null
@@ -490,7 +505,6 @@ function deleteOwnedSessions(ids: string[]): string[] {
     abortSessionControllers(sid)
     setSessionRunState(sid, 'idle')
     disposeChatSession(sid)
-    deleteChatAttachments(sid)
   }
   return owned
 }
@@ -545,6 +559,82 @@ export function listArtifacts(): ArtifactDTO[] {
     .orderBy(desc(artifacts.updatedAt))
     .all()
   return rows.map((row) => toArtifactDTO(row))
+}
+
+// 资料库产物分页列表（纯查询，显式列选择不读 content），供 read_artifact 工具列目录
+export function listArtifactsPage(input: {
+  page: number
+  pageSize: number
+}): { total: number; page: number; page_size: number; items: ArtifactDTO[] } {
+  const ownerId = requireAccountId()
+  const db = getDb()
+  const totalRow = db
+    .select({ count: sql<number>`count(*)` })
+    .from(artifacts)
+    .where(eq(artifacts.ownerId, ownerId))
+    .get()
+  const total = Number(totalRow?.count ?? 0)
+  const rows = db
+    .select(ARTIFACT_META_COLUMNS)
+    .from(artifacts)
+    .where(eq(artifacts.ownerId, ownerId))
+    .orderBy(desc(artifacts.updatedAt))
+    .limit(input.pageSize)
+    .offset((input.page - 1) * input.pageSize)
+    .all()
+  return {
+    total,
+    page: input.page,
+    page_size: input.pageSize,
+    items: rows.map(toArtifactDTO),
+  }
+}
+
+// 按 id 或库内虚拟路径分段读取单个产物正文（纯查询，按账户隔离），供 read_artifact 工具按 offset/limit 读取
+export function getArtifactContentSlice(input: {
+  id?: string
+  path?: string
+  offset: number
+  limit: number
+}): {
+  id: string
+  session_id: string | null
+  title: string
+  kind: 'lesson' | 'document'
+  format: string
+  path: string
+  block_count: number
+  created_at: number
+  updated_at: number
+  total_chars: number
+  offset: number
+  limit: number
+  content: string
+  truncated: boolean
+  next_offset: number | null
+} | null {
+  const ownerId = requireAccountId()
+  const condition = input.id
+    ? and(eq(artifacts.id, input.id), eq(artifacts.ownerId, ownerId))
+    : input.path
+      ? and(eq(artifacts.path, input.path), eq(artifacts.ownerId, ownerId))
+      : null
+  if (!condition) return null
+  const row = getDb().select().from(artifacts).where(condition).get()
+  if (!row) return null
+  const dto = toArtifactDTO(row)
+  const content = row.content.slice(input.offset, input.offset + input.limit)
+  const next = input.offset + input.limit
+  const truncated = next < row.content.length
+  return {
+    ...dto,
+    total_chars: row.content.length,
+    offset: input.offset,
+    limit: input.limit,
+    content,
+    truncated,
+    next_offset: truncated ? next : null,
+  }
 }
 
 export function getArtifact(id: string): ArtifactDetailDTO | null {

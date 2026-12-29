@@ -26,6 +26,7 @@ import ComposerAttachment from './ComposerAttachment'
 import ImageLightbox from './ImageLightbox'
 import {
   getLibraryAttachment,
+  getLocalFilePath,
   markLibraryAttachment,
   normalizeAttachmentFile,
 } from '@renderer/utils/chatAttachments'
@@ -67,13 +68,14 @@ interface Props {
   injectedFiles?: { token: number; files: File[] } | null
   // 点击资料库待发送文档附件时，在右侧预览该文档
   onPreviewArtifact?: (fileName: string) => void
+  // 点击本地待发送文档附件时，用系统默认程序打开
+  onOpenLocalFile?: (path: string) => void
 }
 
 const DEFAULT_MAX_LENGTH = 10000
 const MAX_FILES = 5
 // 单个会话允许排队发言的最大条数（与服务端保持一致）
 const MAX_QUEUE_SIZE = 3
-const MAX_FILE_SIZE = 10 * 1024 * 1024
 
 // 斜杠命令菜单：旁路提问与手动上下文压缩
 const SLASH_COMMANDS = [
@@ -207,6 +209,7 @@ export default function ChatComposer({
   onCancelEdit,
   injectedFiles = null,
   onPreviewArtifact,
+  onOpenLocalFile,
   queue = [],
   onRemoveQueued,
   onClearQueue,
@@ -417,17 +420,13 @@ export default function ChatComposer({
     triggerSend()
   }
 
-  // 统一添加附件：文件选择、粘贴图片、桌面拖入共用同一套数量和大小限制
+  // 统一添加附件：文件选择、粘贴图片、桌面拖入共用同一套数量限制
   const addFiles = useCallback(
     (incoming: File[]): void => {
       if (incoming.length === 0) return
       const accepted: File[] = []
       let error = ''
       for (const file of incoming.map(normalizeAttachmentFile)) {
-        if (file.size > MAX_FILE_SIZE) {
-          error = `「${file.name}」超过 10MB，已跳过`
-          continue
-        }
         if (files.length + accepted.length >= MAX_FILES) {
           error = `最多上传 ${MAX_FILES} 个文件`
           break
@@ -440,7 +439,7 @@ export default function ChatComposer({
     [files.length]
   )
 
-  // 父组件注入附件（历史消息图片回填）：与手动上传走同一套数量/大小校验，token 不变时不重复追加
+  // 父组件注入附件（历史消息图片回填）：与手动上传走同一套数量校验，token 不变时不重复追加
   useEffect(() => {
     if (!injectedFiles || injectedFiles.files.length === 0) return
     addFiles(injectedFiles.files)
@@ -484,7 +483,7 @@ export default function ChatComposer({
     }
   }, [addFiles])
 
-  // 选择文件：最多 5 个、单个不超过 10MB，超出时给出提示
+  // 选择文件：最多 5 个，超出时给出提示
   const handlePickFiles = (event: React.ChangeEvent<HTMLInputElement>): void => {
     const picked = Array.from(event.target.files ?? [])
     event.target.value = ''
@@ -660,7 +659,14 @@ export default function ChatComposer({
                       onOpenDocument={
                         getLibraryAttachment(file) && onPreviewArtifact
                           ? () => onPreviewArtifact(file.name)
-                          : undefined
+                          : onOpenLocalFile
+                            ? () => {
+                                // 待发送区本地文件也支持点击打开（重建 File 时保留的原路径）
+                                const localPath =
+                                  getLocalFilePath(file) || window.tutorApi.getFilePathForFile(file)
+                                if (localPath) onOpenLocalFile(localPath)
+                              }
+                            : undefined
                       }
                     />
                   ))}

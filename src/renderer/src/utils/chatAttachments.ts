@@ -4,6 +4,8 @@ export interface ChatAttachmentMeta {
   name: string
   sizeLabel: string
   isImage: boolean
+  // 清单行里的本地绝对路径或资料库虚拟路径，供点击用系统默认程序打开
+  path?: string
 }
 
 const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'heic', 'avif']
@@ -116,16 +118,30 @@ async function prepareChatImage(file: File): Promise<PreparedChatImage | null> {
   }
 }
 
+// 重建 File 会丢失 webUtils 关联的磁盘路径，按最终使用的 File 记录原路径
+const localFilePaths = new WeakMap<File, string>()
+
+export function getLocalFilePath(file: File): string | undefined {
+  return localFilePaths.get(file)
+}
+
 // 图片文件名缺扩展名时按 MIME 补上（如 macOS 截图粘贴得到的「图片 1」），否则附件清单无法识别为图片；
 // 收进待发送区前统一调用，后续渲染与附件清单都按同一份名字处理
 export function normalizeAttachmentFile(file: File): File {
-  if (!isImageFile(file) || isImageName(file.name)) return file
+  // 重建前先取原路径，保证后续发送与点击打开都能找回磁盘文件
+  const localPath = window.tutorApi.getFilePathForFile(file)
+  if (!isImageFile(file) || isImageName(file.name)) {
+    if (localPath) localFilePaths.set(file, localPath)
+    return file
+  }
   const extension = file.type.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'png'
   const baseName = file.name || `图片-${Date.now()}`
-  return new File([file], `${baseName}.${extension}`, {
+  const normalized = new File([file], `${baseName}.${extension}`, {
     type: file.type,
     lastModified: file.lastModified,
   })
+  if (localPath) localFilePaths.set(normalized, localPath)
+  return normalized
 }
 
 // 仅图片文件会转成模型可读的 base64 图片，其它文件继续以文件名文本形式展示
@@ -143,13 +159,13 @@ export async function prepareChatImages(files: File[]): Promise<PreparedChatImag
   return images
 }
 
-// 非图片附件（随消息发给主进程落盘）：文件名 + base64 内容，
-// 或资料库产物只传 SQLite 虚拟路径 path，由主进程读取产物正文后生成本机附件
-// 与主进程约定一致：单条消息最多 5 个附件，单个附件不超过 20MB
+// 非图片附件路径直传：传本地绝对路径或资料库虚拟路径 path，
+// 由主进程生成带路径与读取方式的清单
 export interface ChatAttachmentPayload {
   name: string
-  data_base64?: string
   path?: string
+  size?: number
+  data_base64?: string
 }
 
 // 资料库产物选择后转成 File 放入附件区展示；发送时通过这个标记拿回它在 SQLite 里的路径
@@ -170,24 +186,8 @@ export function getLibraryAttachment(file: File): LibraryAttachmentRef | undefin
 }
 
 const MAX_ATTACHMENT_FILES = 5
-const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 
-function readBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result !== 'string') {
-        reject(new Error('文件读取失败'))
-        return
-      }
-      resolve(reader.result)
-    }
-    reader.onerror = () => reject(reader.error ?? new Error('文件读取失败'))
-    reader.readAsDataURL(blob)
-  })
-}
-
-// 把非图片附件读成 base64 载荷；超过数量或体积上限的文件跳过并返回提示名
+// 非图片附件只传路径，不读 base64；内存文件没有路径时跳过
 export async function prepareChatAttachments(
   files: File[]
 ): Promise<{ attachments: ChatAttachmentPayload[]; skipped: string[] }> {
@@ -195,20 +195,15 @@ export async function prepareChatAttachments(
   const skipped: string[] = []
   for (const file of files) {
     if (attachments.length >= MAX_ATTACHMENT_FILES) break
-    if (file.size > MAX_ATTACHMENT_BYTES) {
-      skipped.push(file.name)
-      continue
-    }
     const libraryRef = getLibraryAttachment(file)
     if (libraryRef) {
       attachments.push({ name: file.name, path: libraryRef.path })
       continue
     }
-    try {
-      const dataUrl = await readBase64(file)
-      attachments.push({ name: file.name, data_base64: dataUrl.slice(dataUrl.indexOf(',') + 1) })
-    } catch (err) {
-      console.warn('附件读取失败，已跳过发送', file.name, err)
+    const localPath = getLocalFilePath(file) || window.tutorApi.getFilePathForFile(file)
+    if (localPath) {
+      attachments.push({ name: file.name, path: localPath, size: file.size })
+    } else {
       skipped.push(file.name)
     }
   }
@@ -231,10 +226,10 @@ export function parseChatMessageAttachments(text: string): {
     .filter((line) => line.trim().length > 0)
   const attachments: ChatAttachmentMeta[] = []
   for (const line of lines) {
-    const match = line.match(/^- (.+?)（(\d+(?:\.\d+)? (?:KB|MB))）(?: 路径：.+)?$/)
+    const match = line.match(/^- (.+?)（(\d+(?:\.\d+)? (?:KB|MB))） 路径：(.+?)；读取方式：.+$/)
     if (!match) return { body: text, attachments: [] }
     const name = match[1]
-    attachments.push({ name, sizeLabel: match[2], isImage: isImageName(name) })
+    attachments.push({ name, sizeLabel: match[2], isImage: isImageName(name), path: match[3] })
   }
   if (attachments.length === 0) return { body: text, attachments: [] }
   return { body, attachments }
