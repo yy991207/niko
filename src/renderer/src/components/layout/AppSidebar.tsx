@@ -293,12 +293,17 @@ export default function AppSidebar({
         ) : (
           <div className="relative space-y-0.5">
             {sessions.map((session) => {
-              const active = batchMode
-                ? selectedIds.has(session.id)
-                : sessionId === session.id;
+              // 仅学习视图下会话才显示选中态：切到资料库后不再同时高亮会话
+              const active =
+                view === "study" &&
+                (batchMode
+                  ? selectedIds.has(session.id)
+                  : sessionId === session.id);
               const selected = selectedIds.has(session.id);
               // 该项的操作菜单展开时也视为选中，与当前会话同一种高亮
-              const highlighted = active || menuOpenId === session.id;
+              const highlighted =
+                view === "study" &&
+                (active || menuOpenId === session.id);
               return (
                 <div
                   key={session.id}

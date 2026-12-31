@@ -1355,5 +1355,25 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>fix (UI): 修复子菜单触发器图标尺寸，资料库分组头仅悬停切换图标，思考等级前置显示</code></li></ul>
+    <hr />
+    <h1>切到资料库后取消会话选中高亮</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：会话项 <code>active</code> 与 <code>highlighted</code> 仅在 <code>view === "study"</code> 时生效，选中资料库视图时不再同时高亮当前会话。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>fix (Sidebar): 切换资料库视图后不再高亮会话，两个视图选中态互斥</code></li></ul>
+    <hr />
+    <h1>模型思考等级子菜单改到左侧，思考标签回到胶囊右侧</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/chat/ChatModelMenu.tsx</code>：Root 设置 <code>dir="rtl"</code> 使 Radix 子菜单固定从主菜单左侧展开（面板内部 <code>dir="ltr"</code> 保持正常排版）；胶囊内顺序恢复为「模型名 + 思考等级 + 箭头」。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>fix (Chat): 思考等级子菜单改为左侧展开，胶囊内思考标签恢复到模型名右侧</code></li></ul>
   </body>
 </html>

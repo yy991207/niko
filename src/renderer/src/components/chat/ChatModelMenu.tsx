@@ -138,7 +138,9 @@ export default function ChatModelMenu({
 
   return (
     <div className={cn("flex shrink-0 items-center", className)}>
+      {/* Root 设为 rtl 让子菜单固定从主菜单左侧展开；面板内部再用 ltr 保持正常文字与图标顺序 */}
       <DropdownMenu
+        dir="rtl"
         modal={false}
         open={modelMenu.open}
         onOpenChange={(open) => {
@@ -148,6 +150,7 @@ export default function ChatModelMenu({
       >
         <span
           {...modelMenu.triggerHandlers}
+          dir="ltr"
           className="inline-flex max-w-[260px]"
         >
           <DropdownMenuTrigger asChild>
@@ -158,13 +161,13 @@ export default function ChatModelMenu({
               aria-label="选择模型与思考等级"
               title="选择模型与思考等级"
             >
-              <span className="shrink-0 text-muted-foreground/70">
-                {currentThinking.label}
-              </span>
               <span className="truncate">
                 {current
                   ? current.displayName || current.modelId
                   : "未配置模型"}
+              </span>
+              <span className="shrink-0 text-muted-foreground/70">
+                {currentThinking.label}
               </span>
               <ChevronDown className="shrink-0 opacity-60" />
             </InputGroupButton>
@@ -183,6 +186,7 @@ export default function ChatModelMenu({
             thinkingDock.reset();
           }}
         >
+          <div dir="ltr">
           {entries.length === 0 ? (
             <div className="px-2 py-1.5 text-xs text-muted-foreground">
               还没有配置模型
@@ -228,6 +232,7 @@ export default function ChatModelMenu({
                           }
                           onPointerLeave={() => thinkingDock.reset()}
                         >
+                          <div dir="ltr">
                           {THINKING_LEVELS.filter((level) =>
                             levelList.includes(level.value),
                           ).map((level, index) => {
@@ -263,6 +268,7 @@ export default function ChatModelMenu({
                               </DropdownMenuItem>
                             );
                           })}
+                          </div>
                         </DropdownMenuSubContent>
                       </DropdownMenuSub>
                     );
@@ -270,6 +276,7 @@ export default function ChatModelMenu({
                 </div>
               ))
           )}
+          </div>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
