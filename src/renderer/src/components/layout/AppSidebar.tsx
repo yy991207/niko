@@ -18,6 +18,7 @@ import type { AccountDTO, LearningSessionDTO } from '@shared/schemas/ipc'
 import { useLessonStore } from '../../stores/useLessonStore'
 import { formatMonthDayTime } from '../../utils/time'
 import { cn } from '@renderer/lib/utils'
+import { useHoverMenu } from '@renderer/lib/useHoverMenu'
 import { Button } from '../ui/button'
 import { ScrollArea } from '../ui/scroll-area'
 import { Checkbox } from '../ui/checkbox'
@@ -80,7 +81,8 @@ export default function AppSidebar({
   const deleteSession = useLessonStore((s) => s.deleteSession)
   const deleteSessions = useLessonStore((s) => s.deleteSessions)
 
-  const [menuOpen, setMenuOpen] = useState(false)
+  // 底部账户菜单：鼠标滑过自动展开，移开后延时收起
+  const accountMenu = useHoverMenu()
   const [deleteTarget, setDeleteTarget] = useState<LearningSessionDTO | null>(null)
   const [batchMode, setBatchMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
@@ -339,28 +341,30 @@ export default function AppSidebar({
 
       {/* 底部账户区 */}
       <div className="border-t border-sidebar-border p-2">
-        <Popover
-          open={menuOpen}
-          onOpenChange={(open) => {
-            setMenuOpen(open)
-          }}
-        >
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors hover:bg-accent"
-            >
-              <span className="min-w-0 flex-1 truncate text-[13px]">{account.username}</span>
-              <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            </button>
-          </PopoverTrigger>
+        <Popover open={accountMenu.open} onOpenChange={accountMenu.setOpen}>
+          <span {...accountMenu.triggerHandlers} className="block">
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors hover:bg-accent"
+              >
+                <span className="min-w-0 flex-1 truncate text-[13px]">{account.username}</span>
+                <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              </button>
+            </PopoverTrigger>
+          </span>
           {/* 菜单宽度按最长菜单项自适应，不固定宽度避免右侧大片空白 */}
-          <PopoverContent side="top" align="start" className="w-auto p-0">
+          <PopoverContent
+            side="top"
+            align="start"
+            className="w-auto p-0"
+            {...accountMenu.contentHandlers}
+          >
             <div className="p-1">
               <button
                 type="button"
                 onClick={() => {
-                  setMenuOpen(false)
+                  accountMenu.setOpen(false)
                   onOpenSettings()
                 }}
                 className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] transition-colors hover:bg-accent"
@@ -371,7 +375,7 @@ export default function AppSidebar({
               <button
                 type="button"
                 onClick={() => {
-                  setMenuOpen(false)
+                  accountMenu.setOpen(false)
                   void onLogout()
                 }}
                 className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] transition-colors hover:bg-accent"

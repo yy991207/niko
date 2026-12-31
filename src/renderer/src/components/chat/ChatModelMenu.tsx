@@ -17,6 +17,7 @@ import {
 import { InputGroupButton } from '../ui/input-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { cn } from '@renderer/lib/utils'
+import { useHoverMenu } from '@renderer/lib/useHoverMenu'
 
 interface Props {
   sessionId: string | null
@@ -33,6 +34,9 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
   // 下拉菜单宽度：模型菜单按模型名称长度自适应（向右对齐、向左变宽），思考强度菜单跟随胶囊触发器
   const thinkingTriggerRef = useRef<HTMLSpanElement | null>(null)
   const [thinkingWidth, setThinkingWidth] = useState<number | null>(null)
+  // 两个菜单均改为鼠标滑过自动展开，移开后延时收起
+  const modelMenu = useHoverMenu()
+  const thinkingMenu = useHoverMenu()
 
   const reload = useCallback(async (): Promise<void> => {
     try {
@@ -110,25 +114,35 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
     <div className={cn('flex shrink-0 items-center gap-1.5', className)}>
       {/* 模型菜单：单选模型 */}
       <DropdownMenu
+        modal={false}
+        open={modelMenu.open}
         onOpenChange={(open) => {
+          modelMenu.setOpen(open)
           if (open) void reload()
         }}
       >
-        <DropdownMenuTrigger asChild>
-          <InputGroupButton
-            size="sm"
-            variant="outline"
-            className="max-w-[190px] rounded-full text-xs text-muted-foreground"
-            aria-label="选择模型"
-            title="选择模型"
-          >
-            <span className="truncate">
-              {current ? current.displayName || current.modelId : '未配置模型'}
-            </span>
-            <ChevronDown className="opacity-60" />
-          </InputGroupButton>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" side="top" className="w-auto max-w-[360px]">
+        <span {...modelMenu.triggerHandlers} className="inline-flex max-w-[190px]">
+          <DropdownMenuTrigger asChild>
+            <InputGroupButton
+              size="sm"
+              variant="outline"
+              className="max-w-[190px] rounded-full text-xs text-muted-foreground"
+              aria-label="选择模型"
+              title="选择模型"
+            >
+              <span className="truncate">
+                {current ? current.displayName || current.modelId : '未配置模型'}
+              </span>
+              <ChevronDown className="opacity-60" />
+            </InputGroupButton>
+          </DropdownMenuTrigger>
+        </span>
+        <DropdownMenuContent
+          align="end"
+          side="top"
+          className="w-auto max-w-[360px]"
+          {...modelMenu.contentHandlers}
+        >
           <DropdownMenuRadioGroup
             value={current ? current.id : ''}
             onValueChange={(value) => {
@@ -169,14 +183,17 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
 
       {/* 思考强度菜单 */}
       <DropdownMenu
+        modal={false}
+        open={thinkingMenu.open}
         onOpenChange={(open) => {
+          thinkingMenu.setOpen(open)
           if (open) {
             void reload()
             setThinkingWidth(thinkingTriggerRef.current?.getBoundingClientRect().width ?? null)
           }
         }}
       >
-        <span ref={thinkingTriggerRef} className="inline-flex">
+        <span ref={thinkingTriggerRef} className="inline-flex" {...thinkingMenu.triggerHandlers}>
           <DropdownMenuTrigger asChild>
             <InputGroupButton
               size="sm"
@@ -195,6 +212,7 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
           align="end"
           side="top"
           style={thinkingWidth ? { width: thinkingWidth } : undefined}
+          {...thinkingMenu.contentHandlers}
         >
           <DropdownMenuRadioGroup
             value={effectiveThinking}

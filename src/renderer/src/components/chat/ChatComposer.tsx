@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactEl
 import { ArrowUp, Check, Library, Maximize2, Minimize2, Paperclip, Plus, Square, X } from 'lucide-react'
 import type { ArtifactDTO } from '@shared/schemas/ipc'
 import { cn } from '@renderer/lib/utils'
+import { useHoverMenu } from '@renderer/lib/useHoverMenu'
 import { Button } from '../ui/button'
 import { AttachmentGroup } from '../ui/attachment'
 import {
@@ -236,6 +237,8 @@ export default function ChatComposer({
   // “资料库”子菜单开合状态：勾选后附件区高度变化会使菜单上移，短暂忽略布局位移引发的关闭
   const [libraryMenuOpen, setLibraryMenuOpen] = useState(false)
   const suppressLibraryMenuCloseRef = useRef(false)
+  // 加号菜单改为鼠标滑过自动展开，移开后延时收起
+  const addMenu = useHoverMenu()
   // 当前已选中的资料库产物 id：从待发送附件里的资料库标记反推
   const selectedLibraryIds = new Set(
     files
@@ -755,7 +758,10 @@ export default function ChatComposer({
           <InputGroupAddon align="block-end">
             {/* 加号菜单：上传本地文件 / 从资料库选择产物 */}
             <DropdownMenu
+              modal={false}
+              open={addMenu.open}
               onOpenChange={(open) => {
+                addMenu.setOpen(open)
                 if (open) {
                   loadLibraryArtifacts()
                 } else {
@@ -763,18 +769,29 @@ export default function ChatComposer({
                 }
               }}
             >
-              <DropdownMenuTrigger asChild>
-                <InputGroupButton
-                  size="icon-sm"
-                  variant="outline"
-                  className="rounded-full"
-                  aria-label="添加"
-                  title="添加"
-                >
-                  <Plus />
-                </InputGroupButton>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" side="top" className="w-44">
+              <span {...addMenu.triggerHandlers} className="inline-flex">
+                <DropdownMenuTrigger asChild>
+                  <InputGroupButton
+                    size="icon-sm"
+                    variant="outline"
+                    className="rounded-full"
+                    aria-label="添加"
+                    title="添加"
+                  >
+                    <Plus />
+                  </InputGroupButton>
+                </DropdownMenuTrigger>
+              </span>
+              <DropdownMenuContent
+                align="start"
+                side="top"
+                className="w-44"
+                onPointerEnter={addMenu.contentHandlers.onPointerEnter}
+                // 资料库子菜单展开时不允许自动收起，避免勾选过程中菜单被隐藏
+                onPointerLeave={() => {
+                  if (!libraryMenuOpen) addMenu.contentHandlers.onPointerLeave()
+                }}
+              >
                 <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
                   <Paperclip />
                   本地文件
