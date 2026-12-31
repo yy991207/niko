@@ -388,7 +388,7 @@ export default function SkillsPanel(): ReactElement {
           if (!next) setDeleteTarget(null)
         }}
         title="删除这个技能？"
-        description={deleteTarget ? `「${deleteTarget.name}」将被移除，下一次对话生效。` : undefined}
+        description={deleteTarget ? `「${deleteTarget.name}」将被移除。` : undefined}
         confirmText="删除"
         destructive
         onConfirm={() => void handleDelete()}

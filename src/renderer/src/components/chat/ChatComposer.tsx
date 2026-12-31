@@ -4,6 +4,7 @@ import type { ArtifactDTO } from '@shared/schemas/ipc'
 import { cn } from '@renderer/lib/utils'
 import { useHoverMenu } from '@renderer/lib/useHoverMenu'
 import { Button } from '../ui/button'
+import ConfirmDialog from '../common/ConfirmDialog'
 import { AttachmentGroup } from '../ui/attachment'
 import {
   InputGroup,
@@ -236,6 +237,10 @@ export default function ChatComposer({
   const [libraryArtifacts, setLibraryArtifacts] = useState<ArtifactDTO[]>([])
   // “资料库”子菜单开合状态：勾选后附件区高度变化会使菜单上移，短暂忽略布局位移引发的关闭
   const [libraryMenuOpen, setLibraryMenuOpen] = useState(false)
+  // 排队发言删除的二次确认：单条或整条清空
+  const [queueConfirm, setQueueConfirm] = useState<
+    { kind: 'one'; id: string } | { kind: 'all' } | null
+  >(null)
   const suppressLibraryMenuCloseRef = useRef(false)
   // 加号菜单改为鼠标滑过自动展开，移开后延时收起
   const addMenu = useHoverMenu()
@@ -590,7 +595,7 @@ export default function ChatComposer({
                 variant="ghost"
                 size="xs"
                 className="h-6 shrink-0 px-2"
-                onClick={onClearQueue}
+                onClick={() => setQueueConfirm({ kind: 'all' })}
               >
                 清空
               </Button>
@@ -614,7 +619,7 @@ export default function ChatComposer({
                     variant="ghost"
                     size="icon-sm"
                     className="shrink-0 text-muted-foreground hover:text-foreground"
-                    onClick={() => onRemoveQueued(item.id)}
+                    onClick={() => setQueueConfirm({ kind: 'one', id: item.id })}
                     aria-label="删除这条排队发言"
                     title="删除"
                   >
@@ -934,6 +939,22 @@ export default function ChatComposer({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(queueConfirm)}
+        onOpenChange={(next) => {
+          if (!next) setQueueConfirm(null)
+        }}
+        title={queueConfirm?.kind === 'all' ? '清空排队发言？' : '删除这条排队发言？'}
+        description="删除后不再发送。"
+        confirmText={queueConfirm?.kind === 'all' ? '清空' : '删除'}
+        destructive
+        onConfirm={() => {
+          if (!queueConfirm) return
+          if (queueConfirm.kind === 'all') onClearQueue?.()
+          else onRemoveQueued?.(queueConfirm.id)
+        }}
+      />
     </div>
   )
 }

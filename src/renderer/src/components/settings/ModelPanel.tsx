@@ -33,6 +33,7 @@ import {
 import { Input } from '../ui/input'
 import { Label } from '../ui/label'
 import { ScrollArea } from '../ui/scroll-area'
+import ConfirmDialog from '../common/ConfirmDialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { Switch } from '../ui/switch'
 import { SettingsRow, SettingsSection, StatusDot } from './SettingsLayout'
@@ -105,6 +106,9 @@ export default function ModelPanel(): ReactElement {
   const [availableModels, setAvailableModels] = useState<string[]>([])
   const [selectedModels, setSelectedModels] = useState<Set<string>>(new Set())
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  // 删除接口配置 / 删除单个模型的二次确认目标
+  const [deleteProvider, setDeleteProvider] = useState<ModelProviderDTO | null>(null)
+  const [deleteEntryKey, setDeleteEntryKey] = useState<string | null>(null)
 
   const reload = useCallback(async (): Promise<void> => {
     try {
@@ -504,7 +508,7 @@ export default function ModelPanel(): ReactElement {
                           variant="ghost"
                           size="icon-sm"
                           className="text-muted-foreground hover:text-foreground"
-                          onClick={() => void handleDelete(provider)}
+                          onClick={() => setDeleteProvider(provider)}
                           disabled={busy}
                           title={`删除配置 ${provider.name}`}
                           aria-label={`删除配置 ${provider.name}`}
@@ -731,7 +735,7 @@ export default function ModelPanel(): ReactElement {
                         variant="ghost"
                         size="icon-sm"
                         className="mb-1 text-muted-foreground hover:text-foreground"
-                        onClick={() => removeEntry(entry.key)}
+                        onClick={() => setDeleteEntryKey(entry.key)}
                         disabled={busy}
                         title="删除该模型"
                         aria-label={`删除模型 ${entry.displayName || entry.modelId || index + 1}`}
@@ -965,6 +969,35 @@ export default function ModelPanel(): ReactElement {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteProvider)}
+        onOpenChange={(next) => {
+          if (!next) setDeleteProvider(null)
+        }}
+        title="删除接口配置？"
+        description={deleteProvider ? `「${deleteProvider.name}」会一并删除。` : undefined}
+        confirmText="删除"
+        destructive
+        onConfirm={() => {
+          if (!deleteProvider) return
+          void handleDelete(deleteProvider)
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteEntryKey)}
+        onOpenChange={(next) => {
+          if (!next) setDeleteEntryKey(null)
+        }}
+        title="删除这个模型？"
+        description="保存后从该接口移除。"
+        confirmText="删除"
+        destructive
+        onConfirm={() => {
+          if (deleteEntryKey) removeEntry(deleteEntryKey)
+        }}
+      />
     </>
   )
 }

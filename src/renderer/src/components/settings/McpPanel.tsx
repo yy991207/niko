@@ -5,6 +5,7 @@ import { Button } from '../ui/button'
 import { Switch } from '../ui/switch'
 import { Textarea } from '../ui/textarea'
 import { SettingsFeedback, SettingsRow, SettingsSection, SuccessDot } from './SettingsLayout'
+import ConfirmDialog from '../common/ConfirmDialog'
 
 const JSON_PLACEHOLDER = `{
   "mcpServers": {
@@ -27,6 +28,8 @@ export default function McpPanel(): ReactElement {
   const [servers, setServers] = useState<McpServerConfigDTO[]>([])
   const [jsonText, setJsonText] = useState('')
   const [busy, setBusy] = useState(false)
+  // 删除服务器的二次确认目标
+  const [deleteTarget, setDeleteTarget] = useState<McpServerConfigDTO | null>(null)
   const [testingId, setTestingId] = useState('')
   // 每个服务器的连接测试结果：只在所属行内展示状态，不列具体工具
   const [statusMap, setStatusMap] = useState<Record<string, { ok: boolean; text: string; title?: string }>>({})
@@ -194,7 +197,7 @@ export default function McpPanel(): ReactElement {
                   variant="ghost"
                   size="icon-sm"
                   className="text-muted-foreground hover:text-foreground"
-                  onClick={() => void handleDelete(item)}
+                  onClick={() => setDeleteTarget(item)}
                   disabled={busy}
                   aria-label={`删除服务器 ${item.name}`}
                   title={`删除服务器 ${item.name}`}
@@ -239,6 +242,20 @@ export default function McpPanel(): ReactElement {
           </div>
         </SettingsRow>
       </SettingsSection>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(next) => {
+          if (!next) setDeleteTarget(null)
+        }}
+        title="删除这个服务器？"
+        description={deleteTarget ? `「${deleteTarget.name}」会从列表中移除。` : undefined}
+        confirmText="删除"
+        destructive
+        onConfirm={() => {
+          if (deleteTarget) void handleDelete(deleteTarget)
+        }}
+      />
     </>
   )
 }

@@ -511,7 +511,7 @@ export default function ArtifactsPage({
         title="删除这份产物？"
         description={
           deleteTarget
-            ? `「${deleteTarget.title}」删除后无法恢复，对应的对话记录会保留。`
+            ? `「${deleteTarget.title}」删除后无法恢复。`
             : undefined
         }
         confirmText="删除"
@@ -524,7 +524,7 @@ export default function ArtifactsPage({
           if (!open) setBatchDeleteOpen(false);
         }}
         title={`删除选中的 ${selectedIds.size} 份产物？`}
-        description="删除后无法恢复，对应的对话记录会保留。"
+        description="删除后无法恢复。"
         confirmText="删除"
         onConfirm={async () => {
           const ids = [...selectedIds];

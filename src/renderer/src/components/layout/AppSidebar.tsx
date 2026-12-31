@@ -497,7 +497,7 @@ export default function AppSidebar({
           if (!open) setBatchDeleteOpen(false);
         }}
         title={`删除选中的 ${selectedIds.size} 条对话记录？`}
-        description="这些会话的对话记录将被删除，已生成的产物内容会保留。"
+        description="这些会话的对话记录将被删除。"
         confirmText="删除"
         onConfirm={async () => {
           const ids = [...selectedIds];

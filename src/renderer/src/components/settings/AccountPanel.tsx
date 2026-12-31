@@ -4,6 +4,7 @@ import { Trash2 } from 'lucide-react'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { SettingsFeedback, SettingsRow, SettingsSection } from './SettingsLayout'
+import ConfirmDialog from '../common/ConfirmDialog'
 
 interface Props {
   account?: AccountDTO | null
@@ -16,6 +17,8 @@ export default function AccountPanel({ account = null }: Props): ReactElement {
   const [newPassword, setNewPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  // 删除账号的二次确认目标
+  const [deleteTarget, setDeleteTarget] = useState<AccountDTO | null>(null)
 
   const reload = useCallback(async (): Promise<void> => {
     try {
@@ -98,7 +101,7 @@ export default function AccountPanel({ account = null }: Props): ReactElement {
                   variant="ghost"
                   size="icon-sm"
                   className="shrink-0 text-muted-foreground hover:text-foreground"
-                  onClick={() => void handleDelete(item.id, item.username)}
+                  onClick={() => setDeleteTarget(item)}
                   disabled={disabled}
                   aria-label={`删除账号 ${item.username}`}
                   title={
@@ -152,6 +155,20 @@ export default function AccountPanel({ account = null }: Props): ReactElement {
           </div>
         </SettingsRow>
       </SettingsSection>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(next) => {
+          if (!next) setDeleteTarget(null)
+        }}
+        title="删除这个账号？"
+        description={deleteTarget ? `「${deleteTarget.username}」及其本地数据会一并删除。` : undefined}
+        confirmText="删除"
+        destructive
+        onConfirm={() => {
+          if (deleteTarget) void handleDelete(deleteTarget.id, deleteTarget.username)
+        }}
+      />
     </>
   )
 }
