@@ -648,10 +648,10 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
 
         <div className="relative min-h-0 flex-1">
           {isDefaultPage ? (
-            // 默认会话页：问候语居中放在内容区，推荐胶囊留在输入框上方
+            // 默认会话页：仅保留问候语居中，引导问句与推荐胶囊一起放在输入框上方
             <div className="flex h-full items-center justify-center px-6">
               <p className="text-center text-[13px] leading-5 text-muted-foreground">
-                嗨，我是 niko。今天想从哪儿开始？
+                嗨，我是 niko。
               </p>
             </div>
           ) : (
@@ -688,7 +688,10 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
         <div className="shrink-0 px-6 pb-4 pt-2">
           <div className="mx-auto w-full max-w-[760px]">
             {isDefaultPage && (
-              <div className="mb-2.5 space-y-2">
+              <div className="mb-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                <span className="shrink-0 px-0.5 text-[13px] leading-5 text-muted-foreground">
+                  今天想从哪儿开始？
+                </span>
                 {suggestedQuestions.length > 0 && (
                   <div
                     ref={suggestionDock.listRef}
