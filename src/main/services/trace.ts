@@ -226,6 +226,11 @@ export class TraceRecorder {
     this.emit()
   }
 
+  // 是否已记录过指定标题的错误项（同一轮只保留一条同名错误，避免与 message_end 的早期记录重复）
+  hasError(message: string): boolean {
+    return this.items.some((item) => item.kind === 'error' && item.message === message)
+  }
+
   // 错误项（相邻重复的错误只记一条）
   error(message: string, detail?: string): void {
     if (this.finished) return

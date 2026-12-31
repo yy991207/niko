@@ -31,6 +31,11 @@ export function writeTraceOpen(traceKey: string, open: boolean): void {
   writeBool(`${OUTER_PREFIX}${traceKey}`, open)
 }
 
+// 读取某条内层折叠行的显式展开态；无记录或读取异常时返回 null（由调用方决定默认态）
+export function readTraceRowOpenState(traceKey: string, rowKey: string): boolean | null {
+  return readBool(`${ROW_PREFIX}${traceKey}.${rowKey}`)
+}
+
 // 读取某条内层折叠行（工具/子 agent/来源/错误）的展开态；无记录或读取异常时返回默认收起
 export function readTraceRowOpen(traceKey: string, rowKey: string): boolean {
   return readBool(`${ROW_PREFIX}${traceKey}.${rowKey}`) === true

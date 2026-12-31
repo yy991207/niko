@@ -6,6 +6,7 @@ import {
   type ChatImageItem,
 } from '../utils/chatImageCache'
 import type { ArtifactDTO, LearningSessionDTO } from '@shared/schemas/ipc'
+import { isModelCallErrorCode } from '@shared/schemas/ipc'
 import type { ChatImage } from '@shared/schemas/event.schema'
 import type { ChatAttachmentPayload } from '../utils/chatAttachments'
 import { audioQueue } from '../audio/audioQueue'
@@ -163,6 +164,14 @@ function extractErrorMessage(err: unknown): string {
     return idx >= 0 ? err.message.slice(idx + 7) : err.message
   }
   return '操作失败，请重试'
+}
+
+// 对话失败的提示条收口：模型调用失败的错误详情已在回复的思考过程（模型调用失败）里展示，
+// 不再重复弹顶部提示条；其余错误保留提示条并带上错误码供区分操作
+function describeConversationFailure(err: unknown): { error: string | null; errorCode: string | null } {
+  const code = (err as { code?: string } | null)?.code ?? null
+  if (isModelCallErrorCode(code)) return { error: null, errorCode: null }
+  return { error: extractErrorMessage(err), errorCode: code }
 }
 
 let messageSeq = 0
@@ -395,7 +404,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       chatTrace: null,
       streamingReply: null,
       // 用户主动停止：静默收尾，不弹错误提示
-      ...(stopped ? {} : { error: extractErrorMessage(err), errorCode: null }),
+      ...(stopped ? {} : describeConversationFailure(err)),
     })
     // 停止/报错后主进程会把已生成的部分正文与思考过程落库并广播 session:updated；
     // 这里再兜底回拉一次消息，确保部分回复与思考过程展示出来

@@ -185,6 +185,20 @@ export const LessonErrorCodeSchema = z.enum([
 ])
 export type LessonErrorCode = z.infer<typeof LessonErrorCodeSchema>
 
+// 模型调用失败类错误码：错误详情已写入回复的思考过程（模型调用失败），界面在思考过程内展示，不再弹顶部提示条
+export const MODEL_CALL_ERROR_CODES: readonly LessonErrorCode[] = [
+  'MODEL_ERROR',
+  'INVALID_API_KEY',
+  'INSUFFICIENT_BALANCE',
+  'NETWORK_ERROR',
+  'TIMEOUT',
+]
+
+// 判断错误码是否属于模型调用失败
+export function isModelCallErrorCode(code: string | null | undefined): boolean {
+  return !!code && (MODEL_CALL_ERROR_CODES as readonly string[]).includes(code)
+}
+
 // ========== 本地学情 DTO ==========
 export const LearningSessionDTOSchema = z.object({
   id: z.string(),

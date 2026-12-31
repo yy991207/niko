@@ -40,6 +40,7 @@ import type {
   QueueMessage,
 } from '@shared/schemas/agent.schema'
 import type { ChatImage } from '@shared/schemas/event.schema'
+import { isModelCallErrorCode } from '@shared/schemas/ipc'
 import type { SubagentTracePatch, TraceRecorder } from '../services/trace'
 
 export interface ReplyMetrics {
@@ -1188,6 +1189,11 @@ export async function promptChatSession(
     return finalText
   } catch (err) {
     const mapped = mapTurnError(err, abortedByUser, timedOut)
+    // 模型调用失败统一记入思考过程（界面在「思考过程 → 模型调用失败」展示错误详情），
+    // 未走到 message_end 的失败（超时、网络异常等）也在这里补记一条，已有同名错误则不重复记
+    if (isModelCallErrorCode(mapped.code) && turn.trace && !turn.trace.hasError('模型调用失败')) {
+      turn.trace.error('模型调用失败', mapped.message)
+    }
     // 中断/报错/超时时把已生成的部分正文带出去，供调用方落库
     if (!mapped.partialText) mapped.partialText = composeFinalText()
     throw mapped

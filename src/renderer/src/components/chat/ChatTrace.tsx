@@ -24,6 +24,7 @@ import { CHAT_FOLLOW_PAUSE_EVENT } from './ChatAutoScroll'
 import {
   readTraceOpen,
   readTraceRowOpen,
+  readTraceRowOpenState,
   writeTraceOpen,
   writeTraceRowOpen,
 } from '@renderer/utils/chatTraceOpenState'
@@ -365,7 +366,7 @@ function SourcesRow({
   )
 }
 
-// 错误项：失败行，展开显示完整错误详情；展开态按稳定行 key 持久化
+// 错误项：失败行，展开显示完整错误详情；默认展开（错误详情直接在思考过程里可见），展开态按稳定行 key 持久化
 function ErrorRow({
   item,
   traceKey,
@@ -375,7 +376,9 @@ function ErrorRow({
   traceKey?: string
   rowKey: string
 }): ReactElement {
-  const [open, setOpen] = useState(() => (traceKey ? readTraceRowOpen(traceKey, rowKey) : false))
+  const [open, setOpen] = useState(() =>
+    traceKey ? (readTraceRowOpenState(traceKey, rowKey) ?? true) : true
+  )
   return (
     <TraceCollapsible
       open={open}
@@ -393,12 +396,8 @@ function ErrorRow({
         </TraceLine>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent scrollable={false}>
-        <pre
-          className={cn(
-            detailPreClass,
-            'border-destructive/30 bg-destructive/5 text-destructive'
-          )}
-        >
+        {/* 错误详情不加外框：与思考过程其余内容保持一致的纯文本展示 */}
+        <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-destructive">
           {item.detail || item.message}
         </pre>
       </TraceCollapsibleContent>
@@ -425,8 +424,9 @@ export default function ChatTrace({
   traceKey,
   className,
 }: ChatTraceProps): ReactElement | null {
-  // 实时面板（running）无用户偏好时默认展开，便于直接看到执行进度；历史面板默认收起
-  const defaultOpen = running
+  // 实时面板（running）无用户偏好时默认展开，便于直接看到执行进度；历史面板含错误项时也默认展开，
+  // 使模型调用失败等错误详情无需点击即可看到；其余历史面板默认收起
+  const defaultOpen = running || items.some((item) => item.kind === 'error')
   const [open, setOpen] = useState(() =>
     traceKey ? (readTraceOpen(traceKey) ?? defaultOpen) : defaultOpen
   )

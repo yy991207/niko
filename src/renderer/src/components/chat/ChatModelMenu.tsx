@@ -30,10 +30,8 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
   // 当前会话实际生效的思考等级（由主进程按会话与开关规则解析），null 表示尚未拉到数据
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevelValue | null>(null)
   const [busy, setBusy] = useState(false)
-  // 下拉菜单宽度跟随各自胶囊触发器，避免菜单比胶囊更宽或更窄
-  const modelTriggerRef = useRef<HTMLSpanElement | null>(null)
+  // 下拉菜单宽度：模型菜单按模型名称长度自适应（向右对齐、向左变宽），思考强度菜单跟随胶囊触发器
   const thinkingTriggerRef = useRef<HTMLSpanElement | null>(null)
-  const [modelWidth, setModelWidth] = useState<number | null>(null)
   const [thinkingWidth, setThinkingWidth] = useState<number | null>(null)
 
   const reload = useCallback(async (): Promise<void> => {
@@ -113,31 +111,24 @@ export default function ChatModelMenu({ sessionId, className }: Props): ReactEle
       {/* 模型菜单：单选模型 */}
       <DropdownMenu
         onOpenChange={(open) => {
-          if (open) {
-            void reload()
-            setModelWidth(modelTriggerRef.current?.getBoundingClientRect().width ?? null)
-          }
+          if (open) void reload()
         }}
       >
-        <span ref={modelTriggerRef} className="inline-flex">
-          <DropdownMenuTrigger asChild>
-            <InputGroupButton
-              size="sm"
-              variant="outline"
-              className="max-w-[190px] rounded-full text-xs text-muted-foreground"
-              aria-label="选择模型"
-              title="选择模型"
-            >
-              <span className="truncate">{current ? current.displayName || current.modelId : '未配置模型'}</span>
-              <ChevronDown className="opacity-60" />
-            </InputGroupButton>
-          </DropdownMenuTrigger>
-        </span>
-        <DropdownMenuContent
-          align="end"
-          side="top"
-          style={modelWidth ? { width: modelWidth } : undefined}
-        >
+        <DropdownMenuTrigger asChild>
+          <InputGroupButton
+            size="sm"
+            variant="outline"
+            className="max-w-[190px] rounded-full text-xs text-muted-foreground"
+            aria-label="选择模型"
+            title="选择模型"
+          >
+            <span className="truncate">
+              {current ? current.displayName || current.modelId : '未配置模型'}
+            </span>
+            <ChevronDown className="opacity-60" />
+          </InputGroupButton>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" side="top" className="w-auto max-w-[360px]">
           <DropdownMenuRadioGroup
             value={current ? current.id : ''}
             onValueChange={(value) => {
