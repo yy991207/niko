@@ -18,7 +18,7 @@ const DEFAULT_RECOMMENDED_QUESTIONS = [
 ];
 export const MAX_RECOMMENDED_QUESTIONS = 5;
 // 单条推荐提问最大长度
-export const MAX_RECOMMENDED_QUESTION_LENGTH = 10;
+export const MAX_RECOMMENDED_QUESTION_LENGTH = 30;
 
 // 侧栏毛玻璃强度默认值（0-100）：越高越透、背景越模糊
 const GLASS_DEFAULT = 60;

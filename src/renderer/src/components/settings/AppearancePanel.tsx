@@ -149,14 +149,14 @@ export default function AppearancePanel(): ReactElement {
     <SettingsSection title="主页面">
       <SettingsRow
         title="推荐提问"
-        description="新会话页面展示的推荐提问，最多 5 条，每条不超过 10 个字，留空则不展示"
+        description="新会话页面展示的推荐提问，最多 5 条，每条不超过 30 个字，留空则不展示"
       >
         <div className="mt-3 max-w-[420px] space-y-2">
           {recommendedQuestions.map((question, index) => (
             <div key={index} className="flex items-center gap-2">
               <Input
                 value={question}
-                maxLength={10}
+                maxLength={30}
                 placeholder="输入推荐提问"
                 aria-label={`推荐提问 ${index + 1}`}
                 onChange={(e) => {

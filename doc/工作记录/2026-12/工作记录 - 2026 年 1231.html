@@ -1432,5 +1432,16 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>fix (Dock): 推荐提问限制 10 字并修复取消选中时的左偏闪动</code></li></ul>
+    <hr />
+    <h1>推荐提问单条长度调整为 30 字</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/stores/useThemeStore.ts</code>：<code>MAX_RECOMMENDED_QUESTION_LENGTH</code> 10 → 30。</li>
+      <li><code>src/renderer/src/components/settings/AppearancePanel.tsx</code>：输入框 maxLength 与说明文字同步改为 30 字。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Appearance): 推荐提问单条长度上限调整为 30 字</code></li></ul>
   </body>
 </html>
