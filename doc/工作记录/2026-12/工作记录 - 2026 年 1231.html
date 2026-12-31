@@ -146,5 +146,34 @@
       <li><code>style (Mcp): MCP 配置页导入按钮移至右下角</code></li>
       <li><code>feat (Agent): AGENTS.md 改为按账户隔离存储</code></li>
     </ul>
+
+    <hr />
+    <h1>追加：资料库默认隐藏详情区；统一顶部窗口拖拽区</h1>
+    <h2>改动背景</h2>
+    <ul>
+      <li>资料库右侧详情区域在未选中产物时仍展示空状态，需求改为默认不显示，只有点击具体产物后才显示。</li>
+      <li>窗口拖动依赖 <code>-webkit-app-region: drag</code>，原先只给 <code>&lt;header&gt;</code> 标签统一加了 drag，导致资料库产物列表顶部和主侧栏顶部无法拖动窗口。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>：删除详情区空状态（图标、标题、说明与「去对话」按钮）及 <code>BookOpen</code> 导入；删除「首次加载自动打开第一份产物」的 effect 与 <code>initialOpenedRef</code>；未选中产物时仅保留 48px 顶部拖拽 header；产物列表 <code>&lt;aside&gt;</code> 顶部新增 48px 拖拽条，移除原 <code>!sidebarOpen &amp;&amp; 'pt-12'</code> 占位。</li>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：顶部新增 48px 拖拽条，导航区 <code>nav</code> 移除 <code>pt-12</code>。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无新增异常分支。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层资料库页与主侧栏。</p>
+    <h2>影响范围</h2>
+    <p>仅影响资料库详情区默认展示与顶部窗口拖动热区，列表、预览面板、侧栏功能不变。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：Electron 运行态下进入资料库默认无详情区、点击产物后展示详情、各列顶部拖动窗口的实际效果。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>feat (Library): 资料库默认不展示详情区，仅选中产物时显示</code></li>
+      <li><code>fix (Layout): 补齐侧栏与产物列表顶部窗口拖拽区</code></li>
+    </ul>
   </body>
 </html>

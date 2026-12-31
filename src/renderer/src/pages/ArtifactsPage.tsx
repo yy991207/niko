@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import {
-  BookOpen,
   EllipsisVertical,
   ListChecks,
   MessagesSquare,
@@ -47,7 +46,7 @@ interface Props {
 }
 
 // 资料库「产物」页签内容：左侧产物列表（可拖动宽度）+ 右侧只读预览
-export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props): ReactElement {
+export default function ArtifactsPage({ onOpenConversation }: Props): ReactElement {
   const [artifacts, setArtifacts] = useState<ArtifactDTO[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -64,7 +63,6 @@ export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props
     const saved = Number(localStorage.getItem('artifacts.listWidth'))
     return Number.isFinite(saved) && saved >= 220 && saved <= 460 ? saved : 300
   })
-  const initialOpenedRef = useRef(false)
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -93,13 +91,6 @@ export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props
   useEffect(() => {
     void load()
   }, [load])
-
-  // 首次加载后自动打开第一份产物，少点一步
-  useEffect(() => {
-    if (loading || initialOpenedRef.current || artifacts.length === 0) return
-    initialOpenedRef.current = true
-    open(artifacts[0].id)
-  }, [loading, artifacts, open])
 
   const openRename = (artifact: ArtifactDTO): void => {
     setRenameTarget(artifact)
@@ -184,12 +175,11 @@ export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props
   return (
     <div className="flex min-h-0 min-w-0 flex-1 bg-card">
       <aside
-        className={cn(
-          'flex shrink-0 flex-col border-r border-sidebar-border bg-muted',
-          !sidebarOpen && 'pt-12'
-        )}
+        className="flex shrink-0 flex-col border-r border-sidebar-border bg-muted"
         style={{ width: listWidth }}
       >
+        {/* 顶部拖拽条：窗口隐藏系统标题栏，此区域用于拖动窗口（按钮不受影响） */}
+        <div className="h-12 shrink-0 [-webkit-app-region:drag]" />
         {/* 批量操作条：从列表项三点菜单进入批量模式后显示，可全选、删除或取消 */}
         {batchMode && (
           <div className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-3">
@@ -351,28 +341,8 @@ export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props
             />
           </>
         ) : (
-          <>
-            {/* 顶部拖动栏：无预览时保留，保证资料库任意状态下都能拖动窗口 */}
-            <header className="flex h-12 shrink-0 items-center justify-end gap-1.5 px-4" />
-            <div className="flex flex-1 items-center justify-center p-6">
-              <EmptyState
-                icon={<BookOpen />}
-                title={loading ? '正在加载产物…' : '选择一份产物开始查看'}
-                description={
-                  artifacts.length === 0
-                    ? undefined
-                    : '在左侧点击任意一份产物，这里会展示完整的教辅内容。'
-                }
-                action={
-                  artifacts.length === 0 && onOpenConversation ? (
-                    <ActionButton variant="soft" size="sm" onClick={onOpenConversation}>
-                      去对话
-                    </ActionButton>
-                  ) : undefined
-                }
-              />
-            </div>
-          </>
+          // 未选中产物时不展示详情内容与空状态，只保留顶部拖拽条
+          <header className="flex h-12 shrink-0 items-center justify-end gap-1.5 px-4" />
         )}
       </section>
 

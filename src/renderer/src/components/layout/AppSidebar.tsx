@@ -187,8 +187,10 @@ export default function AppSidebar({
       className="relative flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar"
       style={{ width: sidebarWidth }}
     >
-      {/* 导航区：顶部留出一行，避开窗口左上角的红黄绿控制按钮 */}
-      <nav className="space-y-0.5 px-2 pt-12">
+      {/* 顶部拖拽条：避开窗口左上角红黄绿控制按钮，同时提供拖动窗口的热区 */}
+      <div className="h-12 shrink-0 [-webkit-app-region:drag]" />
+      {/* 导航区 */}
+      <nav className="space-y-0.5 px-2">
         <button type="button" onClick={handleNewSession} className={navRowClass(false)}>
           <Plus className="h-4 w-4 shrink-0" />
           新建会话
