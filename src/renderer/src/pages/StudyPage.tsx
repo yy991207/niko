@@ -14,7 +14,6 @@ import { cn } from '@renderer/lib/utils'
 import { Button } from '../components/ui/button'
 import { ScrollArea } from '../components/ui/scroll-area'
 import ConfirmDialog from '../components/common/ConfirmDialog'
-import NikoLogo from '../components/common/NikoLogo'
 import ChatComposer from '../components/chat/ChatComposer'
 import BtwPanel from '../components/chat/BtwPanel'
 import ChatMessageList from '../components/chat/ChatMessageList'
@@ -48,9 +47,9 @@ interface Props {
 const CHAT_MAX_LENGTH = 10000
 // 新会话页推荐提问：点击后直接创建会话并发送该问题
 const SUGGESTED_QUESTIONS = [
-  '帮我规划一项一直想学的新技能',
-  '把一段复杂的内容讲得通俗易懂',
-  '一起动手做一个小作品',
+  '帮我梳理一下今天最该做的事',
+  '给我讲一个有意思的知识点',
+  '帮我润色一段正在写的文字',
 ]
 
 // 产物在附件清单里展示的文件名：优先取 SQLite 虚拟路径最后一段
@@ -634,7 +633,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
               <div className="mx-auto flex min-h-full w-full max-w-[808px] flex-col px-6 pb-6 pt-8">
                 <div className="max-w-[620px] space-y-3">
                   <p className="text-sm leading-6 text-foreground">
-                    你好，我是 niko。有什么想聊的，可以直接告诉我。
+                    嗨，我是 niko。今天想从哪儿开始？直接说你的想法，或者点下面任意一个也行。
                   </p>
                   <div className="space-y-1">
                     {SUGGESTED_QUESTIONS.map((question) => (
@@ -681,14 +680,9 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
           )}
         </div>
 
-        {/* 底部输入区：新会话页与对话页共用同一位置与样式，niko logo 仅新会话页显示在输入框右上角 */}
+        {/* 底部输入区：新会话页与对话页共用同一位置与样式 */}
         <div className="shrink-0 px-6 pb-4 pt-2">
           <div className="mx-auto w-full max-w-[760px]">
-            {isDefaultPage && (
-              <div className="mb-2 flex justify-end pr-1">
-                <NikoLogo className="text-foreground/75" />
-              </div>
-            )}
             <ChatComposer
               key={draftKey}
               value={input}

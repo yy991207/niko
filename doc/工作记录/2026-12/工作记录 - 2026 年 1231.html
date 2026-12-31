@@ -1165,5 +1165,16 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (Study): 精简新会话页问候区，移除引导文案与推荐提问图标箭头</code></li></ul>
+    <hr />
+    <h1>新会话页移除 niko logo 并替换开场白与推荐提问</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：删除新会话页输入框上方的 <code>NikoLogo</code> 展示及导入；开场白改为「嗨，我是 niko。今天想从哪儿开始？直接说你的想法，或者点下面任意一个也行。」（保留「我是 niko」）；三条推荐提问替换为：帮我梳理一下今天最该做的事 / 给我讲一个有意思的知识点 / 帮我润色一段正在写的文字。</li>
+      <li>删除不再使用的 <code>src/renderer/src/components/common/NikoLogo.tsx</code>。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Study): 新会话页移除 niko logo，更新开场白与推荐提问</code></li></ul>
   </body>
 </html>
