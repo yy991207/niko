@@ -7,7 +7,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactElement,
 } from 'react'
-import { ChevronRight, PanelLeft, Sparkles } from 'lucide-react'
+import { PanelLeft } from 'lucide-react'
 import type { ArtifactDTO, ChatImageMeta } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
 import { cn } from '@renderer/lib/utils'
@@ -632,25 +632,20 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
             <ScrollArea className="h-full">
               {/* 新会话页：主动问候 + 三条推荐提问；输入框与对话页一样固定在底部 */}
               <div className="mx-auto flex min-h-full w-full max-w-[808px] flex-col px-6 pb-6 pt-8">
-                <div className="max-w-[620px] space-y-2">
+                <div className="max-w-[620px] space-y-3">
                   <p className="text-sm leading-6 text-foreground">
                     你好，我是 niko。有什么想聊的，可以直接告诉我。
                   </p>
-                  <p className="text-sm leading-6 text-muted-foreground">
-                    也可以从下面挑一个问题开始：
-                  </p>
-                  <div className="space-y-1 pt-1">
+                  <div className="space-y-1">
                     {SUGGESTED_QUESTIONS.map((question) => (
                       <button
                         key={question}
                         type="button"
                         disabled={chatThinking}
                         onClick={() => handleSuggestedQuestion(question)}
-                        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-accent/60 focus:outline-none disabled:pointer-events-none disabled:opacity-50"
+                        className="flex w-full items-center rounded-xl px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-accent/60 focus:outline-none disabled:pointer-events-none disabled:opacity-50"
                       >
-                        <Sparkles className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                         <span className="min-w-0 flex-1 truncate">{question}</span>
-                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
                       </button>
                     ))}
                   </div>

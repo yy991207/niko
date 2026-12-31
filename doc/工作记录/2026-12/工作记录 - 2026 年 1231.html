@@ -1155,5 +1155,15 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (Study): 新会话页问候区改为纯文本样式，去除气泡边框与阴影</code></li></ul>
+    <hr />
+    <h1>新会话页问候区精简</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：删除引导文案「也可以从下面挑一个问题开始：」；推荐提问按钮移除左侧 Sparkles 图标与右侧 ChevronRight 箭头，仅保留问题文字与悬停背景；移除这两个图标的导入。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Study): 精简新会话页问候区，移除引导文案与推荐提问图标箭头</code></li></ul>
   </body>
 </html>
