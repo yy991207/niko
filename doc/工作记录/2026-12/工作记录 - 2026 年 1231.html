@@ -175,5 +175,30 @@
       <li><code>feat (Library): 资料库默认不展示详情区，仅选中产物时显示</code></li>
       <li><code>fix (Layout): 补齐侧栏与产物列表顶部窗口拖拽区</code></li>
     </ul>
+
+    <hr />
+    <h1>追加：资料库无产物时隐藏右侧分区，有产物时默认打开第一份详情</h1>
+    <h2>改动背景</h2>
+    <p>上一版只是去掉了右侧空状态文案，右侧分区仍然存在；实际需求是无产物时右侧整个分区不渲染，只保留产物列表区域；有产物时默认打开第一份产物的详情。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>：新增 <code>hasArtifacts = artifacts.length &gt; 0</code>；无产物时列表 <code>&lt;aside&gt;</code> 占满剩余宽度（<code>flex-1</code>，不设固定宽与右边框），分栏拖动条与右侧 <code>&lt;section&gt;</code> 不渲染；有产物时保持原分栏布局。</li>
+      <li>恢复自动打开首份产物逻辑：<code>initialOpenedRef</code> 在加载完成且列表非空时打开 <code>artifacts[0]</code>，列表清空后重置标记。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无新增异常分支。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层资料库页。</p>
+    <h2>影响范围</h2>
+    <p>仅资料库页布局与默认选中项。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：无产物时只显示列表区、有产物时默认展示第一份详情的运行态效果。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>feat (Library): 无产物时隐藏右侧分区，有产物时默认打开第一份详情</code></li>
+    </ul>
   </body>
 </html>

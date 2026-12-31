@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import {
   EllipsisVertical,
   ListChecks,
@@ -92,6 +92,19 @@ export default function ArtifactsPage({ onOpenConversation }: Props): ReactEleme
     void load()
   }, [load])
 
+  // 首次加载完成后自动打开第一份产物；列表清空后重置标记，下次新增产物仍可自动打开
+  const initialOpenedRef = useRef(false)
+  useEffect(() => {
+    if (loading) return
+    if (artifacts.length === 0) {
+      initialOpenedRef.current = false
+      return
+    }
+    if (initialOpenedRef.current) return
+    initialOpenedRef.current = true
+    open(artifacts[0].id)
+  }, [loading, artifacts, open])
+
   const openRename = (artifact: ArtifactDTO): void => {
     setRenameTarget(artifact)
     setRenameTitle(artifact.title)
@@ -172,11 +185,17 @@ export default function ArtifactsPage({ onOpenConversation }: Props): ReactEleme
     setSelectedIds(allArtifactsSelected ? new Set() : new Set(artifacts.map((item) => item.id)))
   }
 
+  // 有产物时才渲染右侧详情分区；无产物时只显示产物列表区
+  const hasArtifacts = artifacts.length > 0
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 bg-card">
       <aside
-        className="flex shrink-0 flex-col border-r border-sidebar-border bg-muted"
-        style={{ width: listWidth }}
+        className={cn(
+          'flex min-h-0 flex-col bg-muted',
+          hasArtifacts ? 'shrink-0 border-r border-sidebar-border' : 'flex-1'
+        )}
+        style={hasArtifacts ? { width: listWidth } : undefined}
       >
         {/* 顶部拖拽条：窗口隐藏系统标题栏，此区域用于拖动窗口（按钮不受影响） */}
         <div className="h-12 shrink-0 [-webkit-app-region:drag]" />
@@ -315,36 +334,40 @@ export default function ArtifactsPage({ onOpenConversation }: Props): ReactEleme
         </ScrollArea>
       </aside>
 
-      {/* 左右分栏拖动条：拖动改变产物列表宽度 */}
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="拖动调整产物列表宽度"
-        title="拖动调整产物列表宽度"
-        onMouseDown={beginResizeList}
-        className="group relative w-[5px] shrink-0 cursor-col-resize"
-      >
-        <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-muted-foreground/40 group-active:bg-muted-foreground/60" />
-      </div>
+      {hasArtifacts && (
+        <>
+          {/* 左右分栏拖动条：拖动改变产物列表宽度 */}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="拖动调整产物列表宽度"
+            title="拖动调整产物列表宽度"
+            onMouseDown={beginResizeList}
+            className="group relative w-[5px] shrink-0 cursor-col-resize"
+          >
+            <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-muted-foreground/40 group-active:bg-muted-foreground/60" />
+          </div>
 
-      <section className="flex min-w-0 flex-1 flex-col">
-        {activeId ? (
-          <>
-            {addError && (
-              <p className="shrink-0 px-4 pt-2 text-[12px] text-destructive">{addError}</p>
+          <section className="flex min-w-0 flex-1 flex-col">
+            {activeId ? (
+              <>
+                {addError && (
+                  <p className="shrink-0 px-4 pt-2 text-[12px] text-destructive">{addError}</p>
+                )}
+                <ArtifactPreviewPanel
+                  artifacts={artifacts}
+                  activeId={activeId}
+                  onActiveChange={setActiveId}
+                  onClose={() => setActiveId(null)}
+                />
+              </>
+            ) : (
+              // 未选中产物时不展示详情内容与空状态，只保留顶部拖拽条
+              <header className="flex h-12 shrink-0 items-center justify-end gap-1.5 px-4" />
             )}
-            <ArtifactPreviewPanel
-              artifacts={artifacts}
-              activeId={activeId}
-              onActiveChange={setActiveId}
-              onClose={() => setActiveId(null)}
-            />
-          </>
-        ) : (
-          // 未选中产物时不展示详情内容与空状态，只保留顶部拖拽条
-          <header className="flex h-12 shrink-0 items-center justify-end gap-1.5 px-4" />
-        )}
-      </section>
+          </section>
+        </>
+      )}
 
       {/* 重命名弹窗：回车提交，保留名称非空校验 */}
       <Dialog
