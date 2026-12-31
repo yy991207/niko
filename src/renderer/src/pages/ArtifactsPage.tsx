@@ -17,6 +17,7 @@ import {
   Pencil,
   Pin,
   Trash2,
+  X,
 } from "lucide-react";
 import type {
   ArtifactDTO,
@@ -115,10 +116,14 @@ export default function ArtifactsPage({
   const [folders, setFolders] = useState<ArtifactFolderDTO[]>([]);
   const [sessions, setSessions] = useState<LearningSessionDTO[]>([]);
   const [folderDialog, setFolderDialog] = useState<
-    { mode: "create" } | { mode: "rename"; folder: ArtifactFolderDTO } | null
+    { mode: "rename"; folder: ArtifactFolderDTO } | null
   >(null);
   const [folderName, setFolderName] = useState("");
   const [folderError, setFolderError] = useState("");
+  // 新建文件夹：在文件夹列表里直接插入一行内联输入，失焦或点 X 取消
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [creatingName, setCreatingName] = useState("");
+  const [creatingError, setCreatingError] = useState("");
   const [folderDeleteTarget, setFolderDeleteTarget] =
     useState<ArtifactFolderDTO | null>(null);
   // 折叠的分组 key（session:<id> / folder:<id> / folder:unfiled）
@@ -269,15 +274,20 @@ export default function ArtifactsPage({
     setDefaultView(viewMode);
   };
 
-  const openFolderDialog = (
-    input: { mode: "create" } | { mode: "rename"; folder: ArtifactFolderDTO },
-  ): void => {
-    setFolderDialog(input);
-    setFolderName(input.mode === "rename" ? input.folder.name : "");
+  // 提取主进程错误里的可读文案（去掉 Electron 包装的 "Error: " 前缀）
+  const readErrorMessage = (err: unknown, fallback: string): string => {
+    const message = err instanceof Error ? err.message : fallback;
+    const idx = message.lastIndexOf("Error: ");
+    return idx >= 0 ? message.slice(idx + 7) : message;
+  };
+
+  const openRenameFolderDialog = (folder: ArtifactFolderDTO): void => {
+    setFolderDialog({ mode: "rename", folder });
+    setFolderName(folder.name);
     setFolderError("");
   };
 
-  // 新建/重命名文件夹：校验非空后提交并重新加载列表
+  // 重命名文件夹：校验非空后提交并重新加载列表
   const submitFolderDialog = async (): Promise<void> => {
     if (!folderDialog) return;
     const name = folderName.trim();
@@ -286,21 +296,41 @@ export default function ArtifactsPage({
       return;
     }
     try {
-      if (folderDialog.mode === "create") {
-        await window.tutorApi.createArtifactFolder(name);
-      } else {
-        await window.tutorApi.renameArtifactFolder(
-          folderDialog.folder.id,
-          name,
-        );
-      }
+      await window.tutorApi.renameArtifactFolder(folderDialog.folder.id, name);
       setFolderDialog(null);
       setFolderError("");
       await load();
     } catch (err) {
-      const message = err instanceof Error ? err.message : "操作失败";
-      const idx = message.lastIndexOf("Error: ");
-      setFolderError(idx >= 0 ? message.slice(idx + 7) : message);
+      setFolderError(readErrorMessage(err, "操作失败"));
+    }
+  };
+
+  // 开始内联新建文件夹：展开文件夹视图并在列表里插入输入行
+  const startCreateFolder = (): void => {
+    setCreatingFolder(true);
+    setCreatingName("");
+    setCreatingError("");
+  };
+
+  const cancelCreateFolder = (): void => {
+    setCreatingFolder(false);
+    setCreatingName("");
+    setCreatingError("");
+  };
+
+  // 提交内联新建文件夹：名称为空时提示，成功后收起输入行并刷新列表
+  const submitCreateFolder = async (): Promise<void> => {
+    const name = creatingName.trim();
+    if (!name) {
+      setCreatingError("文件夹名称不能为空");
+      return;
+    }
+    try {
+      await window.tutorApi.createArtifactFolder(name);
+      cancelCreateFolder();
+      await load();
+    } catch (err) {
+      setCreatingError(readErrorMessage(err, "创建失败"));
     }
   };
 
@@ -513,7 +543,7 @@ export default function ArtifactsPage({
                 className="text-muted-foreground hover:text-foreground"
                 aria-label="新建文件夹"
                 title="新建文件夹"
-                onClick={() => openFolderDialog({ mode: "create" })}
+                onClick={startCreateFolder}
               >
                 <FolderPlus className="h-3.5 w-3.5" />
               </Button>
@@ -629,12 +659,7 @@ export default function ArtifactsPage({
                                 const folder = folders.find(
                                   (item) => item.id === group.folderId,
                                 );
-                                if (folder) {
-                                  openFolderDialog({
-                                    mode: "rename",
-                                    folder,
-                                  });
-                                }
+                                if (folder) openRenameFolderDialog(folder);
                               }}
                             >
                               <Pencil /> 重命名
@@ -806,6 +831,73 @@ export default function ArtifactsPage({
                   </div>
                 );
               })}
+              {viewMode === "folder" && creatingFolder && (
+                <div
+                  className="space-y-1 rounded-md bg-accent/60 px-1.5 py-1"
+                  onBlur={(event) => {
+                    if (
+                      !event.currentTarget.contains(
+                        event.relatedTarget as Node | null,
+                      )
+                    ) {
+                      cancelCreateFolder();
+                    }
+                  }}
+                >
+                  <div className="flex h-7 items-center gap-1">
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    <Folder className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    <Input
+                      name="newFolderName"
+                      aria-label="新文件夹名称"
+                      value={creatingName}
+                      maxLength={30}
+                      autoFocus
+                      autoComplete="off"
+                      placeholder="输入文件夹名称"
+                      className="h-6 min-w-0 flex-1 bg-transparent px-1.5 py-0 text-[12px] dark:bg-transparent"
+                      onChange={(e) => {
+                        setCreatingName(e.target.value);
+                        if (creatingError) setCreatingError("");
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void submitCreateFolder();
+                        }
+                        if (e.key === "Escape") cancelCreateFolder();
+                      }}
+                    />
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="h-6 w-6 shrink-0"
+                      aria-label="保存文件夹"
+                      title="保存"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => void submitCreateFolder()}
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="h-6 w-6 shrink-0"
+                      aria-label="取消新建文件夹"
+                      title="取消"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={cancelCreateFolder}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                  {creatingError && (
+                    <p className="pl-6 text-[12px] text-destructive">
+                      {creatingError}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </ScrollArea>
@@ -936,14 +1028,8 @@ export default function ArtifactsPage({
         }}
       >
         <DialogContent className="max-w-[400px] overflow-hidden">
-          <DialogTitle>
-            {folderDialog?.mode === "rename" ? "重命名文件夹" : "新建文件夹"}
-          </DialogTitle>
-          <DialogDescription>
-            {folderDialog?.mode === "rename"
-              ? "修改后的名称会立即生效。"
-              : "新建一个文件夹，用来归类资料库产物。"}
-          </DialogDescription>
+          <DialogTitle>重命名文件夹</DialogTitle>
+          <DialogDescription>修改后的名称会立即生效。</DialogDescription>
           <form
             className="flex flex-col gap-4"
             onSubmit={(event) => {

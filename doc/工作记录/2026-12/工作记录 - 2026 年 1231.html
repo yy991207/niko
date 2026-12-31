@@ -1249,5 +1249,15 @@
     <ul><li><code>npx tsc --noEmit</code> 通过。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>feat (Artifacts): 资料库支持按会话汇总与自定义文件夹分组、图钉默认视图及智能体归类工具</code></li></ul>
+    <hr />
+    <h1>资料库新建文件夹改为列表内联输入</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>：点击「新建文件夹」不再弹窗，改为在文件夹列表末尾插入一行内联输入（空名称）；输入名称后回车或点对勾保存；点击空白处失焦或点 X 取消，不创建文件夹；名称为空或重名时在行下方提示。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>feat (Artifacts): 新建文件夹改为资料库列表内联输入</code></li></ul>
   </body>
 </html>
