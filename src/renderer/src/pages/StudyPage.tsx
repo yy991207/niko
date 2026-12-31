@@ -14,6 +14,7 @@ import { cn } from '@renderer/lib/utils'
 import { Button } from '../components/ui/button'
 import { ScrollArea } from '../components/ui/scroll-area'
 import ConfirmDialog from '../components/common/ConfirmDialog'
+import NikoLogo from '../components/common/NikoLogo'
 import ChatComposer from '../components/chat/ChatComposer'
 import BtwPanel from '../components/chat/BtwPanel'
 import ChatMessageList from '../components/chat/ChatMessageList'
@@ -620,6 +621,10 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
               <div className="mx-auto flex min-h-full w-full max-w-[820px] flex-col px-6 pb-6 pt-6">
                 <div className="flex flex-1 items-center justify-center">
                   <div className="w-full">
+                    {/* niko 品牌 logo：仅新对话页显示，贴在输入框右上角上方 */}
+                    <div className="mb-2 flex justify-end pr-1">
+                      <NikoLogo className="text-foreground/75" />
+                    </div>
                     <ChatComposer
                       key={draftKey}
                       value={input}

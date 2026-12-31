@@ -1045,5 +1045,20 @@
     <ul>
       <li><code>style (Selection): 选中态去掉描边改为背景阴影</code></li>
     </ul>
+    <hr />
+    <h1>新对话页输入框右上角增加 niko logo</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li>新增 <code>src/renderer/src/components/common/NikoLogo.tsx</code>：四角星点 + 小写字标 <code>niko</code>，颜色跟随 <code>currentColor</code>，主题自适应。</li>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：仅 <code>isDefaultPage</code>（新对话页，无消息）分支中，在 <code>ChatComposer</code> 上方右对齐渲染 logo（<code>mb-2 flex justify-end pr-1</code>），有消息后不显示。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；未实机复核。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>feat (Study): 新对话页输入框右上角显示 niko logo</code></li>
+    </ul>
   </body>
 </html>
