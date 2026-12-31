@@ -35,7 +35,7 @@ import { Label } from '../ui/label'
 import { ScrollArea } from '../ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { Switch } from '../ui/switch'
-import { SettingsFeedback, SettingsRow, SettingsSection } from './SettingsLayout'
+import { SettingsFeedback, SettingsRow, SettingsSection, SuccessDot } from './SettingsLayout'
 
 // 表单里的模型行：窗口与输出上限用输入框字符串保存，附带本地 key 与展开状态
 interface FormEntry
@@ -123,6 +123,13 @@ export default function ModelPanel(): ReactElement {
     resetForm()
     void reload()
   }, [reload])
+
+  // 成功提示用绿点表示，3 秒后自动消失（失败保留文字，便于定位问题）
+  useEffect(() => {
+    if (!msg?.ok) return
+    const timer = window.setTimeout(() => setMsg(null), 3000)
+    return () => window.clearTimeout(timer)
+  }, [msg])
 
   // 重置编辑表单为新增状态
   function resetForm(): void {
@@ -659,7 +666,7 @@ export default function ModelPanel(): ReactElement {
                 </div>
               ) : (
                 entries.map((entry, index) => (
-                  <div key={entry.key} className="rounded-[12px] border border-border">
+                  <div key={entry.key} className="rounded-[12px]">
                     <div className="flex items-end gap-2 p-3">
                       <button
                         type="button"
@@ -868,34 +875,39 @@ export default function ModelPanel(): ReactElement {
             </div>
           </ScrollArea>
 
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" onClick={() => void handleSave()} disabled={busy}>
-              {busy ? '保存中…' : editingId ? '保存修改' : '保存配置'}
-            </Button>
-            {editingId && (
+          <div className="mt-4 flex items-center gap-3">
+            {/* 左侧反馈：成功为绿点（3 秒后消失），失败为红色文字 */}
+            <div className="min-w-0 flex-1">
+              {msg && (msg.ok ? <SuccessDot /> : <SettingsFeedback msg={msg} />)}
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button type="button" size="sm" onClick={() => void handleSave()} disabled={busy}>
+                {busy ? '保存中…' : editingId ? '保存修改' : '保存配置'}
+              </Button>
+              {editingId && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setMsg(null)
+                    resetForm()
+                  }}
+                  disabled={busy}
+                >
+                  取消编辑
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  setMsg(null)
-                  resetForm()
-                }}
-                disabled={busy}
+                onClick={() => void handleTest()}
+                disabled={testing || busy}
               >
-                取消编辑
+                {testing ? '测试中…' : '测试连通性'}
               </Button>
-            )}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void handleTest()}
-              disabled={testing || busy}
-            >
-              {testing ? '测试中…' : '测试连通性'}
-            </Button>
-            <SettingsFeedback msg={msg} />
+            </div>
           </div>
         </div>
       </SettingsSection>

@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import type { McpServerConfigDTO } from '@shared/schemas/settings.schema'
-import { cn } from '../../lib/utils'
 import { Button } from '../ui/button'
 import { Switch } from '../ui/switch'
 import { Textarea } from '../ui/textarea'
-import { SettingsFeedback, SettingsRow, SettingsSection } from './SettingsLayout'
+import { SettingsFeedback, SettingsRow, SettingsSection, SuccessDot } from './SettingsLayout'
 
 const JSON_PLACEHOLDER = `{
   "mcpServers": {
@@ -30,6 +29,8 @@ export default function McpPanel(): ReactElement {
   const [testingId, setTestingId] = useState('')
   // 每个服务器的连接测试结果：只在所属行内展示状态，不列具体工具
   const [statusMap, setStatusMap] = useState<Record<string, { ok: boolean; text: string; title?: string }>>({})
+  // 每个服务器最近一次测试的令牌：用于避免旧的 3 秒定时器提前清掉新结果
+  const testToken = useRef<Record<string, number>>({})
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   const reload = useCallback(async (): Promise<void> => {
@@ -121,13 +122,24 @@ export default function McpPanel(): ReactElement {
         headers: item.headers,
         enabled: item.enabled,
       })
-      // 成功只回「连接成功」，失败回原始错误信息作为��浮提示
+      // 成功只回绿点（3 秒后消失），失败保留文字并用悬浮提示展示原因
+      const token = (testToken.current[item.id] = (testToken.current[item.id] ?? 0) + 1)
       setStatusMap((prev) => ({
         ...prev,
         [item.id]: res.ok
-          ? { ok: true, text: '连接成功' }
+          ? { ok: true, text: '' }
           : { ok: false, text: '连接失败', title: res.message },
       }))
+      if (res.ok) {
+        window.setTimeout(() => {
+          if (testToken.current[item.id] !== token) return
+          setStatusMap((prev) => {
+            const next = { ...prev }
+            delete next[item.id]
+            return next
+          })
+        }, 3000)
+      }
     } catch (err) {
       setStatusMap((prev) => ({
         ...prev,
@@ -154,17 +166,19 @@ export default function McpPanel(): ReactElement {
             }
             control={
               <>
-                {statusMap[item.id] && (
-                  <span
-                    title={statusMap[item.id].title}
-                    className={cn(
-                      'mr-1 whitespace-nowrap text-[12px]',
-                      statusMap[item.id].ok ? 'text-success' : 'text-destructive'
-                    )}
-                  >
-                    {statusMap[item.id].text}
-                  </span>
-                )}
+                {statusMap[item.id] &&
+                  (statusMap[item.id].ok ? (
+                    <span className="mr-1 flex items-center">
+                      <SuccessDot />
+                    </span>
+                  ) : (
+                    <span
+                      title={statusMap[item.id].title}
+                      className="mr-1 whitespace-nowrap text-[12px] text-destructive"
+                    >
+                      连接失败
+                    </span>
+                  ))}
                 <Button
                   type="button"
                   variant="ghost"

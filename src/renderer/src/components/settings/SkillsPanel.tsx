@@ -21,11 +21,13 @@ interface Feedback {
 function SkillDescription({
   text,
   meta,
+  builtin,
   expanded,
   onToggle,
 }: {
   text: string
   meta: string
+  builtin?: boolean
   expanded: boolean
   onToggle: () => void
 }): ReactElement {
@@ -40,8 +42,13 @@ function SkillDescription({
       >
         {text}
       </p>
-      <div className="flex items-center gap-1.5 text-[12px] leading-5 text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-1.5 text-[12px] leading-5 text-muted-foreground">
         <span>{meta}</span>
+        {builtin && (
+          <span className="rounded-[6px] bg-muted px-1.5 py-0.5 text-[11px] leading-4 text-muted-foreground">
+            内置
+          </span>
+        )}
         {collapsible && (
           <button
             type="button"
@@ -225,7 +232,7 @@ export default function SkillsPanel(): ReactElement {
               disabled={busy}
               onClick={() => fileInputRef.current?.click()}
             >
-              <FileUp /> 导入 Skill 压缩包
+              <FileUp /> 导入技能压缩包
             </Button>
           </>
         }
@@ -248,56 +255,40 @@ export default function SkillsPanel(): ReactElement {
               description={
                 <SkillDescription
                   text={item.description || '无描述'}
-                  meta={`· ${item.fileCount} 个文件${item.builtin ? ' · 内置' : ''}`}
+                  meta={`· ${item.fileCount} 个文件`}
+                  builtin={item.builtin}
                   expanded={descExpanded.has(item.id)}
                   onToggle={() => toggleDesc(item.id)}
                 />
               }
               control={
                 <div className="flex shrink-0 items-center gap-1">
-                  {/* 内置技能不可编辑：禁用按钮并用外层 title 提示（禁用按钮自身不触发悬浮提示） */}
-                  <span
-                    title={item.builtin ? '内置技能不可编辑' : undefined}
-                    className={cn('inline-flex', item.builtin && 'cursor-not-allowed')}
-                  >
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      disabled={busy || item.builtin}
-                      className={cn(item.builtin && 'pointer-events-none')}
-                      aria-label={expandedId === item.id ? '收起技能文件' : '查看或编辑技能文件'}
-                      title={item.builtin ? undefined : expandedId === item.id ? '收起文件' : '查看/编辑文件'}
-                      onClick={() => void openFiles(item)}
-                    >
-                      <Pencil />
-                    </Button>
-                  </span>
-                  {item.builtin ? (
-                    <span title="内置技能不可删除" className="inline-flex cursor-not-allowed">
+                  {/* 内置技能不提供编辑/删除入口，只保留启用开关 */}
+                  {!item.builtin && (
+                    <>
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon-sm"
-                        disabled
-                        className="pointer-events-none"
-                        aria-label="内置技能不可删除"
+                        disabled={busy}
+                        aria-label={expandedId === item.id ? '收起技能文件' : '查看或编辑技能文件'}
+                        title={expandedId === item.id ? '收起文件' : '查看/编辑文件'}
+                        onClick={() => void openFiles(item)}
+                      >
+                        <Pencil />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        disabled={busy}
+                        aria-label="删除技能"
+                        title="删除"
+                        onClick={() => setDeleteTarget(item)}
                       >
                         <Trash2 />
                       </Button>
-                    </span>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      disabled={busy}
-                      aria-label="删除技能"
-                      title="删除"
-                      onClick={() => setDeleteTarget(item)}
-                    >
-                      <Trash2 />
-                    </Button>
+                    </>
                   )}
                   <Switch
                     checked={item.enabled}

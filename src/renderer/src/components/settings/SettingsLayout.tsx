@@ -70,3 +70,14 @@ export function SettingsFeedback({ msg }: FeedbackProps): ReactElement | null {
     <p className={cn('text-[12px]', msg.ok ? 'text-success' : 'text-destructive')}>{msg.text}</p>
   )
 }
+
+// 操作成功的轻量反馈：绿色圆点（由调用方 3 秒后自动清除），失败仍用文字说明原因
+export function SuccessDot(): ReactElement {
+  return (
+    <span
+      role="status"
+      aria-label="操作成功"
+      className="inline-block h-2 w-2 shrink-0 rounded-full bg-success"
+    />
+  )
+}
