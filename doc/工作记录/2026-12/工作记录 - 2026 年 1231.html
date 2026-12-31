@@ -255,5 +255,29 @@
       <li><code>style (EmptyState): 移除侧栏与资料库空状态图标</code></li>
       <li><code>feat (Layout): 侧栏折叠按钮移至侧栏顶部，资料库页收起时可展开</code></li>
     </ul>
+
+    <hr />
+    <h1>追加：修复资料库页展开按钮点击无响应</h1>
+    <h2>改动背景</h2>
+    <p>资料库页侧栏收起时左上角的展开按钮位于 <code>-webkit-app-region: drag</code> 拖拽区内，而全局 no-drag 规则只作用于 <code>header button</code>，该按钮不在 <code>header</code> 内，点击被系统当作拖拽窗口吞掉。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>：展开按钮补上 <code>[-webkit-app-region:no-drag]</code>。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层资料库页。</p>
+    <h2>影响范围</h2>
+    <p>仅资料库页侧栏收起时的展开按钮点击。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：运行态下点击展开按钮可恢复侧栏。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>fix (Library): 修复资料库页展开侧栏按钮在拖拽区内点击无响应</code></li>
+    </ul>
   </body>
 </html>

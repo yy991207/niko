@@ -214,7 +214,7 @@ export default function ArtifactsPage({
             <Button
               variant="ghost"
               size="icon-sm"
-              className="text-muted-foreground hover:text-foreground"
+              className="text-muted-foreground hover:text-foreground [-webkit-app-region:no-drag]"
               aria-label="展开左边栏"
               title="展开左边栏"
               onClick={onToggleSidebar}
