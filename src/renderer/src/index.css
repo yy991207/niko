@@ -134,6 +134,11 @@
     font-size: 13px;
   }
 
+  /* macOS 毛玻璃：窗口背景由系统 vibrancy 绘制，body 铺不透明底会把它完全盖住 */
+  :root[data-platform='mac'] body {
+    background-color: transparent;
+  }
+
   ::selection {
     background: rgba(0, 0, 0, 0.08);
   }

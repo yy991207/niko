@@ -716,7 +716,8 @@
       <li><code>src/main/index.ts</code>：新增 <code>isMac = process.platform === 'darwin'</code>；macOS 下给窗口加 <code>transparent: true</code>、<code>backgroundColor: '#00000000'</code>、<code>vibrancy: 'sidebar'</code>、<code>visualEffectState: 'active'</code>；<code>titleBarOverlay.color</code> 在 macOS 下改为透明 <code>#00000000</code>，其它平台保持 <code>#ffffff</code>。</li>
       <li><code>src/renderer/src/lib/utils.ts</code>：新增 <code>isMacPlatform</code>（读 <code>navigator.platform</code>）。</li>
       <li><code>src/renderer/src/App.tsx</code>：根容器在 macOS 下改用 <code>bg-transparent</code>（主工作区 <code>main</code> 自带 <code>bg-background</code>，不铺底色才能透出 vibrancy）。</li>
-      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：<code>aside</code> 在 macOS 下用 <code>bg-[hsl(var(--sidebar)/0.62)]</code> 半透明主题底色，其它平台保持 <code>bg-sidebar</code>。<code>bg-sidebar/xx</code> 不可用，因为 Tailwind 配置里颜色是 <code>hsl(var(--sidebar))</code> 没有 <code>&lt;alpha-value&gt;</code>，故写任意值。</li>
+      <li><code>src/renderer/src/main.tsx</code> 在 macOS 时给 <code>&lt;html&gt;</code> 打 <code>data-platform="mac"</code>；<code>src/renderer/src/index.css</code> 新增 <code>:root[data-platform='mac'] body { background-color: transparent; }</code>（首版漏了 body 的 <code>@apply bg-background</code>，它铺满整窗把 vibrancy 完全盖住，导致「没生效」）。</li>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：<code>aside</code> 在 macOS 下用 <code>bg-[hsl(var(--sidebar)/0.55)]</code> 半透明主题底色，其它平台保持 <code>bg-sidebar</code>。<code>bg-sidebar/xx</code> 不可用，因为 Tailwind 配置里颜色是 <code>hsl(var(--sidebar))</code> 没有 <code>&lt;alpha-value&gt;</code>，故写任意值。</li>
     </ul>
     <h2>异常处理</h2>
     <ul>
