@@ -98,6 +98,8 @@ export const IpcInvoke = {
   accountsList: 'accounts:list',
   accountsCreate: 'accounts:create',
   accountsDelete: 'accounts:delete',
+  // 应用外观：把主进程原生外观（毛玻璃材质深浅）同步为当前肤色
+  nativeThemeSet: 'app:native-theme',
   settingsGet: 'settings:get',
   settingsSave: 'settings:save',
   settingsTest: 'settings:test',
@@ -328,6 +330,9 @@ export interface TutorBridgeApi {
   listAccounts: () => Promise<AccountDTO[]>
   createAccount: (input: AccountCreateInput) => Promise<{ success: boolean }>
   deleteAccount: (id: string) => Promise<{ success: boolean }>
+
+  // 0.1 应用外观：同步主进程原生外观，使 macOS 毛玻璃材质跟随深/浅肤色
+  setNativeTheme: (source: 'dark' | 'light') => Promise<{ success: boolean }>
 
   // 1. 配置管理
   getSettings: () => Promise<AppSettingsDTO>

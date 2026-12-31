@@ -1,4 +1,4 @@
-import { ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
+import { ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron'
 import { IpcInvoke, IpcSchemas, type AuthState } from '@shared/schemas/ipc'
 import {
   getAgentSettings,
@@ -94,6 +94,19 @@ export function registerIpcHandlers(): void {
   ipcMain.on('log:client-error', (_event, payload: { message?: string; source?: string }) => {
     logger.error('Renderer', payload?.message ?? '未知错误', payload?.source)
   })
+
+  // ========== 应用外观 ==========
+  // 渲染层切换肤色时同步原生外观：macOS vibrancy 材质深浅跟随应用外观，
+  // 不设的话系统浅色外观会让深色主题侧栏透出一层白色，文字看不清
+  handle(
+    IpcInvoke.nativeThemeSet,
+    (_event, payload: unknown) => {
+      const source = (payload as { source?: unknown } | undefined)?.source
+      nativeTheme.themeSource = source === 'dark' ? 'dark' : 'light'
+      return { success: true }
+    },
+    { publicRoute: true }
+  )
 
   // ========== 登录与账户管理 ==========
   // 读取当前登录状态（应用启动/刷新后判断是否需要登录）

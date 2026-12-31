@@ -16,6 +16,9 @@ const api: TutorBridgeApi = {
   createAccount: (input) => ipcRenderer.invoke(IpcInvoke.accountsCreate, input),
   deleteAccount: (id) => ipcRenderer.invoke(IpcInvoke.accountsDelete, { id }),
 
+  // 0.1 应用外观：主进程原生外观跟随肤色（深色时系统毛玻璃材质才是深色）
+  setNativeTheme: (source) => ipcRenderer.invoke(IpcInvoke.nativeThemeSet, { source }),
+
   // 1. 配置管理
   getSettings: () => ipcRenderer.invoke(IpcInvoke.settingsGet),
   saveSettings: (input) => ipcRenderer.invoke(IpcInvoke.settingsSave, input),

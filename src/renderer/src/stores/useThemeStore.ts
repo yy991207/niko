@@ -16,6 +16,8 @@ function applyTheme(theme: ThemeMode): void {
   const root = document.documentElement;
   root.dataset.theme = theme;
   root.classList.toggle("dark", theme === "dark");
+  // 同步主进程原生外观：macOS 毛玻璃材质跟随深/浅，否则深色主题会透出系统浅色白雾
+  void window.tutorApi?.setNativeTheme(theme === "dark" ? "dark" : "light");
 }
 
 // 字体加粗：根元素标记由 index.css 统一控制全局字重
@@ -29,10 +31,10 @@ function applyGlass(glass: number): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   const ratio = glass / 100;
-  // 0 时接近实色（0.75），100 时只剩极薄一层底色（0.03）；真正做出磨砂的是 macOS 系统 vibrancy，
-  // 线性叠加过重会把系统材质盖成实色（深色主题尤其明显），所以下限压到接近全透
-  const alpha = 0.75 - 0.72 * ratio;
-  const minAlpha = root.dataset.theme === "dark" ? 0.03 : 0.03;
+  // 底色始终取当前肤色的背景色，只调透明度：0 接近实色（0.75），100 时保留一层薄底色。
+  // 下限不能压到接近全透：深色主题全透会露出浅色桌面和白色系统材质，文字看不清
+  const alpha = 0.75 - 0.6 * ratio;
+  const minAlpha = root.dataset.theme === "dark" ? 0.3 : 0.15;
   root.style.setProperty(
     "--sidebar-alpha",
     Math.max(minAlpha, alpha).toFixed(3),

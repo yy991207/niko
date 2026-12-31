@@ -974,5 +974,25 @@
     <ul>
       <li><code>fix (Window/Theme): 修复 macOS 深色毛玻璃失效并将软件名改为 niko</code></li>
     </ul>
+    <hr />
+    <h1>深色毛玻璃变白的原因与修复（系统材质跟随肤色）</h1>
+    <h2>原因</h2>
+    <ul>
+      <li>系统处于浅色外观时，macOS vibrancy 材质一律渲染成浅色（白雾）；深色主题把底色透明度压到 0.03 后这层白雾直接暴露，白字看不清。</li>
+      <li>侧栏底色应取主题背景色再叠透明度，而不是让系统外观决定。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li>新增 IPC <code>app:native-theme</code>：<code>shared/schemas/ipc.ts</code>（<code>IpcInvoke.nativeThemeSet</code> + <code>TutorBridgeApi.setNativeTheme</code>）、<code>src/preload/index.ts</code>、<code>src/main/ipc/index.ts</code>（publicRoute，设置 <code>nativeTheme.themeSource</code>）。</li>
+      <li><code>src/renderer/src/stores/useThemeStore.ts</code>：<code>applyTheme</code> 同步调用 <code>setNativeTheme</code>；<code>applyGlass</code> 透明度改回 0.75 - 0.6*ratio，下限深色 0.3 / 浅色 0.15，保证深色仍以黑色为底。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code>、<code>npx electron-vite build</code> 通过；需重启 dev 后实机复核。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>fix (Theme): 深色毛玻璃同步原生外观并按主题底色叠透明度</code></li>
+    </ul>
   </body>
 </html>
