@@ -273,7 +273,7 @@ export default function AppSidebar({
           <div
             ref={sessionDock.listRef}
             {...sessionDock.containerHandlers}
-            className="space-y-0.5"
+            className="relative space-y-0.5"
           >
             {sessions.map((session, index) => {
               const active = batchMode

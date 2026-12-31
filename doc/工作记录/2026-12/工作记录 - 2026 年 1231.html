@@ -597,5 +597,34 @@
     <ul>
       <li><code>feat (Chat): 悬停放大改为选中最大、相邻递减的 Dock 曲线</code></li>
     </ul>
+    <hr />
+    <h1>追加：资料库文档列表接入悬停 Dock 效果</h1>
+    <h2>改动背景</h2>
+    <ul>
+      <li>用户要求资料库（产物/文档）列表也使用与用户发言目录、产物目录一致的悬停 Dock 放大效果。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/common/ListItem.tsx</code>：新增可选 <code>itemRef</code>、<code>style</code> 透传到根 div；过渡类改为 <code>transition-[transform,background-color,color] duration-75 ease-out will-change-transform</code>。</li>
+      <li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>：引入 <code>useDockList({ max: 1.05, sigmaRow: 1.1 })</code>；列表容器改为 <code>ref={dock.listRef} className="relative space-y-0.5"</code> 并挂 <code>containerHandlers</code>；每个 <code>ListItem</code> 挂 <code>itemRef={dock.registerItem(index)}</code>、<code>style={dock.itemStyle(index)}</code>。</li>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：会话列表容器补 <code>relative</code>，确保 <code>offsetTop</code> 以列表容器为参照，行距计算正确。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul>
+      <li>列表外层预留 <code>px-2</code> 内边距，1.05 倍放大不裁切；行缩放按行距高斯衰减，命中行唯一最大。</li>
+    </ul>
+    <h2>涉及模块 / 影响范围</h2>
+    <ul>
+      <li>产物列表页、左侧会话列表；只新增悬停样式，不改变选择/批量/右键菜单等交互。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过，<code>prettier --write</code> 已格式化。</li>
+      <li>未验证项：真机悬停放大幅度与滚动时是否抖动。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>feat (Library): 资料库文档列表接入悬停 Dock 放大效果</code></li>
+    </ul>
   </body>
 </html>

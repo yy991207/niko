@@ -1,15 +1,19 @@
-import type { ReactElement, ReactNode } from 'react'
-import { cn } from '@renderer/lib/utils'
+import type { CSSProperties, ReactElement, ReactNode, Ref } from "react";
+import { cn } from "@renderer/lib/utils";
 
 interface Props {
-  active?: boolean
-  title: string
-  meta?: ReactNode
-  icon?: ReactNode
-  actions?: ReactNode
-  selection?: ReactNode
-  selectable?: boolean
-  onSelect: () => void
+  active?: boolean;
+  title: string;
+  meta?: ReactNode;
+  icon?: ReactNode;
+  actions?: ReactNode;
+  selection?: ReactNode;
+  selectable?: boolean;
+  onSelect: () => void;
+  // 列表项挂载 ref，供悬停 Dock 效果测量行位置
+  itemRef?: Ref<HTMLDivElement>;
+  // 悬停 Dock 计算出的内联样式（缩放/透明度/层级）
+  style?: CSSProperties;
 }
 
 // 侧栏列表项：会话记录与产物列表共用，支持批量模式下的勾选展示
@@ -22,16 +26,23 @@ export default function ListItem({
   selection,
   selectable = false,
   onSelect,
+  itemRef,
+  style,
 }: Props): ReactElement {
   return (
     <div
+      ref={itemRef}
+      style={style}
       className={cn(
-        'group relative flex items-center rounded-lg transition-colors',
-        active ? 'bg-accent' : 'hover:bg-accent'
+        "group relative flex items-center rounded-lg transition-[transform,background-color,color] duration-75 ease-out will-change-transform",
+        active ? "bg-accent" : "hover:bg-accent",
       )}
     >
       {selection && (
-        <span className="pointer-events-none flex shrink-0 items-center pl-2" aria-hidden>
+        <span
+          className="pointer-events-none flex shrink-0 items-center pl-2"
+          aria-hidden
+        >
           {selection}
         </span>
       )}
@@ -44,8 +55,10 @@ export default function ListItem({
         {icon && (
           <span
             className={cn(
-              'mt-0.5 shrink-0 transition-colors',
-              active ? 'text-foreground' : 'text-muted-foreground group-hover:text-foreground'
+              "mt-0.5 shrink-0 transition-colors",
+              active
+                ? "text-foreground"
+                : "text-muted-foreground group-hover:text-foreground",
             )}
           >
             {icon}
@@ -54,8 +67,8 @@ export default function ListItem({
         <span className="min-w-0 flex-1">
           <span
             className={cn(
-              'block truncate text-[13px] leading-5',
-              active ? 'font-medium text-foreground' : 'text-foreground'
+              "block truncate text-[13px] leading-5",
+              active ? "font-medium text-foreground" : "text-foreground",
             )}
           >
             {title}
@@ -73,5 +86,5 @@ export default function ListItem({
         </div>
       )}
     </div>
-  )
+  );
 }
