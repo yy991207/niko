@@ -444,98 +444,68 @@ export default function ArtifactsPage({
         )}
         style={hasArtifacts ? { width: listWidth } : undefined}
       >
-        {/* 顶部拖拽条：窗口隐藏系统标题栏，此区域用于拖动窗口；侧栏收起时在左侧显示展开按钮 */}
+        {/* 顶部拖拽条：窗口隐藏系统标题栏，此区域用于拖动窗口；视图切换、新建文件夹与图钉都收在这一行 */}
         <div
           className={cn(
-            "flex h-12 shrink-0 items-center px-2 transition-[padding] duration-200 ease-out [-webkit-app-region:drag]",
-            sidebarOpen ? "justify-end" : "pl-20",
+            "flex h-12 shrink-0 items-center justify-between gap-2 px-2 transition-[padding] duration-200 ease-out [-webkit-app-region:drag]",
+            !sidebarOpen && "pl-20",
           )}
         >
-          {!sidebarOpen && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="text-muted-foreground hover:text-foreground [-webkit-app-region:no-drag]"
-              aria-label="展开左边栏"
-              title="展开左边栏"
-              onClick={onToggleSidebar}
+          <div className="flex min-w-0 items-center gap-1 [-webkit-app-region:no-drag]">
+            {!sidebarOpen && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="text-muted-foreground hover:text-foreground"
+                aria-label="展开左边栏"
+                title="展开左边栏"
+                onClick={onToggleSidebar}
+              >
+                <PanelLeft />
+              </Button>
+            )}
+            <div
+              role="tablist"
+              aria-label="产物分组视图"
+              className="inline-flex items-center gap-0.5 rounded-md bg-accent p-0.5"
             >
-              <PanelLeft />
-            </Button>
-          )}
-        </div>
-        {/* 批量操作条：从列表项三点菜单进入批量模式后显示，可全选、删除或取消 */}
-        {batchMode && (
-          <div className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-3">
-            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-              已选 {selectedIds.size} 项
-            </span>
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={toggleSelectAllArtifacts}
-            >
-              {allArtifactsSelected ? "取消全选" : "全选"}
-            </Button>
-            <Button
-              variant="ghost"
-              size="xs"
-              className="px-2"
-              disabled={selectedIds.size === 0}
-              onClick={() => setBatchDeleteOpen(true)}
-              aria-label="删除选中的产物"
-              title="删除选中的产物"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
-            <Button variant="ghost" size="xs" onClick={exitBatchMode}>
-              取消
-            </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                role="tab"
+                aria-selected={viewMode === "session"}
+                className={cn(
+                  "h-6 w-7 rounded-[5px]",
+                  viewMode === "session"
+                    ? "bg-background text-foreground shadow-sm hover:bg-background"
+                    : "text-muted-foreground",
+                )}
+                aria-label="按会话汇总"
+                title="按会话汇总"
+                onClick={() => setViewMode("session")}
+              >
+                <MessagesSquare className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                role="tab"
+                aria-selected={viewMode === "folder"}
+                className={cn(
+                  "h-6 w-7 rounded-[5px]",
+                  viewMode === "folder"
+                    ? "bg-background text-foreground shadow-sm hover:bg-background"
+                    : "text-muted-foreground",
+                )}
+                aria-label="自定义文件夹"
+                title="自定义文件夹"
+                onClick={() => setViewMode("folder")}
+              >
+                <Folder className="h-3.5 w-3.5" />
+              </Button>
+            </div>
           </div>
-        )}
-        {/* 视图工具栏：切换「按会话汇总 / 自定义文件夹」，图钉把当前视图设为默认 */}
-        <div className="flex shrink-0 items-center justify-between gap-1 px-3 pb-2">
-          <div
-            role="tablist"
-            aria-label="产物分组视图"
-            className="inline-flex items-center gap-0.5 rounded-md bg-accent p-0.5"
-          >
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              role="tab"
-              aria-selected={viewMode === "session"}
-              className={cn(
-                "h-6 w-7 rounded-[5px]",
-                viewMode === "session"
-                  ? "bg-background text-foreground shadow-sm hover:bg-background"
-                  : "text-muted-foreground",
-              )}
-              aria-label="按会话汇总"
-              title="按会话汇总"
-              onClick={() => setViewMode("session")}
-            >
-              <MessagesSquare className="h-3.5 w-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              role="tab"
-              aria-selected={viewMode === "folder"}
-              className={cn(
-                "h-6 w-7 rounded-[5px]",
-                viewMode === "folder"
-                  ? "bg-background text-foreground shadow-sm hover:bg-background"
-                  : "text-muted-foreground",
-              )}
-              aria-label="自定义文件夹"
-              title="自定义文件夹"
-              onClick={() => setViewMode("folder")}
-            >
-              <Folder className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-          <div className="flex items-center gap-0.5">
+          <div className="flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag]">
             {viewMode === "folder" && !batchMode && (
               <Button
                 variant="ghost"
@@ -576,6 +546,35 @@ export default function ArtifactsPage({
             </Button>
           </div>
         </div>
+        {/* 批量操作条：从列表项三点菜单进入批量模式后显示，可全选、删除或取消 */}
+        {batchMode && (
+          <div className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-3">
+            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+              已选 {selectedIds.size} 项
+            </span>
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={toggleSelectAllArtifacts}
+            >
+              {allArtifactsSelected ? "取消全选" : "全选"}
+            </Button>
+            <Button
+              variant="ghost"
+              size="xs"
+              className="px-2"
+              disabled={selectedIds.size === 0}
+              onClick={() => setBatchDeleteOpen(true)}
+              aria-label="删除选中的产物"
+              title="删除选中的产物"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+            <Button variant="ghost" size="xs" onClick={exitBatchMode}>
+              取消
+            </Button>
+          </div>
+        )}
         {/* 列表顶部不再额外加内边距，第一条紧贴顶部拖拽条下方，与侧栏导航首项对齐 */}
         <ScrollArea
           className="min-h-0 flex-1"
