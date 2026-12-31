@@ -87,7 +87,7 @@ export async function testTts(
 ): Promise<{ ok: boolean; message: string; audio: AudioReadyPayload | null }> {
   try {
     const audio = await synthesizeSpeech(
-      '你好，我是你的 AI 老师，这是语音试听。',
+      '你好，我是 niko，这是语音试听。',
       voice,
       rate,
       null

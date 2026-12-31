@@ -275,7 +275,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         reply({ pong: true })
         return
       case AgentClientMessage.conversationSend: {
-        // 普通对话入口：学生消息直接交给模型回复
+        // 普通对话入口：用户消息直接交给模型回复
         const input = ConversationSendPayloadSchema.parse(payload)
         const controller = new AbortController()
         let untrack = trackController(input.session_id ?? '__new__', controller)
@@ -342,7 +342,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             if (!sessionId) throw new LessonError('UNKNOWN', '编辑历史消息需要指定会话 ID')
             truncateChatHistoryFromMessage(sessionId, input.edit_target_message_id)
           }
-          // 已有会话：把本轮学生消息落库；新会话：先建会话并落库用户消息，立即通知页面刷新列表
+          // 已有会话：把本轮用户消息落库；新会话：先建会话并落库用户消息，立即通知页面刷新列表
           // 历史上下文由常驻 Pi 会话自己维护，这里不再拼接历史消息
           const titleText = stripAttachmentBlock(input.message).trim()
           sid = sessionId ?? createChatSession(input.hidden ? '界面操作' : titleText || '新对话')

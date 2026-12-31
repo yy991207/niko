@@ -1176,5 +1176,23 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (Study): 新会话页移除 niko logo，更新开场白与推荐提问</code></li></ul>
+    <hr />
+    <h1>排查「教师/同学」提示词残留</h1>
+    <h2>排查结论</h2>
+    <ul>
+      <li>应用侧无教师/学生角色提示词：主进程 <code>src/main/agent/client.ts</code> 的 <code>systemPromptOverride</code> 返回空串，不加载默认系统提示词；对话内容中出现的「同组同学和周老师」来自模型读取的工作区文档（dialogue-web.html），不是本应用提示词。</li>
+      <li>运行代码仅剩两处旧措辞：<code>src/main/services/speech.ts</code> 试听文案「你好，我是你的 AI 老师，这是语音试听。」；<code>src/main/agent/wsServer.ts</code> 两处注释写「学生消息」。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/main/services/speech.ts</code>：试听文案改为「你好，我是 niko，这是语音试听。」。</li>
+      <li><code>src/main/agent/wsServer.ts</code>：两处注释「学生消息」改为「用户消息」。</li>
+    </ul>
+    <h2>未验证项</h2>
+    <ul><li>历史文档 <code>PRD.md</code>/<code>TDD.md</code> 未改；未实机验证语音试听。</li></ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>chore (Speech): 清理教师类提示词残留，试听文案与注释改为通用措辞</code></li></ul>
   </body>
 </html>
