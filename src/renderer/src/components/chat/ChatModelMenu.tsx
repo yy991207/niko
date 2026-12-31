@@ -24,6 +24,7 @@ import { InputGroupButton } from "../ui/input-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "@renderer/lib/utils";
 import { useHoverMenu } from "@renderer/lib/useHoverMenu";
+import { useDockList } from "@renderer/lib/useDockList";
 
 interface Props {
   sessionId: string | null;
@@ -48,6 +49,9 @@ export default function ChatModelMenu({
   // 两个菜单均改为鼠标滑过自动展开，移开后延时收起
   const modelMenu = useHoverMenu();
   const thinkingMenu = useHoverMenu();
+  // 两个菜单的选项同样跟随指针做 Dock 式放大与景深
+  const modelDock = useDockList({ max: 1.05, sigmaRow: 1.2 });
+  const thinkingDock = useDockList({ max: 1.05, sigmaRow: 1.2 });
 
   const reload = useCallback(async (): Promise<void> => {
     try {
@@ -166,11 +170,16 @@ export default function ChatModelMenu({
           </DropdownMenuTrigger>
         </span>
         <DropdownMenuContent
+          ref={modelDock.listRef}
           align="end"
           side="top"
           className="w-auto max-w-[360px] p-2.5"
           onPointerEnter={modelMenu.contentHandlers.onPointerEnter}
-          onPointerLeave={modelMenu.contentHandlers.onPointerLeave}
+          onPointerMove={modelDock.containerHandlers.onPointerMove}
+          onPointerLeave={() => {
+            modelMenu.contentHandlers.onPointerLeave();
+            modelDock.reset();
+          }}
         >
           <DropdownMenuRadioGroup
             value={current ? current.id : ""}
@@ -184,13 +193,15 @@ export default function ChatModelMenu({
                 还没有配置模型
               </div>
             ) : (
-              entries.map((item) => (
+              entries.map((item, index) => (
                 <DropdownMenuRadioItem
                   key={item.id}
+                  ref={modelDock.registerItem(index)}
+                  style={modelDock.itemStyle(index)}
                   value={item.id}
                   disabled={busy}
                   // 模型列表不显示选中圆点，改为整行高亮 + 右侧勾选表示当前选中
-                  className="group p-0 [&>span:first-child]:hidden data-[state=checked]:bg-accent data-[state=checked]:font-medium data-[state=checked]:text-foreground"
+                  className="group p-0 transition-[transform,opacity] duration-75 ease-out will-change-transform [&>span:first-child]:hidden data-[state=checked]:bg-accent data-[state=checked]:font-medium data-[state=checked]:text-foreground"
                 >
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -249,12 +260,17 @@ export default function ChatModelMenu({
           </DropdownMenuTrigger>
         </span>
         <DropdownMenuContent
+          ref={thinkingDock.listRef}
           align="end"
           side="top"
           style={thinkingWidth ? { width: thinkingWidth } : undefined}
           className="p-2.5"
           onPointerEnter={thinkingMenu.contentHandlers.onPointerEnter}
-          onPointerLeave={thinkingMenu.contentHandlers.onPointerLeave}
+          onPointerMove={thinkingDock.containerHandlers.onPointerMove}
+          onPointerLeave={() => {
+            thinkingMenu.contentHandlers.onPointerLeave();
+            thinkingDock.reset();
+          }}
         >
           <DropdownMenuRadioGroup
             value={effectiveThinking}
@@ -264,13 +280,15 @@ export default function ChatModelMenu({
           >
             {THINKING_LEVELS.filter((item) =>
               allowedLevels.includes(item.value),
-            ).map((item) => (
+            ).map((item, index) => (
               <DropdownMenuRadioItem
                 key={item.value}
+                ref={thinkingDock.registerItem(index)}
+                style={thinkingDock.itemStyle(index)}
                 value={item.value}
                 disabled={!thinkingLevel}
                 // 思考强度列表同样不显示选中圆点，改为整行高亮 + 右侧勾选表示当前选中
-                className="group pl-2 [&>span:first-child]:hidden data-[state=checked]:bg-accent data-[state=checked]:font-medium data-[state=checked]:text-foreground"
+                className="group pl-2 transition-[transform,opacity] duration-75 ease-out will-change-transform [&>span:first-child]:hidden data-[state=checked]:bg-accent data-[state=checked]:font-medium data-[state=checked]:text-foreground"
               >
                 <span className="min-w-0 flex-1 truncate">{item.label}</span>
                 <Check className="hidden shrink-0 opacity-60 group-data-[state=checked]:block" />

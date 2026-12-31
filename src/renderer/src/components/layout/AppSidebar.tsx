@@ -25,6 +25,7 @@ import { useLessonStore } from "../../stores/useLessonStore";
 import { formatMonthDayTime } from "../../utils/time";
 import { cn } from "@renderer/lib/utils";
 import { useHoverMenu } from "@renderer/lib/useHoverMenu";
+import { useDockList } from "@renderer/lib/useDockList";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
 import { Checkbox } from "../ui/checkbox";
@@ -97,6 +98,8 @@ export default function AppSidebar({
 
   // 底部账户菜单：鼠标滑过自动展开，移开后延时收起
   const accountMenu = useHoverMenu();
+  // 会话列表悬停放大：只放大指针所在的那一行
+  const sessionDock = useDockList({ max: 1.05, sigmaRow: 1.1 });
   const [deleteTarget, setDeleteTarget] = useState<LearningSessionDTO | null>(
     null,
   );
@@ -267,8 +270,12 @@ export default function AppSidebar({
         {sessions.length === 0 ? (
           <EmptyState compact title="还没有对话记录" />
         ) : (
-          <div className="space-y-0.5">
-            {sessions.map((session) => {
+          <div
+            ref={sessionDock.listRef}
+            {...sessionDock.containerHandlers}
+            className="relative space-y-0.5"
+          >
+            {sessions.map((session, index) => {
               const active = batchMode
                 ? selectedIds.has(session.id)
                 : sessionId === session.id;
@@ -276,11 +283,13 @@ export default function AppSidebar({
               return (
                 <div
                   key={session.id}
+                  ref={sessionDock.registerItem(index)}
+                  style={sessionDock.itemStyle(index)}
                   onClick={
                     batchMode ? () => toggleSelect(session.id) : undefined
                   }
                   className={cn(
-                    "group relative flex items-center rounded-lg transition-colors",
+                    "group relative flex items-center rounded-lg transition-[transform] duration-75 ease-out will-change-transform",
                     active ? "bg-accent" : "hover:bg-accent",
                   )}
                 >

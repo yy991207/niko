@@ -656,8 +656,8 @@
     <h2>主要修改点</h2>
     <ul>
       <li><code>src/renderer/src/stores/useThemeStore.ts</code>：新增 <code>dockEffect: boolean</code>（默认 false，localStorage key <code>app.dockEffect</code>）与 <code>setDockEffect</code>。</li>
-      <li><code>src/renderer/src/lib/useDockList.ts</code>：读取 <code>useThemeStore(s => s.dockEffect)</code>；关闭时 <code>onPointerMove</code> 直接返回、<code>itemStyle</code> 返回 undefined，6 处调用点自动失效，无需各自改。</li>
-      <li><code>src/renderer/src/components/settings/AppearancePanel.tsx</code>：新增「悬停放大（Dock 动效）」开关行。</li>
+      <li><code>src/renderer/src/lib/useDockList.ts</code>：读取 <code>useThemeStore(s =&gt; s.dockEffect)</code>；关闭时 <code>onPointerMove</code> 直接返回、<code>itemStyle</code> 返回 undefined，6 处调用点自动失效，无需各自改。</li>
+      <li><code>src/renderer/src/components/settings/AppearancePanel.tsx</code>：新增「悬停放大」开关行（初版标题带「（Dock 动效）」，后按用户要求去掉后缀）。</li>
     </ul>
     <h2>涉及模块 / 影响范围</h2>
     <ul>
@@ -671,6 +671,39 @@
     <h2>提交文案</h2>
     <ul>
       <li><code>feat (Settings): 外观新增「悬停放大（Dock 动效）」总开关，默认关闭</code></li>
+    </ul>
+    <hr />
+    <h1>追加：恢复「悬停放大」开关并修好会话页动效；修复 Markdown 行内代码撑出容器</h1>
+    <h2>改动背景</h2>
+    <ul>
+      <li>上一轮把「删除这个（Dock 动效）」理解成删除整套动效，实际用户只是要去掉标题里的「（Dock 动效）」后缀，因此把整套 Dock 效果与开关恢复。</li>
+      <li>用户反馈打开悬停放大后会话页面（右侧用户发言目录、模型菜单）没有生效。</li>
+      <li>用户反馈资料库 Markdown 预览中长行内代码（如长文件路径）撑出容器右侧。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/lib/useDockList.ts</code>：新增 <code>dockEnabled()</code> 实时读取根元素 <code>data-dock</code> 标记；条目位置改用 offsetParent 链累加到列表容器（兼容 Radix 弹层 / ScrollArea 嵌套，避免 offsetTop 基准错位）；纵向行号同样按该起点计算。</li>
+      <li><code>src/renderer/src/stores/useThemeStore.ts</code>：新增 <code>applyDock()</code> 把开关同步写到 <code>document.documentElement.dataset.dock</code>，初始化与 setDockEffect 时都调用。</li>
+      <li><code>src/renderer/src/components/settings/AppearancePanel.tsx</code>：开关标题改为「悬停放大」。</li>
+      <li><code>src/renderer/src/components/Markdown.tsx</code>：容器加 <code>[&amp;_[data-streamdown="inline-code"]]:[overflow-wrap:anywhere]</code> 与链接同名规则，长行内代码/长 URL 可断行；代码块自带 overflow-x-auto 不受影响。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul>
+      <li>开关关闭时 <code>onPointerMove</code> 直接返回、<code>itemStyle</code> 返回 undefined，保留普通悬停底色。</li>
+    </ul>
+    <h2>涉及模块 / 影响范围</h2>
+    <ul>
+      <li>会话页与资料库共用 Markdown 渲染；会话列表、产物列表、目录、页签、模型菜单的悬停放大。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：真机上打开开关后会话页两处动效的恢复表现、长行内代码断行后的观感。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>fix (Dock): 悬停放大开关实时生效并修正嵌套容器下条目定位，恢复整套动效</code></li>
+      <li><code>fix (Markdown): 行内代码与链接允许任意位置断行，修复长路径撑出容器</code></li>
     </ul>
   </body>
 </html>

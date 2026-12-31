@@ -4,6 +4,7 @@ export type ThemeMode = "light" | "dark" | "beige";
 
 const STORAGE_KEY = "app.theme";
 const BOLD_STORAGE_KEY = "app.boldText";
+const DOCK_STORAGE_KEY = "app.dockEffect";
 
 // 把主题写到根元素：CSS 变量按 data-theme 切换，同时兼容 Tailwind 的 dark: 变体
 function applyTheme(theme: ThemeMode): void {
@@ -39,19 +40,40 @@ function readInitialBold(): boolean {
   }
 }
 
+function readInitialDockEffect(): boolean {
+  try {
+    // 默认关闭：仅当用户显式开启过才生效
+    return localStorage.getItem(DOCK_STORAGE_KEY) === "1";
+  } catch {
+    // 读取失败按默认关闭处理
+    return false;
+  }
+}
+
 const initialTheme = readInitialTheme();
 applyTheme(initialTheme);
 const initialBold = readInitialBold();
 applyBold(initialBold);
+const initialDockEffect = readInitialDockEffect();
+applyDock(initialDockEffect);
 
 interface ThemeState {
   theme: ThemeMode;
   setTheme: (theme: ThemeMode) => void;
   bold: boolean;
   setBold: (bold: boolean) => void;
+  // Dock 悬停放大动效开关：关闭后列表/页签只剩普通悬停底色
+  dockEffect: boolean;
+  setDockEffect: (dockEffect: boolean) => void;
 }
 
-// 全局外观：黑色 / 白色 / 米色三种肤色 + 字体加粗开关，持久化到 localStorage，切换后整页立即生效
+// 悬停放大开关：同步写到根元素，动效在指针事件里读 DOM 标记即可拿到最新值
+function applyDock(dockEffect: boolean): void {
+  if (typeof document === "undefined") return;
+  document.documentElement.dataset.dock = dockEffect ? "1" : "0";
+}
+
+// 全局外观：肤色、字体加粗、Dock 悬停放大开关，持久化到 localStorage，切换后整页立即生效
 export const useThemeStore = create<ThemeState>((set) => ({
   theme: initialTheme,
   setTheme: (theme) => {
@@ -72,5 +94,15 @@ export const useThemeStore = create<ThemeState>((set) => ({
       // 忽略持久化失败
     }
     set({ bold });
+  },
+  dockEffect: initialDockEffect,
+  setDockEffect: (dockEffect) => {
+    applyDock(dockEffect);
+    try {
+      localStorage.setItem(DOCK_STORAGE_KEY, dockEffect ? "1" : "0");
+    } catch {
+      // 忽略持久化失败
+    }
+    set({ dockEffect });
   },
 }));

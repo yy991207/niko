@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { ArtifactDTO } from "@shared/schemas/ipc";
 import { cn } from "@renderer/lib/utils";
+import { useDockList } from "@renderer/lib/useDockList";
 import { useLessonStore } from "../stores/useLessonStore";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -62,6 +63,8 @@ export default function ArtifactsPage({
   const [artifacts, setArtifacts] = useState<ArtifactDTO[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  // 产物列表悬停 Dock：选中行放大最大、相邻行递减并带景深
+  const dock = useDockList({ max: 1.05, sigmaRow: 1.1 });
   const [renameTarget, setRenameTarget] = useState<ArtifactDTO | null>(null);
   const [renameTitle, setRenameTitle] = useState("");
   const [error, setError] = useState("");
@@ -300,12 +303,18 @@ export default function ArtifactsPage({
               />
             </div>
           ) : (
-            <div className="space-y-0.5">
-              {artifacts.map((artifact) => {
+            <div
+              ref={dock.listRef}
+              {...dock.containerHandlers}
+              className="relative space-y-0.5"
+            >
+              {artifacts.map((artifact, index) => {
                 const selected = selectedIds.has(artifact.id);
                 return (
                   <ListItem
                     key={artifact.id}
+                    itemRef={dock.registerItem(index)}
+                    style={dock.itemStyle(index)}
                     active={activeId === artifact.id}
                     selectable={batchMode}
                     selection={

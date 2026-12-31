@@ -6,6 +6,7 @@ import {
   useMessageScroller,
   useMessageScrollerVisibility,
 } from "../ui/message-scroller";
+import { useDockList } from "@renderer/lib/useDockList";
 
 export interface UserMessageTocItem {
   id: string;
@@ -22,6 +23,8 @@ export default function UserMessageToc({ items }: Props): ReactElement | null {
   const { scrollToMessage } = useMessageScroller();
   const { visibleMessageIds } = useMessageScrollerVisibility();
   const [expanded, setExpanded] = useState(false);
+  // 展开态列表项跟随指针的 Dock 式缩放/景深
+  const dock = useDockList();
   // 上一次有效高亮：视口内暂时没有用户发言时沿用，避免回落到最新一条造成高亮乱跳
   const lastActiveRef = useRef<string | null>(null);
   // 当前高亮：消息项已不再打 scrollAnchor，库的 currentAnchorId 恒为 null，
@@ -57,6 +60,7 @@ export default function UserMessageToc({ items }: Props): ReactElement | null {
       onMouseEnter={() => setExpanded(true)}
       onMouseLeave={() => {
         setExpanded(false);
+        dock.reset();
       }}
       onFocus={() => setExpanded(true)}
       onBlur={(event) => {
@@ -71,20 +75,26 @@ export default function UserMessageToc({ items }: Props): ReactElement | null {
       {expanded ? (
         <div className="w-full overflow-hidden rounded-[14px] border border-border bg-card/90 shadow-[0_6px_24px_rgba(0,0,0,0.06)] backdrop-blur-md duration-150 animate-in fade-in-0 zoom-in-95">
           <ScrollArea className="max-h-[46vh]" viewportClassName="max-h-[46vh]">
-            <div className="flex flex-col gap-0.5 px-2.5 py-1.5">
-              {items.map((item) => {
+            <div
+              ref={dock.listRef}
+              {...dock.containerHandlers}
+              className="relative flex flex-col gap-0.5 px-2.5 py-1.5"
+            >
+              {items.map((item, index) => {
                 const active = item.id === activeId;
                 return (
                   <Button
                     key={item.id}
+                    ref={dock.registerItem(index)}
                     type="button"
                     variant="ghost"
                     size="sm"
                     title={item.text}
                     aria-current={active ? "true" : undefined}
                     onClick={() => jumpTo(item.id)}
+                    style={dock.itemStyle(index)}
                     className={cn(
-                      "group h-8 w-full justify-start rounded-[9px] px-2 text-left text-[12px] font-normal transition-colors",
+                      "group h-8 w-full justify-start rounded-[9px] px-2 text-left text-[12px] font-normal transition-[transform,opacity] duration-75 ease-out will-change-transform",
                       active
                         ? "bg-accent font-medium text-foreground"
                         : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
