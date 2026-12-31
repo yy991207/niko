@@ -141,6 +141,8 @@ export async function getSessionTokenUsage(sessionId: string): Promise<SessionTo
     contextPercent = contextTokens !== null ? (contextTokens / contextWindow) * 100 : null
   }
 
+  const agentSettings = getAgentSettings()
+
   return {
     input_tokens: totals.input,
     output_tokens: totals.output,
@@ -150,6 +152,8 @@ export async function getSessionTokenUsage(sessionId: string): Promise<SessionTo
     context_tokens: contextTokens,
     context_window: contextWindow,
     context_percent: contextPercent,
-    auto_compact: getAgentSettings().compactionEnabled,
+    auto_compact_threshold: agentSettings.compactionEnabled
+      ? agentSettings.compactionThreshold
+      : null,
   }
 }

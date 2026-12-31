@@ -260,8 +260,8 @@ export const SessionTokenUsageSchema = z.object({
   context_tokens: z.number().nullable(),
   context_window: z.number(),
   context_percent: z.number().nullable(),
-  // 是否开启自动上下文压缩
-  auto_compact: z.boolean(),
+  // 自动上下文压缩阈值（百分比），未开启自动压缩时为空
+  auto_compact_threshold: z.number().nullable(),
 })
 export type SessionTokenUsage = z.infer<typeof SessionTokenUsageSchema>
 

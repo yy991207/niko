@@ -443,8 +443,30 @@ export default function ModelPanel(): ReactElement {
           }
         />
 
+        {/* 接口配置入口放在接口列表上方，点击按钮弹出配置弹窗 */}
+        <div className="flex items-center justify-between gap-3 py-4">
+          <h4 className="text-[13px] font-medium text-foreground">
+            {editingId ? '编辑接口配置' : '添加接口配置'}
+          </h4>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            onClick={() => {
+              setMsg(null)
+              resetForm()
+              setConfigOpen(true)
+            }}
+            disabled={busy}
+          >
+            <Plus className="h-4 w-4" />
+            添加接口
+          </Button>
+        </div>
+
         {providers.length === 0 ? (
-          <SettingsRow title="暂无接口配置" description="请在下方添加" />
+          <SettingsRow title="暂无接口配置" description="点击上方「添加接口」进行配置" />
         ) : (
           <ScrollArea className="max-h-[300px]">
             <div className="divide-y divide-border/70">
@@ -509,28 +531,6 @@ export default function ModelPanel(): ReactElement {
             </div>
           </ScrollArea>
         )}
-        {/* 添加接口配置与模型配置同属一个折叠分区，点击右侧添加按钮才展开配置区域 */}
-        <div className="flex items-center justify-between gap-3 py-4">
-          <h4 className="text-[13px] font-medium text-foreground">
-            {editingId ? '编辑接口配置' : '添加接口配置'}
-          </h4>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="shrink-0"
-            onClick={() => {
-              setMsg(null)
-              resetForm()
-              setConfigOpen(true)
-            }}
-            disabled={busy}
-          >
-            <Plus className="h-4 w-4" />
-            添加接口
-          </Button>
-        </div>
-
         <Dialog
           open={configOpen}
           onOpenChange={(open) => {

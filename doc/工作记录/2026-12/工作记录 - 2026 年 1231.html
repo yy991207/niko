@@ -1733,8 +1733,22 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (Sidebar): 未分组文案改为未分类并区分图标</code></li></ul>
+    <hr />
+    <h1>上下文阈值显示与接口列表顺序调整</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>shared/schemas/agent.schema.ts</code>：<code>SessionTokenUsage</code> 的 <code>auto_compact</code> 改为 <code>auto_compact_threshold: number | null</code>，返回配置的自动压缩阈值。</li>
+      <li><code>src/main/services/sessionUsage.ts</code>：从 <code>getAgentSettings()</code> 读取压缩开关与压缩阈值，开启时返回阈值，关闭时返回 null。</li>
+      <li><code>src/renderer/src/components/chat/ChatComposer.tsx</code>：底部用量提示由写死的 <code>(auto)</code> 改为显示配置阈值，如 <code>(80%)</code>；悬停提示同步显示自动压缩阈值。</li>
+      <li><code>src/renderer/src/components/settings/ModelPanel.tsx</code>：将「添加接口配置 / 添加接口」行移到接口列表上方，空状态提示同步调整。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>fix (Chat): 上下文用量显示配置的压缩阈值并调整接口配置入口顺序</code></li></ul>
   </body>
 </html>
+
 
 
 

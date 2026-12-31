@@ -124,7 +124,11 @@ function buildTokenUsageView(tokenUsage: SessionTokenUsage): {
   if (tokenUsage.context_window > 0) {
     const percent =
       tokenUsage.context_percent !== null ? `${tokenUsage.context_percent.toFixed(1)}%` : '?'
-    context = `${percent}/${formatTokenCount(tokenUsage.context_window)}${tokenUsage.auto_compact ? ' (auto)' : ''}`
+    const compactSuffix =
+      tokenUsage.auto_compact_threshold !== null
+        ? ` (${tokenUsage.auto_compact_threshold}%)`
+        : ''
+    context = `${percent}/${formatTokenCount(tokenUsage.context_window)}${compactSuffix}`
   }
   const contextPercent = tokenUsage.context_percent ?? 0
   const contextTone =
@@ -142,7 +146,7 @@ function buildTokenUsageView(tokenUsage: SessionTokenUsage): {
       ? `缓存命中率 ${tokenUsage.cache_hit_rate.toFixed(1)}%`
       : null,
     tokenUsage.context_window > 0
-      ? `上下文 ${tokenUsage.context_tokens !== null ? `${tokenUsage.context_tokens.toLocaleString()} / ${tokenUsage.context_window.toLocaleString()}` : `未知 / ${tokenUsage.context_window.toLocaleString()}`}${tokenUsage.auto_compact ? '（自动压缩已开启）' : ''}`
+      ? `上下文 ${tokenUsage.context_tokens !== null ? `${tokenUsage.context_tokens.toLocaleString()} / ${tokenUsage.context_window.toLocaleString()}` : `未知 / ${tokenUsage.context_window.toLocaleString()}`}${tokenUsage.auto_compact_threshold !== null ? `（自动压缩阈值 ${tokenUsage.auto_compact_threshold}%）` : ''}`
       : null,
   ]
   return {
