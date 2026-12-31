@@ -144,6 +144,13 @@
     background-color: hsl(var(--sidebar) / var(--sidebar-alpha, 0.39));
     -webkit-backdrop-filter: blur(var(--sidebar-blur, 24px));
     backdrop-filter: blur(var(--sidebar-blur, 24px));
+    /* 文字颜色固定取主题色，不随玻璃强度变淡（对齐参考应用：只有背景透，文字不变） */
+    color: hsl(var(--sidebar-foreground));
+  }
+
+  /* 毛玻璃侧栏内的次要文字改由侧栏前景色降透明度得到，避免 muted 灰叠在半透明底上显得发虚 */
+  :root[data-platform='mac'] .glass-sidebar .text-muted-foreground {
+    color: hsl(var(--sidebar-foreground) / 0.66);
   }
 
   ::selection {

@@ -28,9 +28,15 @@ function applyBold(bold: boolean): void {
 function applyGlass(glass: number): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
-  // 0 时接近实色（0.75），100 时最透（0.15）
-  root.style.setProperty("--sidebar-alpha", (0.75 - 0.6 * (glass / 100)).toFixed(3));
-  root.style.setProperty("--sidebar-blur", `${Math.round((glass / 100) * 40)}px`);
+  const ratio = glass / 100;
+  // 0 时接近实色（0.75），100 时最透（0.15）；深色主题底色压暗下限 0.4，否则浅色文字会被透出的背景冲淡
+  const alpha = 0.75 - 0.6 * ratio;
+  const minAlpha = root.dataset.theme === "dark" ? 0.4 : 0.15;
+  root.style.setProperty(
+    "--sidebar-alpha",
+    Math.max(minAlpha, alpha).toFixed(3),
+  );
+  root.style.setProperty("--sidebar-blur", `${Math.round(ratio * 40)}px`);
 }
 
 function readInitialGlass(): number {
@@ -102,10 +108,12 @@ function applyDock(dockEffect: boolean): void {
 }
 
 // 全局外观：肤色、字体加粗、侧栏毛玻璃强度、Dock 悬停放大开关，持久化到 localStorage，切换后整页立即生效
-export const useThemeStore = create<ThemeState>((set) => ({
+export const useThemeStore = create<ThemeState>((set, get) => ({
   theme: initialTheme,
   setTheme: (theme) => {
     applyTheme(theme);
+    // 底色透明度下限分深浅主题，切肤色后要按新主题重算
+    applyGlass(get().sidebarGlass);
     try {
       localStorage.setItem(STORAGE_KEY, theme);
     } catch {

@@ -790,5 +790,28 @@
     <ul>
       <li><code>style (Sidebar): macOS 毛玻璃侧栏去掉右侧分隔线</code></li>
     </ul>
+    <hr />
+    <h1>深色主题毛玻璃侧栏：文字颜色固定不随玻璃强度变化</h1>
+    <h2>改动背景</h2>
+    <ul>
+      <li>用户反馈黑色（深色）主题下左侧边栏的透明样式需要调整：参考 Quiet Notes，文字颜色不应随模糊/透明程度变化，当前设置页侧栏的「功能」分组等次要文字发虚、对比不足。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/stores/useThemeStore.ts</code>：<code>applyGlass</code> 增加深浅主题差异——深色主题下 <code>--sidebar-alpha</code> 下限 <code>0.4</code>（浅色仍 <code>0.15</code>）；<code>setTheme</code> 内改用 <code>get().sidebarGlass</code> 重算（<code>create((set, get) =&gt; ...)</code>），切肤色时底色下限同步生效。</li>
+      <li><code>src/renderer/src/index.css</code>：<code>.glass-sidebar</code> 增加 <code>color: hsl(var(--sidebar-foreground))</code>；新增 <code>.glass-sidebar .text-muted-foreground</code> 覆盖为 <code>hsl(var(--sidebar-foreground) / 0.66)</code>，侧栏内文字颜色固定为主题色，不随玻璃强度变淡。</li>
+    </ul>
+    <h2>涉及模块 / 影响范围</h2>
+    <ul>
+      <li>仅 macOS 毛玻璃侧栏（主界面侧栏、设置页左栏），深浅主题均生效；深色主题透明度上限提高。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；未实机复核深色主题观感。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>fix (Appearance): 深色主题毛玻璃侧栏文字颜色固定，不再随模糊度变淡</code></li>
+    </ul>
   </body>
 </html>
