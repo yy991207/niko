@@ -877,5 +877,26 @@
     <ul>
       <li><code>fix (Settings/Chat): 修复设置页开关首屏动画，回复标注模型名，调整大模型底部反馈圆点与按钮顺序</code></li>
     </ul>
+    <hr />
+    <h1>关闭三处悬停放大（Dock）效果</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：移除 <code>sessionDock</code>（会话列表悬停放大）。</li>
+      <li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>：移除产物列表 <code>dock</code>。</li>
+      <li><code>src/renderer/src/components/artifacts/ArtifactPreviewPanel.tsx</code>：移除页签横向 <code>tabDock</code>。</li>
+      <li>模型菜单、思考强度菜单、产物目录/消息目录的 Dock 未动。</li>
+    </ul>
+    <h2>排查记录</h2>
+    <ul>
+      <li>回复底部未显示模型名：查出运行中的 Electron 主进程仍是 16:46 的旧构建（<code>out/main/index.js</code> 未重建），数据库中 <code>chat_messages</code> 尚无 <code>model_name</code> 列；手动执行 <code>npx electron-vite build</code> 通过，需重启 dev 后主进程改动（补列 + 落库模型名）才生效。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code>、<code>npx electron-vite build</code> 通过；未实机复核。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>style (Sidebar/Artifacts): 关闭会话列表、产物列表与页签的悬停放大效果</code></li>
+    </ul>
   </body>
 </html>

@@ -9,7 +9,6 @@ import {
 import { Maximize2, Minimize2, Plus, X } from "lucide-react";
 import type { ArtifactDTO, ArtifactDetailDTO } from "@shared/schemas/ipc";
 import { cn } from "@renderer/lib/utils";
-import { useDockList } from "@renderer/lib/useDockList";
 import { Button } from "../ui/button";
 import {
   DropdownMenu,
@@ -144,16 +143,6 @@ export default function ArtifactPreviewPanel({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [fullscreen]);
 
-  // 页签横向 Dock：只放大指针附近页签，远端保持原样（base=1 不回缩、不改透明度），
-  // 避免悬停时整条标签栏一起缩放、看起来「右侧也在动」
-  const tabDock = useDockList({
-    axis: "x",
-    max: 1.06,
-    base: 1,
-    sigmaPx: 140,
-    minOpacity: 1,
-  });
-
   const tabs = tabIds
     .map((id) => artifacts.find((item) => item.id === id))
     .filter((item): item is ArtifactDTO => Boolean(item));
@@ -167,21 +156,15 @@ export default function ArtifactPreviewPanel({
         fullscreen && "pl-20",
       )}
     >
-      <div
-        ref={tabDock.listRef}
-        {...tabDock.containerHandlers}
-        className="relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
-      >
-        {tabs.map((item, index) => {
+      <div className="relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+        {tabs.map((item) => {
           const active = item.id === activeId;
           const title = item.title || "未命名产物";
           return (
             <div
               key={item.id}
-              ref={tabDock.registerItem(index)}
-              style={tabDock.itemStyle(index)}
               className={cn(
-                "flex h-8 min-w-0 max-w-[200px] shrink-0 items-center gap-0.5 rounded-lg border pl-2.5 pr-1 text-[12px] transition-[transform,background-color,color] duration-75 ease-out will-change-transform",
+                "flex h-8 min-w-0 max-w-[200px] shrink-0 items-center gap-0.5 rounded-lg border pl-2.5 pr-1 text-[12px] transition-colors",
                 active
                   ? "border-border bg-accent font-medium text-foreground"
                   : "border-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground",
