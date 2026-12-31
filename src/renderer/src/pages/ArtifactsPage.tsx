@@ -455,6 +455,36 @@ export default function ArtifactsPage({
             !sidebarOpen && "pl-20",
           )}
         >
+          {batchMode ? (
+            /* 批量选中状态：顶部整行切换为批量操作控件，取消后恢复普通图标 */
+            <div className="flex min-w-0 flex-1 items-center gap-1 [-webkit-app-region:no-drag]">
+              <span className="min-w-0 flex-1 truncate px-1 text-xs text-muted-foreground">
+                已选 {selectedIds.size} 项
+              </span>
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={toggleSelectAllArtifacts}
+              >
+                {allArtifactsSelected ? "取消全选" : "全选"}
+              </Button>
+              <Button
+                variant="ghost"
+                size="xs"
+                className="px-2"
+                disabled={selectedIds.size === 0}
+                onClick={() => setBatchDeleteOpen(true)}
+                aria-label="删除选中的产物"
+                title="删除选中的产物"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+              <Button variant="ghost" size="xs" onClick={exitBatchMode}>
+                取消
+              </Button>
+            </div>
+          ) : (
+            <>
           <div className="flex min-w-0 items-center gap-1 [-webkit-app-region:no-drag]">
             {!sidebarOpen && (
               <Button
@@ -549,40 +579,14 @@ export default function ArtifactsPage({
               />
             </Button>
           </div>
+            </>
+          )}
         </div>
-        {/* 批量操作条：从列表项三点菜单进入批量模式后显示，可全选、删除或取消 */}
-        {batchMode && (
-          <div className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-3">
-            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-              已选 {selectedIds.size} 项
-            </span>
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={toggleSelectAllArtifacts}
-            >
-              {allArtifactsSelected ? "取消全选" : "全选"}
-            </Button>
-            <Button
-              variant="ghost"
-              size="xs"
-              className="px-2"
-              disabled={selectedIds.size === 0}
-              onClick={() => setBatchDeleteOpen(true)}
-              aria-label="删除选中的产物"
-              title="删除选中的产物"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
-            <Button variant="ghost" size="xs" onClick={exitBatchMode}>
-              取消
-            </Button>
-          </div>
-        )}
+
         {/* 列表顶部不再额外加内边距，第一条紧贴顶部拖拽条下方，与侧栏导航首项对齐 */}
         <ScrollArea
           className="min-h-0 flex-1"
-          viewportClassName={cn("space-y-0.5 px-2 pb-2", batchMode && "pt-1")}
+          viewportClassName="space-y-0.5 px-2 pb-2"
         >
           {loading ? (
             <div className="space-y-0.5">

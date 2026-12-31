@@ -1375,5 +1375,15 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>fix (Chat): 思考等级子菜单改为左侧展开，胶囊内思考标签恢复到模型名右侧</code></li></ul>
+    <hr />
+    <h1>资料库顶部栏按状态切换两套控件（普通图标集 / 批量操作集）</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>：移除列表上方的独立批量操作条；顶部拖拽条在 <code>batchMode</code> 开启时整行切换为批量操作控件（已选数量、全选/取消全选、删除、取消），取消或删除完成后恢复普通图标集（视图切换、新建文件夹、图钉）；列表滚动区不再需要批量态顶部内边距。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Artifacts): 资料库顶部栏按批量选中状态切换两套操作控件</code></li></ul>
   </body>
 </html>
