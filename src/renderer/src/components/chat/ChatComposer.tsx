@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
-import { ArrowUp, Check, Library, Maximize2, Minimize2, Paperclip, Plus, Square, X } from 'lucide-react'
+import { ArrowUp, Check, Library, Maximize2, Minimize2, Paperclip, Plus, Square, Trash2 } from 'lucide-react'
 import type { ArtifactDTO } from '@shared/schemas/ipc'
 import { cn } from '@renderer/lib/utils'
 import { useHoverMenu } from '@renderer/lib/useHoverMenu'
@@ -618,7 +618,7 @@ export default function ChatComposer({
                     aria-label="删除这条排队发言"
                     title="删除"
                   >
-                    <X />
+                    <Trash2 />
                   </Button>
                 )}
               </div>

@@ -503,7 +503,7 @@ export default function ModelPanel(): ReactElement {
                           type="button"
                           variant="ghost"
                           size="icon-sm"
-                          className="text-destructive"
+                          className="text-muted-foreground hover:text-foreground"
                           onClick={() => void handleDelete(provider)}
                           disabled={busy}
                           title={`删除配置 ${provider.name}`}
@@ -730,7 +730,7 @@ export default function ModelPanel(): ReactElement {
                         type="button"
                         variant="ghost"
                         size="icon-sm"
-                        className="mb-1 text-destructive"
+                        className="mb-1 text-muted-foreground hover:text-foreground"
                         onClick={() => removeEntry(entry.key)}
                         disabled={busy}
                         title="删除该模型"

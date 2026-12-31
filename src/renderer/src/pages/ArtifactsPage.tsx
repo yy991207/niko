@@ -258,13 +258,15 @@ export default function ArtifactsPage({
               {allArtifactsSelected ? "取消全选" : "全选"}
             </Button>
             <Button
-              variant="destructive"
+              variant="ghost"
               size="xs"
+              className="px-2"
               disabled={selectedIds.size === 0}
               onClick={() => setBatchDeleteOpen(true)}
+              aria-label="删除选中的产物"
+              title="删除选中的产物"
             >
-              <Trash2 />
-              删除
+              <Trash2 className="h-3.5 w-3.5" />
             </Button>
             <Button variant="ghost" size="xs" onClick={exitBatchMode}>
               取消
@@ -387,9 +389,9 @@ export default function ArtifactsPage({
                           <DropdownMenuSeparator />
                           <DropdownMenuItem
                             onSelect={() => setDeleteTarget(artifact)}
-                            className="text-destructive"
+                            aria-label="删除产物"
                           >
-                            <Trash2 /> 删除
+                            <Trash2 />
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>

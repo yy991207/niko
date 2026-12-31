@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import type { AccountDTO } from '@shared/schemas/ipc'
+import { Trash2 } from 'lucide-react'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { SettingsFeedback, SettingsRow, SettingsSection } from './SettingsLayout'
@@ -42,6 +43,10 @@ export default function AccountPanel({ account = null }: Props): ReactElement {
       setMsg({ ok: false, text: '请填写新账号的用户名' })
       return
     }
+    if (name.length > 10) {
+      setMsg({ ok: false, text: '用户名长度需为 1 到 10 个字' })
+      return
+    }
     if (newPassword.length < 6) {
       setMsg({ ok: false, text: '密码至少 6 位' })
       return
@@ -79,7 +84,7 @@ export default function AccountPanel({ account = null }: Props): ReactElement {
       <SettingsSection title="账户">
         {accounts.length === 0 && <SettingsRow title="暂无账号" />}
         {accounts.map((item) => {
-          const isRoot = item.username === 'root'
+          const isRoot = item.username === 'niko'
           const isCurrent = account?.id === item.id
           const disabled = isRoot || isCurrent || busy
           return (
@@ -91,19 +96,20 @@ export default function AccountPanel({ account = null }: Props): ReactElement {
                 <Button
                   type="button"
                   variant="ghost"
-                  size="xs"
-                  className="shrink-0 text-destructive"
+                  size="icon-sm"
+                  className="shrink-0 text-muted-foreground hover:text-foreground"
                   onClick={() => void handleDelete(item.id, item.username)}
                   disabled={disabled}
+                  aria-label={`删除账号 ${item.username}`}
                   title={
                     isRoot
-                      ? '默认账号 root 不允许删除'
+                      ? '默认账号 niko 不允许删除'
                       : isCurrent
                         ? '不能删除当前登录的账号'
                         : `删除账号 ${item.username}`
                   }
                 >
-                  删除
+                  <Trash2 className="h-4 w-4" />
                 </Button>
               }
             />
@@ -120,7 +126,8 @@ export default function AccountPanel({ account = null }: Props): ReactElement {
             <Input
               value={newUsername}
               onChange={(event) => setNewUsername(event.target.value)}
-              placeholder="用户名，例如 student01"
+              placeholder="请输入用户名"
+              maxLength={10}
               aria-label="新账号用户名"
               className="h-9 w-[200px] text-[13px]"
             />

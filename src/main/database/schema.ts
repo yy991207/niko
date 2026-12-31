@@ -1,6 +1,6 @@
 import { sqliteTable, text, integer, real } from 'drizzle-orm/sqlite-core'
 
-// 本地登录账户（默认账号 root / 123456，首次启动自动创建）
+// 本地登录账户（默认账号 niko / 123456，首次启动自动创建）
 export const accounts = sqliteTable('accounts', {
   id: text('id').primaryKey(),
   username: text('username').notNull(),

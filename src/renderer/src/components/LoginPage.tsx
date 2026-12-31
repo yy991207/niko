@@ -96,7 +96,7 @@ export default function LoginPage({ onLoggedIn }: Props): ReactElement {
         </Button>
 
         <p className="mt-4 text-center text-[12px] text-muted-foreground">
-          首次使用默认账号：root，密码：123456
+          首次使用默认账号：niko，密码：123456
         </p>
       </form>
     </div>

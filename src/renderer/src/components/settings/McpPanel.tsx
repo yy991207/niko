@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import type { McpServerConfigDTO } from '@shared/schemas/settings.schema'
+import { Trash2 } from 'lucide-react'
 import { Button } from '../ui/button'
 import { Switch } from '../ui/switch'
 import { Textarea } from '../ui/textarea'
@@ -191,12 +192,14 @@ export default function McpPanel(): ReactElement {
                 <Button
                   type="button"
                   variant="ghost"
-                  size="xs"
-                  className="text-destructive"
+                  size="icon-sm"
+                  className="text-muted-foreground hover:text-foreground"
                   onClick={() => void handleDelete(item)}
                   disabled={busy}
+                  aria-label={`删除服务器 ${item.name}`}
+                  title={`删除服务器 ${item.name}`}
                 >
-                  删除
+                  <Trash2 className="h-4 w-4" />
                 </Button>
                 <Switch
                   checked={item.enabled}

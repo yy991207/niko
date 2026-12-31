@@ -18,7 +18,7 @@ import type { AccountDTO } from '@shared/schemas/ipc'
 import { ensureBuiltinSkills } from './builtinSkills'
 
 const SETTINGS_ROW_ID = 1
-const DEFAULT_USERNAME = 'root'
+const DEFAULT_USERNAME = 'niko'
 const DEFAULT_PASSWORD = '123456'
 
 // 当前登录会话的 Agent WebSocket 访问令牌：登录时签发，退出登录时作废
@@ -62,16 +62,21 @@ function writeCurrentAccountId(accountId: string): void {
     .run()
 }
 
-// 首次启动自动创建默认账号 root / 123456，并把历史无归属数据回填给 root
+// 首次启动自动创建默认账号 niko / 123456，并把历史无归属数据回填给 niko；旧版本的默认账号 root 迁移为 niko
 export function ensureDefaultAccount(): void {
-  const existing = getDb().select().from(accounts).all()
+  const db = getDb()
+  const existing = db.select().from(accounts).all()
+  const legacyRoot = existing.find((a) => a.username === 'root')
+  if (legacyRoot && !existing.some((a) => a.username === DEFAULT_USERNAME)) {
+    db.update(accounts).set({ username: DEFAULT_USERNAME }).where(eq(accounts.id, legacyRoot.id)).run()
+  }
+  const current = db.select().from(accounts).all()
   let rootId: string
-  if (existing.length === 0) {
+  if (current.length === 0) {
     rootId = insertAccount(DEFAULT_USERNAME, DEFAULT_PASSWORD).id
   } else {
-    rootId = existing.find((a) => a.username === DEFAULT_USERNAME)?.id ?? existing[0].id
+    rootId = current.find((a) => a.username === DEFAULT_USERNAME)?.id ?? current[0].id
   }
-  const db = getDb()
   db.update(artifacts).set({ ownerId: rootId }).where(eq(artifacts.ownerId, '')).run()
   db.update(learningSessions).set({ ownerId: rootId }).where(eq(learningSessions.ownerId, '')).run()
   db.update(skillConfigs).set({ ownerId: rootId }).where(eq(skillConfigs.ownerId, '')).run()
@@ -138,6 +143,9 @@ export function listAccounts(): AccountDTO[] {
 
 export function createAccount(username: string, password: string): AccountDTO {
   const name = username.trim()
+  if (!name || name.length > 10) {
+    throw new Error('用户名长度需为 1 到 10 个字')
+  }
   const exists = getDb().select().from(accounts).where(eq(accounts.username, name)).get()
   if (exists) {
     throw new Error('账号已存在，请换一个用户名')
@@ -148,14 +156,14 @@ export function createAccount(username: string, password: string): AccountDTO {
   return account
 }
 
-// 删除账户：禁止删除 root 与当前登录账户，同时清理该账户的全部本地数据与音频缓存
+// 删除账户：禁止删除默认账号 niko 与当前登录账户，同时清理该账户的全部本地数据与音频缓存
 export function deleteAccount(accountId: string): void {
   const row = getDb().select().from(accounts).where(eq(accounts.id, accountId)).get()
   if (!row) {
     throw new Error('账号不存在')
   }
   if (row.username === DEFAULT_USERNAME) {
-    throw new Error('默认管理员账号 root 不允许删除')
+    throw new Error('默认管理员账号 niko 不允许删除')
   }
   if (row.id === readCurrentAccountId()) {
     throw new Error('不能删除当前登录的账号')

@@ -84,7 +84,7 @@ if (!app.requestSingleInstanceLock()) {
     initDatabase()
     // 旧版单条大模型配置迁移为 models 表记录，并确保有当前模型
     ensureDefaultModels()
-    // 首次启动创建默认账号 root / 123456，并把历史数据回填给 root
+    // 首次启动创建默认账号 niko / 123456，并把历史数据回填给 niko
     ensureDefaultAccount()
     // 为所有账户补齐系统内置技能（skill-installer / mcp-installer）
     ensureBuiltinSkills()

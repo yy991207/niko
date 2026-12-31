@@ -1204,5 +1204,19 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (Study): 精简新会话页开场白</code></li></ul>
+    <hr />
+    <h1>删除操作统一垃圾桶图标（非红色）+ 默认账号改名为 niko + 用户名提示与长度限制</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li>删除入口统一改为垃圾桶图标并去掉红色样式：<code>McpPanel.tsx</code>（原红色「删除」文字）、<code>AccountPanel.tsx</code>、<code>AppSidebar.tsx</code>（批量删除与菜单项）、<code>ArtifactsPage.tsx</code>（批量删除与菜单项）、<code>ModelPanel.tsx</code>（两处红色垃圾桶去红）、<code>ChatComposer.tsx</code>（排队删除 X 改 Trash2）；确认弹窗的「删除」确认文案保留。</li>
+      <li>默认账号改名：<code>src/main/services/auth.ts</code> <code>DEFAULT_USERNAME = 'niko'</code>，<code>ensureDefaultAccount</code> 启动时把旧库 <code>root</code> 账号原地迁移为 <code>niko</code>（id 不变，数据归属不变）；默认账号仍不可删除，错误文案改为 niko；同步更新 <code>schema.ts</code>、<code>index.ts</code> 注释与 <code>LoginPage.tsx</code> 提示；<code>AccountPanel.tsx</code> 默认账号判断改为 niko。</li>
+      <li>新增账号用户名：占位符「用户名，例如 student01」改为「请输入用户名」；输入框 <code>maxLength=10</code>，前端与主进程 <code>createAccount</code> 均校验用户名长度 1 到 10 个字。</li>
+    </ul>
+    <h2>未验证项</h2>
+    <ul><li>旧库 root → niko 迁移与登录需实机确认一次。</li></ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Settings): 删除入口统一改为垃圾桶图标并去红，默认账号改为 niko，用户名限制 10 字</code></li></ul>
   </body>
 </html>

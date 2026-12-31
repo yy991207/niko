@@ -272,12 +272,15 @@ export default function AppSidebar({
             {allSelected ? "取消全选" : "全选"}
           </Button>
           <Button
-            variant="destructive"
+            variant="ghost"
             size="xs"
+            className="px-2"
             disabled={selectedIds.size === 0}
             onClick={() => setBatchDeleteOpen(true)}
+            aria-label="删除选中的会话"
+            title="删除选中的会话"
           >
-            删除
+            <Trash2 className="h-3.5 w-3.5" />
           </Button>
           <Button variant="ghost" size="xs" onClick={exitBatchMode}>
             取消
@@ -394,9 +397,9 @@ export default function AppSidebar({
                           <DropdownMenuSeparator />
                           <DropdownMenuItem
                             onSelect={() => setDeleteTarget(session)}
-                            className="text-destructive"
+                            aria-label="删除会话"
                           >
-                            <Trash2 /> 删除
+                            <Trash2 />
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
