@@ -14,6 +14,10 @@ interface UseDockListOptions {
   base?: number;
   /** 影响半径，单位为「行数」：越大，相邻条目放大越明显 */
   sigmaRow?: number;
+  /** 排列方向：y 为纵向列表，x 为横向标签栏 */
+  axis?: "y" | "x";
+  /** 横向模式下按像素计算的影响半径（标签宽度不一，不宜按序号） */
+  sigmaPx?: number;
   /** 最远处的不透明度 */
   minOpacity?: number;
   /** single：只放大指针所在的那一项；dock：选中项最大、相邻项递减并带景深 */
@@ -46,6 +50,8 @@ export function useDockList({
   base = 0.96,
   sigmaRow = 1.15,
   minOpacity = 0.7,
+  axis = "y",
+  sigmaPx = 110,
   mode = "dock",
 }: UseDockListOptions = {}): DockListController {
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -67,22 +73,31 @@ export function useDockList({
     (event: ReactPointerEvent<HTMLDivElement>): void => {
       const container = listRef.current;
       if (!container) return;
-      const y = event.clientY - container.getBoundingClientRect().top;
+      const rect = container.getBoundingClientRect();
+      const horizontal = axis === "x";
+      const pos = horizontal
+        ? event.clientX - rect.left
+        : event.clientY - rect.top;
+      // 沿当前方向读取条目的起点与尺寸
+      const startOf = (el: HTMLElement): number =>
+        horizontal ? el.offsetLeft : el.offsetTop;
+      const sizeOf = (el: HTMLElement): number =>
+        horizontal ? el.offsetWidth : el.offsetHeight;
       const els = itemEls.current;
       setHovering(true);
 
       if (mode === "single") {
-        // 命中指针所在行；落在行间空隙时取最近的一行
+        // 命中指针所在条目；落在间隙时取最近的一项
         let hit = -1;
         let nearest = -1;
         let nearestDistance = Number.POSITIVE_INFINITY;
         for (let i = 0; i < els.length; i += 1) {
           const el = els[i];
           if (!el) continue;
-          const top = el.offsetTop;
-          const bottom = top + el.offsetHeight;
-          if (y >= top && y <= bottom) hit = i;
-          const distance = Math.abs(y - (top + el.offsetHeight / 2));
+          const start = startOf(el);
+          const end = start + sizeOf(el);
+          if (pos >= start && pos <= end) hit = i;
+          const distance = Math.abs(pos - (start + sizeOf(el) / 2));
           if (distance < nearestDistance) {
             nearestDistance = distance;
             nearest = i;
@@ -93,26 +108,42 @@ export function useDockList({
         return;
       }
 
-      // dock 模式：以首行中线为基准算出指针所在的行号（可带小数），
-      // 各行按行距高斯衰减，命中行最大、相邻行次之、远处回缩
       const first = els[0];
       if (!first) return;
-      const pitch =
-        els.length > 1 && els[1]
-          ? els[1].offsetTop - first.offsetTop
-          : first.offsetHeight || 1;
-      const rowFloat =
-        (y - (first.offsetTop + first.offsetHeight / 2)) / (pitch || 1);
       const next: number[] = [];
-      for (let i = 0; i < els.length; i += 1) {
-        const distance = Math.abs(i - rowFloat);
-        next.push(
-          base + (max - base) * Math.exp(-((distance / sigmaRow) ** 2)),
-        );
+
+      if (horizontal) {
+        // 横向标签宽度不一，按各标签中线到指针的像素距离做高斯衰减
+        for (let i = 0; i < els.length; i += 1) {
+          const el = els[i];
+          if (!el) {
+            next.push(1);
+            continue;
+          }
+          const center = startOf(el) + sizeOf(el) / 2;
+          const distance = Math.abs(center - pos);
+          next.push(
+            base + (max - base) * Math.exp(-((distance / sigmaPx) ** 2)),
+          );
+        }
+      } else {
+        // 纵向列表：以首行中线为基准算出指针所在行号（可带小数），按行距衰减
+        const pitch =
+          els.length > 1 && els[1]
+            ? els[1].offsetTop - first.offsetTop
+            : first.offsetHeight || 1;
+        const rowFloat =
+          (pos - (first.offsetTop + first.offsetHeight / 2)) / (pitch || 1);
+        for (let i = 0; i < els.length; i += 1) {
+          const distance = Math.abs(i - rowFloat);
+          next.push(
+            base + (max - base) * Math.exp(-((distance / sigmaRow) ** 2)),
+          );
+        }
       }
       setScales(next);
     },
-    [mode, max, base, sigmaRow],
+    [mode, max, base, sigmaRow, axis, sigmaPx],
   );
 
   const registerItem = useCallback((index: number) => {

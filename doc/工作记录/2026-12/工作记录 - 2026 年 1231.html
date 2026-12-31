@@ -626,5 +626,25 @@
     <ul>
       <li><code>feat (Library): 资料库文档列表接入悬停 Dock 放大效果</code></li>
     </ul>
+    <hr />
+    <h1>追加：产物页签（横向标签栏）接入 Dock 效果</h1>
+    <h2>改动背景</h2>
+    <ul>
+      <li>用户要求右侧产物预览顶部打开的页签也做 Dock 悬停放大效果（横向排列）。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/lib/useDockList.ts</code>：新增 <code>axis: 'y' | 'x'</code> 与 <code>sigmaPx</code>；横向模式按各标签中线到指针的像素距离做高斯衰减（标签宽度不一，不按序号），默认 <code>sigmaPx 110</code>；single 模式同步支持横向命中。</li>
+      <li><code>src/renderer/src/components/artifacts/ArtifactPreviewPanel.tsx</code>：<code>tabDock = useDockList({ axis: 'x', max: 1.06, base: 0.98, sigmaPx: 90, minOpacity: 0.85 })</code>；页签行容器加 <code>relative</code> 并挂 <code>ref</code>/<code>containerHandlers</code>；每个页签 <code>ref={tabDock.registerItem(index)}</code>、<code>style={tabDock.itemStyle(index)}</code>，过渡类改为 <code>transition-[transform,background-color,color] duration-75 ease-out will-change-transform</code>。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过，prettier 已格式化。</li>
+      <li>未验证项：页签较多横向滚动时悬停放大是否与滚动冲突；相邻页签放大轻微重叠属预期观感。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>feat (Artifacts): 产物页签标签栏接入横向 Dock 悬停放大效果</code></li>
+    </ul>
   </body>
 </html>
