@@ -144,13 +144,14 @@ export default function ArtifactPreviewPanel({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [fullscreen]);
 
-  // 页签横向 Dock：指针所在页签放大最大，左右邻近页签按像素距离递减
+  // 页签横向 Dock：只放大指针附近页签，远端保持原样（base=1 不回缩、不改透明度），
+  // 避免悬停时整条标签栏一起缩放、看起来「右侧也在动」
   const tabDock = useDockList({
     axis: "x",
     max: 1.06,
-    base: 0.98,
-    sigmaPx: 90,
-    minOpacity: 0.85,
+    base: 1,
+    sigmaPx: 140,
+    minOpacity: 1,
   });
 
   const tabs = tabIds
