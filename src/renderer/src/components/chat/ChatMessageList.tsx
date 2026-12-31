@@ -267,6 +267,7 @@ function ChatMessageList({
                       outputTokens={message.outputTokens}
                       durationMs={message.durationMs}
                       modelName={message.modelName}
+                      thinkingLevel={message.thinkingLevel}
                       previewableAttachments={previewableAttachmentNames}
                       onPreviewArtifact={onPreviewArtifact}
                       onOpenLocalFile={onOpenLocalFile}
@@ -306,6 +307,7 @@ function ChatMessageList({
                         outputTokens={message.outputTokens}
                         durationMs={message.durationMs}
                         modelName={message.modelName}
+                        thinkingLevel={message.thinkingLevel}
                       />
                     </MessageScrollerItem>
                   )}

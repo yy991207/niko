@@ -33,6 +33,7 @@ import { Message, MessageContent, MessageFooter } from '../ui/message'
 import { Bubble, BubbleContent } from '../ui/bubble'
 import { Button } from '../ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
+import { THINKING_LEVELS } from '@shared/schemas/settings.schema'
 
 type FeedbackValue = 'like' | 'dislike' | null
 
@@ -57,6 +58,8 @@ interface ChatMessageProps {
   durationMs?: number
   // 本条 AI 回复所使用的模型显示名称
   modelName?: string
+  // 本条 AI 回复所使用的思考等级
+  thinkingLevel?: string
   traceRunning?: boolean
   // 消息操作：编辑用户消息 / 重试 AI 回复 / 生成中禁用操作
   actionsBusy?: boolean
@@ -184,6 +187,7 @@ export default function ChatMessage({
   outputTokens,
   durationMs,
   modelName,
+  thinkingLevel,
   traceRunning = false,
   actionsBusy = false,
   onEdit,
@@ -427,6 +431,7 @@ export default function ChatMessage({
             outputTokens={outputTokens}
             durationMs={durationMs}
             modelName={modelName}
+            thinkingLevel={thinkingLevel}
           />
         )}
       </MessageContent>
@@ -447,6 +452,8 @@ interface ChatMessageActionsProps {
   durationMs?: number
   // 本条 AI 回复所使用的模型显示名称
   modelName?: string
+  // 本条 AI 回复所使用的思考等级
+  thinkingLevel?: string
 }
 
 // AI 回复底部操作行：时间 / 复制 / 朗读 / 赞踩 / 重试。单独导出，便于放到产物卡片下方渲染
@@ -462,6 +469,7 @@ export function ChatMessageActions({
   outputTokens,
   durationMs,
   modelName,
+  thinkingLevel,
 }: ChatMessageActionsProps): ReactElement {
   const [copied, setCopied] = useState(false)
   const [feedback, setFeedback] = useState<FeedbackValue>(() => readFeedback(messageId))
@@ -512,6 +520,9 @@ export function ChatMessageActions({
     speedText = `${speed >= 100 ? Math.round(speed) : speed.toFixed(1)} tok/s`
   }
   const metricsText = [ttftText, speedText].filter(Boolean).join(' · ')
+  // 思考等级英文值转中文标签，未知值不显示
+  const thinkingLabel =
+    THINKING_LEVELS.find((level) => level.value === thinkingLevel)?.label ?? ''
   const metricsTitle = [
     ttftText ? `${ttftText}（请求发出到首个模型输出 token）` : '',
     speedText ? `${speedText}（输出 ${outputTokens} tokens / 生成耗时 ${((durationMs ?? 0) / 1000).toFixed(2)}s）` : '',
@@ -573,6 +584,14 @@ export function ChatMessageActions({
               title={`本条回复由 ${modelName} 生成`}
             >
               {modelName}
+            </span>
+          )}
+          {thinkingLabel && (
+            <span
+              className="px-1 text-xs text-muted-foreground"
+              title={`本条回复思考等级：${thinkingLabel}`}
+            >
+              {thinkingLabel}
             </span>
           )}
         </MessageFooter>

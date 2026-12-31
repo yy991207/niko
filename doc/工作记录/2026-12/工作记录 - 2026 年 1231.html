@@ -1443,5 +1443,21 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (Appearance): 推荐提问单条长度上限调整为 30 字</code></li></ul>
+    <hr />
+    <h1>助手消息底部显示本条回复的思考等级</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/main/database/schema.ts</code>、<code>src/main/database/index.ts</code>：chat_messages 新增 <code>thinking_level</code> 列（建表语句 + 旧库 ensureColumn 补列）。</li>
+      <li><code>shared/schemas/ipc.ts</code>：ChatMessageDTOSchema 新增 <code>thinking_level</code> 可选字段。</li>
+      <li><code>src/main/services/library.ts</code>：ChatReplyMetrics 与 appendChatMessage 落库该字段，listSessionMessages 返回。</li>
+      <li><code>src/main/agent/chatSession.ts</code>：ReplyMetrics 增加 thinkingLevel 字段。</li>
+      <li><code>src/main/agent/wsServer.ts</code>：生成回复时从会话聊天配置取实际思考等级，随回复指标写入整轮消息、排队分段消息与异常落库消息。</li>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code>：消息映射补充 thinkingLevel。</li>
+      <li><code>src/renderer/src/components/chat/ChatMessage.tsx</code>、<code>ChatMessageList.tsx</code>：底部操作行在模型名称后显示思考等级中文标签（关闭/最小/低/中/高/极高/最大），悬停 title 说明。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核；旧消息无记录时不显示。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>feat (Chat): 消息底部显示该条回复的思考等级</code></li></ul>
   </body>
 </html>

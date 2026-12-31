@@ -163,6 +163,8 @@ export const chatMessages = sqliteTable('chat_messages', {
   durationMs: integer('duration_ms').notNull().default(0),
   // 助手回复所使用的模型显示名称（如 Hy4.1 flash），空串表示未记录
   modelName: text('model_name').notNull().default(''),
+  // 助手回复所使用的思考等级（off/minimal/low/medium/high/xhigh/max），空串表示未记录
+  thinkingLevel: text('thinking_level').notNull().default(''),
   // 用户消息附带的图片清单（[{ id, name }]，原图存 chat_images 表）
   imagesJson: text('images_json').notNull().default('[]'),
   createdAt: integer('created_at').notNull(),

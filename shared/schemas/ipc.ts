@@ -287,6 +287,8 @@ export const ChatMessageDTOSchema = z.object({
   duration_ms: z.number().optional(),
   // 助手回复所使用的模型显示名称
   model_name: z.string().optional(),
+  // 助手回复所使用的思考等级（off/minimal/low/medium/high/xhigh/max）
+  thinking_level: z.string().optional(),
 })
 export type ChatMessageDTO = z.infer<typeof ChatMessageDTOSchema>
 

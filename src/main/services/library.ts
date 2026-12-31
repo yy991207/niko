@@ -332,6 +332,8 @@ export interface ChatReplyMetrics {
   durationMs?: number
   // 回复所用模型的显示名称，随助手消息一起落库
   modelName?: string
+  // 回复所用思考等级，随助手消息一起落库
+  thinkingLevel?: string
 }
 
 // 写入一条聊天消息并刷新会话最近学习时间（正文为空但有思考过程时也落库）
@@ -366,6 +368,7 @@ export function appendChatMessage(
       outputTokens: metrics?.outputTokens ? Math.max(0, Math.round(metrics.outputTokens)) : 0,
       durationMs: metrics?.durationMs ? Math.max(0, Math.round(metrics.durationMs)) : 0,
       modelName: metrics?.modelName ?? '',
+      thinkingLevel: metrics?.thinkingLevel ?? '',
       imagesJson: '[]',
       createdAt: now,
     })
@@ -553,6 +556,7 @@ export function listSessionMessages(sessionId: string): ChatMessageDTO[] {
       ...(row.outputTokens > 0 ? { output_tokens: row.outputTokens } : {}),
       ...(row.durationMs > 0 ? { duration_ms: row.durationMs } : {}),
       ...(row.modelName ? { model_name: row.modelName } : {}),
+      ...(row.thinkingLevel ? { thinking_level: row.thinkingLevel } : {}),
       ...(images.length > 0 ? { images } : {}),
     }
   })

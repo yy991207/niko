@@ -50,6 +50,8 @@ export interface ReplyMetrics {
   durationMs?: number
   // 回复所用模型的显示名称，由调用方补上并随消息落库（Pi 事件本身不带）
   modelName?: string
+  // 回复所用思考等级，由调用方补上并随消息落库
+  thinkingLevel?: string
 }
 
 // 一段助手回复：排队消息在下一次模型调用前注入时会把本轮拆成多段分别落库

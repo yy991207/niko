@@ -121,6 +121,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   output_tokens INTEGER NOT NULL DEFAULT 0,
   duration_ms INTEGER NOT NULL DEFAULT 0,
   model_name TEXT NOT NULL DEFAULT '',
+  thinking_level TEXT NOT NULL DEFAULT '',
   images_json TEXT NOT NULL DEFAULT '[]',
   created_at INTEGER NOT NULL
 );
@@ -215,6 +216,8 @@ export function initDatabase(): AppDb {
   ensureColumn(sqlite, 'chat_messages', 'ttft_ms', 'INTEGER NOT NULL DEFAULT 0')
   ensureColumn(sqlite, 'chat_messages', 'output_tokens', 'INTEGER NOT NULL DEFAULT 0')
   ensureColumn(sqlite, 'chat_messages', 'duration_ms', 'INTEGER NOT NULL DEFAULT 0')
+  // 旧库补列：助手回复使用的思考等级
+  ensureColumn(sqlite, 'chat_messages', 'thinking_level', "TEXT NOT NULL DEFAULT ''")
   // 旧库补列：助手回复所用的模型显示名称
   ensureColumn(sqlite, 'chat_messages', 'model_name', "TEXT NOT NULL DEFAULT ''")
   // 旧库补列：用户消息附带的图片清单（原图存 chat_images 表）
