@@ -11,6 +11,7 @@ import { PanelLeft } from 'lucide-react'
 import type { ArtifactDTO, ChatImageMeta } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
 import { cn } from '@renderer/lib/utils'
+import { useDockList } from '@renderer/lib/useDockList'
 import { Button } from '../components/ui/button'
 import { ScrollArea } from '../components/ui/scroll-area'
 import ConfirmDialog from '../components/common/ConfirmDialog'
@@ -88,6 +89,8 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
   const error = useLessonStore((s) => s.error)
   const errorCode = useLessonStore((s) => s.errorCode)
   const restoreActiveSession = useLessonStore((s) => s.restoreActiveSession)
+  // 推荐提问列表走全局 Dock 悬停放大动效
+  const suggestionDock = useDockList()
   const clearError = useLessonStore((s) => s.clearError)
   const retryError = useLessonStore((s) => s.retryError)
   const sendConversation = useLessonStore((s) => s.sendConversation)
@@ -635,14 +638,20 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
                   <p className="text-sm leading-6 text-foreground">
                     嗨，我是 niko。今天想从哪儿开始？
                   </p>
-                  <div className="space-y-1">
-                    {SUGGESTED_QUESTIONS.map((question) => (
+                  <div
+                    ref={suggestionDock.listRef}
+                    {...suggestionDock.containerHandlers}
+                    className="relative flex flex-col gap-0.5"
+                  >
+                    {SUGGESTED_QUESTIONS.map((question, index) => (
                       <button
                         key={question}
+                        ref={suggestionDock.registerItem(index)}
                         type="button"
                         disabled={chatThinking}
                         onClick={() => handleSuggestedQuestion(question)}
-                        className="flex w-full items-center rounded-xl px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-accent/60 focus:outline-none disabled:pointer-events-none disabled:opacity-50"
+                        style={suggestionDock.itemStyle(index)}
+                        className="flex w-full items-center rounded-xl px-2.5 py-2 text-left text-sm text-foreground transition-[transform,opacity] duration-75 ease-out will-change-transform focus:outline-none disabled:pointer-events-none disabled:opacity-50"
                       >
                         <span className="min-w-0 flex-1 truncate">{question}</span>
                       </button>

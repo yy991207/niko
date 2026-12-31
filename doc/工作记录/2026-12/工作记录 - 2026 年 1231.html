@@ -1291,5 +1291,15 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>feat (Appearance): 外观设置新增资料库分区，控制文件夹计数与文件日期显示</code></li></ul>
+    <hr />
+    <h1>新会话推荐提问接入 Dock 悬停放大并去掉悬停底色</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：推荐提问列表接入 <code>useDockList()</code>（ref 注册容器与条目、使用 <code>itemStyle</code>），移除 <code>hover:bg-accent/60</code> 悬停底色，仅保留 Dock 悬停放大与透明度效果，受「悬停放大」总开关控制。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Welcome): 新会话推荐提问接入 Dock 悬停放大并移除悬停底色</code></li></ul>
   </body>
 </html>
