@@ -1513,5 +1513,16 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核交互。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>fix (Workspace): 修复选择器输入框失焦关闭并精简新建项目态</code></li></ul>
+    <hr />
+    <h1>工作空间选择器位置与样式调整</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/chat/ChatComposer.tsx</code>：工作空间选择器移到加号按钮右侧靠左显示，模型菜单加 <code>ml-auto</code> 靠右。</li>
+      <li><code>src/renderer/src/components/chat/ChatWorkspaceMenu.tsx</code>：触发按钮改为单层边框胶囊、图标在边框内；鼠标悬停自动展开/移开延时收起；新建项目态隐藏输入框内层边框，仅保留弹层一层边框并放入文件夹图标。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核悬停交互。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Workspace): 调整工作空间选择器到左侧并改为单边框悬停展开</code></li></ul>
   </body>
 </html>

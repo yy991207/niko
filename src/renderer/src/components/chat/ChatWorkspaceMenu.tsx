@@ -11,6 +11,7 @@ import type { WorkspaceDTO } from '@shared/schemas/ipc'
 import { cn } from '@renderer/lib/utils'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
+import { useHoverMenu } from '@renderer/lib/useHoverMenu'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import { InputGroupButton } from '../ui/input-group'
 
@@ -30,7 +31,9 @@ export default function ChatWorkspaceMenu({
   className,
   onSelect,
 }: Props): ReactElement {
-  const [open, setOpen] = useState(false)
+  // 与其他底部菜单一致：鼠标滑过自动展开，移开后延时收起，同时保留点击操作
+  const workspaceMenu = useHoverMenu()
+  const open = workspaceMenu.open
   const [workspaces, setWorkspaces] = useState<WorkspaceDTO[]>([])
   const [keyword, setKeyword] = useState('')
   const [creating, setCreating] = useState(false)
@@ -55,6 +58,15 @@ export default function ChatWorkspaceMenu({
     if (open) void reload()
   }, [open, reload])
 
+  // 弹层关闭后清空搜索和新建态，避免下次展开残留上次输入
+  useEffect(() => {
+    if (open) return
+    setKeyword('')
+    setCreating(false)
+    setNewName('')
+    setError('')
+  }, [open])
+
   const current = useMemo(
     () => workspaces.find((item) => item.id === workspaceId) ?? null,
     [workspaces, workspaceId]
@@ -70,19 +82,11 @@ export default function ChatWorkspaceMenu({
     return list.slice(0, WORKSPACE_LIST_LIMIT)
   }, [workspaces, keyword])
 
-  const resetTransient = (): void => {
-    setKeyword('')
-    setCreating(false)
-    setNewName('')
-    setError('')
-  }
-
   // 选择某项后立即通知上层；解除绑定传空串
   const pick = async (id: string): Promise<void> => {
     setError('')
     await onSelect?.(id)
-    setOpen(false)
-    resetTransient()
+    workspaceMenu.setOpen(false)
   }
 
   // 新建工作空间并自动绑定当前对话
@@ -111,27 +115,29 @@ export default function ChatWorkspaceMenu({
   return (
     <Popover
       open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        if (!next) resetTransient()
-      }}
+      onOpenChange={(next) => workspaceMenu.setOpen(next)}
     >
-      <PopoverTrigger asChild>
-        <InputGroupButton
-          size="sm"
-          variant="ghost"
-          className={cn(
-            'max-w-[220px] gap-1.5 rounded-full border-0 bg-transparent text-xs text-muted-foreground shadow-none hover:bg-transparent hover:text-foreground',
-            className
-          )}
-          aria-label="选择项目"
-          title="选择项目"
-        >
-          <FolderKanban className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">{current?.name || '选择项目'}</span>
-          <ChevronDown className="h-3 w-3 shrink-0 opacity-60" />
-        </InputGroupButton>
-      </PopoverTrigger>
+      <span
+        {...workspaceMenu.triggerHandlers}
+        className="inline-flex min-w-0"
+      >
+        <PopoverTrigger asChild>
+          <InputGroupButton
+            size="sm"
+            variant="ghost"
+            className={cn(
+              'h-7 max-w-[220px] gap-1.5 rounded-full border border-border bg-transparent px-2.5 text-xs text-muted-foreground shadow-none hover:bg-accent hover:text-foreground',
+              className
+            )}
+            aria-label="选择项目"
+            title="选择项目"
+          >
+            <FolderKanban className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{current?.name || '选择项目'}</span>
+            <ChevronDown className="h-3 w-3 shrink-0 opacity-60" />
+          </InputGroupButton>
+        </PopoverTrigger>
+      </span>
       <PopoverContent
         align="start"
         side="top"
@@ -139,10 +145,15 @@ export default function ChatWorkspaceMenu({
         onClick={stopBubble}
         onMouseDown={stopBubble}
         onKeyDown={stopBubble}
+        // 悬停展开时不抢走主输入框焦点，点击后再正常聚焦
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onPointerEnter={workspaceMenu.contentHandlers.onPointerEnter}
+        onPointerLeave={workspaceMenu.contentHandlers.onPointerLeave}
       >
         {creating ? (
           <div>
             <div className="flex items-center gap-1.5">
+              <FolderKanban className="ml-1 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               <Input
                 autoFocus
                 value={newName}
@@ -163,7 +174,7 @@ export default function ChatWorkspaceMenu({
                 placeholder="项目名称（最多 60 字）"
                 maxLength={WORKSPACE_NAME_MAX}
                 disabled={busy}
-                className="h-7 text-xs"
+                className="h-8 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:border-0 focus-visible:ring-0"
               />
               <Button
                 type="button"

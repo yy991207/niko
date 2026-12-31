@@ -861,13 +861,12 @@ export default function ChatComposer({
                 </DropdownMenuSub>
               </DropdownMenuContent>
             </DropdownMenu>
-            {/* 两个菜单靠右排列：ml-auto 放在第一个菜单（工作空间）上，与模型菜单相邻 */}
+            {/* 工作空间选择器紧跟加号靠左显示；模型菜单靠右排列 */}
             <ChatWorkspaceMenu
-              className="ml-auto"
               workspaceId={workspaceId}
               onSelect={onSelectWorkspace}
             />
-            <ChatModelMenu sessionId={sessionId} />
+            <ChatModelMenu className="ml-auto" sessionId={sessionId} />
             {isCompactCommand ? (
               <InputGroupButton
                 type="button"
