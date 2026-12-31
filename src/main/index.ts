@@ -19,7 +19,7 @@ function createWindow(): void {
     height: 860,
     minWidth: 1024,
     minHeight: 720,
-    title: 'AI 助手',
+    title: 'niko',
     // 隐藏系统标题栏，页面直接铺满窗口；右上角保留最小化/最大化/关闭悬浮按钮
     titleBarStyle: 'hidden',
     // 46px 避免窗口控制区盖住页面 header 底部 1px 分隔线；macOS 下透明，否则会盖住毛玻璃
@@ -28,12 +28,13 @@ function createWindow(): void {
       symbolColor: '#444444',
       height: 46,
     },
-    // 仅 macOS：transparent 让窗口背景不绘制，vibrancy='sidebar' 由系统模糊桌面壁纸
+    // 仅 macOS：交给系统 vibrancy 模糊桌面壁纸。
+    // 这里不能再设 transparent: true，透明窗口会丢掉系统毛玻璃材质（表现为侧栏变实色），
+    // 只保留全透明底色即可；材质用 under-window 而不是 sidebar，深色下才不会压成一块死黑。
     ...(isMac
       ? {
-          transparent: true,
           backgroundColor: '#00000000',
-          vibrancy: 'sidebar' as const,
+          vibrancy: 'under-window' as const,
           // 窗口失焦时仍保持毛玻璃，避免切换应用时闪成实色
           visualEffectState: 'active' as const,
         }

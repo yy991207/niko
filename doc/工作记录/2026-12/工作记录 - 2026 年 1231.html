@@ -953,5 +953,26 @@
     <ul>
       <li><code>chore (Naming): 清理仓库中残留的教辅、教学、伴学文案</code></li>
     </ul>
+    <hr />
+    <h1>软件名改为 niko &amp; 深色毛玻璃排查与修复</h1>
+    <h2>软件名</h2>
+    <ul>
+      <li><code>src/main/index.ts</code> 窗口标题、<code>src/renderer/index.html</code> <code>&lt;title&gt;</code>、<code>package.json</code> 描述：<code>AI 助手</code> → <code>niko</code>。<code>package.json</code> 的 <code>name</code> 仍保持 <code>ai-tutor</code>，避免 userData 目录与数据库路径变化导致丢数据。</li>
+    </ul>
+    <h2>深色磨砂差距与修复</h2>
+    <ul>
+      <li>差距：参考应用左侧是系统毛玻璃材质透出壁纸；我们的深色侧栏是一块均匀深灰，没有壁纸透色。</li>
+      <li>原因一：<code>src/main/index.ts</code> 同时设置了 <code>transparent: true</code> 与 <code>vibrancy</code>，透明窗口会让系统毛玻璃材质失效，侧栏实际是叠色实底。</li>
+      <li>原因二：<code>vibrancy: 'sidebar'</code> 深色下本身偏实、偏暗，叠加 <code>--sidebar-alpha</code> 下限 0.2 后更像实色。</li>
+      <li>修复：去掉 <code>transparent: true</code>，<code>vibrancy</code> 改为 <code>under-window</code>；<code>useThemeStore.applyGlass</code> 透明度区间改为 0.75→0.03（深浅主题下限均 0.03），让系统材质主导观感。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code>、<code>npx electron-vite build</code> 通过；主进程改动需重启 dev 后实机复核。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>fix (Window/Theme): 修复 macOS 深色毛玻璃失效并将软件名改为 niko</code></li>
+    </ul>
   </body>
 </html>

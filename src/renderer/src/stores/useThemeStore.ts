@@ -29,9 +29,10 @@ function applyGlass(glass: number): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   const ratio = glass / 100;
-  // 0 时接近实色（0.75），100 时最透（0.07）；深色主题底色压暗下限 0.2，否则浅色文字会被透出的背景冲淡
-  const alpha = 0.75 - 0.68 * ratio;
-  const minAlpha = root.dataset.theme === "dark" ? 0.2 : 0.07;
+  // 0 时接近实色（0.75），100 时只剩极薄一层底色（0.03）；真正做出磨砂的是 macOS 系统 vibrancy，
+  // 线性叠加过重会把系统材质盖成实色（深色主题尤其明显），所以下限压到接近全透
+  const alpha = 0.75 - 0.72 * ratio;
+  const minAlpha = root.dataset.theme === "dark" ? 0.03 : 0.03;
   root.style.setProperty(
     "--sidebar-alpha",
     Math.max(minAlpha, alpha).toFixed(3),
