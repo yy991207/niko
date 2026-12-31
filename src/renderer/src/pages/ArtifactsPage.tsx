@@ -619,6 +619,10 @@ export default function ArtifactsPage({
             <div className="relative space-y-1">
               {groups.map((group) => {
                 const collapsed = collapsedGroups.has(group.key);
+                // 分组内含有当前打开的产物视为选中态：与悬停一致，把文件夹图标换成展开/收起箭头
+                const groupActive = group.items.some(
+                  (item) => item.id === activeId,
+                );
                 return (
                   <div key={group.key} className="space-y-0.5">
                     {/* 分组头：点击折叠/展开；文件夹可重命名或删除 */}
@@ -629,15 +633,26 @@ export default function ArtifactsPage({
                         aria-expanded={!collapsed}
                         onClick={() => toggleGroupCollapsed(group.key)}
                       >
-                        <ChevronRight
-                          className={cn(
-                            "h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform",
-                            !collapsed && "rotate-90",
-                          )}
-                        />
-                        {group.kind === "folder" && (
-                          <Folder className="h-[18px] w-[18px] shrink-0 text-foreground/75" />
-                        )}
+                        {/* 未选中/未悬停时显示文件夹图标；悬停或该分组有选中产物时切换为展开/收起箭头 */}
+                        <span className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center">
+                          <ChevronRight
+                            className={cn(
+                              "h-3.5 w-3.5 text-muted-foreground transition-transform",
+                              !collapsed && "rotate-90",
+                              groupActive
+                                ? "opacity-100"
+                                : "opacity-0 group-hover/header:opacity-100",
+                            )}
+                          />
+                          <Folder
+                            className={cn(
+                              "absolute h-[18px] w-[18px] text-foreground/75 transition-opacity",
+                              groupActive
+                                ? "opacity-0"
+                                : "opacity-100 group-hover/header:opacity-0",
+                            )}
+                          />
+                        </span>
                         <span className="min-w-0 truncate">{group.label}</span>
                         {showFolderCount && (
                           <span className="shrink-0 text-[12px] font-normal tabular-nums text-muted-foreground">

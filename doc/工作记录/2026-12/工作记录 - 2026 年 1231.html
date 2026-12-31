@@ -1323,5 +1323,15 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (Chat): 模型菜单内嵌思考等级选项，避免子菜单在窗口边缘重叠</code></li></ul>
+    <hr />
+    <h1>资料库分组头：选中或悬停时把文件夹图标换成展开/收起箭头</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>：分组头左侧同一槽位叠放 <code>Folder</code> 与 <code>ChevronRight</code>；常态显示文件夹图标，鼠标悬停分组头（<code>group-hover/header</code>）或该分组包含当前选中的产物时切换为箭头（展开时旋转 90°），点击整行仍切换展开/收起。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Artifacts): 资料库分组头选中或悬停时显示展开收起箭头，其余显示文件夹图标</code></li></ul>
   </body>
 </html>
