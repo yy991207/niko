@@ -89,8 +89,8 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
   const error = useLessonStore((s) => s.error)
   const errorCode = useLessonStore((s) => s.errorCode)
   const restoreActiveSession = useLessonStore((s) => s.restoreActiveSession)
-  // 推荐提问列表走全局 Dock 悬停放大动效
-  const suggestionDock = useDockList()
+  // 推荐提问列表走全局 Dock 开关，但单独使用 single 样式：只放大指针所在的提问，其余不变
+  const suggestionDock = useDockList({ mode: 'single' })
   const clearError = useLessonStore((s) => s.clearError)
   const retryError = useLessonStore((s) => s.retryError)
   const sendConversation = useLessonStore((s) => s.sendConversation)

@@ -58,9 +58,13 @@ export default function ChatModelMenu({
   const [busy, setBusy] = useState(false);
   // 菜单改为鼠标滑过自动展开，移开后延时收起
   const modelMenu = useHoverMenu();
-  // 模型列表与思考等级选项跟随指针做 Dock 式放大与景深
-  const modelDock = useDockList({ max: 1.05, sigmaRow: 1.2 });
-  const thinkingDock = useDockList({ max: 1.05, sigmaRow: 1.2 });
+  // 模型列表与思考等级子菜单单独使用 single 样式：只放大指针所在的选中项，相邻项不缩放；仍受同一个 Dock 开关控制
+  const modelDock = useDockList({ max: 1.05, sigmaRow: 1.2, mode: "single" });
+  const thinkingDock = useDockList({
+    max: 1.05,
+    sigmaRow: 1.2,
+    mode: "single",
+  });
 
   const reload = useCallback(async (): Promise<void> => {
     try {

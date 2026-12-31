@@ -1385,5 +1385,16 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (Artifacts): 资料库顶部栏按批量选中状态切换两套操作控件</code></li></ul>
+    <hr />
+    <h1>模型菜单与新对话推荐提问改用 single 型 Dock 放大</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/chat/ChatModelMenu.tsx</code>：模型列表与思考等级子菜单的 <code>useDockList</code> 改为 <code>mode: "single"</code>，仅放大指针所在选中项，相邻项不缩放；仍受全局 Dock 开关控制。</li>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：新对话推荐提问同样改为 <code>mode: "single"</code>；其余列表（侧栏、TOC 等）Dock 样式保持原样。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Dock): 模型菜单与新对话推荐提问单独采用仅放大选中项的 Dock 样式</code></li></ul>
   </body>
 </html>
