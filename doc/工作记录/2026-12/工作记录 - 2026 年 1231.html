@@ -837,5 +837,19 @@
     <ul>
       <li><code>fix (Sidebar): 会话项打开操作菜单时保持选中高亮</code></li>
     </ul>
+    <hr />
+    <h1>macOS 主界面侧栏去掉底部账户区上分隔线</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：底部账户区 <code>border-t border-sidebar-border</code> 改为仅在非 macOS 分支保留，macOS 毛玻璃侧栏不再画这条横线。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；未实机复核。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>style (Sidebar): macOS 毛玻璃侧栏去掉底部账户区上分隔线</code></li>
+    </ul>
   </body>
 </html>

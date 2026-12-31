@@ -401,8 +401,13 @@ export default function AppSidebar({
         )}
       </ScrollArea>
 
-      {/* 底部账户区 */}
-      <div className="border-t border-sidebar-border p-2">
+      {/* 底部账户区：macOS 玻璃侧栏不画上分隔线，避免在透明底上多出一横 */}
+      <div
+        className={cn(
+          "p-2",
+          !isMacPlatform && "border-t border-sidebar-border",
+        )}
+      >
         <Popover open={accountMenu.open} onOpenChange={accountMenu.setOpen}>
           <span {...accountMenu.triggerHandlers} className="block">
             <PopoverTrigger asChild>
