@@ -341,5 +341,29 @@
     <ul>
       <li><code>fix (Chat): 模型调用失败统一在思考过程内展示并去掉错误详情外框，模型下拉菜单按名称长度自适应</code></li>
     </ul>
+
+    <hr />
+    <h1>追加：侧栏底部去掉头像；导航项（新建会话/资料库）字号放大 1.2 倍</h1>
+    <h2>改动背景</h2>
+    <p>侧栏底部账号按钮里的圆形首字母头像不需要展示；侧栏顶部导航项文字偏小，需求为按原字号放大到 1.3 倍。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：删除账号按钮里的头像 span 与不再使用的 <code>avatarInitial</code>；<code>navRowClass</code> 字号 <code>text-[13px]</code> → <code>text-[15.6px]</code>（原始 1.2 倍，新建会话、资料库共用）。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无。</p>
+    <h2>涉及模块</h2>
+    <p>侧栏布局组件。</p>
+    <h2>影响范围</h2>
+    <p>侧栏底部账号区、侧栏导航项样式。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过，改动文件 lint 无新增问题。</li>
+      <li>未验证项：导航项放大后的实际排版观感（图标与文字比例、行高是否需微调）。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>style (Sidebar): 侧栏去掉账号头像，导航项字号放大到 1.2 倍</code></li>
+    </ul>
   </body>
 </html>

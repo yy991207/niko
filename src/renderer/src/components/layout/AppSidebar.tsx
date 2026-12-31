@@ -51,10 +51,10 @@ const NAV_ITEMS: { value: AppView; label: string; icon: ReactNode }[] = [
   { value: 'library', label: '资料库', icon: <Library className="h-4 w-4 shrink-0" /> },
 ]
 
-// 侧栏通用导航行样式：激活浅灰底加深字重，其余悬停浅灰
+// 侧栏通用导航行样式：激活浅灰底加深字重，其余悬停浅灰；字号比常规正文大 1.2 倍便于识别
 function navRowClass(active: boolean): string {
   return cn(
-    'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors',
+    'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[15.6px] transition-colors',
     active ? 'bg-accent font-medium text-foreground' : 'text-sidebar-foreground hover:bg-accent'
   )
 }
@@ -170,8 +170,6 @@ export default function AppSidebar({
   const toggleSelectAll = (): void => {
     setSelectedIds(allSelected ? new Set() : new Set(sessions.map((item) => item.id)))
   }
-
-  const avatarInitial = (account.username.trim().charAt(0) || '?').toUpperCase()
 
   return (
     <aside
@@ -352,9 +350,6 @@ export default function AppSidebar({
               type="button"
               className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors hover:bg-accent"
             >
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#dff3e6] text-[12px] font-medium text-[#15803d] dark:bg-success/20 dark:text-success">
-                {avatarInitial}
-              </span>
               <span className="min-w-0 flex-1 truncate text-[13px]">{account.username}</span>
               <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             </button>
