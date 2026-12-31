@@ -279,5 +279,34 @@
     <ul>
       <li><code>fix (Library): 修复资料库页展开侧栏按钮在拖拽区内点击无响应</code></li>
     </ul>
+
+    <hr />
+    <h1>追加：设置新增「外观」分类（黑白米三肤色 + 字体加粗）</h1>
+    <h2>改动背景</h2>
+    <p>主题色入口原在左下角头像菜单里，现移入设置弹窗，并新增米色肤色与全局字体加粗开关。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/stores/useThemeStore.ts</code>：<code>ThemeMode</code> 增加 <code>beige</code>；新增 <code>bold</code>/<code>setBold</code>，写入 <code>html[data-bold]</code> 并持久化到 <code>localStorage</code>（<code>app.boldText</code>）。</li>
+      <li><code>src/renderer/src/index.css</code>：新增 <code>:root[data-theme='beige']</code> 变量集；新增 <code>:root[data-bold='1'] body, body *</code> 字重 600 规则。</li>
+      <li><code>src/renderer/index.html</code>：首帧恢复脚本支持 <code>beige</code> 与 <code>app.boldText</code>。</li>
+      <li>新增 <code>src/renderer/src/components/settings/AppearancePanel.tsx</code>：肤色色块卡片（白/米/黑）+ 字体加粗开关。</li>
+      <li><code>src/renderer/src/components/settings/SettingsModal.tsx</code>：设置分组新增「外观」页签并渲染 AppearancePanel。</li>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：删除头像菜单里的「主题色」子菜单及相关状态与导入。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>localStorage 读写失败时沿用默认值（浅色、不加粗）。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层外观状态、全局样式、设置弹窗、侧栏。</p>
+    <h2>影响范围</h2>
+    <p>全站配色与字重；头像菜单不再提供主题色入口。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：三种肤色实际观感、字体加粗开关效果、刷新后持久化。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>feat (Appearance): 设置新增外观分类，支持黑白米三套肤色与全局字体加粗</code></li>
+    </ul>
   </body>
 </html>

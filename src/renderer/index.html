@@ -5,12 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AI 同步教辅伴学</title>
     <script>
-      // 首帧前根据本地设置恢复主题，避免深色模式下白色闪烁
+      // 首帧前根据本地设置恢复主题与字体加粗，避免深色模式下白色闪烁
       try {
         var savedTheme = localStorage.getItem('app.theme')
-        if (savedTheme === 'dark' || savedTheme === 'light') {
+        if (savedTheme === 'dark' || savedTheme === 'light' || savedTheme === 'beige') {
           document.documentElement.dataset.theme = savedTheme
           document.documentElement.classList.toggle('dark', savedTheme === 'dark')
+        }
+        if (localStorage.getItem('app.boldText') === '1') {
+          document.documentElement.dataset.bold = '1'
         }
       } catch (error) {}
     </script>

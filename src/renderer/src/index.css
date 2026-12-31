@@ -72,6 +72,45 @@
     color-scheme: dark;
   }
 
+  /* 米色主题：暖米白背景 + 米色面板 */
+  :root[data-theme='beige'] {
+    --background: 40 30% 97%;
+    --foreground: 30 15% 18%;
+    --card: 40 35% 99%;
+    --card-foreground: 30 15% 18%;
+    --popover: 40 35% 99%;
+    --popover-foreground: 30 15% 18%;
+    --primary: 30 12% 18%;
+    --primary-foreground: 40 30% 97%;
+    --secondary: 40 25% 93%;
+    --secondary-foreground: 30 15% 20%;
+    --muted: 40 25% 93%;
+    --muted-foreground: 30 10% 45%;
+    --accent: 40 25% 91%;
+    --accent-foreground: 30 15% 18%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 142 55% 38%;
+    --success-foreground: 0 0% 100%;
+    --warning: 32 90% 44%;
+    --warning-foreground: 0 0% 100%;
+    --highlight: 30 12% 18%;
+    --highlight-foreground: 40 30% 97%;
+    --border: 40 20% 87%;
+    --input: 40 20% 84%;
+    --ring: 30 15% 35%;
+    --sidebar: 40 28% 95%;
+    --sidebar-foreground: 30 15% 20%;
+    --sidebar-border: 40 20% 87%;
+    color-scheme: light;
+  }
+
+  /* 字体加粗：开启后全局文字统一使用加粗字重（选择器优先级高于 Tailwind 字重工具类） */
+  :root[data-bold='1'] body,
+  :root[data-bold='1'] body * {
+    font-weight: 600;
+  }
+
   * {
     @apply border-border;
   }

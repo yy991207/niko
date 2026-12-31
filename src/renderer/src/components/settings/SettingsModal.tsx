@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react'
-import { AudioLines, Bot, Boxes, Brain, Plug, Search, Sparkles, UserRound, Wrench, type LucideIcon } from 'lucide-react'
+import { AudioLines, Bot, Boxes, Brain, Palette, Plug, Search, Sparkles, UserRound, Wrench, type LucideIcon } from 'lucide-react'
 import {
   DEFAULT_TTS_VOICE,
   TTS_VOICES,
@@ -34,8 +34,9 @@ import ModelPanel from './ModelPanel'
 import ToolsPanel from './ToolsPanel'
 import PluginsPanel from './PluginsPanel'
 import SkillsPanel from './SkillsPanel'
+import AppearancePanel from './AppearancePanel'
 
-type SettingsTab = 'llm' | 'tts' | 'agent' | 'tools' | 'plugins' | 'skills' | 'mcp' | 'account'
+type SettingsTab = 'llm' | 'tts' | 'appearance' | 'agent' | 'tools' | 'plugins' | 'skills' | 'mcp' | 'account'
 
 interface SettingsTabItem {
   value: SettingsTab
@@ -50,6 +51,7 @@ const SETTINGS_GROUPS: { title: string; tabs: SettingsTabItem[] }[] = [
     tabs: [
       { value: 'llm', label: '大模型', icon: Brain },
       { value: 'tts', label: '语音', icon: AudioLines },
+      { value: 'appearance', label: '外观', icon: Palette },
       { value: 'account', label: '账户管理', icon: UserRound },
     ],
   },
@@ -367,6 +369,8 @@ export default function SettingsModal({ open, onClose, account = null }: Props):
                 </div>
               </Card>
             )}
+
+            {tab === 'appearance' && <AppearancePanel />}
 
             {tab === 'account' && (
               <Card className="rounded-[14px] border-border">
