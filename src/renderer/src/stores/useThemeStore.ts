@@ -5,6 +5,10 @@ export type ThemeMode = "light" | "dark" | "beige";
 const STORAGE_KEY = "app.theme";
 const BOLD_STORAGE_KEY = "app.boldText";
 const DOCK_STORAGE_KEY = "app.dockEffect";
+const GLASS_STORAGE_KEY = "app.sidebarGlass";
+
+// 侧栏毛玻璃强度默认值（0-100）：越高越透、背景越模糊
+const GLASS_DEFAULT = 60;
 
 // 把主题写到根元素：CSS 变量按 data-theme 切换，同时兼容 Tailwind 的 dark: 变体
 function applyTheme(theme: ThemeMode): void {
@@ -18,6 +22,25 @@ function applyTheme(theme: ThemeMode): void {
 function applyBold(bold: boolean): void {
   if (typeof document === "undefined") return;
   document.documentElement.dataset.bold = bold ? "1" : "0";
+}
+
+// 侧栏毛玻璃：强度换算成底色透明度与模糊半径，写到根元素 CSS 变量，改一个数值两侧栏同时生效
+function applyGlass(glass: number): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  // 0 时接近实色（0.75），100 时最透（0.15）
+  root.style.setProperty("--sidebar-alpha", (0.75 - 0.6 * (glass / 100)).toFixed(3));
+  root.style.setProperty("--sidebar-blur", `${Math.round((glass / 100) * 40)}px`);
+}
+
+function readInitialGlass(): number {
+  try {
+    const saved = Number(localStorage.getItem(GLASS_STORAGE_KEY));
+    if (Number.isFinite(saved) && saved >= 0 && saved <= 100) return saved;
+  } catch {
+    // 读取失败按默认强度处理
+  }
+  return GLASS_DEFAULT;
 }
 
 function readInitialTheme(): ThemeMode {
@@ -56,6 +79,8 @@ const initialBold = readInitialBold();
 applyBold(initialBold);
 const initialDockEffect = readInitialDockEffect();
 applyDock(initialDockEffect);
+const initialGlass = readInitialGlass();
+applyGlass(initialGlass);
 
 interface ThemeState {
   theme: ThemeMode;
@@ -65,6 +90,9 @@ interface ThemeState {
   // Dock 悬停放大动效开关：关闭后列表/页签只剩普通悬停底色
   dockEffect: boolean;
   setDockEffect: (dockEffect: boolean) => void;
+  // 侧栏毛玻璃强度（0-100）：仅 macOS 生效，控制底色透明度与背景模糊半径
+  sidebarGlass: number;
+  setSidebarGlass: (sidebarGlass: number) => void;
 }
 
 // 悬停放大开关：同步写到根元素，动效在指针事件里读 DOM 标记即可拿到最新值
@@ -73,7 +101,7 @@ function applyDock(dockEffect: boolean): void {
   document.documentElement.dataset.dock = dockEffect ? "1" : "0";
 }
 
-// 全局外观：肤色、字体加粗、Dock 悬停放大开关，持久化到 localStorage，切换后整页立即生效
+// 全局外观：肤色、字体加粗、侧栏毛玻璃强度、Dock 悬停放大开关，持久化到 localStorage，切换后整页立即生效
 export const useThemeStore = create<ThemeState>((set) => ({
   theme: initialTheme,
   setTheme: (theme) => {
@@ -94,6 +122,16 @@ export const useThemeStore = create<ThemeState>((set) => ({
       // 忽略持久化失败
     }
     set({ bold });
+  },
+  sidebarGlass: initialGlass,
+  setSidebarGlass: (sidebarGlass) => {
+    applyGlass(sidebarGlass);
+    try {
+      localStorage.setItem(GLASS_STORAGE_KEY, String(sidebarGlass));
+    } catch {
+      // 忽略持久化失败
+    }
+    set({ sidebarGlass });
   },
   dockEffect: initialDockEffect,
   setDockEffect: (dockEffect) => {

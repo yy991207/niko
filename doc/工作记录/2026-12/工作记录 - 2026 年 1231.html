@@ -736,5 +736,37 @@
     <ul>
       <li><code>feat (Appearance): macOS 左侧边栏接入系统 vibrancy 毛玻璃效果</code></li>
     </ul>
+    <hr />
+    <h1>设置页侧栏也做毛玻璃；侧栏模糊度做成可调（外观设置）</h1>
+    <h2>改动背景</h2>
+    <ul>
+      <li>用户指出设置页左侧分类栏（截图红框）同样要做毛玻璃。</li>
+      <li>用户反馈当前侧栏透明度太低（偏实），要求做成可调节，并在设置-外观里提供「模糊度」调节。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/stores/useThemeStore.ts</code>：新增 <code>sidebarGlass: number</code>（0-100，默认 60，localStorage key <code>app.sidebarGlass</code>）与 <code>setSidebarGlass</code>；<code>applyGlass(glass)</code> 把强度换算成根元素 CSS 变量 <code>--sidebar-alpha</code>（<code>0.75 - 0.6 * glass/100</code>，0 时 0.75、100 时 0.15）与 <code>--sidebar-blur</code>（<code>glass/100 * 40px</code>）。</li>
+      <li><code>src/renderer/src/index.css</code>：新增 <code>:root[data-platform='mac'] .glass-sidebar</code>：<code>background-color: hsl(var(--sidebar) / var(--sidebar-alpha, 0.39))</code> + <code>backdrop-filter: blur(var(--sidebar-blur, 24px))</code>。</li>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：macOS 下 <code>aside</code> 改用 <code>glass-sidebar</code> 类（替换原 <code>bg-[hsl(var(--sidebar)/0.55)]</code>）。</li>
+      <li><code>src/renderer/src/components/settings/SettingsPage.tsx</code>：根节点 macOS 下 <code>bg-transparent</code>，左侧分类栏 macOS 下用 <code>glass-sidebar</code>（原 <code>bg-card/40</code>），右侧 <code>main</code> 加 <code>bg-background</code> 保持内容区不透明。</li>
+      <li><code>src/renderer/src/components/settings/AppearancePanel.tsx</code>：新增「侧栏模糊度」滑块（<code>Slider</code> 0-100 + 数值显示），仅 macOS 渲染。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul>
+      <li>localStorage 读取值越界或非数字时回退默认强度；非 macOS 不渲染滑块，窗口与样式不受影响。</li>
+    </ul>
+    <h2>涉及模块 / 影响范围</h2>
+    <ul>
+      <li>主界面侧栏与会话/设置两套左侧栏外观；仅 macOS 生效。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；dev server 输出的 CSS 已含 <code>.glass-sidebar</code> 规则。</li>
+      <li>未验证项：实机观察滑块对透明度与模糊的实际影响（<code>backdrop-filter</code> 叠在系统 vibrancy 上是否产生额外模糊待确认）；默认强度 0.39 的观感。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>feat (Appearance): 设置页侧栏接入毛玻璃，新增侧栏模糊度滑块</code></li>
+    </ul>
   </body>
 </html>

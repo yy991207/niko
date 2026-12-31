@@ -14,7 +14,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import type { AccountDTO } from '@shared/schemas/ipc'
-import { cn } from '../../lib/utils'
+import { cn, isMacPlatform } from '../../lib/utils'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { ScrollArea } from '../ui/scroll-area'
@@ -95,8 +95,19 @@ export default function SettingsPage({ onClose, account }: Props): ReactElement 
   const hasMatch = groups.some((group) => group.tabs.length > 0)
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
-      <aside className="flex w-[232px] shrink-0 flex-col border-r border-border/70 bg-card/40">
+    // macOS 窗口为透明以透出 vibrancy，设置页根节点不能铺底色；侧栏同样用毛玻璃，右侧内容区保持不透明
+    <div
+      className={cn(
+        'flex h-screen w-screen overflow-hidden text-foreground',
+        isMacPlatform ? 'bg-transparent' : 'bg-background',
+      )}
+    >
+      <aside
+        className={cn(
+          'flex w-[232px] shrink-0 flex-col border-r border-border/70',
+          isMacPlatform ? 'glass-sidebar' : 'bg-card/40',
+        )}
+      >
         {/* 顶部留白区可拖拽窗口，避让系统红绿灯按钮 */}
         <div className="h-12 shrink-0 [-webkit-app-region:drag]" />
         <div className="px-3 pb-2">
@@ -165,7 +176,7 @@ export default function SettingsPage({ onClose, account }: Props): ReactElement 
         </ScrollArea>
       </aside>
 
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
         <div className="h-12 shrink-0 [-webkit-app-region:drag]" />
         <ScrollArea className="min-h-0 flex-1">
           <div className="mx-auto w-full max-w-[720px] px-10 pb-16 pt-2">

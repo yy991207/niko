@@ -139,6 +139,13 @@
     background-color: transparent;
   }
 
+  /* macOS 毛玻璃侧栏：底色透明度与背景模糊半径由外观设置实时写入 CSS 变量（useThemeStore 的 applyGlass） */
+  :root[data-platform='mac'] .glass-sidebar {
+    background-color: hsl(var(--sidebar) / var(--sidebar-alpha, 0.39));
+    -webkit-backdrop-filter: blur(var(--sidebar-blur, 24px));
+    backdrop-filter: blur(var(--sidebar-blur, 24px));
+  }
+
   ::selection {
     background: rgba(0, 0, 0, 0.08);
   }

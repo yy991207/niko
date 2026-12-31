@@ -201,10 +201,10 @@ export default function AppSidebar({
 
   return (
     <aside
-      // macOS 窗口带 vibrancy：侧栏只铺半透明主题底色，让系统模糊后的桌面壁纸透出来
+      // macOS 窗口带 vibrancy：侧栏用 glass-sidebar（透明度与模糊半径由外观设置控制），让桌面壁纸透出来
       className={cn(
         "relative flex shrink-0 flex-col border-r border-sidebar-border",
-        isMacPlatform ? "bg-[hsl(var(--sidebar)/0.55)]" : "bg-sidebar",
+        isMacPlatform ? "glass-sidebar" : "bg-sidebar",
       )}
       style={{ width: sidebarWidth }}
     >
