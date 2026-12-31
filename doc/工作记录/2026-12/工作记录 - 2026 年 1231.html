@@ -1333,5 +1333,15 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (Artifacts): 资料库分组头选中或悬停时显示展开收起箭头，其余显示文件夹图标</code></li></ul>
+    <hr />
+    <h1>模型菜单按供应商分组错位排列，悬停后子菜单显示思考等级</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/chat/ChatModelMenu.tsx</code>：模型按供应商分组，组标题为小号灰字，模型行 <code>pl-4</code> 缩进形成错位层级；取消面板内直出的思考等级区域，恢复 <code>DropdownMenuSub</code> 子菜单，悬停模型行时在右侧展开该模型可用的思考等级（<code>avoidCollisions={false}</code> 固定右侧、<code>sideOffset={8}</code> 与主菜单留缝）；点击思考等级时如模型不同先切换模型再写等级。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Chat): 模型菜单按供应商分组错位排列，悬停模型行右侧子菜单选择思考等级</code></li></ul>
   </body>
 </html>
