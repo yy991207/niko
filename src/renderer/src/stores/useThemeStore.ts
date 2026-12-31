@@ -6,6 +6,7 @@ const STORAGE_KEY = "app.theme";
 const BOLD_STORAGE_KEY = "app.boldText";
 const DOCK_STORAGE_KEY = "app.dockEffect";
 const GLASS_STORAGE_KEY = "app.sidebarGlass";
+const GLASS_ENABLED_STORAGE_KEY = "app.sidebarGlassEnabled";
 
 // 侧栏毛玻璃强度默认值（0-100）：越高越透、背景越模糊
 const GLASS_DEFAULT = 60;
@@ -53,6 +54,16 @@ function readInitialGlass(): number {
   return GLASS_DEFAULT;
 }
 
+// 侧栏磨砂风格开关：默认开启，仅 macOS 生效；关闭后侧栏改用实色底
+function readInitialGlassEnabled(): boolean {
+  try {
+    return localStorage.getItem(GLASS_ENABLED_STORAGE_KEY) !== "0";
+  } catch {
+    // 读取失败按默认开启处理
+    return true;
+  }
+}
+
 function readInitialTheme(): ThemeMode {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -91,6 +102,7 @@ const initialDockEffect = readInitialDockEffect();
 applyDock(initialDockEffect);
 const initialGlass = readInitialGlass();
 applyGlass(initialGlass);
+const initialGlassEnabled = readInitialGlassEnabled();
 
 interface ThemeState {
   theme: ThemeMode;
@@ -103,6 +115,9 @@ interface ThemeState {
   // 侧栏毛玻璃强度（0-100）：仅 macOS 生效，控制底色透明度与背景模糊半径
   sidebarGlass: number;
   setSidebarGlass: (sidebarGlass: number) => void;
+  // 是否开启侧栏磨砂风格：关闭后侧栏使用实色背景
+  sidebarGlassEnabled: boolean;
+  setSidebarGlassEnabled: (enabled: boolean) => void;
 }
 
 // 悬停放大开关：同步写到根元素，动效在指针事件里读 DOM 标记即可拿到最新值
@@ -134,6 +149,15 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
       // 忽略持久化失败
     }
     set({ bold });
+  },
+  sidebarGlassEnabled: initialGlassEnabled,
+  setSidebarGlassEnabled: (enabled) => {
+    try {
+      localStorage.setItem(GLASS_ENABLED_STORAGE_KEY, enabled ? "1" : "0");
+    } catch {
+      // 忽略持久化失败
+    }
+    set({ sidebarGlassEnabled: enabled });
   },
   sidebarGlass: initialGlass,
   setSidebarGlass: (sidebarGlass) => {

@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import type { AccountDTO, LearningSessionDTO } from "@shared/schemas/ipc";
 import { useLessonStore } from "../../stores/useLessonStore";
+import { useThemeStore } from "../../stores/useThemeStore";
 import { formatMonthDayTime } from "../../utils/time";
 import { cn, isMacPlatform } from "@renderer/lib/utils";
 import { useHoverMenu } from "@renderer/lib/useHoverMenu";
@@ -94,6 +95,8 @@ export default function AppSidebar({
   const sessions = useLessonStore((s) => s.sessions);
   const sessionId = useLessonStore((s) => s.sessionId);
   const loadSessions = useLessonStore((s) => s.loadSessions);
+  // 外观设置里的侧栏磨砂开关：关闭后侧栏用实色背景
+  const glassEnabled = useThemeStore((s) => s.sidebarGlassEnabled);
   const loadSession = useLessonStore((s) => s.loadSession);
   const deleteSession = useLessonStore((s) => s.deleteSession);
   const deleteSessions = useLessonStore((s) => s.deleteSessions);
@@ -212,7 +215,7 @@ export default function AppSidebar({
         // macOS 窗口带 vibrancy：侧栏用 glass-sidebar（透明度与模糊半径由外观设置控制），让桌面壁纸透出来
         className={cn(
           "relative flex h-full flex-col",
-          isMacPlatform
+          isMacPlatform && glassEnabled
             ? "glass-sidebar"
             : "border-r border-sidebar-border bg-sidebar",
           !open && "pointer-events-none",

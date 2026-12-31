@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import type { AccountDTO } from '@shared/schemas/ipc'
 import { cn, isMacPlatform } from '../../lib/utils'
+import { useThemeStore } from '../../stores/useThemeStore'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { ScrollArea } from '../ui/scroll-area'
@@ -76,6 +77,8 @@ interface Props {
 // 设置页：整窗两栏布局，左侧分类导航（返回应用 / 搜索 / 分组导航），右侧为当前分类内容
 export default function SettingsPage({ onClose, account }: Props): ReactElement {
   const [tab, setTab] = useState<SettingsTab>('llm')
+  // 侧栏磨砂开关：决定设置页左侧栏是否使用毛玻璃风格
+  const sidebarGlassEnabled = useThemeStore((s) => s.sidebarGlassEnabled)
   const [query, setQuery] = useState('')
 
   // Esc 关闭设置页；子级对话框已处理时不再响应
@@ -105,7 +108,7 @@ export default function SettingsPage({ onClose, account }: Props): ReactElement 
       <aside
         className={cn(
           'flex w-[232px] shrink-0 flex-col border-r border-border/70',
-          isMacPlatform ? 'glass-sidebar' : 'bg-card/40',
+          isMacPlatform && sidebarGlassEnabled ? 'glass-sidebar' : 'bg-sidebar',
         )}
       >
         {/* 顶部留白区可拖拽窗口，避让系统红绿灯按钮 */}

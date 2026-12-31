@@ -1074,5 +1074,21 @@
     <ul>
       <li><code>style (ChatMessage): 回复模型名移到性能指标之后</code></li>
     </ul>
+    <hr />
+    <h1>外观设置新增「侧栏磨砂」开关</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>useThemeStore.ts</code>：新增 <code>sidebarGlassEnabled</code> / <code>setSidebarGlassEnabled</code>，持久化键 <code>app.sidebarGlassEnabled</code>（默认开启，值 <code>0</code> 时关闭）。</li>
+      <li><code>AppearancePanel.tsx</code>：macOS 下新增「侧栏磨砂」开关行，放在「侧栏模糊度」之前；关闭时模糊度滑块禁用并置灰。</li>
+      <li><code>AppSidebar.tsx</code>、<code>SettingsPage.tsx</code>：根据开关选择 <code>glass-sidebar</code> 或实色 <code>bg-sidebar</code> 侧栏（并保留右边框）。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；未实机复核。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>feat (Appearance): 外观设置新增侧栏磨砂开关</code></li>
+    </ul>
   </body>
 </html>
