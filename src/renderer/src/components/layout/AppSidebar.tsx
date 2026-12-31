@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -174,14 +175,33 @@ export default function AppSidebar({
     window.addEventListener("mouseup", onUp);
   };
 
+  // 加载工作空间列表：用于「按工作空间分组」视图展示名称；失败不影响时间视图
+  const loadWorkspaces = useCallback(async (): Promise<void> => {
+    try {
+      setWorkspaces(await window.tutorApi.listWorkspaces());
+    } catch (err) {
+      console.error("加载工作空间列表失败：", err);
+    }
+  }, []);
+
   useEffect(() => {
     void loadSessions();
-    // 工作空间列表用于「按工作空间分组」视图展示名称；失败不影响时间视图
-    window.tutorApi
-      .listWorkspaces()
-      .then(setWorkspaces)
-      .catch((err) => console.error("加载工作空间列表失败：", err));
-  }, [loadSessions]);
+    void loadWorkspaces();
+  }, [loadSessions, loadWorkspaces]);
+
+  // 会话列表刷新（新建会话、切换工作空间）后同步刷新工作空间，避免分组落到「其他工作空间」
+  useEffect(() => {
+    void loadWorkspaces();
+  }, [sessions, loadWorkspaces]);
+
+  useEffect(() => {
+    const onWorkspacesUpdated = (): void => {
+      void loadWorkspaces();
+    };
+    window.addEventListener("tutor:workspaces-updated", onWorkspacesUpdated);
+    return () =>
+      window.removeEventListener("tutor:workspaces-updated", onWorkspacesUpdated);
+  }, [loadWorkspaces]);
 
   const switchSessionView = (next: SidebarSessionView): void => {
     setSessionView(next);

@@ -1623,7 +1623,21 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核交互。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>feat (AppSidebar): 工作空间分组支持新建会话并移除数量显示</code></li></ul>
+    <hr />
+    <h1>修复侧栏工作空间分组不显示新工作空间名称</h1>
+    <h2>改动背景</h2>
+    <ul><li>侧栏按工作空间分组时，新建或刚绑定的工作空间未刷新进列表，导致会话被归入「其他工作空间」。</li></ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：工作空间列表改为 <code>loadWorkspaces</code> 可复用加载，会话列表变化时同步刷新，并监听 <code>tutor:workspaces-updated</code> 事件刷新。</li>
+      <li><code>src/renderer/src/components/chat/ChatWorkspaceMenu.tsx</code>：新建工作空间成功后派发 <code>tutor:workspaces-updated</code> 事件。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>fix (AppSidebar): 工作空间变化时刷新侧栏分组名称列表</code></li></ul>
   </body>
 </html>
+
 
 

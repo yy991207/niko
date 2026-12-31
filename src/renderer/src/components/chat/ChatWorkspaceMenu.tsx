@@ -119,6 +119,7 @@ export default function ChatWorkspaceMenu({
     setError('')
     try {
       const created = await window.tutorApi.createWorkspace({ name, path: folderPath })
+      window.dispatchEvent(new Event('tutor:workspaces-updated'))
       await reload()
       setNewName('')
       setFolderPath('')
