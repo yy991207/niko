@@ -1090,5 +1090,23 @@
     <ul>
       <li><code>feat (Appearance): 外观设置新增侧栏磨砂开关</code></li>
     </ul>
+    <hr />
+    <h1>资料库列表与预览之间去掉重复边界线</h1>
+    <h2>原因</h2>
+    <ul>
+      <li><code>ArtifactsPage.tsx</code> 产物列表 aside 自身带 <code>border-r</code>，中间拖动条又画了一条 <code>w-px bg-border</code>，两条线相邻出现。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>ArtifactsPage.tsx</code>：有产物时列表 aside 去掉 <code>border-r border-sidebar-border</code>，只由拖动条的分隔线显示边界。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；未实机复核。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>fix (Artifacts): 去掉资料库列表与预览之间重复的边界线</code></li>
+    </ul>
   </body>
 </html>

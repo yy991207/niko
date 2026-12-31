@@ -219,7 +219,8 @@ export default function ArtifactsPage({
       <aside
         className={cn(
           "flex min-h-0 flex-col bg-muted",
-          hasArtifacts ? "shrink-0 border-r border-sidebar-border" : "flex-1",
+          // 分隔线只由右侧拖动条绘制，这里不再画边框，避免出现两条边界线
+          hasArtifacts ? "shrink-0" : "flex-1",
         )}
         style={hasArtifacts ? { width: listWidth } : undefined}
       >
