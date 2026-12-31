@@ -63,6 +63,8 @@ interface Props {
   variant?: 'default' | 'hero'
   // 是否隐藏底部提示文字（默认会话页只保留操作按钮）
   hideHint?: boolean
+  // 提示文字是否居中（新会话页单独居中显示）
+  hintCentered?: boolean
   // 编辑历史消息态：提示发送会截断后续对话，并提供取消入口
   editing?: boolean
   onCancelEdit?: () => void
@@ -215,6 +217,7 @@ export default function ChatComposer({
   tokenUsage = null,
   variant = 'default',
   hideHint = false,
+  hintCentered = false,
   editing = false,
   onCancelEdit,
   injectedFiles = null,
@@ -919,8 +922,16 @@ export default function ChatComposer({
         />
       )}
       {(!hideHint || showCounter || fileError || hasTokenUsage) && (
-        <div className="mt-1 flex items-center justify-between gap-2 px-2 text-[11px] leading-4 text-muted-foreground">
+        <div
+          className={cn(
+            'mt-1 flex items-center gap-2 px-2 text-[11px] leading-4 text-muted-foreground',
+            hintCentered && !hasTokenUsage && !fileError && !showCounter
+              ? 'justify-center'
+              : 'justify-between'
+          )}
+        >
           <span className="min-w-0 truncate">{hideHint ? '' : hintText}</span>
+          {(hasTokenUsage || fileError || showCounter) && (
           <div className="flex shrink-0 items-center gap-3">
             {hasTokenUsage && tokenUsageView && (
               <span
@@ -958,6 +969,7 @@ export default function ChatComposer({
               )
             )}
           </div>
+          )}
         </div>
       )}
 

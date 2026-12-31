@@ -707,7 +707,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
                         onClick={() => handleSuggestedQuestion(question)}
                         style={suggestionDock.itemStyle(index)}
                         title={question}
-                        className="inline-flex max-w-full items-center rounded-full border border-border/70 bg-muted/40 px-3 py-1.5 text-[12.5px] leading-4 text-muted-foreground transition-[transform,background-color,border-color,color] duration-100 ease-out will-change-transform hover:border-border hover:bg-accent/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
+                        className="inline-flex max-w-full items-center rounded-full bg-muted/40 px-3 py-1.5 text-[12.5px] leading-4 text-muted-foreground transition-[transform,background-color,color] duration-100 ease-out will-change-transform hover:bg-accent/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
                       >
                         <span className="min-w-0 truncate">{question}</span>
                       </button>
@@ -727,6 +727,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
               onStop={compacting ? undefined : stopConversation}
               placeholder=""
               hint={composerHint}
+              hintCentered={isDefaultPage}
               queue={conversationQueue}
               onRemoveQueued={(itemId) => void removeQueuedMessage(itemId)}
               onClearQueue={() => void clearConversationQueue()}

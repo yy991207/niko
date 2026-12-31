@@ -24,7 +24,6 @@ import {
 import { InputGroupButton } from "../ui/input-group";
 import { cn } from "@renderer/lib/utils";
 import { useHoverMenu } from "@renderer/lib/useHoverMenu";
-import { useDockList } from "@renderer/lib/useDockList";
 
 interface Props {
   sessionId: string | null;
@@ -58,14 +57,6 @@ export default function ChatModelMenu({
   const [busy, setBusy] = useState(false);
   // 菜单改为鼠标滑过自动展开，移开后延时收起
   const modelMenu = useHoverMenu();
-  // 模型列表与思考等级子菜单单独使用 single 样式：只放大指针所在的选中项，相邻项不缩放；仍受同一个 Dock 开关控制
-  const modelDock = useDockList({ max: 1.05, sigmaRow: 1.2, mode: "single" });
-  const thinkingDock = useDockList({
-    max: 1.05,
-    sigmaRow: 1.2,
-    mode: "single",
-  });
-
   const reload = useCallback(async (): Promise<void> => {
     try {
       const res = await window.tutorApi.listModels(sessionId);
@@ -177,17 +168,11 @@ export default function ChatModelMenu({
           </DropdownMenuTrigger>
         </span>
         <DropdownMenuContent
-          ref={modelDock.listRef}
           align="end"
           side="top"
           className="w-[220px] p-1.5"
           onPointerEnter={modelMenu.contentHandlers.onPointerEnter}
-          onPointerMove={modelDock.containerHandlers.onPointerMove}
-          onPointerLeave={() => {
-            modelMenu.contentHandlers.onPointerLeave();
-            modelDock.reset();
-            thinkingDock.reset();
-          }}
+          onPointerLeave={modelMenu.contentHandlers.onPointerLeave}
         >
           <div dir="ltr">
           {entries.length === 0 ? (
@@ -206,15 +191,12 @@ export default function ChatModelMenu({
                   {provider.models.map((item) => {
                     const checked = item.id === currentEntryId;
                     const levelList = levelsOf(item);
-                    const rowIndex = entries.indexOf(item);
                     return (
                       <DropdownMenuSub key={item.id}>
                         <DropdownMenuSubTrigger
-                          ref={modelDock.registerItem(rowIndex)}
-                          style={modelDock.itemStyle(rowIndex)}
                           disabled={busy}
                           className={cn(
-                            "gap-2 pl-4 transition-[transform,opacity] duration-75 ease-out will-change-transform",
+                            "gap-2 pl-4",
                             checked && "bg-accent font-medium text-foreground",
                           )}
                           title={provider.name}
@@ -225,30 +207,23 @@ export default function ChatModelMenu({
                           {checked && <Check className="shrink-0 opacity-60" />}
                         </DropdownMenuSubTrigger>
                         <DropdownMenuSubContent
-                          ref={thinkingDock.listRef}
                           sideOffset={8}
                           alignOffset={-6}
                           avoidCollisions={false}
                           className="min-w-[120px] p-1"
-                          onPointerMove={
-                            thinkingDock.containerHandlers.onPointerMove
-                          }
-                          onPointerLeave={() => thinkingDock.reset()}
                         >
                           <div dir="ltr">
                           {THINKING_LEVELS.filter((level) =>
                             levelList.includes(level.value),
-                          ).map((level, index) => {
+                          ).map((level) => {
                             const levelChecked =
                               item.id === currentEntryId &&
                               level.value === effectiveThinking;
                             return (
                               <DropdownMenuItem
                                 key={level.value}
-                                ref={thinkingDock.registerItem(index)}
-                                style={thinkingDock.itemStyle(index)}
                                 className={cn(
-                                  "gap-2 transition-[transform,opacity] duration-75 ease-out will-change-transform",
+                                  "gap-2",
                                   levelChecked &&
                                     "bg-accent font-medium text-foreground",
                                 )}

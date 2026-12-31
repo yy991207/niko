@@ -1827,5 +1827,27 @@
     </ul>
     <h2>提交文案</h2>
     <ul><li><code>style (StudyPage): 首页引导问句前置到推荐胶囊行</code></li></ul>
+    <hr />
+    <h1>模型选中背景宽度一致、推荐胶囊去边框、新会话提示居中</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/chat/ChatModelMenu.tsx</code>：移除模型列表与思考等级子菜单的行悬停缩放（Dock）逻辑，选中项 <code>bg-accent</code> 背景不再被放大/裁切；删除未使用的 <code>useDockList</code> 引用。</li>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：推荐问题胶囊去掉 <code>border</code> 边框，保留无边框背景胶囊；向 <code>ChatComposer</code> 传入 <code>hintCentered={isDefaultPage}</code>。</li>
+      <li><code>src/renderer/src/components/chat/ChatComposer.tsx</code>：新增 <code>hintCentered</code> 属性，新会话页提示文字在输入框下方居中；有 token 用量、文件错误或字数计数时保持两端布局且不渲染空占位。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul><li>无新增异常路径；仅样式与布局调整。</li></ul>
+    <h2>涉及模块</h2>
+    <ul><li>ChatModelMenu、StudyPage、ChatComposer。</li></ul>
+    <h2>影响范围</h2>
+    <ul><li>模型下拉菜单不再有行悬停放大；新会话页推荐胶囊无边框；新会话页底部提示居中，会话页提示布局不变。</li></ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；未实机复核。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>style (Chat): 统一模型选中背景宽度并优化新会话推荐胶囊与提示排版</code></li>
+    </ul>
   </body>
 </html>
