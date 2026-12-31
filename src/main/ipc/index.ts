@@ -40,6 +40,7 @@ import {
   renameArtifactFolder,
   deleteArtifactFolder,
   moveArtifactToFolder,
+  renameChatSession,
 } from '../services/library'
 import {
   createAccount,
@@ -302,6 +303,11 @@ export function registerIpcHandlers(): void {
   handle(IpcInvoke.sessionsDeleteMany, (_event, raw) => {
     const input = IpcSchemas.batchDelete.parse(raw)
     deleteSessions(input.ids)
+    return { success: true }
+  })
+  handle(IpcInvoke.sessionRename, (_event, raw) => {
+    const input = IpcSchemas.sessionRename.parse(raw)
+    renameChatSession(input.id, input.title)
     return { success: true }
   })
   handle(IpcInvoke.sessionMessages, (_event, id) => listSessionMessages(String(id)))

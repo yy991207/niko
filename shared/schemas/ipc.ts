@@ -138,6 +138,7 @@ export const IpcInvoke = {
   sessionGet: 'sessions:get',
   sessionDelete: 'sessions:delete',
   sessionsDeleteMany: 'sessions:delete-many',
+  sessionRename: 'sessions:rename',
   sessionMessages: 'sessions:messages',
   sessionUsage: 'sessions:usage',
   sessionExport: 'sessions:export',
@@ -403,6 +404,8 @@ export interface TutorBridgeApi {
   getSession: (id: string) => Promise<LearningSessionDetailDTO | null>
   deleteSession: (id: string) => Promise<{ success: boolean }>
   deleteSessions: (ids: string[]) => Promise<{ success: boolean }>
+  // 重命名会话（修改会话标题）
+  renameSession: (id: string, title: string) => Promise<{ success: boolean }>
   listSessionMessages: (sessionId: string) => Promise<ChatMessageDTO[]>
   // 会话级 token 用量统计（底部输入框下方展示）
   getSessionUsage: (sessionId: string) => Promise<SessionTokenUsage>
@@ -438,6 +441,11 @@ export const SpeakInputSchema = z.object({
 export const RenameArtifactInputSchema = z.object({
   id: z.string().min(1),
   title: z.string().trim().min(1).max(100),
+})
+
+export const RenameSessionInputSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().trim().min(1).max(60),
 })
 
 export const ArtifactPathInputSchema = z.object({
@@ -490,6 +498,7 @@ export const IpcSchemas = {
   skillsSetEnabled: SaveSkillEnabledInputSchema,
   skillsDelete: z.string().min(1),
   artifactRename: RenameArtifactInputSchema,
+  sessionRename: RenameSessionInputSchema,
   artifactPath: ArtifactPathInputSchema,
   batchDelete: BatchDeleteInputSchema,
   artifactFolderCreate: ArtifactFolderNameInputSchema,

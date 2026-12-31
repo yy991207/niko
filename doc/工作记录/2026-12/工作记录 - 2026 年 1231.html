@@ -1459,5 +1459,20 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核；旧消息无记录时不显示。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>feat (Chat): 消息底部显示该条回复的思考等级</code></li></ul>
+    <hr />
+    <h1>会话支持内联重命名，资料库会话分组名同步更新</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>shared/schemas/ipc.ts</code>：新增 <code>sessionRename</code> IPC 通道、<code>RenameSessionInputSchema</code>（id + 标题 1~60 字）与 <code>TutorApi.renameSession</code> 类型。</li>
+      <li><code>src/preload/index.ts</code>、<code>src/main/ipc/index.ts</code>：暴露并处理会话重命名请求。</li>
+      <li><code>src/main/services/library.ts</code>：新增 <code>renameChatSession</code>，按账户校验后仅更新 <code>learning_sessions.chapter</code>，不改 updatedAt 以保持侧栏排序。</li>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code>：新增 <code>renameSession</code>，调用 IPC 后同步更新 <code>sessions</code> 中的标题与当前会话 <code>chapterInput</code>。</li>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：会话操作菜单新增「重命名」，点击后在原条目位置显示内联输入框（带保存/取消按钮，回车提交、Esc 取消，空名称行内提示），与资料库重命名一致。</li>
+      <li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>：会话列表改为订阅全局 store 的 <code>sessions</code>，加载时调用 <code>loadSessions()</code>，侧栏重命名后资料库「按会话汇总」分组名即时同步。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>feat (Sessions): 支持会话内联重命名并同步资料库会话名称</code></li></ul>
   </body>
 </html>

@@ -22,7 +22,6 @@ import {
 import type {
   ArtifactDTO,
   ArtifactFolderDTO,
-  LearningSessionDTO,
 } from "@shared/schemas/ipc";
 import { cn } from "@renderer/lib/utils";
 import { useLessonStore } from "../stores/useLessonStore";
@@ -110,7 +109,8 @@ export default function ArtifactsPage({
   );
   // 自定义文件夹与所属会话（按会话汇总视图需要会话标题）
   const [folders, setFolders] = useState<ArtifactFolderDTO[]>([]);
-  const [sessions, setSessions] = useState<LearningSessionDTO[]>([]);
+  // 会话列表直接取全局 store：侧栏重命名会话后，资料库「按会话汇总」分组名同步更新
+  const sessions = useLessonStore((s) => s.sessions);
   // 重命名文件夹：与新建文件夹一致，直接在分组头位置显示内联输入框
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
   const [renamingFolderName, setRenamingFolderName] = useState("");
@@ -133,14 +133,13 @@ export default function ArtifactsPage({
 
   const load = useCallback(async (): Promise<void> => {
     try {
-      const [artifactList, folderList, sessionList] = await Promise.all([
+      const [artifactList, folderList] = await Promise.all([
         window.tutorApi.listArtifacts(),
         window.tutorApi.listArtifactFolders(),
-        window.tutorApi.listSessions().catch(() => []),
       ]);
       setArtifacts(artifactList);
       setFolders(folderList);
-      setSessions(sessionList);
+      await useLessonStore.getState().loadSessions();
     } finally {
       setLoading(false);
     }

@@ -112,6 +112,8 @@ interface LessonState {
   onSessionRunState: (payload: { session_id: string; state: LearningSessionDTO['replyState'] }) => void
   deleteSession: (id: string) => Promise<void>
   deleteSessions: (ids: string[]) => Promise<void>
+  // 重命名会话并同步侧栏、资料库与当前会话标题
+  renameSession: (sessionId: string, title: string) => Promise<void>
   newSession: () => void
   // 刷新当前会话关联的产物列表
   refreshSessionArtifacts: () => Promise<void>
@@ -765,6 +767,17 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
 
     deleteSession: async (id) => {
       await get().deleteSessions([id])
+    },
+
+    renameSession: async (sessionId, title) => {
+      const next = title.trim()
+      await window.tutorApi.renameSession(sessionId, next)
+      set((state) => ({
+        sessions: state.sessions.map((item) =>
+          item.id === sessionId ? { ...item, chapter: next } : item,
+        ),
+        chapterInput: state.sessionId === sessionId ? next : state.chapterInput,
+      }))
     },
 
     deleteSessions: async (ids) => {

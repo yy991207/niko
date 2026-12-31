@@ -7,6 +7,7 @@ import {
 } from "react";
 import {
   ChevronsUpDown,
+  Check,
   CircleAlert,
   CircleCheck,
   Download,
@@ -16,9 +17,11 @@ import {
   LogOut,
   Library,
   PanelLeft,
+  Pencil,
   Plus,
   Settings,
   Trash2,
+  X,
 } from "lucide-react";
 import type { AccountDTO, LearningSessionDTO } from "@shared/schemas/ipc";
 import { useLessonStore } from "../../stores/useLessonStore";
@@ -27,6 +30,7 @@ import { formatMonthDayTime } from "../../utils/time";
 import { cn, isMacPlatform } from "@renderer/lib/utils";
 import { useHoverMenu } from "@renderer/lib/useHoverMenu";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import { ScrollArea } from "../ui/scroll-area";
 import { Checkbox } from "../ui/checkbox";
 import {
@@ -100,6 +104,7 @@ export default function AppSidebar({
   const loadSession = useLessonStore((s) => s.loadSession);
   const deleteSession = useLessonStore((s) => s.deleteSession);
   const deleteSessions = useLessonStore((s) => s.deleteSessions);
+  const renameSession = useLessonStore((s) => s.renameSession);
 
   // 底部账户菜单：鼠标滑过自动展开，移开后延时收起
   const accountMenu = useHoverMenu();
@@ -113,6 +118,10 @@ export default function AppSidebar({
   const [exportingId, setExportingId] = useState<string | null>(null);
   // 当前展开更多操作菜单的会话 id：菜单打开时保持该项选中态（Radix modal 会屏蔽 hover，不能靠 hover 维持）
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+  // 会话内联重命名：与资料库一致，在原条目位置显示输入框
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renamingTitle, setRenamingTitle] = useState("");
+  const [renamingError, setRenamingError] = useState("");
   // 侧栏宽度：可左右拖动调整（200~420），持久化到 localStorage
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem("app.sidebarWidth"));
@@ -152,6 +161,34 @@ export default function AppSidebar({
   const handleNewSession = (): void => {
     useLessonStore.getState().newSession();
     onNavigate("study");
+  };
+
+  // 开始重命名会话：回填当前标题并清空错误
+  const startRenameSession = (session: LearningSessionDTO): void => {
+    setRenamingId(session.id);
+    setRenamingTitle(session.chapter);
+    setRenamingError("");
+  };
+
+  const cancelRenameSession = (): void => {
+    setRenamingId(null);
+    setRenamingTitle("");
+    setRenamingError("");
+  };
+
+  // 提交会话重命名：空名称在原行内提示，失败时保留输入
+  const submitRenameSession = async (sessionId: string): Promise<void> => {
+    const title = renamingTitle.trim();
+    if (!title) {
+      setRenamingError("名称不能为空");
+      return;
+    }
+    try {
+      await renameSession(sessionId, title);
+      cancelRenameSession();
+    } catch (err) {
+      setRenamingError(err instanceof Error ? err.message : "重命名失败");
+    }
   };
 
   const handleOpenSession = (id: string): void => {
@@ -304,6 +341,60 @@ export default function AppSidebar({
               const highlighted =
                 view === "study" &&
                 (active || menuOpenId === session.id);
+              // 重命名中：原条目位置替换为内联输入框，回车提交、Esc 取消
+              if (renamingId === session.id) {
+                return (
+                  <div key={session.id} className="space-y-0.5">
+                    <div className="flex items-center gap-1 rounded-lg bg-accent px-2 py-1.5 shadow-sm">
+                      <Input
+                        aria-label="会话名称"
+                        value={renamingTitle}
+                        maxLength={60}
+                        autoFocus
+                        autoComplete="off"
+                        onChange={(e) => {
+                          setRenamingTitle(e.target.value);
+                          if (renamingError) setRenamingError("");
+                        }}
+                        onFocus={(e) => e.currentTarget.select()}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void submitRenameSession(session.id);
+                          } else if (e.key === "Escape") {
+                            e.preventDefault();
+                            cancelRenameSession();
+                          }
+                        }}
+                        className="h-7 min-w-0 flex-1 bg-transparent px-1.5 py-0 text-[13px] dark:bg-transparent"
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="保存名称"
+                        onClick={() => void submitRenameSession(session.id)}
+                      >
+                        <Check className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="取消重命名"
+                        onClick={cancelRenameSession}
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    </div>
+                    {renamingError && (
+                      <p className="pl-2 text-[11px] text-destructive">
+                        {renamingError}
+                      </p>
+                    )}
+                  </div>
+                );
+              }
               return (
                 <div
                   key={session.id}
@@ -389,7 +480,16 @@ export default function AppSidebar({
                             <EllipsisVertical />
                           </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" side="bottom">
+                        <DropdownMenuContent
+                          align="end"
+                          side="bottom"
+                          onCloseAutoFocus={(event) => event.preventDefault()}
+                        >
+                          <DropdownMenuItem
+                            onSelect={() => startRenameSession(session)}
+                          >
+                            <Pencil /> 重命名
+                          </DropdownMenuItem>
                           <DropdownMenuItem onSelect={enterBatchMode}>
                             <ListChecks /> 批量操作
                           </DropdownMenuItem>

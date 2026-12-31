@@ -247,6 +247,18 @@ export function createChatSession(title: string): string {
   return id
 }
 
+// 重命名会话：只更新标题（chapter 列），不改 updatedAt，避免侧栏排序位置变化
+export function renameChatSession(id: string, title: string): void {
+  const ownerId = requireAccountId()
+  const next = title.trim().slice(0, 60)
+  if (!next) return
+  getDb()
+    .update(learningSessions)
+    .set({ chapter: next })
+    .where(and(eq(learningSessions.id, id), eq(learningSessions.ownerId, ownerId)))
+    .run()
+}
+
 // AI 回复的思考过程（落库在 chat_messages.trace_json / trace_ms）
 export interface ChatTraceSnapshot {
   items: TraceItem[]
