@@ -354,7 +354,8 @@ export default function AppSidebar({
               <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             </button>
           </PopoverTrigger>
-          <PopoverContent side="top" align="start" className="w-[236px] p-0">
+          {/* 菜单宽度按最长菜单项自适应，不固定宽度避免右侧大片空白 */}
+          <PopoverContent side="top" align="start" className="w-auto p-0">
             <div className="p-1">
               <button
                 type="button"
@@ -362,7 +363,7 @@ export default function AppSidebar({
                   setMenuOpen(false)
                   onOpenSettings()
                 }}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition-colors hover:bg-accent"
+                className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] transition-colors hover:bg-accent"
               >
                 <Settings className="h-4 w-4 shrink-0" />
                 设置
@@ -373,7 +374,7 @@ export default function AppSidebar({
                   setMenuOpen(false)
                   void onLogout()
                 }}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition-colors hover:bg-accent"
+                className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] transition-colors hover:bg-accent"
               >
                 <LogOut className="h-4 w-4 shrink-0" />
                 退出登录

@@ -365,5 +365,29 @@
     <ul>
       <li><code>style (Sidebar): 侧栏去掉账号头像，导航项字号放大到 1.2 倍</code></li>
     </ul>
+
+    <hr />
+    <h1>追加：账号菜单弹层宽度按最长菜单项自适应</h1>
+    <h2>改动背景</h2>
+    <p>侧栏底部账号菜单（设置 / 退出登录）原固定宽度 <code>w-[236px]</code>，菜单项文字很短，右侧大片空白。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：账号菜单 <code>PopoverContent</code> 由 <code>w-[236px]</code> 改为 <code>w-auto</code>，两个菜单项加 <code>whitespace-nowrap</code>，弹层宽度随最长菜单项文本自适应。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无。</p>
+    <h2>涉及模块</h2>
+    <p>侧栏账号菜单。</p>
+    <h2>影响范围</h2>
+    <p>仅侧栏底部账号菜单弹层宽度。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：实际弹层宽度与对齐观感。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>style (Sidebar): 账号菜单弹层宽度改为按最长菜单项自适应</code></li>
+    </ul>
   </body>
 </html>
