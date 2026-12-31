@@ -31,6 +31,8 @@ import {
   setCompactingListener,
   setCompactionListener,
   setQueueListener,
+  setRetryListener,
+  getActiveRetry,
   type ReplyMetrics,
 } from './chatSession'
 import { loadChatConfigForSession } from '../services/models'
@@ -527,6 +529,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             : null,
           compacting: isCompacting(input.session_id),
           queue: getChatSessionQueue(input.session_id),
+          autoRetry: getActiveRetry(input.session_id),
         })
         return
       }
@@ -660,6 +663,13 @@ export function startAgentWsServer(): void {
       payload,
     })
   })
+  setRetryListener((payload) => {
+    broadcast({
+      type: AgentServerEvent.autoRetry,
+      session_id: payload.session_id,
+      payload,
+    })
+  })
   // 所有压缩（手动 /compact 与 Pi 自动压缩）完成后落库：user 气泡标注触发方式，assistant 消息存压缩数据 JSON
   setCompactionListener((sessionId, record) => {
     appendChatMessage(
@@ -760,6 +770,7 @@ export function startAgentWsServer(): void {
 export function stopAgentWsServer(): void {
   setQueueListener(null)
   setCompactingListener(null)
+  setRetryListener(null)
   setCompactionListener(null)
   if (disconnectTimer) {
     clearTimeout(disconnectTimer)

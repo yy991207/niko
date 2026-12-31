@@ -3,19 +3,18 @@ import { useEffect, useState, type ReactElement } from 'react'
 import type { AgentSettingsDTO, ThinkingLevelValue } from '@shared/schemas/settings.schema'
 import { cn } from '@renderer/lib/utils'
 import { Button } from '../ui/button'
-import { Input } from '../ui/input'
-import { Switch } from '../ui/switch'
 import { Textarea } from '../ui/textarea'
 import { SettingsFeedback, SettingsRow, SettingsSection } from './SettingsLayout'
 
-// 设置页「Agent」：编辑 AGENTS.md、压缩阈值与失败重试，改动即保存
+// 设置页「Agent」：编辑 AGENTS.md，压缩与失败重试已移至「大模型 -> 上下文与重试」
 export default function AgentPanel(): ReactElement {
   const [agentsMd, setAgentsMd] = useState('')
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevelValue>('medium')
+  // 上下文压缩与失败重试已在「大模型 -> 上下文与重试」维护，保存 AGENTS.md 时原样回传避免覆盖
   const [compactionEnabled, setCompactionEnabled] = useState(true)
   const [retryEnabled, setRetryEnabled] = useState(true)
   const [compactionThreshold, setCompactionThreshold] = useState('80')
-  const [busy, setBusy] = useState(false)
+  const [retryMaxRetries, setRetryMaxRetries] = useState(2)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [expanded, setExpanded] = useState(false)
 
@@ -28,6 +27,7 @@ export default function AgentPanel(): ReactElement {
         setCompactionEnabled(value.compactionEnabled)
         setRetryEnabled(value.retryEnabled)
         setCompactionThreshold(String(value.compactionThreshold))
+        setRetryMaxRetries(value.retryMaxRetries)
       })
       .catch(() => {
         setAgentsMd('')
@@ -35,13 +35,13 @@ export default function AgentPanel(): ReactElement {
         setCompactionEnabled(true)
         setRetryEnabled(true)
         setCompactionThreshold('80')
+        setRetryMaxRetries(2)
       })
   }, [])
 
-  // 即时保存：未传的字段沿用当前状态，阈值先收敛到 10~95
+  // 即时保存：未传的字段沿用当前状态，压缩与重试字段原样回传避免覆盖
   const persist = async (next: Partial<AgentSettingsDTO>): Promise<void> => {
     setMsg(null)
-    setBusy(true)
     try {
       const parsed = Number.parseInt(compactionThreshold, 10)
       const threshold = Math.min(95, Math.max(10, Number.isFinite(parsed) ? parsed : 80))
@@ -51,14 +51,13 @@ export default function AgentPanel(): ReactElement {
         thinkingLevel: next.thinkingLevel ?? thinkingLevel,
         compactionEnabled: next.compactionEnabled ?? compactionEnabled,
         retryEnabled: next.retryEnabled ?? retryEnabled,
+        retryMaxRetries: next.retryMaxRetries ?? retryMaxRetries,
         compactionThreshold: next.compactionThreshold ?? threshold,
       })
       window.dispatchEvent(new Event('tutor:model-config-updated'))
       setMsg({ ok: true, text: '已保存，下一次对话生效' })
     } catch {
       setMsg({ ok: false, text: '保存失败，请重试' })
-    } finally {
-      setBusy(false)
     }
   }
 
@@ -93,56 +92,6 @@ export default function AgentPanel(): ReactElement {
           )}
         />
       </SettingsRow>
-
-      <SettingsRow
-        title="压缩阈值"
-        description="上下文用量超过模型窗口的该比例时自动压缩（10~95）"
-        control={
-          <div className="flex items-center gap-1.5">
-            <Input
-              value={compactionThreshold}
-              onChange={(event) => setCompactionThreshold(event.target.value)}
-              onBlur={() => void persist({ compactionThreshold: Number(compactionThreshold) })}
-              aria-label="压缩阈值"
-              inputMode="numeric"
-              className="h-9 w-[88px] text-right text-[13px]"
-            />
-            <span className="text-[12px] text-muted-foreground">%</span>
-          </div>
-        }
-      />
-
-      <SettingsRow
-        title="上下文压缩"
-        description="多轮会话接近上下文上限时自动摘要"
-        control={
-          <Switch
-            checked={compactionEnabled}
-            disabled={busy}
-            onCheckedChange={(checked) => {
-              setCompactionEnabled(checked)
-              void persist({ compactionEnabled: checked })
-            }}
-            aria-label="上下文压缩"
-          />
-        }
-      />
-
-      <SettingsRow
-        title="失败重试"
-        description="请求失败时自动重试"
-        control={
-          <Switch
-            checked={retryEnabled}
-            disabled={busy}
-            onCheckedChange={(checked) => {
-              setRetryEnabled(checked)
-              void persist({ retryEnabled: checked })
-            }}
-            aria-label="失败重试"
-          />
-        }
-      />
 
       {msg && <SettingsRow title="保存提示" description={<SettingsFeedback msg={msg} />} />}
     </SettingsSection>

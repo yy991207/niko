@@ -1,7 +1,11 @@
 import { Fragment, memo, useMemo, type ReactElement } from 'react'
-import { CircleAlert, TriangleAlert } from 'lucide-react'
+import { CircleAlert, Loader2, TriangleAlert } from 'lucide-react'
 import type { ArtifactDTO, ChatImageMeta } from '@shared/schemas/ipc'
-import type { CompactingPayload, SessionTokenUsage } from '@shared/schemas/agent.schema'
+import type {
+  AutoRetryPayload,
+  CompactingPayload,
+  SessionTokenUsage,
+} from '@shared/schemas/agent.schema'
 import type { A2uiActionPayload } from '@renderer/utils/a2ui'
 import type { ChatMessage as ChatMessageRecord } from '../../stores/useLessonStore'
 import { Button } from '../ui/button'
@@ -30,6 +34,7 @@ interface ChatMessageListProps {
   compactingMessage: string | null
   compactingInfo: CompactingPayload | null
   tokenUsage: SessionTokenUsage | null
+  autoRetry: AutoRetryPayload | null
   sessionArtifacts: ArtifactDTO[]
   chatSpeech: { messageId: string; phase: 'loading' | 'playing' } | null
   error: string | null
@@ -58,6 +63,7 @@ function ChatMessageList({
   compactingMessage,
   compactingInfo,
   tokenUsage,
+  autoRetry,
   sessionArtifacts,
   chatSpeech,
   error,
@@ -347,6 +353,18 @@ function ChatMessageList({
               </>
             )}
 
+            {/* 模型请求失败后的自动重试提示：展示当前第 X/Y 次重试 */}
+            {autoRetry?.running && (
+              <MessageScrollerItem messageId="auto-retry-pending">
+                <StatusBanner
+                  tone="warning"
+                  role="status"
+                  icon={<Loader2 className="animate-spin" />}
+                >
+                  请求失败，正在自动重试（第 {autoRetry.attempt}/{autoRetry.max_attempts} 次）
+                </StatusBanner>
+              </MessageScrollerItem>
+            )}
             {/* 进行中的思考过程：由 LiveTracePanel 自己订阅 chatTrace，高频更新不带动消息列表重渲染 */}
             <LiveTracePanel />
             {/* 主对话流式正文：同样由 StreamingReplyItem 自己订阅 streamingReply，结束后由落库消息接管 */}

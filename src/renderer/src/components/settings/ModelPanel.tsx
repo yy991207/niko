@@ -37,6 +37,7 @@ import ConfirmDialog from '../common/ConfirmDialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { Switch } from '../ui/switch'
 import { SettingsRow, SettingsSection, StatusDot } from './SettingsLayout'
+import ContextRetrySection from './ContextRetrySection'
 
 // 表单里的模型行：窗口与输出上限用输入框字符串保存，附带本地 key 与展开状态
 interface FormEntry
@@ -524,6 +525,8 @@ export default function ModelPanel(): ReactElement {
           </ScrollArea>
         )}
       </SettingsSection>
+
+      <ContextRetrySection />
 
       <SettingsSection
         title={editingId ? '编辑接口配置' : '添加接口配置'}

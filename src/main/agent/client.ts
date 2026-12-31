@@ -266,7 +266,7 @@ export default function registerAiTutorProvider(pi) {
   }
 }
 
-// Pi 的内存设置：上下文压缩与失败重试由设置页「Agent」控制。
+// Pi 的内存设置：上下文压缩与失败重试由设置页「大模型 -> 上下文与重试」控制。
 // 压缩触发条件为 contextTokens > contextWindow - reserveTokens，这里按阈值百分比反推 reserveTokens：
 // 阈值 80 表示上下文用到 80% 时触发压缩（reserveTokens = 上下文窗口的 20%）
 export function createPiSettingsManager(
@@ -285,7 +285,7 @@ export function createPiSettingsManager(
       reserveTokens,
       keepRecentTokens,
     },
-    retry: { enabled: agentSettings.retryEnabled, maxRetries: 2 },
+    retry: { enabled: agentSettings.retryEnabled, maxRetries: agentSettings.retryMaxRetries },
   })
 }
 

@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS app_settings (
   agents_md TEXT NOT NULL DEFAULT '',
   thinking_level TEXT NOT NULL DEFAULT 'medium',
   retry_enabled INTEGER NOT NULL DEFAULT 1,
+  retry_max_retries INTEGER NOT NULL DEFAULT 2,
   compaction_enabled INTEGER NOT NULL DEFAULT 1,
   compaction_threshold INTEGER NOT NULL DEFAULT 80,
   current_model_id TEXT NOT NULL DEFAULT '',
@@ -247,6 +248,8 @@ export function initDatabase(): AppDb {
   ensureColumn(sqlite, 'app_settings', 'agents_md', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'app_settings', 'thinking_level', "TEXT NOT NULL DEFAULT 'medium'")
   ensureColumn(sqlite, 'app_settings', 'retry_enabled', 'INTEGER NOT NULL DEFAULT 1')
+  // 旧库补列：失败重试最大次数（1~5）
+  ensureColumn(sqlite, 'app_settings', 'retry_max_retries', 'INTEGER NOT NULL DEFAULT 2')
   ensureColumn(sqlite, 'app_settings', 'compaction_enabled', 'INTEGER NOT NULL DEFAULT 1')
   ensureColumn(sqlite, 'app_settings', 'compaction_threshold', 'INTEGER NOT NULL DEFAULT 80')
   ensureColumn(sqlite, 'app_settings', 'current_model_id', "TEXT NOT NULL DEFAULT ''")

@@ -1595,6 +1595,35 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (ChatComposer): 缩短工作空间弹层宽度并把默认提示改为 AI 生成提示</code></li></ul>
+    <hr />
+    <h1>上下文压缩与失败重试迁入大模型分区并支持配置重试次数</h1>
+    <h2>改动背景</h2>
+    <ul>
+      <li>压缩阈值、上下文压缩、失败重试从「Agent」设置移到「大模型」页面作为独立分区「上下文与重试」；失败重试支持设置最大重试次数（最大 5 次）；会话页补充自动重试次数展示；底部「(auto)」标记随设置面板配置刷新。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>shared/schemas/settings.schema.ts</code>、<code>src/main/database/schema.ts</code>、<code>src/main/database/index.ts</code>、<code>src/main/services/settings.ts</code>：<code>AgentSettingsDTO</code> 新增 <code>retryMaxRetries</code>（1~5，默认 2），<code>app_settings</code> 新增 <code>retry_max_retries</code> 列与旧库补列。</li>
+      <li><code>src/main/agent/client.ts</code>：<code>createPiSettingsManager</code> 的 <code>retry.maxRetries</code> 改为读取设置项（原硬编码 2）。</li>
+      <li>新增 <code>src/renderer/src/components/settings/ContextRetrySection.tsx</code>，在 <code>ModelPanel.tsx</code> 中渲染为独立分区「上下文与重试」；<code>AgentPanel.tsx</code> 移除这三项设置。</li>
+      <li><code>shared/schemas/agent.schema.ts</code>、<code>src/main/agent/chatSession.ts</code>、<code>src/main/agent/wsServer.ts</code>：监听 Pi <code>auto_retry_start</code>/<code>auto_retry_end</code> 事件并广播 <code>auto-retry</code> 状态（尝试次数 / 最大次数），<code>sessionState</code> 支持刷新后恢复。</li>
+      <li><code>src/renderer/src/App.tsx</code>、<code>src/renderer/src/stores/useLessonStore.ts</code>、<code>StudyPage.tsx</code>、<code>ChatMessageList.tsx</code>：会话页在自动重试时展示「请求失败，正在自动重试（第 X/Y 次）」；设置变更后刷新当前会话 token 用量，使底部 <code>(auto)</code> 与设置同步。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核设置保存、模型重试提示与刷新后的状态恢复。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>feat (Settings): 压缩与重试设置迁入大模型分区并支持配置重试次数与展示重试进度</code></li></ul>
+    <hr />
+    <h1>侧栏工作空间分组支持新建会话并去掉数量显示</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：工作空间分组标题去掉会话数量显示，悬停/聚焦显示新增会话按钮，点击后重置为新会话并绑定该工作空间，切回学习页。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核交互。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>feat (AppSidebar): 工作空间分组支持新建会话并移除数量显示</code></li></ul>
   </body>
 </html>
+
 

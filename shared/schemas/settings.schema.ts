@@ -276,6 +276,8 @@ export const AgentSettingsDTOSchema = z.object({
   compactionEnabled: z.boolean(),
   // 失败重试（Pi retry）：网络抖动或上游临时错误自动重试
   retryEnabled: z.boolean(),
+  // 失败重试的最大重试次数（1~5 次，默认 2）
+  retryMaxRetries: z.number().int().min(1).max(5),
   // 压缩触发阈值（百分比）：上下文用量超过模型上下文窗口的该比例时自动压缩，默认 80
   compactionThreshold: z.number().int().min(10).max(95),
 })

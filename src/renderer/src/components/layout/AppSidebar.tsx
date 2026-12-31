@@ -193,6 +193,14 @@ export default function AppSidebar({
     onNavigate("study");
   };
 
+  // 在指定工作空间内新建会话：先重置为新会话，再把工作空间绑定为待创建会话的归属
+  const handleNewSessionInWorkspace = (workspaceId: string): void => {
+    const state = useLessonStore.getState();
+    state.newSession();
+    void state.selectWorkspace(workspaceId);
+    onNavigate("study");
+  };
+
   // 开始重命名会话：回填当前标题并清空错误
   const startRenameSession = (session: LearningSessionDTO): void => {
     setRenamingId(session.id);
@@ -279,6 +287,7 @@ export default function AppSidebar({
     const groups: {
       key: string;
       label: string;
+      workspaceId: string | null;
       sessions: LearningSessionDTO[];
     }[] = [];
     for (const workspace of workspaces) {
@@ -289,6 +298,7 @@ export default function AppSidebar({
         groups.push({
           key: `ws:${workspace.id}`,
           label: workspace.name,
+          workspaceId: workspace.id,
           sessions: items,
         });
       }
@@ -300,6 +310,7 @@ export default function AppSidebar({
       groups.push({
         key: "ws:none",
         label: "不在项目中工作",
+        workspaceId: null,
         sessions: unassigned,
       });
     }
@@ -312,6 +323,7 @@ export default function AppSidebar({
       groups.push({
         key: "ws:others",
         label: "其他工作空间",
+        workspaceId: null,
         sessions: orphaned,
       });
     }
@@ -636,12 +648,22 @@ export default function AppSidebar({
             ) : (
               workspaceGroups.map((group) => (
                 <div key={group.key} className="space-y-0.5 pt-1">
-                  <div className="flex h-6 items-center gap-1.5 px-2.5 text-[11px] font-medium text-muted-foreground">
+                  <div className="group/ws flex h-6 items-center gap-1.5 px-2.5 text-[11px] font-medium text-muted-foreground">
                     <FolderKanban className="h-3.5 w-3.5 shrink-0" />
                     <span className="min-w-0 flex-1 truncate">{group.label}</span>
-                    <span className="shrink-0 tabular-nums opacity-70">
-                      {group.sessions.length}
-                    </span>
+                    {group.workspaceId && (
+                      <button
+                        type="button"
+                        aria-label={`在 ${group.label} 中新建会话`}
+                        title="在该工作空间新建会话"
+                        onClick={() =>
+                          handleNewSessionInWorkspace(group.workspaceId as string)
+                        }
+                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                   <div className="space-y-0.5">
                     {group.sessions.map((session) => renderSession(session))}

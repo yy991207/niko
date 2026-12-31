@@ -11,6 +11,7 @@ import { agentSocket } from './agent/agentSocket'
 import { AgentServerEvent } from '@shared/schemas/agent.schema'
 import { isMacPlatform } from './lib/utils'
 import type {
+  AutoRetryPayload,
   BtwDeltaPayload,
   BtwMessage,
   ChatDeltaPayload,
@@ -101,6 +102,9 @@ export default function App(): ReactElement {
     const offCompacting = agentSocket.on(AgentServerEvent.compacting, (payload) =>
       useLessonStore.getState().onCompacting(payload as CompactingPayload)
     )
+    const offAutoRetry = agentSocket.on(AgentServerEvent.autoRetry, (payload) =>
+      useLessonStore.getState().onAutoRetry(payload as AutoRetryPayload)
+    )
     const offConversationQueue = agentSocket.on(AgentServerEvent.conversationQueue, (payload) =>
       useLessonStore.getState().onConversationQueue(payload as ConversationQueuePayload)
     )
@@ -117,6 +121,7 @@ export default function App(): ReactElement {
       offBtwUpdated()
       offBtwDelta()
       offCompacting()
+      offAutoRetry()
       offConversationQueue()
       useLessonStore.getState().stopChatSpeech()
     }

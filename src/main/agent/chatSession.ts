@@ -39,6 +39,7 @@ import { truncatePiSessionJsonl } from './piSessionTruncate'
 import type {
   TraceSubagentTool,
   CompactingPayload,
+  AutoRetryPayload,
   ConversationQueuePayload,
   QueueMessage,
 } from '@shared/schemas/agent.schema'
@@ -145,6 +146,20 @@ function broadcastCompacting(
 
 export function isCompacting(sessionId: string): boolean {
   return compactingSessions.has(sessionId)
+}
+
+// 失败重试状态：记录各会话当前正在进行的自动重试，供 wsServer 广播与刷新后恢复
+const activeRetries = new Map<string, AutoRetryPayload>()
+// 自动重试状态广播回调（由 wsServer 注入）
+type RetryListener = (payload: AutoRetryPayload) => void
+let retryListener: RetryListener | null = null
+
+export function setRetryListener(listener: RetryListener | null): void {
+  retryListener = listener
+}
+
+export function getActiveRetry(sessionId: string): AutoRetryPayload | null {
+  return activeRetries.get(sessionId) ?? null
 }
 
 // 排队列表广播回调（由 wsServer 注入）
@@ -611,6 +626,7 @@ function syncSessionFileSync(sessionId: string, entry: ChatSessionEntry): void {
 function disposeEntry(sessionId: string, entry: ChatSessionEntry): void {
   // 销毁前先把最新会话内容同步进数据库，避免丢掉最后几条记录
   syncSessionFileSync(sessionId, entry)
+  activeRetries.delete(sessionId)
   clearEntryQueue(sessionId, entry)
   chatSessions.delete(sessionId)
   try {
@@ -817,6 +833,29 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
       ) {
         broadcastCompacting(sessionId, true, '正在重新生成上下文摘要…', { phase: 'summarizing' })
       }
+    }
+    // 模型请求失败后的自动重试：广播当前重试次数，页面在对话区展示「第 X/Y 次」提示
+    if (event.type === 'auto_retry_start') {
+      const payload: AutoRetryPayload = {
+        session_id: sessionId,
+        running: true,
+        attempt: event.attempt,
+        max_attempts: event.maxAttempts,
+        delay_ms: event.delayMs,
+        error_message: event.errorMessage,
+      }
+      activeRetries.set(sessionId, payload)
+      retryListener?.(payload)
+    } else if (event.type === 'auto_retry_end') {
+      const current = activeRetries.get(sessionId)
+      activeRetries.delete(sessionId)
+      retryListener?.({
+        session_id: sessionId,
+        running: false,
+        attempt: event.attempt,
+        max_attempts: current?.max_attempts ?? Math.max(1, event.attempt),
+        ...(event.success ? {} : { error_message: event.finalError }),
+      })
     }
     const turn = entry.turn
     // 排队消息送达：Pi 在下一次模型调用前注入 steered 用户消息（message_start role=user）

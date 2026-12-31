@@ -19,6 +19,7 @@ import {
 import { agentSocket } from '../agent/agentSocket'
 import {
   AgentClientMessage,
+  type AutoRetryPayload,
   type BtwDeltaPayload,
   type BtwMessage,
   type ChatDeltaPayload,
@@ -86,6 +87,8 @@ interface LessonState {
   conversationQueue: QueueMessage[]
   // 当前会话的 token 用量统计（底部输入框下方展示）
   tokenUsage: SessionTokenUsage | null
+  // 当前会话正在进行的模型请求失败自动重试状态（尝试次数 / 最大次数）
+  autoRetry: AutoRetryPayload | null
   // 当前会话的旁路问答消息（按时间升序）
   btwMessages: BtwMessage[]
   // 旁路问答面板是否展开
@@ -110,6 +113,10 @@ interface LessonState {
   onChatDelta: (payload: ChatDeltaPayload) => void
   // 服务端推送会话 token 用量变化（每轮模型回复完成或上下文变化时实时更新）
   onSessionUsage: (payload: SessionUsageEventPayload) => void
+  // 主动刷新当前会话 token 用量（设置页修改压缩开关后同步底部 (auto) 标记）
+  refreshSessionUsage: () => Promise<void>
+  // 服务端推送模型请求自动重试状态（尝试次数 / 最大次数）
+  onAutoRetry: (payload: AutoRetryPayload) => void
   // 会话最近一次 AI 回复状态变更（ing / success / error），实时更新左侧列表状态标记
   onSessionRunState: (payload: { session_id: string; state: LearningSessionDTO['replyState'] }) => void
   deleteSession: (id: string) => Promise<void>
@@ -452,6 +459,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     streamingReply: null,
     chatSpeech: null,
     tokenUsage: null,
+    autoRetry: null,
     btwMessages: [],
     btwPanelOpen: false,
     btwError: null,
@@ -553,6 +561,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
             chatThinking: false,
             chatTrace: null,
             streamingReply: null,
+            autoRetry: null,
             ...(tokenUsage ? { tokenUsage } : {}),
           })
           // 落库消息里的 images 已带持久化 id，释放本轮乐观图片的本地预览缓存
@@ -563,6 +572,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
             chatThinking: false,
             chatTrace: null,
             streamingReply: null,
+            autoRetry: null,
             ...(tokenUsage ? { tokenUsage } : {}),
           })
         }
@@ -581,6 +591,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       set({
         sessionId: payload.session_id,
         tokenUsage: null,
+        autoRetry: null,
         btwMessages: [],
         btwPanelOpen: false,
         btwError: null,
@@ -641,6 +652,26 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       set({ tokenUsage: payload.usage })
     },
 
+    refreshSessionUsage: async () => {
+      const sid = get().sessionId
+      if (!sid) return
+      try {
+        const usage = await window.tutorApi.getSessionUsage(sid)
+        if (get().sessionId === sid) set({ tokenUsage: usage })
+      } catch {
+        // 刷新用量失败不影响当前会话
+      }
+    },
+
+    onAutoRetry: (payload) => {
+      if (get().sessionId !== payload.session_id) return
+      if (!payload.running) {
+        set({ autoRetry: null })
+        return
+      }
+      set({ autoRetry: payload })
+    },
+
     onSessionRunState: (payload) => {
       // 只更新左侧会话列表里的状态标记，不切换当前页面
       set((state) => ({
@@ -667,6 +698,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         compactingInfo: null,
         conversationQueue: [],
         streamingReply: null,
+        autoRetry: null,
       })
       try {
         const detail = await window.tutorApi.getSession(id)
@@ -737,8 +769,20 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
           if (state.compacting) {
             set({ compacting: true, compactingMessage: '正在压缩上下文，不可中断…' })
           }
-          // 恢复该会话尚未送达的排队发言
-          set({ conversationQueue: state.queue ?? [] })
+          // 恢复该会话尚未送达的排队发言与自动重试状态
+          set({
+            conversationQueue: state.queue ?? [],
+            autoRetry: state.autoRetry?.running
+              ? {
+                  session_id: detail.id,
+                  running: true,
+                  attempt: state.autoRetry.attempt,
+                  max_attempts: state.autoRetry.max_attempts,
+                  delay_ms: state.autoRetry.delay_ms,
+                  error_message: state.autoRetry.error_message,
+                }
+              : null,
+          })
           // 运行中或排队中：恢复等待态；若后台已有思考过程快照，一并恢复实时面板
           const running =
             state.streaming || state.pendingConversations > 0 || Boolean(state.active_trace?.running)
@@ -822,6 +866,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         compactingInfo: null,
         conversationQueue: [],
         tokenUsage: null,
+        autoRetry: null,
         btwMessages: [],
         btwPanelOpen: false,
         btwError: null,

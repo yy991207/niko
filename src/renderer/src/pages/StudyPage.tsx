@@ -112,6 +112,8 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
   const compactingInfo = useLessonStore((s) => s.compactingInfo)
   const compactSession = useLessonStore((s) => s.compactSession)
   const tokenUsage = useLessonStore((s) => s.tokenUsage)
+  const autoRetry = useLessonStore((s) => s.autoRetry)
+  const refreshSessionUsage = useLessonStore((s) => s.refreshSessionUsage)
   const chatSpeech = useLessonStore((s) => s.chatSpeech)
   const speakChatMessage = useLessonStore((s) => s.speakChatMessage)
   const btwError = useLessonStore((s) => s.btwError)
@@ -227,6 +229,15 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     // 页面刷新/重开后恢复上次打开的会话与进行中状态
     void restoreActiveSession()
   }, [restoreActiveSession])
+
+  // 设置页修改压缩开关/阈值后刷新当前会话用量，让底部 (auto) 标记与设置面板保持一致
+  useEffect(() => {
+    const onConfigUpdated = (): void => {
+      void refreshSessionUsage()
+    }
+    window.addEventListener('tutor:model-config-updated', onConfigUpdated)
+    return () => window.removeEventListener('tutor:model-config-updated', onConfigUpdated)
+  }, [refreshSessionUsage])
 
   // 刷新资料库产物列表，供消息附件映射回产物预览
   useEffect(() => {
@@ -674,6 +685,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
               compactingMessage={compactingMessage}
               compactingInfo={compactingInfo}
               tokenUsage={tokenUsage}
+              autoRetry={autoRetry}
               sessionArtifacts={sessionArtifacts}
               chatSpeech={chatSpeech}
               error={error}

@@ -27,6 +27,8 @@ export const AgentServerEvent = {
   btwDelta: 'btw:delta',
   // 手动上下文压缩（/compact）状态广播：压缩期间不可被 interrupt 打断
   compacting: 'compacting',
+  // 模型请求失败后的自动重试状态广播（含当前第几次 / 最大次数）
+  autoRetry: 'auto-retry',
   // 回复进行中的排队发言列表变化（加入 / 送达 / 删除 / 清空 / 停止放弃）
   conversationQueue: 'conversation:queue',
 } as const
@@ -193,6 +195,17 @@ export const SessionStateSchema = z.object({
   compacting: z.boolean().optional(),
   // 该会话当前排队发言（刷新/切回会话时恢复排队区展示）
   queue: z.array(z.lazy(() => QueueMessageSchema)).optional(),
+  // 该会话当前是否在自动重试模型请求（刷新/切回会话时恢复重试提示）
+  autoRetry: z
+    .object({
+      running: z.boolean(),
+      attempt: z.number().int().min(0),
+      max_attempts: z.number().int().min(1),
+      delay_ms: z.number().optional(),
+      error_message: z.string().optional(),
+    })
+    .nullable()
+    .optional(),
 })
 export type SessionState = z.infer<typeof SessionStateSchema>
 
@@ -306,6 +319,17 @@ export const CompactingPayloadSchema = z.object({
   contextWindow: z.number().optional(),
 })
 export type CompactingPayload = z.infer<typeof CompactingPayloadSchema>
+
+// 模型请求失败后的自动重试状态：running=true 时前端展示第 attempt/max_attempts 次重试
+export const AutoRetryPayloadSchema = z.object({
+  session_id: z.string(),
+  running: z.boolean(),
+  attempt: z.number().int().min(0),
+  max_attempts: z.number().int().min(1),
+  delay_ms: z.number().optional(),
+  error_message: z.string().optional(),
+})
+export type AutoRetryPayload = z.infer<typeof AutoRetryPayloadSchema>
 
 // 压缩消息落库内容：kind='compact' 的 assistant 消息 content 存此 JSON，供前端渲染压缩卡片
 const CompactUsageSchema = z.object({

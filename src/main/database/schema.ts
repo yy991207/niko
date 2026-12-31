@@ -23,10 +23,12 @@ export const appSettings = sqliteTable('app_settings', {
   enabledTools: text('enabled_tools').notNull().default(''),
   // 设置页「插件配置」：启用的插件 id JSON 数组，空串表示全部启用
   enabledPlugins: text('enabled_plugins').notNull().default(''),
-  // 设置页「Agent」：AGENTS.md 内容（作为 Pi 上下文文件注入）、思考强度、上下文压缩与失败重试开关
+  // 设置页：AGENTS.md（Agent 面板）、思考强度、上下文压缩与失败重试（大模型 -> 上下文与重试）
   agentsMd: text('agents_md').notNull().default(''),
   thinkingLevel: text('thinking_level').notNull().default('medium'),
   retryEnabled: integer('retry_enabled').notNull().default(1),
+  // 失败重试最大次数（1~5，默认 2）
+  retryMaxRetries: integer('retry_max_retries').notNull().default(2),
   compactionEnabled: integer('compaction_enabled').notNull().default(1),
   // 压缩触发阈值（占模型上下文窗口的百分比，默认 80 表示用到 80% 时触发压缩）
   compactionThreshold: integer('compaction_threshold').notNull().default(80),
