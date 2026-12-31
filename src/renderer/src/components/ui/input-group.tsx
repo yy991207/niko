@@ -49,6 +49,8 @@ function InputGroupAddon({
       data-align={align}
       className={cn(inputGroupAddonVariants({ align }), className)}
       onClick={(event) => {
+        // 只处理输入组内部真实 DOM 的点击：Portal 里的输入框/按钮事件会沿 React 树冒泡到这里，不能被误当成点击空白处聚焦主输入框
+        if (!event.currentTarget.contains(event.target as Node)) return
         if ((event.target as HTMLElement).closest('button')) return
         ;(
           event.currentTarget.parentElement?.querySelector('input, textarea') as HTMLElement | null

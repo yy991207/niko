@@ -1500,5 +1500,18 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核工具调用与目录选择交互。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>feat (Workspace): 支持每个对话独立绑定与创建工作空间</code></li></ul>
+    <hr />
+    <h1>修复工作空间选择器点击输入框关闭及新建态界面</h1>
+    <h2>改动背景</h2>
+    <ul><li>点击选择器内搜索/项目名称输入框时焦点被主输入组抢走，弹层关闭并报错；新建项目时仍显示搜索框与空态提示。</li></ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/ui/input-group.tsx</code>：<code>InputGroupAddon</code> 点击聚焦逻辑增加真实 DOM 包含判断，不再响应 Portal 冒泡事件。</li>
+      <li><code>src/renderer/src/components/chat/ChatWorkspaceMenu.tsx</code>：<code>PopoverContent</code> 阻止点击/按键事件冒泡；新建项目态只显示项目名称输入与创建按钮，隐藏搜索和列表区域。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核交互。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>fix (Workspace): 修复选择器输入框失焦关闭并精简新建项目态</code></li></ul>
   </body>
 </html>
