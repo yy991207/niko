@@ -1722,8 +1722,20 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>feat (Chat): 切换工作空间时在目标工作空间新建并跳转新会话</code></li></ul>
+    <hr />
+    <h1>未分类工作空间文案与图标调整</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：工作空间视图下的「不在项目中工作」改为「未分类」，图标由 <code>FolderKanban</code> 改为 <code>Inbox</code>，与其他工作空间区分。</li>
+      <li><code>src/renderer/src/components/chat/ChatWorkspaceMenu.tsx</code>：底部选项「不在项目中工作」同步改为「未分类」。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Sidebar): 未分组文案改为未分类并区分图标</code></li></ul>
   </body>
 </html>
+
 
 
 

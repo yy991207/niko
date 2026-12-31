@@ -15,6 +15,7 @@ import {
   Download,
   EllipsisVertical,
   FolderKanban,
+  Inbox,
   Loader2,
   ListChecks,
   LogOut,
@@ -329,7 +330,7 @@ export default function AppSidebar({
     if (unassigned.length > 0) {
       groups.push({
         key: "ws:none",
-        label: "不在项目中工作",
+        label: "未分类",
         workspaceId: null,
         sessions: unassigned,
       });
@@ -669,7 +670,11 @@ export default function AppSidebar({
               workspaceGroups.map((group) => (
                 <div key={group.key} className="space-y-0.5 pt-1">
                   <div className="group/ws flex h-6 items-center gap-1.5 px-2.5 text-[11px] font-medium text-muted-foreground">
-                    <FolderKanban className="h-3.5 w-3.5 shrink-0" />
+                    {group.key === "ws:none" ? (
+                      <Inbox className="h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <FolderKanban className="h-3.5 w-3.5 shrink-0" />
+                    )}
                     <span className="min-w-0 flex-1 truncate">{group.label}</span>
                     {group.workspaceId && (
                       <button

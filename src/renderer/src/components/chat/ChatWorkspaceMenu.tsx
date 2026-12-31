@@ -32,7 +32,7 @@ function folderNameFromPath(folderPath: string): string {
   return name.slice(0, WORKSPACE_NAME_MAX)
 }
 
-// 输入框底部的工作空间选择器：搜索/选择项目、新建项目、选择「不在项目中工作」
+// 输入框底部的工作空间选择器：搜索/选择项目、新建项目、选择「未分类」
 export default function ChatWorkspaceMenu({
   workspaceId,
   className,
@@ -304,7 +304,7 @@ export default function ChatWorkspaceMenu({
                     workspaceId === '' ? 'opacity-100' : 'opacity-0'
                   )}
                 />
-                不在项目中工作
+                未分类
               </button>
             </div>
           </>
