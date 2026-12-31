@@ -1,7 +1,8 @@
 import { safeStorage } from 'electron'
 import { eq } from 'drizzle-orm'
 import { getDb } from '../database'
-import { appSettings } from '../database/schema'
+import { appSettings, agentConfigs } from '../database/schema'
+import { requireAccountId } from './auth'
 import {
   BUILTIN_TOOLS,
   PLUGIN_DEFINITIONS,
@@ -143,12 +144,19 @@ export function setSessionModelIsolated(on: boolean): void {
   getDb().insert(appSettings).values({ id: SETTINGS_ROW_ID, sessionModelIsolated: value }).run()
 }
 
-// 设置页「Agent」：AGENTS.md 内容、压缩阈值、失败重试开关（思考强度与上下文压缩开关在对话框弹层里切换）
+// 设置页「Agent」：AGENTS.md 按当前账户隔离存储，其余字段全局存 app_settings 单行
+// （思考强度与上下文压缩开关在对话框弹层里切换）
 export function getAgentSettings(): AgentSettingsDTO {
+  const ownerId = requireAccountId()
+  const agentRow = getDb()
+    .select({ agentsMd: agentConfigs.agentsMd })
+    .from(agentConfigs)
+    .where(eq(agentConfigs.ownerId, ownerId))
+    .get()
   const row = readRow()
   const level = ThinkingLevelSchema.safeParse(row?.thinkingLevel ?? 'medium')
   return {
-    agentsMd: row?.agentsMd ?? '',
+    agentsMd: agentRow?.agentsMd ?? '',
     thinkingLevel: level.success ? level.data : 'medium',
     compactionEnabled: (row?.compactionEnabled ?? 1) === 1,
     retryEnabled: (row?.retryEnabled ?? 1) === 1,
@@ -160,8 +168,14 @@ export function getAgentSettings(): AgentSettingsDTO {
 }
 
 export function saveAgentSettings(input: SaveAgentSettingsInput): void {
+  const ownerId = requireAccountId()
+  // AGENTS.md 写入当前账户自己的记录
+  getDb()
+    .insert(agentConfigs)
+    .values({ ownerId, agentsMd: input.agentsMd })
+    .onConflictDoUpdate({ target: agentConfigs.ownerId, set: { agentsMd: input.agentsMd } })
+    .run()
   const patch = {
-    agentsMd: input.agentsMd,
     thinkingLevel: input.thinkingLevel,
     compactionEnabled: input.compactionEnabled ? 1 : 0,
     retryEnabled: input.retryEnabled ? 1 : 0,

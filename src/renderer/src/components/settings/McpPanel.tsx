@@ -208,15 +208,22 @@ export default function McpPanel({ open }: Props): ReactElement {
           rows={8}
           className="mt-2 max-h-[220px] min-h-[160px] resize-none font-mono text-[12px] leading-relaxed"
         />
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" onClick={() => void handleImport()} disabled={busy}>
-            {busy ? '导入中…' : '导入'}
-          </Button>
+        {/* 底部操作栏：提示在左、导入按钮靠右下角 */}
+        <div className="mt-3 flex items-center justify-end gap-3">
           {msg && (
-            <span className={`min-w-0 break-words text-[12px] ${msg.ok ? 'text-success' : 'text-destructive'}`}>
+            <span className={`truncate text-[12px] ${msg.ok ? 'text-success' : 'text-destructive'}`}>
               {msg.text}
             </span>
           )}
+          <Button
+            type="button"
+            size="sm"
+            className="shrink-0"
+            onClick={() => void handleImport()}
+            disabled={busy}
+          >
+            {busy ? '导入中…' : '导入'}
+          </Button>
         </div>
       </div>
     </Card>

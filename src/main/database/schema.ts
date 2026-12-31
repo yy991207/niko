@@ -199,3 +199,9 @@ export const mcpServers = sqliteTable('mcp_servers', {
   enabled: integer('enabled').notNull().default(1),
   createdAt: integer('created_at').notNull(),
 })
+
+// 每个账户的 AGENTS.md 上下文文件内容（按账户隔离）
+export const agentConfigs = sqliteTable('agent_configs', {
+  ownerId: text('owner_id').primaryKey(),
+  agentsMd: text('agents_md').notNull().default(''),
+})

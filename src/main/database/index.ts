@@ -149,6 +149,10 @@ CREATE TABLE IF NOT EXISTS btw_messages (
   status TEXT NOT NULL DEFAULT 'pending',
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS agent_configs (
+  owner_id TEXT PRIMARY KEY,
+  agents_md TEXT NOT NULL DEFAULT ''
+);
 `
 
 // 旧版本数据库补列（幂等）
@@ -248,6 +252,13 @@ INSERT OR IGNORE INTO session_artifacts (session_id, artifact_id, created_at)
   SELECT session_id, id, created_at FROM artifacts WHERE session_id <> '';
 INSERT OR IGNORE INTO session_artifacts (session_id, artifact_id, created_at)
   SELECT id, artifact_id, created_at FROM learning_sessions WHERE artifact_id <> '';
+`)
+  // 旧数据迁移（幂等）：AGENTS.md 改为按账户隔离，首次建表时把旧的全局内容归给最早账户
+  sqlite.exec(`
+INSERT OR IGNORE INTO agent_configs (owner_id, agents_md)
+  SELECT a.id, s.agents_md FROM app_settings s
+  JOIN (SELECT id FROM accounts ORDER BY created_at ASC LIMIT 1) a
+  WHERE s.id = 1 AND s.agents_md <> '' AND NOT EXISTS (SELECT 1 FROM agent_configs);
 `)
   appDb = drizzle(sqlite, { schema })
   return appDb
