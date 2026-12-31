@@ -23,7 +23,7 @@ export default function ContextRetrySection(): ReactElement {
         setCompactionEnabled(value.compactionEnabled)
         setCompactionThreshold(String(value.compactionThreshold))
         setRetryEnabled(value.retryEnabled)
-        setRetryMaxRetries(String(value.retryMaxRetries))
+        setRetryMaxRetries(String(value.retryMaxRetries ?? 2))
       })
       .catch(() => {
         setCompactionEnabled(true)
@@ -65,28 +65,7 @@ export default function ContextRetrySection(): ReactElement {
   }
 
   return (
-    <SettingsSection
-      title="上下文与重试"
-      description="上下文自动压缩的触发阈值与失败重试次数；改动即时生效。"
-    >
-      <SettingsRow
-        title="压缩阈值"
-        description="上下文用量超过模型窗口的该比例时自动压缩（10~95）"
-        control={
-          <div className="flex items-center gap-1.5">
-            <Input
-              value={compactionThreshold}
-              onChange={(event) => setCompactionThreshold(event.target.value)}
-              onBlur={() => void persist({ compactionThreshold: Number(compactionThreshold) })}
-              aria-label="压缩阈值"
-              inputMode="numeric"
-              className="h-9 w-[88px] text-right text-[13px]"
-            />
-            <span className="text-[12px] text-muted-foreground">%</span>
-          </div>
-        }
-      />
-
+    <SettingsSection title="上下文与重试">
       <SettingsRow
         title="上下文压缩"
         description="多轮会话接近上下文上限时自动摘要"
@@ -102,6 +81,34 @@ export default function ContextRetrySection(): ReactElement {
           />
         }
       />
+
+      {/* 压缩阈值作为上下文压缩的子项，开启后才显示；默认 80%，失焦空值回退 80 */}
+      {compactionEnabled && (
+        <SettingsRow
+          className="pl-4"
+          title="压缩阈值"
+          description="上下文用量超过模型窗口的该比例时自动压缩（10~95）"
+          control={
+            <div className="flex items-center gap-1.5">
+              <Input
+                value={compactionThreshold}
+                onChange={(event) =>
+                  setCompactionThreshold(event.target.value.replace(/[^0-9]/g, ''))
+                }
+                onBlur={() => {
+                  if (!compactionThreshold.trim()) setCompactionThreshold('80')
+                  void persist({ compactionThreshold: Number(compactionThreshold) })
+                }}
+                placeholder="80"
+                aria-label="压缩阈值"
+                inputMode="numeric"
+                className="h-9 w-[88px] text-right text-[13px]"
+              />
+              <span className="text-[12px] text-muted-foreground">%</span>
+            </div>
+          }
+        />
+      )}
 
       <SettingsRow
         title="失败重试"

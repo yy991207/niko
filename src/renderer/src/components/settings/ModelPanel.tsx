@@ -93,6 +93,8 @@ export default function ModelPanel(): ReactElement {
   // 设置页「大模型」开关：每个会话是否各自保存模型与思考等级
   const [sessionModelIsolated, setSessionModelIsolated] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
+  // 接口配置区域默认收起，点击「添加接口」或编辑已有接口后才展开
+  const [configOpen, setConfigOpen] = useState(false)
   const [name, setName] = useState('')
   const [apiFormat, setApiFormat] = useState<ApiFormatValue>('openai-completions')
   const [baseUrl, setBaseUrl] = useState('')
@@ -138,6 +140,7 @@ export default function ModelPanel(): ReactElement {
 
   // 重置编辑表单为新增状态
   function resetForm(): void {
+    setConfigOpen(false)
     setEditingId(null)
     setName('')
     setApiFormat('openai-completions')
@@ -151,6 +154,7 @@ export default function ModelPanel(): ReactElement {
   // 进入某条接口配置的编辑
   const startEdit = (provider: ModelProviderDTO): void => {
     setMsg(null)
+    setConfigOpen(true)
     setEditingId(provider.id)
     setName(provider.name)
     setApiFormat(provider.apiFormat)
@@ -426,26 +430,7 @@ export default function ModelPanel(): ReactElement {
 
   return (
     <>
-      <SettingsSection
-        title="大模型"
-        description="配置接口地址与密钥，同一接口可添加多个模型并分别设置上下文窗口与能力。"
-        action={
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="shrink-0"
-            onClick={() => {
-              setMsg(null)
-              resetForm()
-            }}
-            disabled={busy}
-          >
-            <Plus className="h-4 w-4" />
-            添加接口
-          </Button>
-        }
-      >
+      <SettingsSection title="大模型">
         <SettingsRow
           title="不同会话独立模型选择"
           description="打开后每个会话各自保存模型与思考等级；关闭后所有会话共用全局选择"
@@ -524,18 +509,30 @@ export default function ModelPanel(): ReactElement {
             </div>
           </ScrollArea>
         )}
-      </SettingsSection>
+        {/* 添加接口配置与模型配置同属一个折叠分区，点击右侧添加按钮才展开配置区域 */}
+        <div className="flex items-center justify-between gap-3 py-4">
+          <h4 className="text-[13px] font-medium text-foreground">
+            {editingId ? '编辑接口配置' : '添加接口配置'}
+          </h4>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            onClick={() => {
+              setMsg(null)
+              resetForm()
+              setConfigOpen(true)
+            }}
+            disabled={busy}
+          >
+            <Plus className="h-4 w-4" />
+            添加接口
+          </Button>
+        </div>
 
-      <ContextRetrySection />
-
-      <SettingsSection
-        title={editingId ? '编辑接口配置' : '添加接口配置'}
-        description={
-          editingId
-            ? '修改后保存即可生效；API Key 留空表示不修改已保存的密钥。'
-            : '选择接口格式并填写 Base URL 与 Key，可添加多个模型并分别配置参数。'
-        }
-      >
+        {configOpen && (
+          <>
         <div className="space-y-3 py-4">
           <div className="grid grid-cols-2 gap-3">
             <div className="min-w-0 space-y-1">
@@ -637,9 +634,6 @@ export default function ModelPanel(): ReactElement {
           <div className="flex items-center justify-between gap-3">
             <div>
               <h4 className="text-[13px] font-medium">模型配置</h4>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                已添加 {entries.length}/{MAX_MODEL_ENTRIES} 个模型，每个模型独立配置参数
-              </p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <Button
@@ -913,7 +907,11 @@ export default function ModelPanel(): ReactElement {
             </Button>
           </div>
         </div>
+          </>
+        )}
       </SettingsSection>
+
+      <ContextRetrySection />
 
       <Dialog open={fetchOpen} onOpenChange={setFetchOpen}>
         <DialogContent className="max-w-lg">

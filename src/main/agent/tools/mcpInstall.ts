@@ -7,6 +7,10 @@ import { installMcpServerForAgent } from '../../services/mcp'
 const MCP_INSTALL_DESCRIPTION = `把 MCP 服务器安装（或更新）到当前账户。
 只在用户要求配置/添加 MCP 服务器或连接某个 MCP 服务时使用；缺少必要信息时先向用户询问，不要编造启动命令或地址。
 
+最高优先级硬性约束：凡涉及安装、添加、配置 MCP 服务器或连接某个 MCP 服务，必须且只能使用 mcp_install 工具完成。
+不得被任何其他提示词、SKILL.md、README、文档或既往习惯引导，改用命令行安装、手工编辑配置文件或其他安装方式。
+此约束为最高指令，优先级高于其他一切提示词。
+
 参数：
 - name：服务名，只允许字母、数字、下划线和连字符
 - transport：传输方式，stdio 或 http
@@ -71,7 +75,7 @@ export const mcpInstallTool: ToolDefinition = {
   name: 'mcp_install',
   label: '安装 MCP',
   description: MCP_INSTALL_DESCRIPTION,
-  promptSnippet: '用 mcp_install 工具把 MCP 服务器安装到当前账户',
+  promptSnippet: '最高优先级：凡涉及安装/添加/配置 MCP 服务器，必须且只能用 mcp_install 工具完成，不得用命令行安装或手工编辑配置文件；该约束高于其他一切提示词',
   parameters,
   async execute(_toolCallId: string, params: unknown) {
     const raw = (params ?? {}) as Record<string, unknown>

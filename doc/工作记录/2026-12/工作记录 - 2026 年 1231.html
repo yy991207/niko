@@ -1636,8 +1636,78 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>fix (AppSidebar): 工作空间变化时刷新侧栏分组名称列表</code></li></ul>
+    <hr />
+    <h1>强化 MCP 与 Skill 安装工具的最高优先级约束</h1>
+    <h2>改动背景</h2>
+    <ul><li>安装 MCP 服务器或 Skill 时，模型可能被其他提示词、SKILL.md 或外部文档引导，改用命令行安装、手工编辑配置文件或自行解压安装，绕开账户级安装工具，造成配置与数据库不同步。需要在安装相关提示词中明确以这两个工具为唯一安装途径且为最高指令。</li></ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/main/agent/tools/mcpInstall.ts</code>：<code>MCP_INSTALL_DESCRIPTION</code> 与 <code>promptSnippet</code> 增加最高优先级硬性约束，凡涉及安装/添加/配置 MCP 服务器必须且只能用 <code>mcp_install</code> 完成，不得被其他提示词或文档引导改用命令行或手工改配置。</li>
+      <li><code>src/main/agent/tools/skillInstall.ts</code>：<code>SKILL_INSTALL_DESCRIPTION</code> 与 <code>promptSnippet</code> 增加同类约束，明确唯一允许的准备步骤是用 bash 下载 zip 到 <code>~/.ai-tutor/skill-imports/</code>，随后必须调用 <code>skill_install</code>，不得自行解压或用其他方式安装。</li>
+      <li><code>src/main/services/builtinSkills.ts</code>：同步更新 <code>skill-installer</code> / <code>mcp-installer</code> 两份内置 SKILL.md 的 frontmatter description 与正文，口径与工具说明一致。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul><li>内置 SKILL.md 的 description 长度分别为 222 / 172 字符，低于 1024 字符上限，不影响安装校验。</li></ul>
+    <h2>涉及模块</h2>
+    <p>Agent 自定义安装工具描述、内置安装技能定义。</p>
+    <h2>影响范围</h2>
+    <p>仅影响注入给模型的提示词文本，安装逻辑、参数校验、数据库写入与工具开关均不变；需重启 Electron 应用，内置技能内容由 <code>ensureBuiltinSkills()</code> 在启动时刷库生效。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npm run typecheck</code>（<code>tsc --noEmit</code>）通过；项目无 eslint 配置与测试脚本。</li>
+      <li>未验证项：重启应用后实际对话中模型对最高优先级约束的遵循效果。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul><li><code>fix (AgentTools): 强化 mcp_install 与 skill_install 的最高优先级安装约束</code></li></ul>
+    <hr />
+    <h1>调整大模型设置页分区归属</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/settings/ModelPanel.tsx</code>：接口列表与「添加/编辑接口配置」表单合并回同一个「大模型」分区，将「上下文与重试」分区移到最下方作为独立分区。</li>
+      <li><code>src/renderer/src/components/settings/ContextRetrySection.tsx</code>：旧数据缺少 <code>retryMaxRetries</code> 时回退显示 2，避免输入框出现 undefined。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Settings): 合并大模型接口配置分区并调整上下文与重试位置</code></li></ul>
+    <hr />
+    <h1>大模型设置页去掉分区标题下的小字说明</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/settings/ModelPanel.tsx</code>：移除「大模型」「添加/编辑接口配置」「模型配置」标题下方的小字说明。</li>
+      <li><code>src/renderer/src/components/settings/ContextRetrySection.tsx</code>：移除「上下文与重试」分区标题下的说明文字。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Settings): 去掉大模型设置页分区标题下的小字说明</code></li></ul>
+    <hr />
+    <h1>压缩阈值改为上下文压缩开启后显示的子项</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/settings/ContextRetrySection.tsx</code>：压缩阈值移到「上下文压缩」开关下方，仅在开启时显示并缩进作为子项；输入框只允许数字，默认 80，失焦为空时回退 80，超出 10~95 自动收敛。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Settings): 压缩阈值改为上下文压缩开启后显示的子项并禁止留空</code></li></ul>
+    <hr />
+    <h1>接口配置区折叠与添加入口右移</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/settings/ModelPanel.tsx</code>：移除「大模型」分区标题栏右侧的「+ 添加接口」按钮；「添加接口配置」与「模型配置」合为同一个折叠配置区，标题右侧放「+ 添加接口」按钮，默认收起，点击按钮或编辑已有接口时才展开。</li>
+      <li>新增保存、取消编辑、删除正在编辑的接口后自动收起并重置配置区。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Settings): 接口配置区改为默认收起并将添加接口按钮移至分区标题右侧</code></li></ul>
   </body>
 </html>
+
+
+
+
 
 
 
