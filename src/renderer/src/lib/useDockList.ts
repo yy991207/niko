@@ -10,13 +10,13 @@ import {
 interface UseDockListOptions {
   /** 指针正下方条目的最大缩放倍数 */
   max?: number;
-  /** dock 模式下远离指针条目的回缩倍数（形成景深） */
+  /** 远离指针条目的回缩倍数（形成景深） */
   base?: number;
-  /** dock 模式的影响半径：越大，被放大的相邻条目越多 */
-  sigma?: number;
-  /** dock 模式最远处的不透明度 */
+  /** 影响半径，单位为「行数」：越大，相邻条目放大越明显 */
+  sigmaRow?: number;
+  /** 最远处的不透明度 */
   minOpacity?: number;
-  /** single：只放大指针所在的那一项；dock：按距离放大相邻多项并带景深 */
+  /** single：只放大指针所在的那一项；dock：选中项最大、相邻项递减并带景深 */
   mode?: "single" | "dock";
 }
 
@@ -37,15 +37,16 @@ export interface DockListController {
 
 /**
  * 列表项的悬停放大效果。
- * single 模式只放大指针命中的那一项，响应直接、跟手；dock 模式按指针距离放大相邻多项并带景深。
+ * dock 模式（默认）：指针所在行放大最大，相邻行按行距递减、远处略微回缩形成景深，形似 macOS 程序坞。
+ * single 模式：只放大指针所在的那一项。
  * 行位置用 offsetTop 读取，不受 transform 影响，避免缩放反馈导致的抖动。
  */
 export function useDockList({
-  max = 1.07,
-  base = 0.95,
-  sigma = 65,
-  minOpacity = 0.55,
-  mode = "single",
+  max = 1.08,
+  base = 0.96,
+  sigmaRow = 1.15,
+  minOpacity = 0.7,
+  mode = "dock",
 }: UseDockListOptions = {}): DockListController {
   const listRef = useRef<HTMLDivElement | null>(null);
   const itemEls = useRef<Array<HTMLElement | null>>([]);
@@ -92,20 +93,26 @@ export function useDockList({
         return;
       }
 
+      // dock 模式：以首行中线为基准算出指针所在的行号（可带小数），
+      // 各行按行距高斯衰减，命中行最大、相邻行次之、远处回缩
+      const first = els[0];
+      if (!first) return;
+      const pitch =
+        els.length > 1 && els[1]
+          ? els[1].offsetTop - first.offsetTop
+          : first.offsetHeight || 1;
+      const rowFloat =
+        (y - (first.offsetTop + first.offsetHeight / 2)) / (pitch || 1);
       const next: number[] = [];
       for (let i = 0; i < els.length; i += 1) {
-        const el = els[i];
-        if (!el) {
-          next.push(1);
-          continue;
-        }
-        const center = el.offsetTop + el.offsetHeight / 2;
-        const distance = Math.abs(y - center);
-        next.push(base + (max - base) * Math.exp(-((distance / sigma) ** 2)));
+        const distance = Math.abs(i - rowFloat);
+        next.push(
+          base + (max - base) * Math.exp(-((distance / sigmaRow) ** 2)),
+        );
       }
       setScales(next);
     },
-    [mode, max, base, sigma],
+    [mode, max, base, sigmaRow],
   );
 
   const registerItem = useCallback((index: number) => {

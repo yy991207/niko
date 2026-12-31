@@ -124,7 +124,7 @@ export default function ArtifactToc({
             <div
               ref={dock.listRef}
               {...dock.containerHandlers}
-              className="relative flex flex-col gap-0.5 px-2.5 py-1.5"
+              className="relative flex flex-col gap-0.5 px-3.5 py-1.5"
             >
               {items.map((item, index) => {
                 const active = item.id === currentId;

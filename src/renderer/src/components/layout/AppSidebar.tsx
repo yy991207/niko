@@ -99,7 +99,7 @@ export default function AppSidebar({
   // 底部账户菜单：鼠标滑过自动展开，移开后延时收起
   const accountMenu = useHoverMenu();
   // 会话列表悬停放大：只放大指针所在的那一行
-  const sessionDock = useDockList({ max: 1.04 });
+  const sessionDock = useDockList({ max: 1.05, sigmaRow: 1.1 });
   const [deleteTarget, setDeleteTarget] = useState<LearningSessionDTO | null>(
     null,
   );

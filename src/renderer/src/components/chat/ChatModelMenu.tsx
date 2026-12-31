@@ -50,8 +50,8 @@ export default function ChatModelMenu({
   const modelMenu = useHoverMenu();
   const thinkingMenu = useHoverMenu();
   // 两个菜单的选项同样跟随指针做 Dock 式放大与景深
-  const modelDock = useDockList({ max: 1.05, sigma: 46 });
-  const thinkingDock = useDockList({ max: 1.05, sigma: 46 });
+  const modelDock = useDockList({ max: 1.05, sigmaRow: 1.2 });
+  const thinkingDock = useDockList({ max: 1.05, sigmaRow: 1.2 });
 
   const reload = useCallback(async (): Promise<void> => {
     try {
@@ -173,7 +173,7 @@ export default function ChatModelMenu({
           ref={modelDock.listRef}
           align="end"
           side="top"
-          className="w-auto max-w-[360px] p-2"
+          className="w-auto max-w-[360px] p-2.5"
           onPointerEnter={modelMenu.contentHandlers.onPointerEnter}
           onPointerMove={modelDock.containerHandlers.onPointerMove}
           onPointerLeave={() => {
@@ -264,7 +264,7 @@ export default function ChatModelMenu({
           align="end"
           side="top"
           style={thinkingWidth ? { width: thinkingWidth } : undefined}
-          className="p-2"
+          className="p-2.5"
           onPointerEnter={thinkingMenu.contentHandlers.onPointerEnter}
           onPointerMove={thinkingDock.containerHandlers.onPointerMove}
           onPointerLeave={() => {

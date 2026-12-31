@@ -574,5 +574,28 @@
     <ul>
       <li><code>feat (Chat): 悬停放大改为只放大选中项并同步到会话列表</code></li>
     </ul>
+    <hr />
+    <h1>追加：悬停放大回调为「选中最大、相邻递减」的 Dock 曲线</h1>
+    <h2>改动背景</h2>
+    <ul>
+      <li>上一步 single 模式只有选中项放大，未选中项完全无效果，不符合预期。</li>
+      <li>期望：选中项放大最大，相邻项次之、再远略微回缩（Dock 曲线），且不要两项一样大。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/lib/useDockList.ts</code>：默认 <code>mode='dock'</code>；改为按「行号 + 行内小数偏移」计算到各行的距离，高斯衰减 <code>sigmaRow</code> 以「行」为单位，保证命中行唯一最大、相邻行递减；<code>sigmaRow</code> 默认 1.15。</li>
+      <li>参数：<code>max 1.08 / base 0.96</code>（相邻约 1.02、再远约 0.97 略回缩），<code>minOpacity 0.7</code> 轻微景深。</li>
+      <li>菜单 <code>ChatModelMenu.tsx</code>：<code>max 1.05 / sigmaRow 1.2</code>，内容内边距 <code>p-2.5</code> 防裁切。</li>
+      <li><code>ArtifactToc.tsx</code> 内边距改 <code>px-3.5</code>；<code>AppSidebar.tsx</code> 会话列表 <code>max 1.05 / sigmaRow 1.1</code>。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；<code>prettier --write</code> 已格式化。</li>
+      <li>未验证项：真机观察「选中最大、相邻递减」的梯度是否自然。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>feat (Chat): 悬停放大改为选中最大、相邻递减的 Dock 曲线</code></li>
+    </ul>
   </body>
 </html>
