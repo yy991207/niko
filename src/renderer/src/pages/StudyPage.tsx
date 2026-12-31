@@ -10,6 +10,7 @@ import {
 import { PanelLeft } from 'lucide-react'
 import type { ArtifactDTO, ChatImageMeta } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
+import { useThemeStore } from '../stores/useThemeStore'
 import { cn } from '@renderer/lib/utils'
 import { useDockList } from '@renderer/lib/useDockList'
 import { Button } from '../components/ui/button'
@@ -46,12 +47,6 @@ interface Props {
 }
 
 const CHAT_MAX_LENGTH = 10000
-// 新会话页推荐提问：点击后直接创建会话并发送该问题
-const SUGGESTED_QUESTIONS = [
-  '帮我梳理一下今天最该做的事',
-  '给我讲一个有意思的知识点',
-  '帮我润色一段正在写的文字',
-]
 
 // 产物在附件清单里展示的文件名：优先取 SQLite 虚拟路径最后一段
 function artifactFileName(artifact: ArtifactDTO): string {
@@ -90,7 +85,16 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
   const errorCode = useLessonStore((s) => s.errorCode)
   const restoreActiveSession = useLessonStore((s) => s.restoreActiveSession)
   // 推荐提问列表走全局 Dock 开关，但单独使用 single 样式：只放大指针所在的提问，其余不变
-  const suggestionDock = useDockList({ mode: 'single' })
+  const suggestionDock = useDockList({
+    max: 1.05,
+    sigmaRow: 1.2,
+    mode: 'single',
+  })
+  // 推荐提问来自设置页「外观 -> 主页面」配置，过滤空行后展示
+  const recommendedQuestions = useThemeStore((s) => s.recommendedQuestions)
+  const suggestedQuestions = recommendedQuestions
+    .map((question) => question.trim())
+    .filter(Boolean)
   const clearError = useLessonStore((s) => s.clearError)
   const retryError = useLessonStore((s) => s.retryError)
   const sendConversation = useLessonStore((s) => s.sendConversation)
@@ -643,9 +647,9 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
                     {...suggestionDock.containerHandlers}
                     className="relative flex flex-col gap-0.5"
                   >
-                    {SUGGESTED_QUESTIONS.map((question, index) => (
+                    {suggestedQuestions.map((question, index) => (
                       <button
-                        key={question}
+                        key={`${index}-${question}`}
                         ref={suggestionDock.registerItem(index)}
                         type="button"
                         disabled={chatThinking}

@@ -9,6 +9,14 @@ const GLASS_STORAGE_KEY = "app.sidebarGlass";
 const GLASS_ENABLED_STORAGE_KEY = "app.sidebarGlassEnabled";
 const SHOW_FOLDER_COUNT_KEY = "app.library.showFolderCount";
 const SHOW_FILE_DATE_KEY = "app.library.showFileDate";
+const RECOMMENDED_QUESTIONS_KEY = "app.home.recommendedQuestions";
+// 新会话页推荐提问：默认三条，最多 5 条，可在设置「外观 -> 主页面」中编辑
+const DEFAULT_RECOMMENDED_QUESTIONS = [
+  "帮我梳理一下今天最该做的事",
+  "给我讲一个有意思的知识点",
+  "帮我润色一段正在写的文字",
+];
+export const MAX_RECOMMENDED_QUESTIONS = 5;
 
 // 侧栏毛玻璃强度默认值（0-100）：越高越透、背景越模糊
 const GLASS_DEFAULT = 60;
@@ -63,6 +71,21 @@ function readInitialGlassEnabled(): boolean {
   } catch {
     // 读取失败按默认开启处理
     return true;
+  }
+}
+
+function readInitialRecommendedQuestions(): string[] {
+  try {
+    const raw = localStorage.getItem(RECOMMENDED_QUESTIONS_KEY);
+    if (!raw) return DEFAULT_RECOMMENDED_QUESTIONS;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return DEFAULT_RECOMMENDED_QUESTIONS;
+    const list = parsed
+      .filter((item): item is string => typeof item === "string")
+      .slice(0, MAX_RECOMMENDED_QUESTIONS);
+    return list;
+  } catch {
+    return DEFAULT_RECOMMENDED_QUESTIONS;
   }
 }
 
@@ -126,6 +149,7 @@ applyGlass(initialGlass);
 const initialGlassEnabled = readInitialGlassEnabled();
 const initialShowFolderCount = readInitialShowFolderCount();
 const initialShowFileDate = readInitialShowFileDate();
+const initialRecommendedQuestions = readInitialRecommendedQuestions();
 
 interface ThemeState {
   theme: ThemeMode;
@@ -147,6 +171,9 @@ interface ThemeState {
   // 资料库列表：是否显示产物标题下的格式与日期信息
   showFileDate: boolean;
   setShowFileDate: (visible: boolean) => void;
+  // 新会话页推荐提问列表：持久化到 localStorage，最多 MAX_RECOMMENDED_QUESTIONS 条
+  recommendedQuestions: string[];
+  setRecommendedQuestions: (questions: string[]) => void;
 }
 
 // 悬停放大开关：同步写到根元素，动效在指针事件里读 DOM 标记即可拿到最新值
@@ -206,6 +233,16 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
       // 忽略持久化失败
     }
     set({ showFolderCount: visible });
+  },
+  recommendedQuestions: initialRecommendedQuestions,
+  setRecommendedQuestions: (questions) => {
+    const next = questions.slice(0, MAX_RECOMMENDED_QUESTIONS);
+    try {
+      localStorage.setItem(RECOMMENDED_QUESTIONS_KEY, JSON.stringify(next));
+    } catch {
+      // 忽略持久化失败
+    }
+    set({ recommendedQuestions: next });
   },
   showFileDate: initialShowFileDate,
   setShowFileDate: (visible) => {

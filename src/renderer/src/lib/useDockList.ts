@@ -121,8 +121,9 @@ export function useDockList({
             nearest = i;
           }
         }
-        setActiveIndex(hit >= 0 ? hit : nearest);
-        setScales([]);
+        const nextIndex = hit >= 0 ? hit : nearest;
+        setActiveIndex((prev) => (prev === nextIndex ? prev : nextIndex));
+        setScales((prev) => (prev.length ? [] : prev));
         return;
       }
 

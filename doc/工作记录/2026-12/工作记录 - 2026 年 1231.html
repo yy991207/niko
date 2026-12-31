@@ -1407,5 +1407,18 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (Artifacts): 重命名改为原位置内联输入，single Dock 放大保持左对齐</code></li></ul>
+    <hr />
+    <h1>推荐提问可在设置中配置，并平滑 single Dock 切换</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/stores/useThemeStore.ts</code>：新增 <code>recommendedQuestions</code> 与 <code>setRecommendedQuestions</code>，默认三条，最多 5 条，持久化到 localStorage（key: app.home.recommendedQuestions）。</li>
+      <li><code>src/renderer/src/components/settings/AppearancePanel.tsx</code>：在外观下方新增「主页面」分区，提供推荐提问的输入、删除与添加（最多 5 条，单条最多 60 字）。</li>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：移除硬编码的 SUGGESTED_QUESTIONS，改读 store 过滤空行渲染；推荐提问 Dock 参数与模型菜单统一为 max 1.05、sigmaRow 1.2、single 模式，保持同一手感。</li>
+      <li><code>src/renderer/src/lib/useDockList.ts</code>：single 模式避免每次指针移动都清空 scales / 重复设置 activeIndex，减少多余重渲染，切换更顺滑。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>feat (Appearance): 支持在设置中配置新会话推荐提问并统一 Dock 切换手感</code></li></ul>
   </body>
 </html>

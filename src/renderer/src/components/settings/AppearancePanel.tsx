@@ -1,8 +1,15 @@
 import type { ReactElement } from "react";
-import { useThemeStore, type ThemeMode } from "../../stores/useThemeStore";
+import {
+  MAX_RECOMMENDED_QUESTIONS,
+  useThemeStore,
+  type ThemeMode,
+} from "../../stores/useThemeStore";
 import { cn, isMacPlatform } from "../../lib/utils";
 import { Slider } from "../ui/slider";
 import { Switch } from "../ui/switch";
+import { Input } from "../ui/input";
+import { Button } from "../ui/button";
+import { Plus, X } from "lucide-react";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
 
 // 可选肤色：白色 / 米色 / 黑色，色点仅用于示意
@@ -30,6 +37,10 @@ export default function AppearancePanel(): ReactElement {
   const setShowFolderCount = useThemeStore((s) => s.setShowFolderCount);
   const showFileDate = useThemeStore((s) => s.showFileDate);
   const setShowFileDate = useThemeStore((s) => s.setShowFileDate);
+  const recommendedQuestions = useThemeStore((s) => s.recommendedQuestions);
+  const setRecommendedQuestions = useThemeStore(
+    (s) => s.setRecommendedQuestions,
+  );
 
   return (
     <>
@@ -133,6 +144,57 @@ export default function AppearancePanel(): ReactElement {
           />
         </>
       )}
+    </SettingsSection>
+    {/* 主页面分区：新会话页推荐提问的编辑入口 */}
+    <SettingsSection title="主页面">
+      <SettingsRow
+        title="推荐提问"
+        description="新会话页面展示的推荐提问，最多 5 条，留空则不展示"
+      >
+        <div className="mt-3 max-w-[420px] space-y-2">
+          {recommendedQuestions.map((question, index) => (
+            <div key={index} className="flex items-center gap-2">
+              <Input
+                value={question}
+                maxLength={60}
+                placeholder="输入推荐提问"
+                aria-label={`推荐提问 ${index + 1}`}
+                onChange={(e) => {
+                  const next = [...recommendedQuestions];
+                  next[index] = e.target.value;
+                  setRecommendedQuestions(next);
+                }}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="删除推荐提问"
+                onClick={() => {
+                  setRecommendedQuestions(
+                    recommendedQuestions.filter((_, i) => i !== index),
+                  );
+                }}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+          ))}
+          {recommendedQuestions.length < MAX_RECOMMENDED_QUESTIONS && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                setRecommendedQuestions([...recommendedQuestions, ""])
+              }
+            >
+              <Plus className="h-4 w-4" />
+              添加提问
+            </Button>
+          )}
+        </div>
+      </SettingsRow>
     </SettingsSection>
     {/* 资料库分区：控制资料库左侧列表的计数与日期信息显示 */}
     <SettingsSection title="资料库">
