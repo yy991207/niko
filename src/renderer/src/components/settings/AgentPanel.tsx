@@ -146,15 +146,22 @@ export default function AgentPanel({ open }: Props): ReactElement {
         />
       </div>
 
-      <div className="flex items-center gap-3 border-t border-border px-5 py-3">
-        <Button type="button" size="sm" onClick={() => void save({})} disabled={busy}>
-          {busy ? '保存中…' : '保存'}
-        </Button>
+      {/* 底部操作栏：提示在左、保存按钮靠右下角 */}
+      <div className="flex items-center justify-end gap-3 border-t border-border px-5 py-3">
         {msg && (
-          <span className={`text-[12px] ${msg.ok ? 'text-success' : 'text-destructive'}`}>
+          <span className={`truncate text-[12px] ${msg.ok ? 'text-success' : 'text-destructive'}`}>
             {msg.text}
           </span>
         )}
+        <Button
+          type="button"
+          size="sm"
+          className="shrink-0"
+          onClick={() => void save({})}
+          disabled={busy}
+        >
+          {busy ? '保存中…' : '保存'}
+        </Button>
       </div>
     </Card>
   )
