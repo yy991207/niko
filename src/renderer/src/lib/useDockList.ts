@@ -182,7 +182,12 @@ export function useDockList({
 
       if (mode === "single") {
         if (index !== activeIndex) return undefined;
-        return { transform: `scale(${max})`, zIndex: 50 };
+        // 以左侧中线为缩放原点：放大时左边缘不向左偏移，保持与原行对齐
+        return {
+          transform: `scale(${max})`,
+          transformOrigin: "left center",
+          zIndex: 50,
+        };
       }
 
       const scale = scales[index] ?? 1;

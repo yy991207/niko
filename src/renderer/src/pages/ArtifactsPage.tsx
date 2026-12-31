@@ -33,14 +33,6 @@ import { Input } from "../components/ui/input";
 import { Checkbox } from "../components/ui/checkbox";
 import { ScrollArea } from "../components/ui/scroll-area";
 import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogTitle,
-} from "../components/ui/dialog";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -119,11 +111,10 @@ export default function ArtifactsPage({
   // 自定义文件夹与所属会话（按会话汇总视图需要会话标题）
   const [folders, setFolders] = useState<ArtifactFolderDTO[]>([]);
   const [sessions, setSessions] = useState<LearningSessionDTO[]>([]);
-  const [folderDialog, setFolderDialog] = useState<
-    { mode: "rename"; folder: ArtifactFolderDTO } | null
-  >(null);
-  const [folderName, setFolderName] = useState("");
-  const [folderError, setFolderError] = useState("");
+  // 重命名文件夹：与新建文件夹一致，直接在分组头位置显示内联输入框
+  const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
+  const [renamingFolderName, setRenamingFolderName] = useState("");
+  const [renamingFolderError, setRenamingFolderError] = useState("");
   // 新建文件夹：在文件夹列表里直接插入一行内联输入，失焦或点 X 取消
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [creatingName, setCreatingName] = useState("");
@@ -190,12 +181,19 @@ export default function ArtifactsPage({
     open(artifacts[0].id);
   }, [loading, artifacts, open, activeId]);
 
+  // 开始重命名产物：改为在列表原行内联输入，不再弹窗
   const openRename = (artifact: ArtifactDTO): void => {
     setRenameTarget(artifact);
     setRenameTitle(artifact.title);
     setError("");
   };
 
+  const cancelRename = (): void => {
+    setRenameTarget(null);
+    setError("");
+  };
+
+  // 提交内联重命名：名称为空时提示，成功后收起输入行并刷新列表
   const submitRename = async (): Promise<void> => {
     if (!renameTarget) return;
     const title = renameTitle.trim();
@@ -203,9 +201,13 @@ export default function ArtifactsPage({
       setError("名称不能为空");
       return;
     }
-    await window.tutorApi.renameArtifact(renameTarget.id, title);
-    setRenameTarget(null);
-    await load();
+    try {
+      await window.tutorApi.renameArtifact(renameTarget.id, title);
+      setRenameTarget(null);
+      await load();
+    } catch (err) {
+      setError(readErrorMessage(err, "重命名失败"));
+    }
   };
 
   // 删除产物后，若当前学习会话绑定过被删产物则重新载入，使会话按产物 id 查不到已删产物
@@ -285,27 +287,32 @@ export default function ArtifactsPage({
     return idx >= 0 ? message.slice(idx + 7) : message;
   };
 
-  const openRenameFolderDialog = (folder: ArtifactFolderDTO): void => {
-    setFolderDialog({ mode: "rename", folder });
-    setFolderName(folder.name);
-    setFolderError("");
+  // 开始重命名文件夹：在分组头位置内联编辑，不再弹窗
+  const startRenameFolder = (folder: ArtifactFolderDTO): void => {
+    setRenamingFolderId(folder.id);
+    setRenamingFolderName(folder.name);
+    setRenamingFolderError("");
   };
 
-  // 重命名文件夹：校验非空后提交并重新加载列表
-  const submitFolderDialog = async (): Promise<void> => {
-    if (!folderDialog) return;
-    const name = folderName.trim();
+  const cancelRenameFolder = (): void => {
+    setRenamingFolderId(null);
+    setRenamingFolderName("");
+    setRenamingFolderError("");
+  };
+
+  // 提交文件夹重命名：校验非空后提交并重新加载列表
+  const submitRenameFolder = async (folderId: string): Promise<void> => {
+    const name = renamingFolderName.trim();
     if (!name) {
-      setFolderError("文件夹名称不能为空");
+      setRenamingFolderError("文件夹名称不能为空");
       return;
     }
     try {
-      await window.tutorApi.renameArtifactFolder(folderDialog.folder.id, name);
-      setFolderDialog(null);
-      setFolderError("");
+      await window.tutorApi.renameArtifactFolder(folderId, name);
+      cancelRenameFolder();
       await load();
     } catch (err) {
-      setFolderError(readErrorMessage(err, "操作失败"));
+      setRenamingFolderError(readErrorMessage(err, "操作失败"));
     }
   };
 
@@ -628,6 +635,59 @@ export default function ArtifactsPage({
                   <div key={group.key} className="space-y-0.5">
                     {/* 分组头：点击折叠/展开；文件夹可重命名或删除 */}
                     <div className="group/header flex h-8 items-center gap-1 rounded-md px-1.5 text-[13px] font-semibold text-foreground/85 hover:bg-accent/60">
+                      {group.kind === "folder" &&
+                      renamingFolderId === group.folderId ? (
+                        <>
+                          <Folder className="h-[18px] w-[18px] shrink-0 text-foreground/75" />
+                          <Input
+                            name="renameFolderName"
+                            aria-label="文件夹名称"
+                            value={renamingFolderName}
+                            maxLength={30}
+                            autoFocus
+                            autoComplete="off"
+                            className="h-6 min-w-0 flex-1 bg-transparent px-1.5 py-0 text-[12px] dark:bg-transparent"
+                            onChange={(e) => {
+                              setRenamingFolderName(e.target.value);
+                              if (renamingFolderError) {
+                                setRenamingFolderError("");
+                              }
+                            }}
+                            onFocus={(e) => e.currentTarget.select()}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                void submitRenameFolder(group.folderId);
+                              }
+                              if (e.key === "Escape") cancelRenameFolder();
+                            }}
+                          />
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="h-6 w-6 shrink-0"
+                            aria-label="保存文件夹名称"
+                            title="保存"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() =>
+                              void submitRenameFolder(group.folderId)
+                            }
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="h-6 w-6 shrink-0"
+                            aria-label="取消重命名"
+                            title="取消"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={cancelRenameFolder}
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </Button>
+                        </>
+                      ) : (
                       <button
                         type="button"
                         className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
@@ -657,7 +717,10 @@ export default function ArtifactsPage({
                           </span>
                         )}
                       </button>
-                      {group.kind === "folder" && !batchMode && (
+                      )}
+                      {group.kind === "folder" &&
+                        !batchMode &&
+                        renamingFolderId !== group.folderId && (
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button
@@ -676,7 +739,7 @@ export default function ArtifactsPage({
                                 const folder = folders.find(
                                   (item) => item.id === group.folderId,
                                 );
-                                if (folder) openRenameFolderDialog(folder);
+                                if (folder) startRenameFolder(folder);
                               }}
                             >
                               <Pencil /> 重命名
@@ -706,6 +769,69 @@ export default function ArtifactsPage({
                         <div className="space-y-0.5 pl-3">
                           {group.items.map((artifact) => {
                           const selected = selectedIds.has(artifact.id);
+                          // 重命名中的产物：原行替换为内联输入框，交互与新建文件夹一致
+                          if (renameTarget?.id === artifact.id) {
+                            return (
+                              <div key={artifact.id} className="space-y-0.5">
+                                <div className="flex items-center gap-1 rounded-lg bg-accent px-2 py-1.5">
+                                  <ArtifactFormatIcon
+                                    format={artifact.format}
+                                    kind={artifact.kind}
+                                    path={artifact.path}
+                                    className="h-[18px] w-[18px] shrink-0 text-foreground/75"
+                                  />
+                                  <Input
+                                    name="artifactTitle"
+                                    aria-label="产物名称"
+                                    value={renameTitle}
+                                    maxLength={100}
+                                    autoFocus
+                                    autoComplete="off"
+                                    className="h-7 min-w-0 flex-1 bg-transparent px-1.5 py-0 text-[13px] dark:bg-transparent"
+                                    onChange={(e) => {
+                                      setRenameTitle(e.target.value);
+                                      if (error) setError("");
+                                    }}
+                                    onFocus={(e) => e.currentTarget.select()}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter") {
+                                        e.preventDefault();
+                                        void submitRename();
+                                      }
+                                      if (e.key === "Escape") cancelRename();
+                                    }}
+                                  />
+                                  <Button
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    className="h-6 w-6 shrink-0"
+                                    aria-label="保存产物名称"
+                                    title="保存"
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={() => void submitRename()}
+                                  >
+                                    <Check className="h-3.5 w-3.5" />
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    className="h-6 w-6 shrink-0"
+                                    aria-label="取消重命名"
+                                    title="取消"
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={cancelRename}
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </Button>
+                                </div>
+                                {error && (
+                                  <p className="pl-6 text-[12px] text-destructive">
+                                    {error}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          }
                           return (
                             <ListItem
                               key={artifact.id}
@@ -963,66 +1089,6 @@ export default function ArtifactsPage({
         </>
       )}
 
-      {/* 重命名弹窗：回车提交，保留名称非空校验 */}
-      <Dialog
-        open={Boolean(renameTarget)}
-        onOpenChange={(open) => {
-          if (!open) {
-            setRenameTarget(null);
-            setError("");
-          }
-        }}
-      >
-        <DialogContent className="max-w-[400px] overflow-hidden">
-          <DialogTitle>重命名产物</DialogTitle>
-          <DialogDescription>
-            给这份产物起一个容易记住的名字。
-          </DialogDescription>
-          <form
-            className="flex flex-col gap-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void submitRename();
-            }}
-          >
-            <Input
-              name="artifactTitle"
-              aria-label="产物名称"
-              value={renameTitle}
-              maxLength={100}
-              required
-              autoFocus
-              autoComplete="off"
-              onChange={(e) => {
-                setRenameTitle(e.target.value);
-                if (error) setError("");
-              }}
-              onFocus={(e) => e.currentTarget.select()}
-              placeholder="例如：相反数"
-              className="h-10"
-            />
-            {error && <p className="text-[13px] text-destructive">{error}</p>}
-            <DialogFooter>
-              <DialogClose asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setRenameTarget(null);
-                    setError("");
-                  }}
-                >
-                  取消
-                </Button>
-              </DialogClose>
-              <Button type="submit" size="sm">
-                保存
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
@@ -1037,66 +1103,6 @@ export default function ArtifactsPage({
         confirmText="删除"
         onConfirm={handleDelete}
       />
-
-      {/* 新建/重命名文件夹弹窗 */}
-      <Dialog
-        open={Boolean(folderDialog)}
-        onOpenChange={(open) => {
-          if (!open) {
-            setFolderDialog(null);
-            setFolderError("");
-          }
-        }}
-      >
-        <DialogContent className="max-w-[400px] overflow-hidden">
-          <DialogTitle>重命名文件夹</DialogTitle>
-          <DialogDescription>修改后的名称会立即生效。</DialogDescription>
-          <form
-            className="flex flex-col gap-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void submitFolderDialog();
-            }}
-          >
-            <Input
-              name="folderName"
-              aria-label="文件夹名称"
-              value={folderName}
-              maxLength={30}
-              required
-              autoFocus
-              autoComplete="off"
-              onChange={(e) => {
-                setFolderName(e.target.value);
-                if (folderError) setFolderError("");
-              }}
-              onFocus={(e) => e.currentTarget.select()}
-              placeholder="例如：函数笔记"
-              className="h-10"
-            />
-            {folderError && (
-              <p className="text-[13px] text-destructive">{folderError}</p>
-            )}
-            <DialogFooter>
-              <DialogClose asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setFolderDialog(null);
-                    setFolderError("");
-                  }}
-                >
-                  取消
-                </Button>
-              </DialogClose>
-              <Button type="submit" size="sm">
-                保存
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
 
       <ConfirmDialog
         open={Boolean(folderDeleteTarget)}

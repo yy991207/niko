@@ -1396,5 +1396,16 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (Dock): 模型菜单与新对话推荐提问单独采用仅放大选中项的 Dock 样式</code></li></ul>
+    <hr />
+    <h1>产物与文件夹重命名改为原行内联输入，single Dock 放大不再左偏</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>：产物与文件夹重命名移除弹窗，改为在原行/分组头位置显示内联输入框（带保存/取消按钮，回车提交、Esc 取消，空名称行内提示），交互与内联新建文件夹一致；清理已不再使用的 Dialog 导入。</li>
+      <li><code>src/renderer/src/lib/useDockList.ts</code>：<code>single</code> 模式缩放原点改为 <code>left center</code>，放大时左边缘不再向左偏移，放大效果保留。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Artifacts): 重命名改为原位置内联输入，single Dock 放大保持左对齐</code></li></ul>
   </body>
 </html>
