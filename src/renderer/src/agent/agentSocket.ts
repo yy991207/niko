@@ -138,7 +138,7 @@ class AgentSocket {
           this.pendingSocket = null
           settled = true
           this.connecting = null
-          reject(new Error('无法连接本地教学服务，请重启应用'))
+          reject(new Error('无法连接本地服务，请重启应用'))
         }
       }
       ws.onclose = () => {
@@ -149,12 +149,12 @@ class AgentSocket {
         if (!settled) {
           settled = true
           this.connecting = null
-          reject(new Error('与本地教学服务的连接已断开'))
+          reject(new Error('与本地服务的连接已断开'))
         }
         // 过期连接（已被替换/作废）的关闭不影响当前连接，也不触发重连与请求失败
         if (!wasPending && !wasCurrent) return
         for (const [, p] of this.pending) {
-          p.reject(new Error('与本地教学服务的连接已断开'))
+          p.reject(new Error('与本地服务的连接已断开'))
         }
         this.pending.clear()
         this.scheduleReconnect()
@@ -223,7 +223,7 @@ class AgentSocket {
   async request<T>(type: string, payload?: unknown, sessionId?: string | null): Promise<T> {
     await this.ensureConnected()
     const ws = this.ws
-    if (!ws) throw new Error('与本地教学服务的连接已断开')
+    if (!ws) throw new Error('与本地服务的连接已断开')
     const id = `r-${++this.seq}`
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, {

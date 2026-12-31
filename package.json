@@ -1,7 +1,7 @@
 {
   "name": "ai-tutor",
   "version": "1.0.0-demo",
-  "description": "AI 同步教辅伴学桌面端（Demo）",
+  "description": "AI 助手桌面端（Demo）",
   "main": "out/main/index.js",
   "private": true,
   "scripts": {

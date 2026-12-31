@@ -554,7 +554,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     return parseChatMessageAttachments(firstUser.text).body.replace(/\s+/g, ' ').trim().slice(0, 60)
   }, [messages])
   // 会话标题优先用已加载会话的学科章节，新会话用首条用户发言，均无数据时回退默认文案
-  const sessionTitle = chapterInput || firstUserTitle || '同步教辅'
+  const sessionTitle = chapterInput || firstUserTitle || '新会话'
   // 默认会话页：无会话、无消息且未在生成中，展示居中的引导首页
   const isDefaultPage = !sessionId && messages.length === 0 && !chatThinking
 

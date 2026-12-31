@@ -934,5 +934,24 @@
     <ul>
       <li><code>style (Appearance): 侧栏模糊度滑块加大模糊半径与透明度范围</code></li>
     </ul>
+    <hr />
+    <h1>清理仓库中残留的「教辅 / 教学 / 伴学」文案</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>package.json</code> 描述、<code>src/main/index.ts</code> 窗口标题、<code>src/renderer/index.html</code> 标题：<code>AI 同步教辅伴学</code> → <code>AI 助手</code>。</li>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：无标题会话默认名 <code>同步教辅</code> → <code>新会话</code>。</li>
+      <li><code>src/renderer/src/agent/agentSocket.ts</code>：错误文案 <code>本地教学服务</code> → <code>本地服务</code>（3 处）。</li>
+      <li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>：<code>给这份教辅产物起一个…</code> → <code>给这份产物起一个…</code>；占位符 <code>例如：相反数 同步教辅</code> → <code>例如：相反数</code>。</li>
+      <li><code>src/main/agent/sender.ts</code>：注释 <code>教学服务</code> → <code>Agent 服务</code>。</li>
+      <li>全仓 <code>src/</code>、<code>shared/</code>、<code>package.json</code> 已无「教辅 / 教学 / 伴学」字样；<code>PRD.md</code> 属历史需求文档，保留未改。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；未实机复核。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>chore (Naming): 清理仓库中残留的教辅、教学、伴学文案</code></li>
+    </ul>
   </body>
 </html>

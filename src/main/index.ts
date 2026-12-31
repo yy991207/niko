@@ -19,7 +19,7 @@ function createWindow(): void {
     height: 860,
     minWidth: 1024,
     minHeight: 720,
-    title: 'AI 同步教辅伴学',
+    title: 'AI 助手',
     // 隐藏系统标题栏，页面直接铺满窗口；右上角保留最小化/最大化/关闭悬浮按钮
     titleBarStyle: 'hidden',
     // 46px 避免窗口控制区盖住页面 header 底部 1px 分隔线；macOS 下透明，否则会盖住毛玻璃

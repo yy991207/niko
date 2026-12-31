@@ -453,7 +453,7 @@ export default function ArtifactsPage({
         <DialogContent className="max-w-[400px] overflow-hidden">
           <DialogTitle>重命名产物</DialogTitle>
           <DialogDescription>
-            给这份教辅产物起一个容易记住的名字。
+            给这份产物起一个容易记住的名字。
           </DialogDescription>
           <form
             className="flex flex-col gap-4"
@@ -475,7 +475,7 @@ export default function ArtifactsPage({
                 if (error) setError("");
               }}
               onFocus={(e) => e.currentTarget.select()}
-              placeholder="例如：相反数 同步教辅"
+              placeholder="例如：相反数"
               className="h-10"
             />
             {error && <p className="text-[13px] text-destructive">{error}</p>}
