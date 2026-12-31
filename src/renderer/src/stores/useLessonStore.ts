@@ -875,7 +875,19 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
 
     selectWorkspace: async (workspaceId) => {
       const prev = get().workspaceId
+      if (workspaceId === prev) return
       const sid = get().sessionId
+      // 当前会话已有有效用户发言时，不在原会话上改绑工作空间，改为在目标工作空间新开会话并跳转
+      const hasValidUtterance = get().messages.some(
+        (message) =>
+          message.role === 'user' &&
+          (message.text.trim().length > 0 || (message.images?.length ?? 0) > 0),
+      )
+      if (hasValidUtterance) {
+        get().newSession()
+        set({ workspaceId })
+        return
+      }
       set({ workspaceId })
       // 新会话尚未创建：先记在本地，首条消息创建会话时一并写入
       if (!sid) return

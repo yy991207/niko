@@ -1712,8 +1712,19 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (Settings): 接口配置改为弹窗编辑</code></li></ul>
+    <hr />
+    <h1>已有发言会话切换工作空间时新建会话</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code> <code>selectWorkspace</code>：选择与当前一致的工作空间直接返回；当前会话已有有效用户发言（文本或图片）时，先 <code>newSession()</code> 并在目标工作空间打开新会话；无发言时仍按原逻辑在当前会话上切换工作空间。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>feat (Chat): 切换工作空间时在目标工作空间新建并跳转新会话</code></li></ul>
   </body>
 </html>
+
 
 
 
