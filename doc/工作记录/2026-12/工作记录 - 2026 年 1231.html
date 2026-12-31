@@ -1787,5 +1787,21 @@
     </ul>
     <h2>提交文案</h2>
     <ul><li><code>feat (Chat): 助手回复按实际发生顺序保存并交错展示正文与思考工具日志</code></li></ul>
+    <hr />
+    <h1>新会话首页改为底部极简问候与推荐胶囊</h1>
+    <h2>改动背景</h2>
+    <ul><li>用户认为默认会话页左上角大块问候与列表不够高级，确认改为「输入框正上方左侧一行小字问候 + 输入框上方一排小胶囊推荐问题」的安静工具风。</li></ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：移除默认页内容区 <code>ScrollArea</code> 内的问候与纵向问题列表，内容区默认保持留白；将问候语缩成 <code>13px</code> 弱化小字放在输入框正上方左侧；推荐问题改为 <code>rounded-full</code> 小胶囊横向排列在问候语上方，保留原点击发送与 Dock 悬停效果，推荐区块与输入框统一 <code>max-w-[760px]</code> 对齐。</li>
+      <li><code>src/renderer/src/lib/useDockList.ts</code>：<code>single</code> 模式在横向 <code>axis="x"</code> 时缩放原点改为居中，并补齐 <code>itemStyle</code> 的 <code>axis</code> 依赖。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 通过。</li>
+      <li>未验证项：尚未实机截图复核胶囊换行、暗色/米色主题对比度与 Dock 悬停手感。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (StudyPage): 新会话首页改为输入框上方极简问候与推荐胶囊</code></li></ul>
   </body>
 </html>

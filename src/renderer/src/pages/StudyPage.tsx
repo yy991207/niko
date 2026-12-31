@@ -14,7 +14,6 @@ import { useThemeStore } from '../stores/useThemeStore'
 import { cn } from '@renderer/lib/utils'
 import { useDockList } from '@renderer/lib/useDockList'
 import { Button } from '../components/ui/button'
-import { ScrollArea } from '../components/ui/scroll-area'
 import ConfirmDialog from '../components/common/ConfirmDialog'
 import ChatComposer from '../components/chat/ChatComposer'
 import BtwPanel from '../components/chat/BtwPanel'
@@ -86,10 +85,11 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
   const error = useLessonStore((s) => s.error)
   const errorCode = useLessonStore((s) => s.errorCode)
   const restoreActiveSession = useLessonStore((s) => s.restoreActiveSession)
-  // 推荐提问列表走全局 Dock 开关，但单独使用 single 样式：只放大指针所在的提问，其余不变
+  // 推荐提问胶囊为横向排列，走全局 Dock 开关并只放大指针所在的胶囊
   const suggestionDock = useDockList({
-    max: 1.05,
+    max: 1.04,
     sigmaRow: 1.2,
+    axis: 'x',
     mode: 'single',
   })
   // 推荐提问来自设置页「外观 -> 主页面」配置，过滤空行后展示
@@ -647,37 +647,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
         <BtwPanel />
 
         <div className="relative min-h-0 flex-1">
-          {isDefaultPage ? (
-            <ScrollArea className="h-full">
-              {/* 新会话页：主动问候 + 三条推荐提问；输入框与对话页一样固定在底部 */}
-              <div className="mx-auto flex min-h-full w-full max-w-[808px] flex-col px-6 pb-6 pt-8">
-                <div className="max-w-[620px] space-y-3">
-                  <p className="text-sm leading-6 text-foreground">
-                    嗨，我是 niko。今天想从哪儿开始？
-                  </p>
-                  <div
-                    ref={suggestionDock.listRef}
-                    {...suggestionDock.containerHandlers}
-                    className="relative flex flex-col gap-0.5"
-                  >
-                    {suggestedQuestions.map((question, index) => (
-                      <button
-                        key={`${index}-${question}`}
-                        ref={suggestionDock.registerItem(index)}
-                        type="button"
-                        disabled={chatThinking}
-                        onClick={() => handleSuggestedQuestion(question)}
-                        style={suggestionDock.itemStyle(index)}
-                        className="flex w-full items-center rounded-xl px-2.5 py-2 text-left text-sm text-foreground transition-[transform,opacity] duration-75 ease-out will-change-transform focus:outline-none disabled:pointer-events-none disabled:opacity-50"
-                      >
-                        <span className="min-w-0 flex-1 truncate">{question}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </ScrollArea>
-          ) : (
+          {!isDefaultPage && (
             <ChatMessageList
               messages={messages}
               chatThinking={chatThinking}
@@ -707,9 +677,38 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
           )}
         </div>
 
-        {/* 底部输入区：新会话页与对话页共用同一位置与样式 */}
+        {/* 底部输入区：新会话页在输入框上方展示极简问候与推荐提问胶囊 */}
         <div className="shrink-0 px-6 pb-4 pt-2">
           <div className="mx-auto w-full max-w-[760px]">
+            {isDefaultPage && (
+              <div className="mb-2.5 space-y-2">
+                {suggestedQuestions.length > 0 && (
+                  <div
+                    ref={suggestionDock.listRef}
+                    {...suggestionDock.containerHandlers}
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    {suggestedQuestions.map((question, index) => (
+                      <button
+                        key={`${index}-${question}`}
+                        ref={suggestionDock.registerItem(index)}
+                        type="button"
+                        disabled={chatThinking}
+                        onClick={() => handleSuggestedQuestion(question)}
+                        style={suggestionDock.itemStyle(index)}
+                        title={question}
+                        className="inline-flex max-w-full items-center rounded-full border border-border/70 bg-muted/40 px-3 py-1.5 text-[12.5px] leading-4 text-muted-foreground transition-[transform,background-color,border-color,color] duration-100 ease-out will-change-transform hover:border-border hover:bg-accent/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
+                      >
+                        <span className="min-w-0 truncate">{question}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <p className="px-0.5 text-[13px] leading-5 text-muted-foreground">
+                  嗨，我是 niko。今天想从哪儿开始？
+                </p>
+              </div>
+            )}
             <ChatComposer
               key={draftKey}
               value={input}

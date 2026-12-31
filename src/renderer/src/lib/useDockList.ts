@@ -182,14 +182,15 @@ export function useDockList({
       if (!dockEnabled()) return undefined;
 
       if (mode === "single") {
-        // 始终保留左侧缩放原点：取消选中时若同时移除 transformOrigin，
-        // 浏览器切回中心原点再缩放，会出现条目先向左偏再回正的闪动
+        // 始终保留固定缩放原点：取消选中时若同时移除 transformOrigin，
+        // 浏览器切回默认原点再缩放，会出现条目先偏移再回正的闪动；横向标签从中心缩放更稳
+        const origin = axis === "x" ? "center" : "left center";
         if (index !== activeIndex || !hovering) {
-          return { transformOrigin: "left center" };
+          return { transformOrigin: origin };
         }
         return {
           transform: `scale(${max})`,
-          transformOrigin: "left center",
+          transformOrigin: origin,
           zIndex: 50,
         };
       }
@@ -207,7 +208,7 @@ export function useDockList({
         zIndex: Math.round(scale * 100),
       };
     },
-    [dockEnabled, hovering, mode, activeIndex, max, scales, base, minOpacity],
+    [dockEnabled, hovering, mode, activeIndex, max, scales, base, minOpacity, axis],
   );
 
   return {
