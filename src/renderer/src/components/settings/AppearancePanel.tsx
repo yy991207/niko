@@ -17,8 +17,6 @@ export default function AppearancePanel(): ReactElement {
   const setTheme = useThemeStore((s) => s.setTheme);
   const bold = useThemeStore((s) => s.bold);
   const setBold = useThemeStore((s) => s.setBold);
-  const dockEffect = useThemeStore((s) => s.dockEffect);
-  const setDockEffect = useThemeStore((s) => s.setDockEffect);
 
   return (
     <SettingsSection title="外观">
@@ -65,18 +63,6 @@ export default function AppearancePanel(): ReactElement {
             checked={bold}
             onCheckedChange={setBold}
             aria-label="字体加粗"
-          />
-        }
-      />
-      {/* Dock 悬停放大：统一控制左侧会话/目录/产物列表与右侧页签的悬停放大动效 */}
-      <SettingsRow
-        title="悬停放大（Dock 动效）"
-        description="悬停列表或页签时放大选中项并让相邻项递减；关闭后恢复普通悬停"
-        control={
-          <Switch
-            checked={dockEffect}
-            onCheckedChange={setDockEffect}
-            aria-label="悬停放大"
           />
         }
       />

@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import type { ArtifactDTO } from "@shared/schemas/ipc";
 import { cn } from "@renderer/lib/utils";
-import { useDockList } from "@renderer/lib/useDockList";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
 import ArtifactFormatIcon from "../artifacts/ArtifactFormatIcon";
@@ -24,8 +23,6 @@ export default function ArtifactToc({
 }: Props): ReactElement | null {
   const { scrollToMessage } = useMessageScroller();
   const [expanded, setExpanded] = useState(false);
-  // 展开态列表项跟随指针的 Dock 式缩放/景深
-  const dock = useDockList();
   const navRef = useRef<HTMLElement | null>(null);
   // 当前锚点：与发言目录用同一套规则，取顶部已越过预览区的最后一份产物；
   // 这样跳转滚动过程中高亮会随经过的产物逐条移动，不会在卡片间隙里退回最后一项
@@ -106,7 +103,6 @@ export default function ArtifactToc({
       onMouseEnter={() => setExpanded(true)}
       onMouseLeave={() => {
         setExpanded(false);
-        dock.reset();
       }}
       onFocus={() => setExpanded(true)}
       onBlur={(event) => {
@@ -121,27 +117,21 @@ export default function ArtifactToc({
       {expanded ? (
         <div className="w-full overflow-hidden rounded-[14px] border border-border bg-card/90 shadow-[0_6px_24px_rgba(0,0,0,0.06)] backdrop-blur-md duration-150 animate-in fade-in-0 zoom-in-95">
           <ScrollArea className="max-h-[46vh]" viewportClassName="max-h-[46vh]">
-            <div
-              ref={dock.listRef}
-              {...dock.containerHandlers}
-              className="relative flex flex-col gap-0.5 px-3.5 py-1.5"
-            >
-              {items.map((item, index) => {
+            <div className="flex flex-col gap-0.5 px-3.5 py-1.5">
+              {items.map((item) => {
                 const active = item.id === currentId;
                 const title = item.title || "未命名产物";
                 return (
                   <Button
                     key={item.id}
-                    ref={dock.registerItem(index)}
                     type="button"
                     variant="ghost"
                     size="sm"
                     title={title}
                     aria-current={active ? "true" : undefined}
                     onClick={() => jumpTo(item.id)}
-                    style={dock.itemStyle(index)}
                     className={cn(
-                      "group h-8 w-full justify-start gap-1.5 rounded-[9px] px-2 text-left text-[12px] font-normal transition-[transform,opacity] duration-75 ease-out will-change-transform",
+                      "group h-8 w-full justify-start gap-1.5 rounded-[9px] px-2 text-left text-[12px] font-normal transition-colors",
                       active
                         ? "bg-accent font-medium text-foreground"
                         : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
