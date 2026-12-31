@@ -29,14 +29,15 @@ function applyGlass(glass: number): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   const ratio = glass / 100;
-  // 0 时接近实色（0.75），100 时最透（0.15）；深色主题底色压暗下限 0.4，否则浅色文字会被透出的背景冲淡
-  const alpha = 0.75 - 0.6 * ratio;
-  const minAlpha = root.dataset.theme === "dark" ? 0.4 : 0.15;
+  // 0 时接近实色（0.75），100 时最透（0.07）；深色主题底色压暗下限 0.2，否则浅色文字会被透出的背景冲淡
+  const alpha = 0.75 - 0.68 * ratio;
+  const minAlpha = root.dataset.theme === "dark" ? 0.2 : 0.07;
   root.style.setProperty(
     "--sidebar-alpha",
     Math.max(minAlpha, alpha).toFixed(3),
   );
-  root.style.setProperty("--sidebar-blur", `${Math.round(ratio * 40)}px`);
+  // 最大模糊半径 80px（原来 40px），滑块拉满时模糊与通透差异更明显
+  root.style.setProperty("--sidebar-blur", `${Math.round(ratio * 80)}px`);
 }
 
 function readInitialGlass(): number {

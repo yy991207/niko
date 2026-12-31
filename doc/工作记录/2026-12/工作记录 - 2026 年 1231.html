@@ -920,5 +920,19 @@
     <ul>
       <li><code>fix (Artifacts): 加强资料库选中态并跨页面保留已打开的产物页签</code></li>
     </ul>
+    <hr />
+    <h1>侧栏模糊度滑块加大倍率</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/stores/useThemeStore.ts</code> <code>applyGlass</code>：模糊半径 40px → 80px 上限；透明度区间 0.75→0.15 改为 0.75→0.07（深色主题下限 0.4 → 0.2）。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；未实机复核。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>style (Appearance): 侧栏模糊度滑块加大模糊半径与透明度范围</code></li>
+    </ul>
   </body>
 </html>
