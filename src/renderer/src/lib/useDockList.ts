@@ -6,6 +6,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
+import { useThemeStore } from "@renderer/stores/useThemeStore";
 
 interface UseDockListOptions {
   /** 指针正下方条目的最大缩放倍数 */
@@ -59,6 +60,8 @@ export function useDockList({
   const callbackCache = useRef(
     new Map<number, (el: HTMLElement | null) => void>(),
   );
+  // 全局开关：关闭时不响应悬停，保持普通列表样式
+  const dockEffect = useThemeStore((state) => state.dockEffect);
   const [hovering, setHovering] = useState(false);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [scales, setScales] = useState<number[]>([]);
@@ -71,6 +74,7 @@ export function useDockList({
 
   const onPointerMove = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>): void => {
+      if (!dockEffect) return;
       const container = listRef.current;
       if (!container) return;
       const rect = container.getBoundingClientRect();
@@ -143,7 +147,7 @@ export function useDockList({
       }
       setScales(next);
     },
-    [mode, max, base, sigmaRow, axis, sigmaPx],
+    [dockEffect, mode, max, base, sigmaRow, axis, sigmaPx],
   );
 
   const registerItem = useCallback((index: number) => {
@@ -158,7 +162,7 @@ export function useDockList({
 
   const itemStyle = useCallback(
     (index: number): CSSProperties | undefined => {
-      if (!hovering) return undefined;
+      if (!dockEffect || !hovering) return undefined;
 
       if (mode === "single") {
         if (index !== activeIndex) return undefined;
@@ -176,7 +180,7 @@ export function useDockList({
         zIndex: Math.round(scale * 100),
       };
     },
-    [hovering, mode, activeIndex, max, scales, base, minOpacity],
+    [dockEffect, hovering, mode, activeIndex, max, scales, base, minOpacity],
   );
 
   return {

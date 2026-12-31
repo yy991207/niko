@@ -1,22 +1,24 @@
-import type { ReactElement } from 'react'
-import { useThemeStore, type ThemeMode } from '../../stores/useThemeStore'
-import { cn } from '../../lib/utils'
-import { Switch } from '../ui/switch'
-import { SettingsRow, SettingsSection } from './SettingsLayout'
+import type { ReactElement } from "react";
+import { useThemeStore, type ThemeMode } from "../../stores/useThemeStore";
+import { cn } from "../../lib/utils";
+import { Switch } from "../ui/switch";
+import { SettingsRow, SettingsSection } from "./SettingsLayout";
 
 // 可选肤色：白色 / 米色 / 黑色，色点仅用于示意
 const SKINS: { value: ThemeMode; label: string; dotClass: string }[] = [
-  { value: 'light', label: '白色', dotClass: 'bg-white border-border' },
-  { value: 'beige', label: '米色', dotClass: 'bg-[#f5efe3] border-[#e0d6c2]' },
-  { value: 'dark', label: '黑色', dotClass: 'bg-[#1f1f1f] border-[#4a4a4a]' },
-]
+  { value: "light", label: "白色", dotClass: "bg-white border-border" },
+  { value: "beige", label: "米色", dotClass: "bg-[#f5efe3] border-[#e0d6c2]" },
+  { value: "dark", label: "黑色", dotClass: "bg-[#1f1f1f] border-[#4a4a4a]" },
+];
 
 // 外观设置：肤色切换（分段控件，点击即生效）+ 全局字体加粗
 export default function AppearancePanel(): ReactElement {
-  const theme = useThemeStore((s) => s.theme)
-  const setTheme = useThemeStore((s) => s.setTheme)
-  const bold = useThemeStore((s) => s.bold)
-  const setBold = useThemeStore((s) => s.setBold)
+  const theme = useThemeStore((s) => s.theme);
+  const setTheme = useThemeStore((s) => s.setTheme);
+  const bold = useThemeStore((s) => s.bold);
+  const setBold = useThemeStore((s) => s.setBold);
+  const dockEffect = useThemeStore((s) => s.dockEffect);
+  const setDockEffect = useThemeStore((s) => s.setDockEffect);
 
   return (
     <SettingsSection title="外观">
@@ -30,7 +32,7 @@ export default function AppearancePanel(): ReactElement {
             className="flex items-center gap-1 rounded-lg bg-accent p-1"
           >
             {SKINS.map((skin) => {
-              const active = theme === skin.value
+              const active = theme === skin.value;
               return (
                 <button
                   key={skin.value}
@@ -39,16 +41,18 @@ export default function AppearancePanel(): ReactElement {
                   aria-checked={active}
                   onClick={() => setTheme(skin.value)}
                   className={cn(
-                    'flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] transition-colors',
+                    "flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] transition-colors",
                     active
-                      ? 'bg-card font-medium text-foreground shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground'
+                      ? "bg-card font-medium text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  <span className={cn('h-3 w-3 rounded-full border', skin.dotClass)} />
+                  <span
+                    className={cn("h-3 w-3 rounded-full border", skin.dotClass)}
+                  />
                   {skin.label}
                 </button>
-              )
+              );
             })}
           </div>
         }
@@ -57,9 +61,25 @@ export default function AppearancePanel(): ReactElement {
         title="字体加粗"
         description="全局文字加粗显示"
         control={
-          <Switch checked={bold} onCheckedChange={setBold} aria-label="字体加粗" />
+          <Switch
+            checked={bold}
+            onCheckedChange={setBold}
+            aria-label="字体加粗"
+          />
+        }
+      />
+      {/* Dock 悬停放大：统一控制左侧会话/目录/产物列表与右侧页签的悬停放大动效 */}
+      <SettingsRow
+        title="悬停放大（Dock 动效）"
+        description="悬停列表或页签时放大选中项并让相邻项递减；关闭后恢复普通悬停"
+        control={
+          <Switch
+            checked={dockEffect}
+            onCheckedChange={setDockEffect}
+            aria-label="悬停放大"
+          />
         }
       />
     </SettingsSection>
-  )
+  );
 }

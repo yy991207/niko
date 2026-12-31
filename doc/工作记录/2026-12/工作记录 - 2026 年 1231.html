@@ -646,5 +646,31 @@
     <ul>
       <li><code>feat (Artifacts): 产物页签标签栏接入横向 Dock 悬停放大效果</code></li>
     </ul>
+    <hr />
+    <h1>追加：外观设置新增「悬停放大（Dock 动效）」总开关</h1>
+    <h2>改动背景</h2>
+    <ul>
+      <li>用户希望用一个开关统一控制页面上左侧列表、右侧页签等处的 Dock 悬停放大效果；效果命名为「Dock 悬停放大」。</li>
+      <li>确认：默认关闭；关闭后仅去掉放大，保留普通悬停底色。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/stores/useThemeStore.ts</code>：新增 <code>dockEffect: boolean</code>（默认 false，localStorage key <code>app.dockEffect</code>）与 <code>setDockEffect</code>。</li>
+      <li><code>src/renderer/src/lib/useDockList.ts</code>：读取 <code>useThemeStore(s => s.dockEffect)</code>；关闭时 <code>onPointerMove</code> 直接返回、<code>itemStyle</code> 返回 undefined，6 处调用点自动失效，无需各自改。</li>
+      <li><code>src/renderer/src/components/settings/AppearancePanel.tsx</code>：新增「悬停放大（Dock 动效）」开关行。</li>
+    </ul>
+    <h2>涉及模块 / 影响范围</h2>
+    <ul>
+      <li>用户发言目录、产物目录、会话列表、资料库产物列表、模型/思考菜单、产物页签，统一受开关控制。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过，prettier 已格式化。</li>
+      <li>未验证项：开关切换后各列表即时恢复普通样式的真机表现。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>feat (Settings): 外观新增「悬停放大（Dock 动效）」总开关，默认关闭</code></li>
+    </ul>
   </body>
 </html>
