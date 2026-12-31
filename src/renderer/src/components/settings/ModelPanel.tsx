@@ -35,7 +35,7 @@ import { Label } from '../ui/label'
 import { ScrollArea } from '../ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { Switch } from '../ui/switch'
-import { SettingsFeedback, SettingsRow, SettingsSection, SuccessDot } from './SettingsLayout'
+import { SettingsRow, SettingsSection, StatusDot } from './SettingsLayout'
 
 // 表单里的模型行：窗口与输出上限用输入框字符串保存，附带本地 key 与展开状态
 interface FormEntry
@@ -875,39 +875,35 @@ export default function ModelPanel(): ReactElement {
             </div>
           </ScrollArea>
 
-          <div className="mt-4 flex items-center gap-3">
-            {/* 左侧反馈：成功为绿点（3 秒后消失），失败为红色文字 */}
-            <div className="min-w-0 flex-1">
-              {msg && (msg.ok ? <SuccessDot /> : <SettingsFeedback msg={msg} />)}
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <Button type="button" size="sm" onClick={() => void handleSave()} disabled={busy}>
-                {busy ? '保存中…' : editingId ? '保存修改' : '保存配置'}
-              </Button>
-              {editingId && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setMsg(null)
-                    resetForm()
-                  }}
-                  disabled={busy}
-                >
-                  取消编辑
-                </Button>
-              )}
+          <div className="mt-4 flex items-center justify-end gap-2">
+            {/* 操作结果统一用圆点表示（成功绿 / 失败红），紧挨「测试连通性」左侧；具体说明见悬停提示 */}
+            {msg && <StatusDot ok={msg.ok} titleText={msg.text} />}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void handleTest()}
+              disabled={testing || busy}
+            >
+              {testing ? '测试中…' : '测试连通性'}
+            </Button>
+            {editingId && (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => void handleTest()}
-                disabled={testing || busy}
+                onClick={() => {
+                  setMsg(null)
+                  resetForm()
+                }}
+                disabled={busy}
               >
-                {testing ? '测试中…' : '测试连通性'}
+                取消编辑
               </Button>
-            </div>
+            )}
+            <Button type="button" size="sm" onClick={() => void handleSave()} disabled={busy}>
+              {busy ? '保存中…' : editingId ? '保存修改' : '保存配置'}
+            </Button>
           </div>
         </div>
       </SettingsSection>

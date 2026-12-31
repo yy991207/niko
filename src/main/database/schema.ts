@@ -150,6 +150,8 @@ export const chatMessages = sqliteTable('chat_messages', {
   // 助手回复输出 token 数与生成耗时（毫秒），0 表示未记录
   outputTokens: integer('output_tokens').notNull().default(0),
   durationMs: integer('duration_ms').notNull().default(0),
+  // 助手回复所使用的模型显示名称（如 Hy4.1 flash），空串表示未记录
+  modelName: text('model_name').notNull().default(''),
   // 用户消息附带的图片清单（[{ id, name }]，原图存 chat_images 表）
   imagesJson: text('images_json').notNull().default('[]'),
   createdAt: integer('created_at').notNull(),

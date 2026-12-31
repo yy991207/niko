@@ -112,6 +112,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   ttft_ms INTEGER NOT NULL DEFAULT 0,
   output_tokens INTEGER NOT NULL DEFAULT 0,
   duration_ms INTEGER NOT NULL DEFAULT 0,
+  model_name TEXT NOT NULL DEFAULT '',
   images_json TEXT NOT NULL DEFAULT '[]',
   created_at INTEGER NOT NULL
 );
@@ -204,6 +205,8 @@ export function initDatabase(): AppDb {
   ensureColumn(sqlite, 'chat_messages', 'ttft_ms', 'INTEGER NOT NULL DEFAULT 0')
   ensureColumn(sqlite, 'chat_messages', 'output_tokens', 'INTEGER NOT NULL DEFAULT 0')
   ensureColumn(sqlite, 'chat_messages', 'duration_ms', 'INTEGER NOT NULL DEFAULT 0')
+  // 旧库补列：助手回复所用的模型显示名称
+  ensureColumn(sqlite, 'chat_messages', 'model_name', "TEXT NOT NULL DEFAULT ''")
   // 旧库补列：用户消息附带的图片清单（原图存 chat_images 表）
   ensureColumn(sqlite, 'chat_messages', 'images_json', "TEXT NOT NULL DEFAULT '[]'")
   // 旧库补列：技能文件内容（相对路径 -> 文本内容的 JSON），数据源从磁盘目录改为数据库

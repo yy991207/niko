@@ -296,6 +296,8 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         let deltaTimer: ReturnType<typeof setTimeout> | null = null
         // 已广播的正文增量序号：每 flush 一次自增，随 payload 下发供前端去重
         let deltaSeq = 0
+        // 本轮回复所用模型的显示名：随助手消息落库，页面在回复下方标注模型
+        let replyModelName = ''
         // 立即广播缓冲中的正文增量：整轮结束、分段落库、异常落库前都要先 flush，保证不丢字、不乱序
         const flushChatDelta = (): void => {
           if (deltaTimer) {
@@ -360,6 +362,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             untrack()
             untrack = trackController(sid, controller)
           }
+          replyModelName = (await loadChatConfigForSession(sid)).displayName ?? ''
           let userMessageId = ''
           if (regenerating) {
             // 重新生成不新增用户消息，userMessageId 保持为空
@@ -395,7 +398,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
               if (sid) void broadcastSessionUsage(sid)
             },
             (metrics) => {
-              replyMetrics = metrics
+              replyMetrics = { ...metrics, modelName: replyModelName }
             },
             // 排队消息在下一次模型调用前注入：之前已生成的助手内容作为独立一段先落库
             // （不带思考过程、不提前广播，本轮结束后统一 broadcastSessionUpdated 回拉）
@@ -403,7 +406,10 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
               // 分段落库前先把待广播的增量推完，保证流式气泡内容先于分段落库
               flushChatDelta()
               if (sid) {
-                appendChatMessage(sid, 'assistant', segment.text, null, 'text', null, '', segment.metrics)
+                appendChatMessage(sid, 'assistant', segment.text, null, 'text', null, '', {
+                  ...segment.metrics,
+                  modelName: replyModelName,
+                })
               }
             },
             // 正文流式增量：合并后广播给页面实时渲染
@@ -450,7 +456,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
               'text',
               snapshot,
               '',
-              replyMetrics
+              { ...(replyMetrics ?? {}), modelName: replyModelName }
             )
             if (messageId) {
               assistantSaved = true

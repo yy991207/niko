@@ -851,5 +851,31 @@
     <ul>
       <li><code>style (Sidebar): macOS 毛玻璃侧栏去掉底部账户区上分隔线</code></li>
     </ul>
+    <hr />
+    <h1>设置页开关首屏动画修复 / 每条回复标注模型 / 大模型底部反馈与按钮调整</h1>
+    <h2>改动背景</h2>
+    <ul>
+      <li>进入设置页时开关会播放一次“打开”动画（初始值异步载入导致由 false 变 true）。</li>
+      <li>放弃“模型切换提示行”方案，改为在每条 AI 回复后标注回复所用模型；推荐提问需求取消。</li>
+      <li>大模型页底部：测试连通性与保存按钮位置互换；成功/失败统一用绿/红圆点并紧挨「测试连通性」左侧。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/ui/switch.tsx</code>：仅用户主动操作（pointerdown/keydown）后才启用过渡，所有设置页开关首次载入不再播放打开动画。</li>
+      <li><code>src/main/database/schema.ts</code>、<code>src/main/database/index.ts</code>：<code>chat_messages</code> 新增 <code>model_name</code> 列（含旧库 ensureColumn 补列）。</li>
+      <li><code>shared/schemas/ipc.ts</code>、<code>src/main/services/library.ts</code>、<code>src/main/agent/chatSession.ts</code>、<code>src/main/agent/wsServer.ts</code>：助手消息落库时写入回复模型显示名（<code>ChatConfig.displayName</code>，分段 / 异常落库同样带上）。</li>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code>、<code>ChatMessageList.tsx</code>、<code>ChatMessage.tsx</code>：消息带出 <code>modelName</code>，在回复底部操作行时间左侧显示模型名（悬停标明“本条回复由 X 生成”）。</li>
+      <li><code>src/renderer/src/components/settings/SettingsLayout.tsx</code>：新增 <code>StatusDot</code>（成功绿 / 失败红，说明放 title）。</li>
+      <li><code>src/renderer/src/components/settings/ModelPanel.tsx</code>：底部按钮顺序改为 测试连通性、取消编辑、保存修改；圆点紧挨测试连通性左侧。</li>
+    </ul>
+    <h2>影响范围 / 未验证项</h2>
+    <ul>
+      <li>历史消息无 <code>model_name</code> 数据时不显示模型名；旧库靠 ensureColumn 自动补列。</li>
+      <li><code>npx tsc --noEmit</code> 通过；未实机复核开关首屏、回复模型标识与底部圆点。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>fix (Settings/Chat): 修复设置页开关首屏动画，回复标注模型名，调整大模型底部反馈圆点与按钮顺序</code></li>
+    </ul>
   </body>
 </html>

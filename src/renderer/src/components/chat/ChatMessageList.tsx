@@ -266,6 +266,7 @@ function ChatMessageList({
                       ttftMs={message.ttftMs}
                       outputTokens={message.outputTokens}
                       durationMs={message.durationMs}
+                      modelName={message.modelName}
                       previewableAttachments={previewableAttachmentNames}
                       onPreviewArtifact={onPreviewArtifact}
                       onOpenLocalFile={onOpenLocalFile}
@@ -304,6 +305,7 @@ function ChatMessageList({
                         ttftMs={message.ttftMs}
                         outputTokens={message.outputTokens}
                         durationMs={message.durationMs}
+                        modelName={message.modelName}
                       />
                     </MessageScrollerItem>
                   )}

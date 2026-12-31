@@ -50,6 +50,8 @@ export interface ChatMessage {
   // AI 回复输出 token 数与生成耗时（毫秒）
   outputTokens?: number
   durationMs?: number
+  // 本条 AI 回复所使用的模型显示名称
+  modelName?: string
   // 用户消息附带的图片（点击可查看大图），previewUrl 仅用于乐观消息本地缩略图
   images?: ChatImageItem[]
 }
@@ -263,6 +265,7 @@ async function fetchSessionMessages(sessionId: string): Promise<ChatMessage[] | 
       ttftMs: m.ttft_ms,
       outputTokens: m.output_tokens,
       durationMs: m.duration_ms,
+      modelName: m.model_name,
       ...(m.images && m.images.length > 0 ? { images: m.images } : {}),
     }))
   } catch {
@@ -684,6 +687,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
                 ttftMs: m.ttft_ms,
                 outputTokens: m.output_tokens,
                 durationMs: m.duration_ms,
+                modelName: m.model_name,
                 ...(m.images && m.images.length > 0 ? { images: m.images } : {}),
               }))
             : detail.artifact_id

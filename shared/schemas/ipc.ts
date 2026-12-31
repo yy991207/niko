@@ -268,6 +268,8 @@ export const ChatMessageDTOSchema = z.object({
   output_tokens: z.number().optional(),
   // 助手回复生成耗时（毫秒，Pi durationMs）
   duration_ms: z.number().optional(),
+  // 助手回复所使用的模型显示名称
+  model_name: z.string().optional(),
 })
 export type ChatMessageDTO = z.infer<typeof ChatMessageDTOSchema>
 

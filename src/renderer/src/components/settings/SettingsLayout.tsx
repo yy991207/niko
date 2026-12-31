@@ -71,6 +71,21 @@ export function SettingsFeedback({ msg }: FeedbackProps): ReactElement | null {
   )
 }
 
+// 操作结果圆点：成功绿色、失败红色，具体说明放在悬停 title 与无障碍标签里
+export function StatusDot({ ok, titleText }: { ok: boolean; titleText: string }): ReactElement {
+  return (
+    <span
+      role="status"
+      aria-label={titleText}
+      title={titleText}
+      className={cn(
+        'inline-block h-2 w-2 shrink-0 rounded-full',
+        ok ? 'bg-success' : 'bg-destructive'
+      )}
+    />
+  )
+}
+
 // 操作成功的轻量反馈：绿色圆点（由调用方 3 秒后自动清除），失败仍用文字说明原因
 export function SuccessDot(): ReactElement {
   return (

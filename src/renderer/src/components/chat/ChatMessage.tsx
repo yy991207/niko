@@ -55,6 +55,8 @@ interface ChatMessageProps {
   ttftMs?: number
   outputTokens?: number
   durationMs?: number
+  // 本条 AI 回复所使用的模型显示名称
+  modelName?: string
   traceRunning?: boolean
   // 消息操作：编辑用户消息 / 重试 AI 回复 / 生成中禁用操作
   actionsBusy?: boolean
@@ -181,6 +183,7 @@ export default function ChatMessage({
   ttftMs,
   outputTokens,
   durationMs,
+  modelName,
   traceRunning = false,
   actionsBusy = false,
   onEdit,
@@ -423,6 +426,7 @@ export default function ChatMessage({
             ttftMs={ttftMs}
             outputTokens={outputTokens}
             durationMs={durationMs}
+            modelName={modelName}
           />
         )}
       </MessageContent>
@@ -441,6 +445,8 @@ interface ChatMessageActionsProps {
   ttftMs?: number
   outputTokens?: number
   durationMs?: number
+  // 本条 AI 回复所使用的模型显示名称
+  modelName?: string
 }
 
 // AI 回复底部操作行：时间 / 复制 / 朗读 / 赞踩 / 重试。单独导出，便于放到产物卡片下方渲染
@@ -455,6 +461,7 @@ export function ChatMessageActions({
   ttftMs,
   outputTokens,
   durationMs,
+  modelName,
 }: ChatMessageActionsProps): ReactElement {
   const [copied, setCopied] = useState(false)
   const [feedback, setFeedback] = useState<FeedbackValue>(() => readFeedback(messageId))
@@ -514,6 +521,14 @@ export function ChatMessageActions({
 
   return (
         <MessageFooter>
+          {modelName && (
+            <span
+              className="px-1 text-xs text-muted-foreground"
+              title={`本条回复由 ${modelName} 生成`}
+            >
+              {modelName}
+            </span>
+          )}
           {createdAt && (
             <span className="px-1 text-xs tabular-nums text-muted-foreground">
               {formatClock(createdAt)}
