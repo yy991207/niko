@@ -78,6 +78,8 @@ async function loadMessageImageFiles(images?: ChatImageMeta[]): Promise<File[]> 
 
 export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen }: Props): ReactElement {
   const sessionId = useLessonStore((s) => s.sessionId)
+  const workspaceId = useLessonStore((s) => s.workspaceId)
+  const selectWorkspace = useLessonStore((s) => s.selectWorkspace)
   const chapterInput = useLessonStore((s) => s.chapterInput)
   const sessionArtifacts = useLessonStore((s) => s.sessionArtifacts)
   const messages = useLessonStore((s) => s.messages)
@@ -714,6 +716,8 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
               maxLength={CHAT_MAX_LENGTH}
               textareaRef={inputRef}
               sessionId={sessionId}
+              workspaceId={workspaceId}
+              onSelectWorkspace={selectWorkspace}
               tokenUsage={tokenUsage}
               editing={Boolean(editingMessageId)}
               onCancelEdit={handleCancelEdit}

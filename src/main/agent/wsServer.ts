@@ -346,7 +346,7 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           // 已有会话：把本轮用户消息落库；新会话：先建会话并落库用户消息，立即通知页面刷新列表
           // 历史上下文由常驻 Pi 会话自己维护，这里不再拼接历史消息
           const titleText = stripAttachmentBlock(input.message).trim()
-          sid = sessionId ?? createChatSession(input.hidden ? '界面操作' : titleText || '新对话')
+          sid = sessionId ?? createChatSession(input.hidden ? '界面操作' : titleText || '新对话', input.workspace_id ?? '')
           // 附件路径直传：把含原路径/虚拟路径与读取方式的清单拼回消息末尾（重新生成不重复拼清单）
           let messageText = input.message
           if (!regenerating && input.attachments?.length) {

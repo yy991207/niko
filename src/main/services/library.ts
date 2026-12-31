@@ -27,6 +27,7 @@ import { disposeChatSession, truncateChatSession } from '../agent/chatSession'
 import { abortSessionControllers } from '../agent/sessionAbort'
 import { setSessionRunState } from './sessionRunState'
 import { getNewSessionModelDefaults } from './models'
+import { isWorkspaceOwned } from './workspaces'
 
 const SessionStatusSchema = z.enum(['IN_PROGRESS', 'MASTERED'])
 
@@ -44,6 +45,7 @@ export function listSessions(): LearningSessionDTO[] {
     chapter: row.chapter,
     status: SessionStatusSchema.catch('IN_PROGRESS').parse(row.status),
     artifact_id: row.artifactId,
+    workspace_id: row.workspaceId ?? '',
     created_at: row.createdAt,
     updated_at: row.updatedAt,
     accuracy: null,
@@ -210,6 +212,7 @@ export function getSession(id: string): LearningSessionDetailDTO | null {
     chapter: row.chapter,
     status: SessionStatusSchema.catch('IN_PROGRESS').parse(row.status),
     artifact_id: defaultArtifactId,
+    workspace_id: row.workspaceId ?? '',
     created_at: row.createdAt,
     updated_at: row.updatedAt,
     accuracy: null,
@@ -222,9 +225,11 @@ export function getSession(id: string): LearningSessionDetailDTO | null {
 }
 
 // 创建纯聊天会话（普通对话，不含产物）：章节列暂存首条消息用于列表展示
-export function createChatSession(title: string): string {
+export function createChatSession(title: string, workspaceId = ''): string {
   const ownerId = requireAccountId()
   const id = randomUUID()
+  // 只接受当前账户下真实存在的 workspace，非法 id 按「不在项目中工作」处理
+  const validWorkspaceId = isWorkspaceOwned(workspaceId) ? workspaceId : ''
   const now = Date.now()
   // 开关打开时把当前全局模型与思考等级复制进新会话；开关关闭时为空，会话跟随全局
   const modelDefaults = getNewSessionModelDefaults()
@@ -235,6 +240,7 @@ export function createChatSession(title: string): string {
       ownerId,
       subject: '',
       chapter: title.slice(0, 60),
+      workspaceId: validWorkspaceId,
       status: 'IN_PROGRESS',
       artifactId: '',
       modelId: modelDefaults.entryId,

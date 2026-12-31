@@ -60,6 +60,8 @@ export interface ChatMessage {
 
 interface LessonState {
   sessionId: string | null
+  // 当前会话（或新会话待创建时）绑定的工作空间 id，空串表示不在项目中工作
+  workspaceId: string
   artifactId: string | null
   chapterInput: string
   // 当前对话关联的全部产物（一个对话可关联多个产物）
@@ -114,6 +116,8 @@ interface LessonState {
   deleteSessions: (ids: string[]) => Promise<void>
   // 重命名会话并同步侧栏、资料库与当前会话标题
   renameSession: (sessionId: string, title: string) => Promise<void>
+  // 选择/解除当前对话绑定的工作空间（新会话暂存到首条消息创建时写入）
+  selectWorkspace: (workspaceId: string) => Promise<void>
   newSession: () => void
   // 刷新当前会话关联的产物列表
   refreshSessionArtifacts: () => Promise<void>
@@ -430,6 +434,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
 
   return {
     sessionId: null,
+    workspaceId: '',
     artifactId: null,
     chapterInput: '',
     sessionArtifacts: [],
@@ -704,6 +709,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
           detail.artifact_id || sessionArtifacts[sessionArtifacts.length - 1]?.id || null
         set({
           sessionId: detail.id,
+          workspaceId: detail.workspace_id ?? '',
           artifactId: activeArtifactId,
           chapterInput: chapterText,
           sessionArtifacts,
@@ -803,6 +809,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       set({
         ...errorReset,
         sessionId: null,
+        workspaceId: '',
         artifactId: null,
         chapterInput: '',
         sessionArtifacts: [],
@@ -819,6 +826,21 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         btwPanelOpen: false,
         btwError: null,
       })
+    },
+
+    selectWorkspace: async (workspaceId) => {
+      const prev = get().workspaceId
+      const sid = get().sessionId
+      set({ workspaceId })
+      // 新会话尚未创建：先记在本地，首条消息创建会话时一并写入
+      if (!sid) return
+      try {
+        await window.tutorApi.setSessionWorkspace(sid, workspaceId)
+      } catch (err) {
+        if (get().sessionId === sid) {
+          set({ workspaceId: prev, error: extractErrorMessage(err), errorCode: null })
+        }
+      }
     },
 
     refreshSessionArtifacts: async () => {
@@ -1136,6 +1158,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
             session_id: targetSessionId,
             message,
             hidden,
+            ...(!targetSessionId && get().workspaceId ? { workspace_id: get().workspaceId } : {}),
             ...(images?.length ? { images } : {}),
             ...(attachments?.length ? { attachments } : {}),
             ...(editTargetMessageId ? { edit_target_message_id: editTargetMessageId } : {}),

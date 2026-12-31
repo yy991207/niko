@@ -24,6 +24,7 @@ import {
 } from '../ui/dropdown-menu'
 import ArtifactFormatIcon from '../artifacts/ArtifactFormatIcon'
 import ChatModelMenu from './ChatModelMenu'
+import ChatWorkspaceMenu from './ChatWorkspaceMenu'
 import ComposerAttachment from './ComposerAttachment'
 import ImageLightbox from './ImageLightbox'
 import {
@@ -53,6 +54,9 @@ interface Props {
   textareaRef?: React.RefObject<HTMLTextAreaElement | null>
   // 当前聊天会话 id：模型选择器按会话记住选中的模型；没有会话时只改全局当前模型
   sessionId?: string | null
+  // 当前对话绑定的工作空间 id（空串为不在项目中工作）与切换回调
+  workspaceId?: string
+  onSelectWorkspace?: (workspaceId: string) => void | Promise<void>
   // 当前会话 token 用量统计：在底部提示行右侧展示，空表示暂无用量
   tokenUsage?: SessionTokenUsage | null
   // 输入框形态：hero 用于默认会话页（更高的输入区）
@@ -204,6 +208,8 @@ export default function ChatComposer({
   maxLength = DEFAULT_MAX_LENGTH,
   textareaRef,
   sessionId = null,
+  workspaceId = '',
+  onSelectWorkspace,
   tokenUsage = null,
   variant = 'default',
   hideHint = false,
@@ -855,8 +861,13 @@ export default function ChatComposer({
                 </DropdownMenuSub>
               </DropdownMenuContent>
             </DropdownMenu>
-            {/* 两个菜单靠右排列：ml-auto 放在第一个菜单（模型）上，与发送按钮相邻 */}
-            <ChatModelMenu className="ml-auto" sessionId={sessionId} />
+            {/* 两个菜单靠右排列：ml-auto 放在第一个菜单（工作空间）上，与模型菜单相邻 */}
+            <ChatWorkspaceMenu
+              className="ml-auto"
+              workspaceId={workspaceId}
+              onSelect={onSelectWorkspace}
+            />
+            <ChatModelMenu sessionId={sessionId} />
             {isCompactCommand ? (
               <InputGroupButton
                 type="button"

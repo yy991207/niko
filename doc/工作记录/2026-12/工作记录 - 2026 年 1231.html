@@ -1482,5 +1482,23 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (Sidebar): 侧栏标题与批量操作控件同位切换显示</code></li></ul>
+    <hr />
+    <h1>会话独立绑定工作空间</h1>
+    <h2>改动背景</h2>
+    <ul><li>每个对话独立选择/创建本地项目工作空间，Pi 会话 cwd 跟随绑定；历史数据不做迁移。</li></ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li>数据：<code>src/main/database/schema.ts</code> 新增 <code>workspaces</code> 表（id/owner_id/name/path/created_at），<code>learning_sessions</code> 新增 <code>workspace_id</code>；<code>src/main/database/index.ts</code> 建表与旧库补列。</li>
+      <li>主进程：<code>src/main/services/workspaces.ts</code> 新增列表/按名称创建（应用数据目录 pi-agent/workspaces 下建目录）/会话绑定与 cwd 解析；<code>src/main/ipc/index.ts</code>、<code>src/preload/index.ts</code>、<code>shared/schemas/ipc.ts</code> 增加 IPC 与 DTO。</li>
+      <li>Agent：<code>src/main/agent/chatSession.ts</code> 按会话绑定解析 cwd 并纳入重建签名；新增内置工具 <code>src/main/agent/tools/workspaceCreate.ts</code>（workspace_create，创建设置页可开关、不可删除），<code>shared/schemas/settings.schema.ts</code> 注册工具。</li>
+      <li>会话创建：<code>shared/schemas/agent.schema.ts</code> 与 <code>src/main/agent/wsServer.ts</code> 支持首条消息携带 workspace_id；<code>src/main/services/library.ts</code> 创建时校验归属并持久化。</li>
+      <li>前端：<code>src/renderer/src/components/chat/ChatWorkspaceMenu.tsx</code> 新增输入框底部项目选择器（搜索、列表、新建项目、不在项目中工作）；<code>ChatComposer.tsx</code>、<code>useLessonStore.ts</code>、<code>StudyPage.tsx</code> 接入切换与发送暂存。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul><li>项目名称非法、重名、目录已存在返回中文错误；工作空间不存在或不属于当前账户拒绝绑定；新会话绑定的 workspace_id 非法时按不在项目中工作处理。</li></ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核工具调用与目录选择交互。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>feat (Workspace): 支持每个对话独立绑定与创建工作空间</code></li></ul>
   </body>
 </html>

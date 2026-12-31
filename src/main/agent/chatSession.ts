@@ -25,6 +25,8 @@ import { mcpInstallTool } from './tools/mcpInstall'
 import { createSaveArtifactTool } from './tools/saveArtifact'
 import { readArtifactTool } from './tools/readArtifact'
 import { artifactFolderTool } from './tools/artifactFolder'
+import { workspaceCreateTool } from './tools/workspaceCreate'
+import { resolveSessionWorkspacePath } from '../services/workspaces'
 import { syncMcpServersToPiAdapter } from '../services/mcp'
 import { resolveEnabledPluginExtensions } from './plugins'
 import { deletePiSessions, getPiSessionContent, savePiSessionContent } from '../services/piSessions'
@@ -670,6 +672,7 @@ function buildCustomTools(sessionId: string) {
     ...(enabledTools.includes('save_artifact') ? [createSaveArtifactTool(sessionId)] : []),
     ...(enabledTools.includes('read_artifact') ? [readArtifactTool] : []),
     ...(enabledTools.includes('artifact_folder') ? [artifactFolderTool] : []),
+    ...(enabledTools.includes('workspace_create') ? [workspaceCreateTool] : []),
     ...(enabledTools.includes('office_read') ? [officeReadTool] : []),
     ...(enabledTools.includes('skill_install') ? [skillInstallTool] : []),
     ...(enabledTools.includes('mcp_install') ? [mcpInstallTool] : []),
@@ -679,7 +682,9 @@ function buildCustomTools(sessionId: string) {
 
 async function ensureChatSession(sessionId: string, config: ChatConfig): Promise<ChatSessionEntry> {
   const pi = await import('@earendil-works/pi-coding-agent')
-  const { agentDir, cwd } = getPiDirs()
+  const { agentDir, cwd: defaultCwd } = getPiDirs()
+  // 会话绑定工作空间时用其目录作为 Pi 工作目录，未绑定回落到默认工作区
+  const cwd = resolveSessionWorkspacePath(sessionId) ?? defaultCwd
   const agentSettings = getAgentSettings()
   // 该会话实际生效的思考等级（开关关闭时为全局值），同时进签名：变化后重建 Pi 会话
   const sessionThinkingLevel = resolveSessionThinkingLevel(sessionId)
@@ -703,6 +708,7 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
         disabledTools,
         agentSettings,
         sessionThinkingLevel,
+        cwd,
         skillsSignature: getEnabledSkillsSignature(),
       })
     )

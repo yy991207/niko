@@ -42,6 +42,7 @@ import {
   moveArtifactToFolder,
   renameChatSession,
 } from '../services/library'
+import { createWorkspace, listWorkspaces, setSessionWorkspace } from '../services/workspaces'
 import {
   createAccount,
   deleteAccount,
@@ -309,6 +310,16 @@ export function registerIpcHandlers(): void {
     const input = IpcSchemas.sessionRename.parse(raw)
     renameChatSession(input.id, input.title)
     return { success: true }
+  })
+  handle(IpcInvoke.sessionSetWorkspace, (_event, raw) => {
+    const input = IpcSchemas.sessionSetWorkspace.parse(raw)
+    setSessionWorkspace(input.id, input.workspace_id)
+    return { success: true }
+  })
+  handle(IpcInvoke.workspacesList, () => listWorkspaces())
+  handle(IpcInvoke.workspaceCreate, (_event, raw) => {
+    const input = IpcSchemas.workspaceCreate.parse(raw)
+    return createWorkspace(input.name)
   })
   handle(IpcInvoke.sessionMessages, (_event, id) => listSessionMessages(String(id)))
   handle(IpcInvoke.sessionUsage, (_event, id) => {

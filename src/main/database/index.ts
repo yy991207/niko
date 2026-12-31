@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS learning_sessions (
   chapter TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'IN_PROGRESS',
   artifact_id TEXT NOT NULL DEFAULT '',
+  workspace_id TEXT NOT NULL DEFAULT '',
   artifact_path TEXT NOT NULL DEFAULT '',
   quiz_state_json TEXT NOT NULL DEFAULT '',
   quiz_ui_json TEXT NOT NULL DEFAULT '',
@@ -77,6 +78,13 @@ CREATE TABLE IF NOT EXISTS learning_sessions (
   model_id TEXT NOT NULL DEFAULT '',
   model_name TEXT NOT NULL DEFAULT '',
   thinking_level TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS workspaces (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL DEFAULT '',
+  path TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS artifacts (
   id TEXT PRIMARY KEY,
@@ -184,6 +192,8 @@ export function initDatabase(): AppDb {
   sqlite.pragma('journal_mode = WAL')
   sqlite.exec(CREATE_TABLES_SQL)
   ensureColumn(sqlite, 'learning_sessions', 'artifact_id', "TEXT NOT NULL DEFAULT ''")
+  // 旧库补列：会话独立绑定的工作空间 id
+  ensureColumn(sqlite, 'learning_sessions', 'workspace_id', "TEXT NOT NULL DEFAULT ''")
   // 旧库补列：账户归属与答题/检查点进度
   ensureColumn(sqlite, 'learning_sessions', 'owner_id', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'learning_sessions', 'quiz_state_json', "TEXT NOT NULL DEFAULT ''")

@@ -139,6 +139,9 @@ export const IpcInvoke = {
   sessionDelete: 'sessions:delete',
   sessionsDeleteMany: 'sessions:delete-many',
   sessionRename: 'sessions:rename',
+  sessionSetWorkspace: 'sessions:set-workspace',
+  workspacesList: 'workspaces:list',
+  workspaceCreate: 'workspaces:create',
   sessionMessages: 'sessions:messages',
   sessionUsage: 'sessions:usage',
   sessionExport: 'sessions:export',
@@ -214,6 +217,8 @@ export const LearningSessionDTOSchema = z.object({
   chapter: z.string(),
   status: z.enum(['IN_PROGRESS', 'MASTERED']),
   artifact_id: z.string(),
+  // 会话绑定的工作空间 id，空串表示不在项目中工作
+  workspace_id: z.string(),
   created_at: z.number(),
   updated_at: z.number(),
   accuracy: z.number().nullable(), // 本节正确率（0~1），无答题记录时为 null
@@ -223,6 +228,15 @@ export const LearningSessionDTOSchema = z.object({
 export type LearningSessionDTO = z.infer<typeof LearningSessionDTOSchema>
 
 // 产物（Agent 生成的文档，独立于会话存在）：内容存 SQLite，按库内虚拟路径寻址
+// 工作空间（项目目录）：每个会话独立绑定一个，可为空
+export const WorkspaceDTOSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  path: z.string(),
+  created_at: z.number(),
+})
+export type WorkspaceDTO = z.infer<typeof WorkspaceDTOSchema>
+
 export const ArtifactDTOSchema = z.object({
   id: z.string(),
   // 源对话 id；源对话被删除后为 null
@@ -406,6 +420,11 @@ export interface TutorBridgeApi {
   deleteSessions: (ids: string[]) => Promise<{ success: boolean }>
   // 重命名会话（修改会话标题）
   renameSession: (id: string, title: string) => Promise<{ success: boolean }>
+  // 为会话绑定/解除工作空间（workspaceId 空串表示不在项目中工作）
+  setSessionWorkspace: (id: string, workspaceId: string) => Promise<{ success: boolean }>
+  // 工作空间列表与新建
+  listWorkspaces: () => Promise<WorkspaceDTO[]>
+  createWorkspace: (name: string) => Promise<WorkspaceDTO>
   listSessionMessages: (sessionId: string) => Promise<ChatMessageDTO[]>
   // 会话级 token 用量统计（底部输入框下方展示）
   getSessionUsage: (sessionId: string) => Promise<SessionTokenUsage>
@@ -446,6 +465,15 @@ export const RenameArtifactInputSchema = z.object({
 export const RenameSessionInputSchema = z.object({
   id: z.string().min(1),
   title: z.string().trim().min(1).max(60),
+})
+
+export const SetSessionWorkspaceInputSchema = z.object({
+  id: z.string().min(1),
+  workspace_id: z.string(),
+})
+
+export const WorkspaceCreateInputSchema = z.object({
+  name: z.string().trim().min(1).max(60),
 })
 
 export const ArtifactPathInputSchema = z.object({
@@ -499,6 +527,8 @@ export const IpcSchemas = {
   skillsDelete: z.string().min(1),
   artifactRename: RenameArtifactInputSchema,
   sessionRename: RenameSessionInputSchema,
+  sessionSetWorkspace: SetSessionWorkspaceInputSchema,
+  workspaceCreate: WorkspaceCreateInputSchema,
   artifactPath: ArtifactPathInputSchema,
   batchDelete: BatchDeleteInputSchema,
   artifactFolderCreate: ArtifactFolderNameInputSchema,

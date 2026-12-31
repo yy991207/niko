@@ -150,6 +150,8 @@ const ChatAttachmentPayloadSchema = z
 // 普通对话入口：发送消息给主对话 Agent
 export const ConversationSendPayloadSchema = z.object({
   session_id: z.string().nullable().optional(),
+  // 新会话创建时绑定工作空间（空串/不传表示不在项目中工作）
+  workspace_id: z.string().optional(),
   message: z.string().trim().min(1),
   // 界面操作回传等内部消息：只交给模型，不写入聊天记录也不显示用户气泡
   hidden: z.boolean().optional(),

@@ -71,6 +71,16 @@ export const piSessions = sqliteTable('pi_sessions', {
   updatedAt: integer('updated_at').notNull().default(0),
 })
 
+// 工作空间（本地项目目录）：会话按 workspace_id 独立绑定，空串表示
+export const workspaces = sqliteTable('workspaces', {
+  id: text('id').primaryKey(),
+  ownerId: text('owner_id').notNull().default(''),
+  name: text('name').notNull(),
+  // 本地绝对路径（应用数据目录下 pi-agent/workspaces/<目录名>）
+  path: text('path').notNull(),
+  createdAt: integer('created_at').notNull(),
+})
+
 // 章节学习进度（会话）
 export const learningSessions = sqliteTable('learning_sessions', {
   id: text('id').primaryKey(),
@@ -80,6 +90,8 @@ export const learningSessions = sqliteTable('learning_sessions', {
   chapter: text('chapter').notNull(),
   status: text('status').notNull().default('IN_PROGRESS'),
   artifactId: text('artifact_id').notNull().default(''),
+  // 绑定的工作空间 id，空串表示不在项目中工作
+  workspaceId: text('workspace_id').notNull().default(''),
   // 默认产物对应的库内虚拟路径（与 artifact_id 同步），打开文件按路径访问内容
   artifactPath: text('artifact_path').notNull().default(''),
   // 会话只保存绑定的产物 id（session_artifacts + artifact_id），卡片与念白不复制到会话，按 id 查询产物表

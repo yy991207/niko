@@ -68,6 +68,10 @@ const api: TutorBridgeApi = {
   deleteSession: (id) => ipcRenderer.invoke(IpcInvoke.sessionDelete, id),
   deleteSessions: (ids) => ipcRenderer.invoke(IpcInvoke.sessionsDeleteMany, { ids }),
   renameSession: (id, title) => ipcRenderer.invoke(IpcInvoke.sessionRename, { id, title }),
+  setSessionWorkspace: (id, workspaceId) =>
+    ipcRenderer.invoke(IpcInvoke.sessionSetWorkspace, { id, workspace_id: workspaceId }),
+  listWorkspaces: () => ipcRenderer.invoke(IpcInvoke.workspacesList),
+  createWorkspace: (name) => ipcRenderer.invoke(IpcInvoke.workspaceCreate, { name }),
   listSessionMessages: (sessionId) => ipcRenderer.invoke(IpcInvoke.sessionMessages, sessionId),
   getSessionUsage: (sessionId) => ipcRenderer.invoke(IpcInvoke.sessionUsage, sessionId),
   exportSession: (sessionId) => ipcRenderer.invoke(IpcInvoke.sessionExport, sessionId),
