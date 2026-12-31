@@ -236,7 +236,6 @@ export default function AppSidebar({
             compact
             icon={<MessageCircleQuestion />}
             title="还没有对话记录"
-            description="输入一个章节，开始第一课"
           />
         ) : (
           sessions.map((session) => {

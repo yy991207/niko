@@ -87,5 +87,28 @@
     </ul>
     <h2>提交文案</h2>
     <p><code>style (Login): 删除登录页顶部标题区</code></p>
+
+    <hr />
+    <h1>追加：删除三处空状态说明文案</h1>
+    <h2>改动背景</h2>
+    <p>会话列表、资料库列表、右侧产物预览区空状态中的说明文案不再保留。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：删除会话列表空状态的 <code>description</code>「输入一个章节，开始第一课」。</li>
+      <li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>：删除资料库列表空状态的 <code>description</code>「在对话里输入章节，生成第一份同步教辅。」；右侧产物预览空状态在 <code>artifacts.length === 0</code> 时不再传 <code>description</code>，有产物时保留「在左侧点击任意一份产物，这里会展示完整的教辅内容。」。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无新增异常分支；<code>EmptyState</code> 的 <code>description</code> 为可选属性，不传时不渲染。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层侧栏与资料库页。</p>
+    <h2>影响范围</h2>
+    <p>仅影响三处空状态文案，图标、标题、「去对话」按钮与组件本身不变。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：Electron 运行态下三处空状态实际排版。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <p><code>style (EmptyState): 删除会话列表、资料库列表与预览区空状态说明文案</code></p>
   </body>
 </html>

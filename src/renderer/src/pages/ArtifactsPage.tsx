@@ -232,7 +232,6 @@ export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props
               className="pt-10"
               icon={<Package />}
               title="还没有产物"
-              description="在对话里输入章节，生成第一份同步教辅。"
               action={
                 onOpenConversation && (
                   <ActionButton variant="soft" size="sm" onClick={onOpenConversation}>
@@ -361,7 +360,7 @@ export default function ArtifactsPage({ onOpenConversation, sidebarOpen }: Props
                 title={loading ? '正在加载产物…' : '选择一份产物开始查看'}
                 description={
                   artifacts.length === 0
-                    ? '还没有生成过产物，先去对话里生成一份吧。'
+                    ? undefined
                     : '在左侧点击任意一份产物，这里会展示完整的教辅内容。'
                 }
                 action={
