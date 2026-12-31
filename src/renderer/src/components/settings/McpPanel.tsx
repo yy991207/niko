@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import type { McpServerConfigDTO } from '@shared/schemas/settings.schema'
+import { cn } from '../../lib/utils'
 import { Button } from '../ui/button'
 import { Switch } from '../ui/switch'
 import { Textarea } from '../ui/textarea'
@@ -27,6 +28,8 @@ export default function McpPanel(): ReactElement {
   const [jsonText, setJsonText] = useState('')
   const [busy, setBusy] = useState(false)
   const [testingId, setTestingId] = useState('')
+  // 每个服务器的连接测试结果：只在所属行内展示状态，不列具体工具
+  const [statusMap, setStatusMap] = useState<Record<string, { ok: boolean; text: string; title?: string }>>({})
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   const reload = useCallback(async (): Promise<void> => {
@@ -101,7 +104,11 @@ export default function McpPanel(): ReactElement {
   }
 
   const handleTest = async (item: McpServerConfigDTO): Promise<void> => {
-    setMsg(null)
+    setStatusMap((prev) => {
+      const next = { ...prev }
+      delete next[item.id]
+      return next
+    })
     setTestingId(item.id)
     try {
       const res = await window.tutorApi.testMcpServer({
@@ -114,13 +121,18 @@ export default function McpPanel(): ReactElement {
         headers: item.headers,
         enabled: item.enabled,
       })
-      const text =
-        res.tools.length > 0
-          ? `${item.name}：${res.message}（${res.tools.join('、')}）`
-          : `${item.name}：${res.message}`
-      setMsg({ ok: res.ok, text })
+      // 成功只回「连接成功」，失败回原始错误信息作为��浮提示
+      setStatusMap((prev) => ({
+        ...prev,
+        [item.id]: res.ok
+          ? { ok: true, text: '连接成功' }
+          : { ok: false, text: '连接失败', title: res.message },
+      }))
     } catch (err) {
-      setMsg({ ok: false, text: errorText(err, '测试连接失败') })
+      setStatusMap((prev) => ({
+        ...prev,
+        [item.id]: { ok: false, text: '连接失败', title: errorText(err, '测试连接失败') },
+      }))
     } finally {
       setTestingId('')
     }
@@ -142,6 +154,17 @@ export default function McpPanel(): ReactElement {
             }
             control={
               <>
+                {statusMap[item.id] && (
+                  <span
+                    title={statusMap[item.id].title}
+                    className={cn(
+                      'mr-1 whitespace-nowrap text-[12px]',
+                      statusMap[item.id].ok ? 'text-success' : 'text-destructive'
+                    )}
+                  >
+                    {statusMap[item.id].text}
+                  </span>
+                )}
                 <Button
                   type="button"
                   variant="ghost"

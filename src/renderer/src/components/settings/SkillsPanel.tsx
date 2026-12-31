@@ -17,6 +17,46 @@ interface Feedback {
   text: string
 }
 
+// 技能描述：过长时折叠为两行，可展开/收起；展开后在固定高度内滚动查看全文
+function SkillDescription({
+  text,
+  meta,
+  expanded,
+  onToggle,
+}: {
+  text: string
+  meta: string
+  expanded: boolean
+  onToggle: () => void
+}): ReactElement {
+  const collapsible = text.length > 60
+  return (
+    <div className="space-y-0.5">
+      <p
+        className={cn(
+          'break-words text-[12px] leading-5 text-muted-foreground',
+          expanded ? 'max-h-[120px] overflow-y-auto pr-1' : 'line-clamp-2'
+        )}
+      >
+        {text}
+      </p>
+      <div className="flex items-center gap-1.5 text-[12px] leading-5 text-muted-foreground">
+        <span>{meta}</span>
+        {collapsible && (
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={expanded}
+            className="text-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
+          >
+            {expanded ? '收起' : '展开'}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 // 设置页「技能配置」：导入 skill zip、逐项开关、查看/编辑文件、删除
 export default function SkillsPanel(): ReactElement {
   const [skills, setSkills] = useState<SkillDTO[]>([])
@@ -27,6 +67,8 @@ export default function SkillsPanel(): ReactElement {
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<SkillDTO | null>(null)
+  // 已展开描述的技能 id 集合
+  const [descExpanded, setDescExpanded] = useState<Set<string>>(new Set())
   const [expanded, setExpanded] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -152,6 +194,15 @@ export default function SkillsPanel(): ReactElement {
     }
   }
 
+  const toggleDesc = (id: string): void => {
+    setDescExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
   const filePaths = Object.keys(files).sort()
 
   return (
@@ -194,7 +245,14 @@ export default function SkillsPanel(): ReactElement {
             <SettingsRow
               key={item.id}
               title={item.name}
-              description={`${item.description || '无描述'} · ${item.fileCount} 个文件${item.builtin ? ' · 内置' : ''}`}
+              description={
+                <SkillDescription
+                  text={item.description || '无描述'}
+                  meta={`· ${item.fileCount} 个文件${item.builtin ? ' · 内置' : ''}`}
+                  expanded={descExpanded.has(item.id)}
+                  onToggle={() => toggleDesc(item.id)}
+                />
+              }
               control={
                 <div className="flex shrink-0 items-center gap-1">
                   {/* 内置技能不可编辑：禁用按钮并用外层 title 提示（禁用按钮自身不触发悬浮提示） */}

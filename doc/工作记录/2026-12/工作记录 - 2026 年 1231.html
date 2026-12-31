@@ -419,5 +419,39 @@
     <ul>
       <li><code>refactor (Settings): 设置页重构为整窗两栏布局并统一行式设置项</code></li>
     </ul>
+
+    <hr />
+    <h1>追加：登录卡边框、侧栏字号、MCP 测试状态、技能描述折叠</h1>
+    <h2>改动背景</h2>
+    <ul>
+      <li>登录卡片外圈看到一圈发白的边框/阴影，需要去掉外层边框。</li>
+      <li>左侧栏导航文字（新建会话/资料库，15.6px）比对话正文（14px）偏大，需与正文一致。</li>
+      <li>MCP「测试」结果原来把工具清单全量打印在顶部提示区，需只显示状态，并移到对应服务器行内（测试按钮左侧）。</li>
+      <li>技能配置里描述过长占满多行，需支持展开/收起，展开后在固定高度内滚动查看。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/LoginPage.tsx</code>：登录表单外框去掉 <code>border border-border</code> 与投影，仅保留 <code>rounded-[16px] bg-card</code>。</li>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：<code>navRowClass</code> 字号由 <code>text-[15.6px]</code> 改为 <code>text-sm</code>（14px，与对话正文一致）。</li>
+      <li><code>src/renderer/src/components/settings/McpPanel.tsx</code>：新增 <code>statusMap</code> 按服务器 id 记录测试结果；测试成功只显示「连接成功」，失败显示「连接失败」并用 <code>title</code> 悬浮展示原始错误；状态渲染在行内测试按钮左侧，不再输出工具列表。</li>
+      <li><code>src/renderer/src/components/settings/SkillsPanel.tsx</code>：新增 <code>SkillDescription</code> 组件与 <code>descExpanded</code> 集合，描述默认两行截断、超过 60 字显示「展开/收起」，展开后 <code>max-h-[120px] overflow-y-auto</code> 固定高度滚动。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul>
+      <li>失败原因不直接铺开在行内，避免撑破行高，改为悬浮提示。</li>
+    </ul>
+    <h2>涉及模块</h2>
+    <p>渲染层：登录页、侧栏、设置页 MCP 面板与技能面板。</p>
+    <h2>影响范围</h2>
+    <p>仅样式与展示层；接口、字段、测试逻辑不变。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：运行态下登录卡观感、侧栏字号、MCP 状态位置、技能描述展开滚动效果。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>style (Settings): 去登录卡外框、侧栏字号对齐正文、MCP 测试状态行内展示、技能描述可展开收起</code></li>
+    </ul>
   </body>
 </html>

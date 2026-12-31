@@ -51,10 +51,10 @@ const NAV_ITEMS: { value: AppView; label: string; icon: ReactNode }[] = [
   { value: 'library', label: '资料库', icon: <Library className="h-4 w-4 shrink-0" /> },
 ]
 
-// 侧栏通用导航行样式：激活浅灰底加深字重，其余悬停浅灰；字号比常规正文大 1.2 倍便于识别
+// 侧栏通用导航行样式：激活浅灰底加深字重，其余悬停浅灰；字号与对话正文一致（14px）
 function navRowClass(active: boolean): string {
   return cn(
-    'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[15.6px] transition-colors',
+    'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors',
     active ? 'bg-accent font-medium text-foreground' : 'text-sidebar-foreground hover:bg-accent'
   )
 }

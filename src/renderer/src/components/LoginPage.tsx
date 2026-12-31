@@ -50,7 +50,7 @@ export default function LoginPage({ onLoggedIn }: Props): ReactElement {
     <div className="flex min-h-screen items-center justify-center bg-muted px-6 py-10">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-[380px] rounded-[16px] border border-border bg-card p-7 shadow-[0_2px_12px_rgba(0,0,0,0.04)]"
+        className="w-full max-w-[380px] rounded-[16px] bg-card p-7"
       >
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="login-username" className="text-[13px]">
