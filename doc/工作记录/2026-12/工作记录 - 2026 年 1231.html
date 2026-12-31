@@ -1702,8 +1702,19 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (Settings): 接口配置区改为默认收起并将添加接口按钮移至分区标题右侧</code></li></ul>
+    <hr />
+    <h1>接口配置区改为弹窗</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/settings/ModelPanel.tsx</code>：接口配置表单与模型配置从行内展开改为 <code>Dialog</code> 弹窗，点击「+ 添加接口」或编辑已有接口时打开，弹窗内容区域限制最大高度并支持滚动，关闭或保存后重置表单。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Settings): 接口配置改为弹窗编辑</code></li></ul>
   </body>
 </html>
+
 
 
 

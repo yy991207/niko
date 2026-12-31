@@ -531,9 +531,20 @@ export default function ModelPanel(): ReactElement {
           </Button>
         </div>
 
-        {configOpen && (
-          <>
-        <div className="space-y-3 py-4">
+        <Dialog
+          open={configOpen}
+          onOpenChange={(open) => {
+            if (open) setConfigOpen(true)
+            else resetForm()
+          }}
+        >
+          <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle className="text-[15px]">
+                {editingId ? '编辑接口配置' : '添加接口配置'}
+              </DialogTitle>
+            </DialogHeader>
+        <div className="space-y-3 py-2">
           <div className="grid grid-cols-2 gap-3">
             <div className="min-w-0 space-y-1">
               <Label htmlFor="model-api-format" className="text-[12px] font-normal text-muted-foreground">
@@ -907,8 +918,8 @@ export default function ModelPanel(): ReactElement {
             </Button>
           </div>
         </div>
-          </>
-        )}
+          </DialogContent>
+        </Dialog>
       </SettingsSection>
 
       <ContextRetrySection />
