@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react'
+import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { cn } from '@renderer/lib/utils'
 import { Button } from '../ui/button'
 import { ScrollArea } from '../ui/scroll-area'
@@ -19,12 +19,22 @@ export default function UserMessageToc({ items }: Props): ReactElement | null {
   const { scrollToMessage } = useMessageScroller()
   const { visibleMessageIds } = useMessageScrollerVisibility()
   const [expanded, setExpanded] = useState(false)
+  // 上一次有效高亮：视口内暂时没有用户发言时沿用，避免回落到最新一条造成高亮乱跳
+  const lastActiveRef = useRef<string | null>(null)
+  // 当前高亮：消息项已不再打 scrollAnchor，库的 currentAnchorId 恒为 null，
+  // 改用视口内可见消息集合推断：优先取可见的最后一条用户消息，一条都不可见时沿用上一次有效高亮
+  const visibleItems = items.filter((item) => visibleMessageIds.includes(item.id))
+  const lastVisibleId = visibleItems[visibleItems.length - 1]?.id
+  const fallbackId =
+    lastActiveRef.current && items.some((item) => item.id === lastActiveRef.current)
+      ? lastActiveRef.current
+      : items[items.length - 1]?.id
+  const activeId = lastVisibleId ?? fallbackId
+  useEffect(() => {
+    if (activeId) lastActiveRef.current = activeId
+  }, [activeId])
   // 至少两条用户消息才需要目录
   if (items.length < 2) return null
-  // 当前高亮：消息项已不再打 scrollAnchor，库的 currentAnchorId 恒为 null，
-  // 改用视口内可见消息集合推断：取「出现在可见集合里的最后一条用户消息」，一条都不可见时回落最新一条
-  const visibleItems = items.filter((item) => visibleMessageIds.includes(item.id))
-  const activeId = visibleItems[visibleItems.length - 1]?.id ?? items[items.length - 1].id
 
   const jumpTo = (id: string): void => {
     scrollToMessage(id, { align: 'start', behavior: 'smooth', scrollMargin: 16 })

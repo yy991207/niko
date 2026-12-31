@@ -41,5 +41,29 @@
 
     <h2>提交文案</h2>
     <p><code>style (Settings): Agent 设置页保存按钮移至右下角</code></p>
+
+    <hr />
+    <h1>追加：修复右侧用户发言目录上滑时高亮乱跳</h1>
+    <h2>改动背景</h2>
+    <p>右侧用户发言目录（刻度）原高亮规则取「视口内可见的最后一条用户发言」，可见集合为空时回落 <code>items[items.length - 1]</code>（最新一条）。向上滚动经过较长的 AI 回复时视口内没有用户发言，高亮会先跳回最底部，再随上一条用户发言进入视口跳回，顺序错乱。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/chat/UserMessageToc.tsx</code>：新增 <code>lastActiveRef</code> 记录上一次有效高亮；可见用户发言为空时沿用该值（若该 id 已不在 <code>items</code> 中则回落最新一条），<code>useEffect</code> 同步更新 ref；<code>useEffect</code> 放在提前 return 之前，符合 Hook 调用顺序。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul>
+      <li>编辑重发 / 乐观 id 换落库 id 后旧 id 失效，<code>items.some</code> 校验失败时回落最新一条。</li>
+    </ul>
+    <h2>涉及模块</h2>
+    <p>渲染层用户发言目录组件 <code>UserMessageToc</code>。</p>
+    <h2>影响范围</h2>
+    <p>仅影响右侧刻度高亮推断，刻度样式、展开列表、点击跳转与 message-scroller 可见性机制不变。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：Electron 运行态下长会话上滑 / 下滑时刻度高亮是否依次移动。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <p><code>fix (Chat): 修复用户发言目录上滑时高亮乱跳</code></p>
   </body>
 </html>
