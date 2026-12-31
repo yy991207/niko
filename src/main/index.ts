@@ -10,6 +10,9 @@ import { ensureBuiltinSkills } from './services/builtinSkills'
 import { migrateLegacyMcpOwners } from './services/mcp'
 import { disposeAllChatSessions } from './agent/chatSession'
 
+// macOS 毛玻璃侧栏：窗口透明并交给系统 vibrancy 做壁纸模糊，渲染层侧栏只铺半透明底色
+const isMac = process.platform === 'darwin'
+
 function createWindow(): void {
   const win = new BrowserWindow({
     width: 1280,
@@ -19,8 +22,22 @@ function createWindow(): void {
     title: 'AI 同步教辅伴学',
     // 隐藏系统标题栏，页面直接铺满窗口；右上角保留最小化/最大化/关闭悬浮按钮
     titleBarStyle: 'hidden',
-    // 46px 避免窗口控制区盖住页面 header 底部 1px 分隔线
-    titleBarOverlay: { color: '#ffffff', symbolColor: '#444444', height: 46 },
+    // 46px 避免窗口控制区盖住页面 header 底部 1px 分隔线；macOS 下透明，否则会盖住毛玻璃
+    titleBarOverlay: {
+      color: isMac ? '#00000000' : '#ffffff',
+      symbolColor: '#444444',
+      height: 46,
+    },
+    // 仅 macOS：transparent 让窗口背景不绘制，vibrancy='sidebar' 由系统模糊桌面壁纸
+    ...(isMac
+      ? {
+          transparent: true,
+          backgroundColor: '#00000000',
+          vibrancy: 'sidebar' as const,
+          // 窗口失焦时仍保持毛玻璃，避免切换应用时闪成实色
+          visualEffectState: 'active' as const,
+        }
+      : {}),
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

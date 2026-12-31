@@ -9,6 +9,7 @@ import { useSettingsStore } from './stores/useSettingsStore'
 import { useLessonStore } from './stores/useLessonStore'
 import { agentSocket } from './agent/agentSocket'
 import { AgentServerEvent } from '@shared/schemas/agent.schema'
+import { isMacPlatform } from './lib/utils'
 import type {
   BtwDeltaPayload,
   BtwMessage,
@@ -150,7 +151,10 @@ export default function App(): ReactElement {
 
   return (
     <TooltipProvider delayDuration={350}>
-      <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
+      {/* macOS 窗口为透明以透出 vibrancy，根节点不能铺底色；主工作区自带 bg-background */}
+      <div
+        className={`flex h-screen w-screen overflow-hidden text-foreground ${isMacPlatform ? 'bg-transparent' : 'bg-background'}`}
+      >
         {sidebarOpen && (
           <AppSidebar
             view={view}

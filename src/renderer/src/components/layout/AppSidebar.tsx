@@ -23,7 +23,7 @@ import {
 import type { AccountDTO, LearningSessionDTO } from "@shared/schemas/ipc";
 import { useLessonStore } from "../../stores/useLessonStore";
 import { formatMonthDayTime } from "../../utils/time";
-import { cn } from "@renderer/lib/utils";
+import { cn, isMacPlatform } from "@renderer/lib/utils";
 import { useHoverMenu } from "@renderer/lib/useHoverMenu";
 import { useDockList } from "@renderer/lib/useDockList";
 import { Button } from "../ui/button";
@@ -201,7 +201,11 @@ export default function AppSidebar({
 
   return (
     <aside
-      className="relative flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar"
+      // macOS 窗口带 vibrancy：侧栏只铺半透明主题底色，让系统模糊后的桌面壁纸透出来
+      className={cn(
+        "relative flex shrink-0 flex-col border-r border-sidebar-border",
+        isMacPlatform ? "bg-[hsl(var(--sidebar)/0.62)]" : "bg-sidebar",
+      )}
       style={{ width: sidebarWidth }}
     >
       {/* 顶部拖拽条：避开窗口左上角红黄绿控制按钮，同时提供拖动窗口的热区；右侧为收起侧栏按钮 */}

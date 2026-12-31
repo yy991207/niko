@@ -705,5 +705,35 @@
       <li><code>fix (Dock): 悬停放大开关实时生效并修正嵌套容器下条目定位，恢复整套动效</code></li>
       <li><code>fix (Markdown): 行内代码与链接允许任意位置断行，修复长路径撑出容器</code></li>
     </ul>
+    <hr />
+    <h1>macOS 左侧边栏毛玻璃（系统 vibrancy）</h1>
+    <h2>改动背景</h2>
+    <ul>
+      <li>用户参照 Quiet Notes 的左侧边栏效果（半透明透出桌面壁纸模糊），要求在本项目实现，且只做 macOS 生效。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/main/index.ts</code>：新增 <code>isMac = process.platform === 'darwin'</code>；macOS 下给窗口加 <code>transparent: true</code>、<code>backgroundColor: '#00000000'</code>、<code>vibrancy: 'sidebar'</code>、<code>visualEffectState: 'active'</code>；<code>titleBarOverlay.color</code> 在 macOS 下改为透明 <code>#00000000</code>，其它平台保持 <code>#ffffff</code>。</li>
+      <li><code>src/renderer/src/lib/utils.ts</code>：新增 <code>isMacPlatform</code>（读 <code>navigator.platform</code>）。</li>
+      <li><code>src/renderer/src/App.tsx</code>：根容器在 macOS 下改用 <code>bg-transparent</code>（主工作区 <code>main</code> 自带 <code>bg-background</code>，不铺底色才能透出 vibrancy）。</li>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：<code>aside</code> 在 macOS 下用 <code>bg-[hsl(var(--sidebar)/0.62)]</code> 半透明主题底色，其它平台保持 <code>bg-sidebar</code>。<code>bg-sidebar/xx</code> 不可用，因为 Tailwind 配置里颜色是 <code>hsl(var(--sidebar))</code> 没有 <code>&lt;alpha-value&gt;</code>，故写任意值。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul>
+      <li>非 macOS 完全不进入新分支，窗口参数与样式保持原样。</li>
+    </ul>
+    <h2>涉及模块 / 影响范围</h2>
+    <ul>
+      <li>窗口创建参数（主进程）与根布局/左侧栏样式；登录页、设置页整窗显示不受影响（自带不透明底色）。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：需重启 Electron（主进程参数已改）后实机确认 macOS 玻璃质感、<code>titleBarOverlay</code> 透明是否生效、深浅肤色下层透明度观感。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>feat (Appearance): macOS 左侧边栏接入系统 vibrancy 毛玻璃效果</code></li>
+    </ul>
   </body>
 </html>
