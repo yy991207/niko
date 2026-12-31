@@ -389,5 +389,35 @@
     <ul>
       <li><code>style (Sidebar): 账号菜单弹层宽度改为按最长菜单项自适应</code></li>
     </ul>
+
+    <hr />
+    <h1>追加：设置页面重构为整窗两栏布局</h1>
+    <h2>改动背景</h2>
+    <p>原设置页是 900x620 的弹窗 + 顶部横向标签栏，分类多时拥挤；需要参考桌面端设置页做成整窗两栏（左侧返回应用 / 搜索 / 分组导航，右侧为分类内容），内容区改为「标题 + 说明 + 右侧控件」的行式排版，并改为即改即存。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li>新增 <code>src/renderer/src/components/settings/SettingsPage.tsx</code>：整窗两栏布局，左栏（232px）含顶部拖拽留白、返回应用按钮、搜索框、设置/功能两组导航，右侧 ScrollArea 承载分类内容；Esc 关闭（子对话框已处理时不响应）。</li>
+      <li>新增 <code>src/renderer/src/components/settings/SettingsLayout.tsx</code>：<code>SettingsSection</code>（分组标题 + 可选说明/右侧操作 + 细分隔线）、<code>SettingsRow</code>（左标题说明、右控件、可选下方自定义内容）、<code>SettingsFeedback</code>（保存提示）。</li>
+      <li>拆分/新增面板：<code>TtsPanel.tsx</code>、<code>AccountPanel.tsx</code>（从旧弹窗抽出）；<code>AppearancePanel.tsx</code> 肤色改为分段控件、字体加粗为 Switch；<code>AgentPanel.tsx</code>、<code>ToolsPanel.tsx</code>、<code>PluginsPanel.tsx</code>、<code>SkillsPanel.tsx</code>、<code>McpPanel.tsx</code>、<code>ModelPanel.tsx</code> 统一改为行式排版，去掉各面板的 open 入参与手动保存按钮，改为即时保存。</li>
+      <li><code>src/renderer/src/App.tsx</code>：移除设置弹窗，<code>modalOpen</code> 时整窗渲染 <code>SettingsPage</code>；删除 <code>src/renderer/src/components/settings/SettingsModal.tsx</code>。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul>
+      <li>各面板保存/测试/导入失败沿用原 errorText 提取与 <code>SettingsFeedback</code> 提示，不做额外兜底。</li>
+      <li>搜索无匹配时左栏显示「没有匹配的设置项」。</li>
+    </ul>
+    <h2>涉及模块</h2>
+    <p>渲染层设置页全部组件与 App 外壳。</p>
+    <h2>影响范围</h2>
+    <p>设置入口由弹窗改为整窗页面；设置项的读写接口、字段与 IPC 未变；主工作区、侧栏逻辑未改。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；各面板编辑后语法/类型检查通过。</li>
+      <li>未验证项：Electron 运行态下设置页布局、搜索过滤、各面板即改即存的实际交互效果。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>refactor (Settings): 设置页重构为整窗两栏布局并统一行式设置项</code></li>
+    </ul>
   </body>
 </html>

@@ -22,7 +22,6 @@ import {
 } from '@shared/schemas/settings.schema'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
-import { Card } from '../ui/card'
 import { Checkbox } from '../ui/checkbox'
 import {
   Dialog,
@@ -36,10 +35,7 @@ import { Label } from '../ui/label'
 import { ScrollArea } from '../ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { Switch } from '../ui/switch'
-
-interface Props {
-  open: boolean
-}
+import { SettingsFeedback, SettingsRow, SettingsSection } from './SettingsLayout'
 
 // 表单里的模型行：窗口与输出上限用输入框字符串保存，附带本地 key 与展开状态
 interface FormEntry
@@ -89,7 +85,7 @@ function toFormEntry(entry: ModelEntryDTO): FormEntry {
 }
 
 // 设置页「大模型」：每个接口（接口格式 / Base URL / API Key）下可挂多个独立配置的模型
-export default function ModelPanel({ open }: Props): ReactElement {
+export default function ModelPanel(): ReactElement {
   const [providers, setProviders] = useState<ModelProviderDTO[]>([])
   const [currentEntryId, setCurrentEntryId] = useState('')
   // 设置页「大模型」开关：每个会话是否各自保存模型与思考等级
@@ -123,11 +119,10 @@ export default function ModelPanel({ open }: Props): ReactElement {
   }, [])
 
   useEffect(() => {
-    if (!open) return
     setMsg(null)
     resetForm()
     void reload()
-  }, [open, reload])
+  }, [reload])
 
   // 重置编辑表单为新增状态
   function resetForm(): void {
@@ -418,15 +413,11 @@ export default function ModelPanel({ open }: Props): ReactElement {
   )
 
   return (
-    <div className="space-y-3">
-      <Card className="rounded-[14px] border-border">
-        <div className="flex items-start justify-between gap-4 p-5 pb-3">
-          <div className="min-w-0">
-            <h3 className="text-[14px] font-medium">大模型</h3>
-            <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
-              配置接口地址与密钥，同一接口可添加多个模型并分别设置上下文窗口与能力。
-            </p>
-          </div>
+    <>
+      <SettingsSection
+        title="大模型"
+        description="配置接口地址与密钥，同一接口可添加多个模型并分别设置上下文窗口与能力。"
+        action={
           <Button
             type="button"
             variant="outline"
@@ -441,96 +432,97 @@ export default function ModelPanel({ open }: Props): ReactElement {
             <Plus className="h-4 w-4" />
             添加接口
           </Button>
-        </div>
-
-        <div className="flex items-center justify-between gap-4 border-t border-border px-5 py-3">
-          <div className="min-w-0">
-            <div className="text-[13px]">不同会话独立模型选择</div>
-            <div className="mt-0.5 text-[12px] text-muted-foreground">
-              打开后每个会话各自保存模型与思考等级；关闭后所有会话共用全局选择
-            </div>
-          </div>
-          <Switch
-            checked={sessionModelIsolated}
-            onCheckedChange={(checked) => void handleToggleSessionModelIsolated(checked)}
-            aria-label="不同会话独立模型选择"
-          />
-        </div>
+        }
+      >
+        <SettingsRow
+          title="不同会话独立模型选择"
+          description="打开后每个会话各自保存模型与思考等级；关闭后所有会话共用全局选择"
+          control={
+            <Switch
+              checked={sessionModelIsolated}
+              onCheckedChange={(checked) => void handleToggleSessionModelIsolated(checked)}
+              aria-label="不同会话独立模型选择"
+            />
+          }
+        />
 
         {providers.length === 0 ? (
-          <div className="border-t border-border px-5 py-3 text-[12px] text-muted-foreground">
-            暂无接口配置，请在下方添加
-          </div>
+          <SettingsRow title="暂无接口配置" description="请在下方添加" />
         ) : (
-          <ScrollArea className="max-h-[300px] border-t border-border">
-            <ul className="divide-y divide-border">
+          <ScrollArea className="max-h-[300px]">
+            <div className="divide-y divide-border/70">
               {providers.map((provider) => {
                 const formatLabel =
                   API_FORMATS.find((item) => item.value === provider.apiFormat)?.label ??
                   provider.apiFormat
                 const hasCurrent = provider.models.some((entry) => entry.id === currentEntryId)
                 return (
-                  <li key={provider.id} className="flex items-center justify-between gap-3 px-5 py-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-[13px] font-medium">{provider.name}</span>
+                  <SettingsRow
+                    key={provider.id}
+                    title={
+                      <span className="flex items-center gap-2">
+                        <span className="truncate">{provider.name}</span>
                         {hasCurrent && (
                           <Badge variant="secondary" className="shrink-0">
-                            当前 · {currentProvider?.models.find((e) => e.id === currentEntryId)?.displayName ?? ''}
+                            当前 ·{' '}
+                            {currentProvider?.models.find((e) => e.id === currentEntryId)
+                              ?.displayName ?? ''}
                           </Badge>
                         )}
-                      </div>
-                      <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                      </span>
+                    }
+                    description={
+                      <span className="block truncate">
                         {formatLabel} · {provider.baseUrl} · {provider.models.length} 个模型
                         {provider.models.length > 0
                           ? `（${provider.models.map((item) => item.modelId).join(' / ')}）`
                           : ''}
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => startEdit(provider)}
-                        disabled={busy}
-                        title={`编辑配置 ${provider.name}`}
-                        aria-label={`编辑配置 ${provider.name}`}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        className="text-destructive"
-                        onClick={() => void handleDelete(provider)}
-                        disabled={busy}
-                        title={`删除配置 ${provider.name}`}
-                        aria-label={`删除配置 ${provider.name}`}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </li>
+                      </span>
+                    }
+                    control={
+                      <>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => startEdit(provider)}
+                          disabled={busy}
+                          title={`编辑配置 ${provider.name}`}
+                          aria-label={`编辑配置 ${provider.name}`}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          className="text-destructive"
+                          onClick={() => void handleDelete(provider)}
+                          disabled={busy}
+                          title={`删除配置 ${provider.name}`}
+                          aria-label={`删除配置 ${provider.name}`}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </>
+                    }
+                  />
                 )
               })}
-            </ul>
+            </div>
           </ScrollArea>
         )}
-      </Card>
+      </SettingsSection>
 
-      <Card className="rounded-[14px] border-border">
-        <div className="p-5 pb-3">
-          <h3 className="text-[14px] font-medium">{editingId ? '编辑接口配置' : '添加接口配置'}</h3>
-          <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
-            {editingId
-              ? '修改后保存即可生效；API Key 留空表示不修改已保存的密钥。'
-              : '选择接口格式并填写 Base URL 与 Key，可添加多个模型并分别配置参数。'}
-          </p>
-        </div>
-
-        <div className="space-y-3 border-t border-border px-5 py-4">
+      <SettingsSection
+        title={editingId ? '编辑接口配置' : '添加接口配置'}
+        description={
+          editingId
+            ? '修改后保存即可生效；API Key 留空表示不修改已保存的密钥。'
+            : '选择接口格式并填写 Base URL 与 Key，可添加多个模型并分别配置参数。'
+        }
+      >
+        <div className="space-y-3 py-4">
           <div className="grid grid-cols-2 gap-3">
             <div className="min-w-0 space-y-1">
               <Label htmlFor="model-api-format" className="text-[12px] font-normal text-muted-foreground">
@@ -627,7 +619,7 @@ export default function ModelPanel({ open }: Props): ReactElement {
           </div>
         </div>
 
-        <div className="border-t border-border px-5 py-4">
+        <div className="border-t border-border/70 py-4">
           <div className="flex items-center justify-between gap-3">
             <div>
               <h4 className="text-[13px] font-medium">模型配置</h4>
@@ -903,14 +895,10 @@ export default function ModelPanel({ open }: Props): ReactElement {
             >
               {testing ? '测试中…' : '测试连通性'}
             </Button>
-            {msg && (
-              <span className={`text-[12px] ${msg.ok ? 'text-success' : 'text-destructive'}`}>
-                {msg.text}
-              </span>
-            )}
+            <SettingsFeedback msg={msg} />
           </div>
         </div>
-      </Card>
+      </SettingsSection>
 
       <Dialog open={fetchOpen} onOpenChange={setFetchOpen}>
         <DialogContent className="max-w-lg">
@@ -969,6 +957,6 @@ export default function ModelPanel({ open }: Props): ReactElement {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   )
 }

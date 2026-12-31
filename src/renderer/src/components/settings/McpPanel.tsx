@@ -1,13 +1,9 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import type { McpServerConfigDTO } from '@shared/schemas/settings.schema'
 import { Button } from '../ui/button'
-import { Card } from '../ui/card'
 import { Switch } from '../ui/switch'
 import { Textarea } from '../ui/textarea'
-
-interface Props {
-  open: boolean
-}
+import { SettingsFeedback, SettingsRow, SettingsSection } from './SettingsLayout'
 
 const JSON_PLACEHOLDER = `{
   "mcpServers": {
@@ -26,7 +22,7 @@ function errorText(err: unknown, fallback: string): string {
 }
 
 // 设置页「MCP 配置」：列出已导入的服务器，支持启停、测试、删除与 JSON 导入
-export default function McpPanel({ open }: Props): ReactElement {
+export default function McpPanel(): ReactElement {
   const [servers, setServers] = useState<McpServerConfigDTO[]>([])
   const [jsonText, setJsonText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -42,11 +38,8 @@ export default function McpPanel({ open }: Props): ReactElement {
   }, [])
 
   useEffect(() => {
-    if (!open) return
-    setJsonText('')
-    setMsg(null)
     void reload()
-  }, [open, reload])
+  }, [reload])
 
   const handleImport = async (): Promise<void> => {
     setMsg(null)
@@ -134,98 +127,78 @@ export default function McpPanel({ open }: Props): ReactElement {
   }
 
   return (
-    <Card className="w-full min-w-0 overflow-hidden rounded-[14px] border-border">
-      <div className="p-5 pb-3">
-        <h3 className="text-[14px] font-medium">MCP 配置</h3>
-        <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
-          管理 MCP 服务器，可逐个启用、测试连通性，或粘贴 mcp.json 批量导入。
-        </p>
-      </div>
-
-      <ul className="divide-y divide-border border-t border-border">
+    <>
+      <SettingsSection title="MCP 服务器">
+        {msg && <SettingsRow title="提示" description={<SettingsFeedback msg={msg} />} />}
         {servers.map((item) => (
-          <li key={item.id} className="flex min-w-0 items-center justify-between gap-3 px-5 py-3">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="truncate text-[13px] font-medium">{item.name}</span>
-                <span className="shrink-0 text-[11px] text-muted-foreground">
-                  {item.transport === 'stdio' ? 'stdio' : 'http'}
-                </span>
-              </div>
-              <div
-                className="mt-0.5 truncate text-[11px] text-muted-foreground"
-                title={item.transport === 'stdio' ? item.command : item.url}
-              >
+          <SettingsRow
+            key={item.id}
+            title={item.name}
+            description={
+              <span className="block truncate" title={item.transport === 'stdio' ? item.command : item.url}>
+                {item.transport === 'stdio' ? 'stdio' : 'http'} ·{' '}
                 {item.transport === 'stdio' ? [item.command, ...item.args].join(' ') : item.url}
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <Switch
-                checked={item.enabled}
-                disabled={busy}
-                onCheckedChange={() => void handleToggle(item)}
-                aria-label={`启用 MCP 服务器 ${item.name}`}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={() => void handleTest(item)}
-                disabled={busy || testingId === item.id}
-              >
-                {testingId === item.id ? '测试中…' : '测试'}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                className="text-destructive"
-                onClick={() => void handleDelete(item)}
-                disabled={busy}
-              >
-                删除
-              </Button>
-            </div>
-          </li>
+              </span>
+            }
+            control={
+              <>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => void handleTest(item)}
+                  disabled={busy || testingId === item.id}
+                >
+                  {testingId === item.id ? '测试中…' : '测试'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="text-destructive"
+                  onClick={() => void handleDelete(item)}
+                  disabled={busy}
+                >
+                  删除
+                </Button>
+                <Switch
+                  checked={item.enabled}
+                  disabled={busy}
+                  onCheckedChange={() => void handleToggle(item)}
+                  aria-label={`启用 MCP 服务器 ${item.name}`}
+                />
+              </>
+            }
+          />
         ))}
         {servers.length === 0 && (
-          <li className="px-5 py-3 text-[12px] text-muted-foreground">
-            暂无 MCP 服务器，可在下方粘贴 JSON 导入
-          </li>
+          <SettingsRow title="暂无 MCP 服务器" description="可在下方粘贴 JSON 导入" />
         )}
-      </ul>
+      </SettingsSection>
 
-      <div className="border-t border-border px-5 py-3">
-        <div className="text-[13px] font-medium">JSON 导入</div>
-        <p className="mt-0.5 text-[12px] text-muted-foreground">
-          粘贴 mcp.json 内容，导入成功后自动加入上方列表。
-        </p>
-        <Textarea
-          value={jsonText}
-          onChange={(event) => setJsonText(event.target.value)}
-          placeholder={JSON_PLACEHOLDER}
-          aria-label="MCP JSON"
-          rows={8}
-          className="mt-2 max-h-[220px] min-h-[160px] resize-none font-mono text-[12px] leading-relaxed"
-        />
-        {/* 底部操作栏：提示在左、导入按钮靠右下角 */}
-        <div className="mt-3 flex items-center justify-end gap-3">
-          {msg && (
-            <span className={`truncate text-[12px] ${msg.ok ? 'text-success' : 'text-destructive'}`}>
-              {msg.text}
-            </span>
-          )}
-          <Button
-            type="button"
-            size="sm"
-            className="shrink-0"
-            onClick={() => void handleImport()}
-            disabled={busy}
-          >
-            {busy ? '导入中…' : '导入'}
-          </Button>
-        </div>
-      </div>
-    </Card>
+      <SettingsSection title="JSON 导入">
+        <SettingsRow title="mcp.json 内容" description="粘贴 mcp.json 内容，导入成功后自动加入上方列表">
+          <Textarea
+            value={jsonText}
+            onChange={(event) => setJsonText(event.target.value)}
+            placeholder={JSON_PLACEHOLDER}
+            aria-label="MCP JSON"
+            rows={8}
+            className="mt-3 max-h-[220px] min-h-[160px] resize-none font-mono text-[12px] leading-relaxed"
+          />
+          <div className="mt-3 flex items-center justify-end">
+            <Button
+              type="button"
+              size="sm"
+              className="shrink-0"
+              onClick={() => void handleImport()}
+              disabled={busy}
+            >
+              {busy ? '导入中…' : '导入'}
+            </Button>
+          </div>
+        </SettingsRow>
+      </SettingsSection>
+    </>
   )
 }

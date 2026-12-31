@@ -1,14 +1,10 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import type { ToolConfigDTO } from '@shared/schemas/settings.schema'
-import { Card } from '../ui/card'
 import { Switch } from '../ui/switch'
+import { SettingsFeedback, SettingsRow, SettingsSection } from './SettingsLayout'
 
-interface Props {
-  open: boolean
-}
-
-// 设置页「工具」：开关内置工具，切换即保存
-export default function ToolsPanel({ open }: Props): ReactElement {
+// 设置页「工具」：开关内置工具，切换即保存生效
+export default function ToolsPanel(): ReactElement {
   const [tools, setTools] = useState<ToolConfigDTO[]>([])
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
@@ -22,10 +18,8 @@ export default function ToolsPanel({ open }: Props): ReactElement {
   }, [])
 
   useEffect(() => {
-    if (!open) return
-    setMsg(null)
     void reload()
-  }, [open, reload])
+  }, [reload])
 
   const handleToggle = async (item: ToolConfigDTO): Promise<void> => {
     setMsg(null)
@@ -42,41 +36,30 @@ export default function ToolsPanel({ open }: Props): ReactElement {
   }
 
   return (
-    <Card className="rounded-[14px] border-border">
-      <div className="p-5 pb-3">
-        <h3 className="text-[14px] font-medium">工具</h3>
-        <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
-          开启或关闭工具，修改后立即生效。
-        </p>
-      </div>
-
-      <ul className="divide-y divide-border border-t border-border">
-        {tools.map((item) => (
-          <li key={item.name} className="flex items-center justify-between gap-4 px-5 py-3">
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px] font-medium">{item.label}</div>
-              <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{item.name}</div>
-            </div>
+    <SettingsSection title="工具">
+      <SettingsRow
+        title="内置工具"
+        description="开启或关闭工具，修改后立即生效"
+        control={<SettingsFeedback msg={msg} />}
+      />
+      {tools.map((item) => (
+        <SettingsRow
+          key={item.name}
+          title={item.label}
+          description={item.name}
+          control={
             <Switch
               checked={item.enabled}
               disabled={busy}
               onCheckedChange={() => void handleToggle(item)}
               aria-label={item.label}
             />
-          </li>
-        ))}
-        {tools.length === 0 && (
-          <li className="px-5 py-3 text-[12px] text-muted-foreground">暂无可用工具</li>
-        )}
-      </ul>
-
-      {msg && (
-        <div className="border-t border-border px-5 py-3">
-          <p className={`text-[12px] ${msg.ok ? 'text-success' : 'text-destructive'}`}>
-            {msg.text}
-          </p>
-        </div>
+          }
+        />
+      ))}
+      {tools.length === 0 && (
+        <SettingsRow title="暂无可用工具" />
       )}
-    </Card>
+    </SettingsSection>
   )
 }

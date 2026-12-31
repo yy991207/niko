@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react'
-import SettingsModal from './components/settings/SettingsModal'
+import SettingsPage from './components/settings/SettingsPage'
 import AppSidebar, { type AppView } from './components/layout/AppSidebar'
 import LoginPage from './components/LoginPage'
 import StudyPage from './pages/StudyPage'
@@ -20,7 +20,7 @@ import type {
 } from '@shared/schemas/agent.schema'
 import { TooltipProvider } from './components/ui/tooltip'
 
-// 应用外壳：登录门禁 + 侧栏导航 + 主工作区 + 设置弹窗
+// 应用外壳：登录门禁 + 侧栏导航 + 主工作区（设置页整窗接管）
 export default function App(): ReactElement {
   const loadSettings = useSettingsStore((s) => s.loadSettings)
   const [modalOpen, setModalOpen] = useState(false)
@@ -139,6 +139,15 @@ export default function App(): ReactElement {
     )
   }
 
+  // 设置页整窗显示，覆盖侧栏与主工作区
+  if (modalOpen) {
+    return (
+      <TooltipProvider delayDuration={350}>
+        <SettingsPage onClose={() => setModalOpen(false)} account={account} />
+      </TooltipProvider>
+    )
+  }
+
   return (
     <TooltipProvider delayDuration={350}>
       <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
@@ -169,7 +178,6 @@ export default function App(): ReactElement {
           )}
         </main>
       </div>
-      <SettingsModal open={modalOpen} onClose={() => setModalOpen(false)} account={account} />
     </TooltipProvider>
   )
 }

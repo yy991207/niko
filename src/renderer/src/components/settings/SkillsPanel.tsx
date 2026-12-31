@@ -3,16 +3,12 @@ import { FileUp, Maximize2, Minimize2, Pencil, Trash2 } from 'lucide-react'
 import type { SkillDTO } from '@shared/schemas/settings.schema'
 import { cn } from '../../lib/utils'
 import { Button } from '../ui/button'
-import { Card } from '../ui/card'
 import { ScrollArea } from '../ui/scroll-area'
 import { Switch } from '../ui/switch'
 import { Textarea } from '../ui/textarea'
 import ConfirmDialog from '../common/ConfirmDialog'
 import EmptyState from '../common/EmptyState'
-
-interface Props {
-  open: boolean
-}
+import { SettingsFeedback, SettingsRow, SettingsSection } from './SettingsLayout'
 
 const MAX_ZIP_BYTES = 20 * 1024 * 1024
 
@@ -22,7 +18,7 @@ interface Feedback {
 }
 
 // 设置页「技能配置」：导入 skill zip、逐项开关、查看/编辑文件、删除
-export default function SkillsPanel({ open }: Props): ReactElement {
+export default function SkillsPanel(): ReactElement {
   const [skills, setSkills] = useState<SkillDTO[]>([])
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<Feedback | null>(null)
@@ -43,10 +39,8 @@ export default function SkillsPanel({ open }: Props): ReactElement {
   }, [])
 
   useEffect(() => {
-    if (!open) return
-    setMsg(null)
     void reload()
-  }, [open, reload])
+  }, [reload])
 
   const closeFiles = (): void => {
     setExpanded(false)
@@ -161,33 +155,33 @@ export default function SkillsPanel({ open }: Props): ReactElement {
   const filePaths = Object.keys(files).sort()
 
   return (
-    <Card className="rounded-[14px] border-border">
-      <div className="flex items-center justify-between gap-3 p-5 pb-3">
-        <div className="min-w-0">
-          <h3 className="text-[14px] font-medium">技能配置</h3>
-          <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
-            导入 Skill 压缩包，按账户隔离保存；开启后在下一次对话生效。
-          </p>
-        </div>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".zip,application/zip"
-          className="hidden"
-          onChange={(event) => void handleImport(event)}
-        />
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <FileUp /> 导入 Skill 压缩包
-        </Button>
-      </div>
-
-      <div className="border-t border-border">
+    <>
+      <SettingsSection
+        title="技能"
+        action={
+          <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".zip,application/zip"
+              className="hidden"
+              onChange={(event) => void handleImport(event)}
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <FileUp /> 导入 Skill 压缩包
+            </Button>
+          </>
+        }
+      >
+        {msg && (
+          <SettingsRow title="提示" description={<SettingsFeedback msg={msg} />} />
+        )}
         {skills.length === 0 ? (
           <EmptyState
             compact
@@ -196,168 +190,148 @@ export default function SkillsPanel({ open }: Props): ReactElement {
             description="选择包含 SKILL.md 的 zip 压缩包即可导入"
           />
         ) : (
-          <ul className="divide-y divide-border">
-            {skills.map((item) => (
-              <li key={item.id} className="px-5 py-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <span className="truncate text-[13px] font-medium">{item.name}</span>
-                      {item.builtin && (
-                        <span className="shrink-0 rounded border border-border px-1 text-[10px] leading-4 text-muted-foreground">
-                          内置
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-0.5 truncate text-[11px] leading-5 text-muted-foreground">
-                      {item.description || '无描述'} · {item.fileCount} 个文件
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    {/* 内置技能不可编辑：禁用按钮并用外层 title 提示（禁用按钮自身不触发悬浮提示） */}
-                    <span
-                      title={item.builtin ? '内置技能不可编辑' : undefined}
-                      className={cn('inline-flex', item.builtin && 'cursor-not-allowed')}
+          skills.map((item) => (
+            <SettingsRow
+              key={item.id}
+              title={item.name}
+              description={`${item.description || '无描述'} · ${item.fileCount} 个文件${item.builtin ? ' · 内置' : ''}`}
+              control={
+                <div className="flex shrink-0 items-center gap-1">
+                  {/* 内置技能不可编辑：禁用按钮并用外层 title 提示（禁用按钮自身不触发悬浮提示） */}
+                  <span
+                    title={item.builtin ? '内置技能不可编辑' : undefined}
+                    className={cn('inline-flex', item.builtin && 'cursor-not-allowed')}
+                  >
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={busy || item.builtin}
+                      className={cn(item.builtin && 'pointer-events-none')}
+                      aria-label={expandedId === item.id ? '收起技能文件' : '查看或编辑技能文件'}
+                      title={item.builtin ? undefined : expandedId === item.id ? '收起文件' : '查看/编辑文件'}
+                      onClick={() => void openFiles(item)}
                     >
+                      <Pencil />
+                    </Button>
+                  </span>
+                  {item.builtin ? (
+                    <span title="内置技能不可删除" className="inline-flex cursor-not-allowed">
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon-sm"
-                        disabled={busy || item.builtin}
-                        className={cn(item.builtin && 'pointer-events-none')}
-                        aria-label={expandedId === item.id ? '收起技能文件' : '查看或编辑技能文件'}
-                        title={item.builtin ? undefined : expandedId === item.id ? '收起文件' : '查看/编辑文件'}
-                        onClick={() => void openFiles(item)}
-                      >
-                        <Pencil />
-                      </Button>
-                    </span>
-                    {item.builtin ? (
-                      <span title="内置技能不可删除" className="inline-flex cursor-not-allowed">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          disabled
-                          className="pointer-events-none"
-                          aria-label="内置技能不可删除"
-                        >
-                          <Trash2 />
-                        </Button>
-                      </span>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        disabled={busy}
-                        aria-label="删除技能"
-                        title="删除"
-                        onClick={() => setDeleteTarget(item)}
+                        disabled
+                        className="pointer-events-none"
+                        aria-label="内置技能不可删除"
                       >
                         <Trash2 />
                       </Button>
-                    )}
-                    <Switch
-                      checked={item.enabled}
+                    </span>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
                       disabled={busy}
-                      onCheckedChange={() => void handleToggle(item)}
-                      aria-label={`启用 ${item.name}`}
-                    />
-                  </div>
+                      aria-label="删除技能"
+                      title="删除"
+                      onClick={() => setDeleteTarget(item)}
+                    >
+                      <Trash2 />
+                    </Button>
+                  )}
+                  <Switch
+                    checked={item.enabled}
+                    disabled={busy}
+                    onCheckedChange={() => void handleToggle(item)}
+                    aria-label={`启用 ${item.name}`}
+                  />
                 </div>
-
-                {expandedId === item.id && (
-                  <div className="mt-3">
-                    {filePaths.length === 0 ? (
-                      <p className="rounded-lg border border-border bg-card p-3 text-[12px] text-muted-foreground">
-                        该技能没有可编辑的文件
-                      </p>
-                    ) : (
-                      // 单一矩形外框统一承载左右两块，固定高度保证文件列表与文本域严格等高
-                      // 桌面端弹窗宽度足够，统一按横向 row 布局，避免堆叠时高度分配不可靠
-                      <div
-                        className={cn(
-                          'flex overflow-hidden rounded-lg border border-border bg-card transition-[height] duration-200',
-                          expanded ? 'h-[60vh]' : 'h-[280px]'
-                        )}
-                      >
-                        {/* 放大态隐藏左侧文件列表，把整行宽度让给右侧编辑看板 */}
-                        {!expanded && (
-                          // 外框已有描边，列表只保留右侧分隔线，滚动交由 ScrollArea 视口处理
-                          <ScrollArea
-                            className="h-full w-[180px] shrink-0 border-r border-border"
-                            viewportClassName="p-1"
+              }
+            >
+              {expandedId === item.id && (
+                <div className="mt-3">
+                  {filePaths.length === 0 ? (
+                    <p className="rounded-lg border border-border bg-card p-3 text-[12px] text-muted-foreground">
+                      该技能没有可编辑的文件
+                    </p>
+                  ) : (
+                    // 单一矩形外框统一承载左右两块，固定高度保证文件列表与文本域严格等高
+                    // 桌面端宽度足够，统一按横向 row 布局，避免堆叠时高度分配不可靠
+                    <div
+                      className={cn(
+                        'flex overflow-hidden rounded-lg border border-border bg-card transition-[height] duration-200',
+                        expanded ? 'h-[60vh]' : 'h-[280px]'
+                      )}
+                    >
+                      {/* 放大态隐藏左侧文件列表，把整行宽度让给右侧编辑看板 */}
+                      {!expanded && (
+                        // 外框已有描边，列表只保留右侧分隔线，滚动交由 ScrollArea 视口处理
+                        <ScrollArea
+                          className="h-full w-[180px] shrink-0 border-r border-border"
+                          viewportClassName="p-1"
+                        >
+                          {filePaths.map((path) => (
+                            <button
+                              key={path}
+                              type="button"
+                              onClick={() => selectFile(path)}
+                              className={`flex w-full truncate rounded-md px-2 py-1.5 text-left text-[12px] transition-colors ${
+                                selectedPath === path
+                                  ? 'bg-accent font-medium text-foreground'
+                                  : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+                              }`}
+                            >
+                              {path}
+                            </button>
+                          ))}
+                        </ScrollArea>
+                      )}
+                      {/* 编辑看板占满剩余宽度，按钮组相对它绝对定位 */}
+                      <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
+                        {/* 放大/收起与保存按钮统一固定在编辑看板右上角 */}
+                        <div className="absolute right-1 top-1 z-10 flex items-center gap-1 rounded-[8px] bg-card/90 px-1 backdrop-blur-sm">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-expanded={expanded}
+                            aria-label={expanded ? '收起技能文件编辑区' : '放大技能文件编辑区'}
+                            title={expanded ? '收起' : '放大'}
+                            onClick={() => setExpanded((prev) => !prev)}
                           >
-                            {filePaths.map((path) => (
-                              <button
-                                key={path}
-                                type="button"
-                                onClick={() => selectFile(path)}
-                                className={`flex w-full truncate rounded-md px-2 py-1.5 text-left text-[12px] transition-colors ${
-                                  selectedPath === path
-                                    ? 'bg-accent font-medium text-foreground'
-                                    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
-                                }`}
-                              >
-                                {path}
-                              </button>
-                            ))}
-                          </ScrollArea>
-                        )}
-                        {/* 编辑看板占满剩余宽度，按钮组相对它绝对定位 */}
-                        <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
-                          {/* 放大/收起与保存按钮统一固定在编辑看板右上角 */}
-                          <div className="absolute right-1 top-1 z-10 flex items-center gap-1 rounded-[8px] bg-card/90 px-1 backdrop-blur-sm">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-expanded={expanded}
-                              aria-label={expanded ? '收起技能文件编辑区' : '放大技能文件编辑区'}
-                              title={expanded ? '收起' : '放大'}
-                              onClick={() => setExpanded((prev) => !prev)}
-                            >
-                              {expanded ? <Minimize2 /> : <Maximize2 />}
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              disabled={busy || !selectedPath}
-                              onClick={() => void saveFile()}
-                            >
-                              保存文件
-                            </Button>
-                          </div>
-                          <Textarea
-                            value={draft}
-                            onChange={(event) => setDraft(event.target.value)}
-                            aria-label="技能文件内容"
-                            className={cn(
-                              // 文本域撑满编辑列，去掉自身边框与圆角，融入外框
-                              'h-full min-h-0 flex-1 resize-none rounded-none border-0 bg-transparent',
-                              // 顶部留出按钮组高度，避免文字被右上角按钮压住
-                              'pt-10 font-mono text-[12px] leading-relaxed focus-visible:ring-0'
-                            )}
-                          />
+                            {expanded ? <Minimize2 /> : <Maximize2 />}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={busy || !selectedPath}
+                            onClick={() => void saveFile()}
+                          >
+                            保存文件
+                          </Button>
                         </div>
+                        <Textarea
+                          value={draft}
+                          onChange={(event) => setDraft(event.target.value)}
+                          aria-label="技能文件内容"
+                          className={cn(
+                            // 文本域撑满编辑列，去掉自身边框与圆角，融入外框
+                            'h-full min-h-0 flex-1 resize-none rounded-none border-0 bg-transparent',
+                            // 顶部留出按钮组高度，避免文字被右上角按钮压住
+                            'pt-10 font-mono text-[12px] leading-relaxed focus-visible:ring-0'
+                          )}
+                        />
                       </div>
-                    )}
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+            </SettingsRow>
+          ))
         )}
-      </div>
-
-      {msg && (
-        <div className="border-t border-border px-5 py-3">
-          <p className={`text-[12px] ${msg.ok ? 'text-success' : 'text-destructive'}`}>
-            {msg.text}
-          </p>
-        </div>
-      )}
+      </SettingsSection>
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
@@ -370,6 +344,6 @@ export default function SkillsPanel({ open }: Props): ReactElement {
         destructive
         onConfirm={() => void handleDelete()}
       />
-    </Card>
+    </>
   )
 }
