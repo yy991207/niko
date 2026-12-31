@@ -1311,5 +1311,17 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>feat (Chat): 模型与思考等级合并为单胶囊，模型项右侧展开思考等级子菜单</code></li></ul>
+    <hr />
+    <h1>模型菜单改为面板内嵌思考等级，避免子菜单重叠</h1>
+    <h2>改动背景</h2>
+    <p>原模型子菜单在窗口右下角展开时向左挤压，与提供商提示及模型列表重叠，可读性差。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/chat/ChatModelMenu.tsx</code>：去掉嵌套子菜单与提供商 Tooltip，改为单面板两段式：上方模型列表（选中行高亮 + 勾选），分隔线下方固定显示「思考等级」及当前模型可用档位；面板宽度固定 240px，两段都保留 Dock 悬停放大。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Chat): 模型菜单内嵌思考等级选项，避免子菜单在窗口边缘重叠</code></li></ul>
   </body>
 </html>
