@@ -16,6 +16,7 @@ import {
 import type { ArtifactDTO } from "@shared/schemas/ipc";
 import { cn } from "@renderer/lib/utils";
 import { useLessonStore } from "../stores/useLessonStore";
+import { useLibraryTabsStore } from "../stores/useLibraryTabsStore";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Checkbox } from "../components/ui/checkbox";
@@ -60,7 +61,11 @@ export default function ArtifactsPage({
   onToggleSidebar,
 }: Props): ReactElement {
   const [artifacts, setArtifacts] = useState<ArtifactDTO[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  // 当前打开的产物与页签记录：存在全局 store，切到主对话再返回不丢失
+  const activeId = useLibraryTabsStore((s) => s.activeId);
+  const setActiveId = useLibraryTabsStore((s) => s.setActiveId);
+  const tabIds = useLibraryTabsStore((s) => s.tabIds);
+  const setTabs = useLibraryTabsStore((s) => s.setTabs);
   const [loading, setLoading] = useState(true);
   const [renameTarget, setRenameTarget] = useState<ArtifactDTO | null>(null);
   const [renameTitle, setRenameTitle] = useState("");
@@ -114,8 +119,10 @@ export default function ArtifactsPage({
     }
     if (initialOpenedRef.current) return;
     initialOpenedRef.current = true;
+    // 已有记住的激活产物（如从主对话返回）时不覆盖
+    if (activeId && artifacts.some((item) => item.id === activeId)) return;
     open(artifacts[0].id);
-  }, [loading, artifacts, open]);
+  }, [loading, artifacts, open, activeId]);
 
   const openRename = (artifact: ArtifactDTO): void => {
     setRenameTarget(artifact);
@@ -421,6 +428,8 @@ export default function ArtifactsPage({
                   activeId={activeId}
                   onActiveChange={setActiveId}
                   onClose={() => setActiveId(null)}
+                  initialTabIds={tabIds}
+                  onTabIdsChange={setTabs}
                 />
               </>
             ) : (

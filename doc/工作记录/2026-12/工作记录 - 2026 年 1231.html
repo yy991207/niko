@@ -898,5 +898,27 @@
     <ul>
       <li><code>style (Sidebar/Artifacts): 关闭会话列表、产物列表与页签的悬停放大效果</code></li>
     </ul>
+    <hr />
+    <h1>资料库选中态加强 &amp; 打开记录跨页面保留</h1>
+    <h2>改动背景</h2>
+    <ul>
+      <li>资料库列表选中态只靠浅灰底色，不明显。</li>
+      <li>从资料库切到主对话再返回，已打开的产物页签与当前选中项丢失（页面卸载导致本地 state 重置）。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/common/ListItem.tsx</code>：选中态改为 <code>bg-accent ring-1 ring-inset ring-foreground/15</code>，去掉不再需要的 transform 过渡。</li>
+      <li>新增 <code>src/renderer/src/stores/useLibraryTabsStore.ts</code>：保存 <code>tabIds</code> 与 <code>activeId</code>。</li>
+      <li><code>ArtifactPreviewPanel.tsx</code>：新增可选 <code>initialTabIds</code> / <code>onTabIdsChange</code>，页签变化回调父级（学习页不传时行为不变）。</li>
+      <li><code>ArtifactsPage.tsx</code>：<code>activeId</code>/页签改用该 store；自动打开第一份产物的逻辑在已有有效激活项时不再覆盖。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；未实机复核。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>fix (Artifacts): 加强资料库选中态并跨页面保留已打开的产物页签</code></li>
+    </ul>
   </body>
 </html>

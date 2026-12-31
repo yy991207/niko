@@ -34,8 +34,11 @@ export default function ListItem({
       ref={itemRef}
       style={style}
       className={cn(
-        "group relative flex items-center rounded-lg transition-[transform,background-color,color] duration-75 ease-out will-change-transform",
-        active ? "bg-accent" : "hover:bg-accent",
+        "group relative flex items-center rounded-lg transition-colors",
+        // 选中态：底色 + 内描边，避免在浅色背景上只靠浅灰底色看不出哪条被选中
+        active
+          ? "bg-accent ring-1 ring-inset ring-foreground/15"
+          : "hover:bg-accent",
       )}
     >
       {selection && (

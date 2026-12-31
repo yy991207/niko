@@ -27,6 +27,10 @@ interface Props {
   activeId: string;
   onActiveChange: (id: string | null) => void;
   onClose: () => void;
+  // 初始已打开的页签（父级持久化用，缺省仅当前激活项）
+  initialTabIds?: string[];
+  // 页签变化回调：父级据此保存打开记录
+  onTabIdsChange?: (ids: string[]) => void;
   // 学习页拖动调宽时传入固定宽度；资料库页不传，自动铺满右侧
   width?: number;
   // 标题栏右侧额外操作（如资料库的重命名/删除菜单）
@@ -46,11 +50,15 @@ export default function ArtifactPreviewPanel({
   activeId,
   onActiveChange,
   onClose,
+  initialTabIds,
+  onTabIdsChange,
   width,
   extraActions,
   className,
 }: Props): ReactElement {
-  const [tabIds, setTabIds] = useState<string[]>(() => [activeId]);
+  const [tabIds, setTabIds] = useState<string[]>(() =>
+    initialTabIds && initialTabIds.length > 0 ? initialTabIds : [activeId],
+  );
   const [fullscreen, setFullscreen] = useState(false);
   const [state, setState] = useState<DetailState>({
     detail: null,
@@ -63,6 +71,11 @@ export default function ArtifactPreviewPanel({
   useEffect(() => {
     setTabIds((prev) => (prev.includes(activeId) ? prev : [...prev, activeId]));
   }, [activeId]);
+
+  // 页签列表变化同步给父级，用于跨页面保留打开记录
+  useEffect(() => {
+    onTabIdsChange?.(tabIds);
+  }, [tabIds, onTabIdsChange]);
 
   // 产物被删除后清理失效页签；当前页签失效时切到相邻页签，全部关闭则回调关闭面板
   useEffect(() => {
