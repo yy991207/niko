@@ -11,7 +11,7 @@ import {
   ListChecks,
   LogOut,
   Library,
-  MessageCircleQuestion,
+  PanelLeft,
   Palette,
   Plus,
   Settings,
@@ -44,6 +44,8 @@ interface Props {
   onOpenSettings: () => void
   account: AccountDTO
   onLogout: () => void | Promise<void>
+  // 收起左侧栏
+  onToggleSidebar: () => void
 }
 
 const SIDEBAR_MIN_WIDTH = 200
@@ -78,6 +80,7 @@ export default function AppSidebar({
   onOpenSettings,
   account,
   onLogout,
+  onToggleSidebar,
 }: Props): ReactElement {
   const sessions = useLessonStore((s) => s.sessions)
   const sessionId = useLessonStore((s) => s.sessionId)
@@ -187,8 +190,19 @@ export default function AppSidebar({
       className="relative flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar"
       style={{ width: sidebarWidth }}
     >
-      {/* 顶部拖拽条：避开窗口左上角红黄绿控制按钮，同时提供拖动窗口的热区 */}
-      <div className="h-12 shrink-0 [-webkit-app-region:drag]" />
+      {/* 顶部拖拽条：避开窗口左上角红黄绿控制按钮，同时提供拖动窗口的热区；右侧为收起侧栏按钮 */}
+      <div className="flex h-12 shrink-0 items-center justify-end px-2 [-webkit-app-region:drag]">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="text-muted-foreground hover:text-foreground [-webkit-app-region:no-drag]"
+          aria-label="收起左边栏"
+          title="收起左边栏"
+          onClick={onToggleSidebar}
+        >
+          <PanelLeft />
+        </Button>
+      </div>
       {/* 导航区 */}
       <nav className="space-y-0.5 px-2">
         <button type="button" onClick={handleNewSession} className={navRowClass(false)}>
@@ -236,7 +250,6 @@ export default function AppSidebar({
         {sessions.length === 0 ? (
           <EmptyState
             compact
-            icon={<MessageCircleQuestion />}
             title="还没有对话记录"
           />
         ) : (

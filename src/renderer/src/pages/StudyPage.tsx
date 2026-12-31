@@ -570,16 +570,18 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
               !sidebarOpen && 'pl-20'
             )}
           >
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="text-muted-foreground hover:text-foreground"
-              aria-label="收起或展开左边栏"
-              title="收起/展开左边栏"
-              onClick={onToggleSidebar}
-            >
-              <PanelLeft />
-            </Button>
+            {!sidebarOpen && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="text-muted-foreground hover:text-foreground"
+                aria-label="展开左边栏"
+                title="展开左边栏"
+                onClick={onToggleSidebar}
+              >
+                <PanelLeft />
+              </Button>
+            )}
           </header>
         ) : (
           <header
@@ -589,16 +591,18 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
             )}
           >
             <div className="flex min-w-0 items-center gap-2">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="-ml-1.5 text-muted-foreground hover:text-foreground"
-                aria-label="收起或展开左边栏"
-                title="收起/展开左边栏"
-                onClick={onToggleSidebar}
-              >
-                <PanelLeft />
-              </Button>
+              {!sidebarOpen && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="-ml-1.5 text-muted-foreground hover:text-foreground"
+                  aria-label="展开左边栏"
+                  title="展开左边栏"
+                  onClick={onToggleSidebar}
+                >
+                  <PanelLeft />
+                </Button>
+              )}
               <span className="truncate text-[13px] font-semibold text-foreground">
                 {sessionTitle}
               </span>

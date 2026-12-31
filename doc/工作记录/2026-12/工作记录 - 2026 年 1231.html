@@ -224,5 +224,36 @@
     <ul>
       <li><code>style (Library): 资料库无产物空状态居中显示</code></li>
     </ul>
+
+    <hr />
+    <h1>追加：删除空状态图标；侧栏折叠按钮移入侧栏并在资料库收起时显示</h1>
+    <h2>改动背景</h2>
+    <ul>
+      <li>侧栏「还没有对话记录」与资料库「还没有产物」两处空状态的图标不需要展示。</li>
+      <li>侧栏折叠按钮原在聊天区顶部，需求改为放到左侧边栏顶部右侧，并在资料库页同样可用（收起时显示展开按钮）。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：移除 <code>MessageCircleQuestion</code> 图标；新增 <code>onToggleSidebar</code> 属性，顶部拖拽条右侧放 <code>PanelLeft</code> 收起按钮（no-drag）。</li>
+      <li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>：移除 <code>Package</code> 图标；新增 <code>onToggleSidebar</code>，侧栏收起时顶部拖拽条左侧（pl-20 避开红黄绿按钮）显示展开按钮。</li>
+      <li><code>src/renderer/src/pages/LibraryPage.tsx</code>、<code>src/renderer/src/App.tsx</code>：透传 <code>onToggleSidebar</code> 给资料库与侧栏。</li>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：聊天区顶部折叠按钮仅在侧栏收起时显示。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层侧栏、资料库页、学习页、应用根组件。</p>
+    <h2>影响范围</h2>
+    <p>仅侧栏折叠入口位置与两处空状态图标展示。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：运行态下侧栏折叠按钮位置、资料库页折叠/展开切换效果。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>style (EmptyState): 移除侧栏与资料库空状态图标</code></li>
+      <li><code>feat (Layout): 侧栏折叠按钮移至侧栏顶部，资料库页收起时可展开</code></li>
+    </ul>
   </body>
 </html>

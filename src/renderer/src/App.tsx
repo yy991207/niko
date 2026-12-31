@@ -149,6 +149,7 @@ export default function App(): ReactElement {
             onOpenSettings={() => setModalOpen(true)}
             account={account}
             onLogout={handleLogout}
+            onToggleSidebar={toggleSidebar}
           />
         )}
         <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
@@ -163,6 +164,7 @@ export default function App(): ReactElement {
             <LibraryPage
               onOpenConversation={() => setView('study')}
               sidebarOpen={sidebarOpen}
+              onToggleSidebar={toggleSidebar}
             />
           )}
         </main>

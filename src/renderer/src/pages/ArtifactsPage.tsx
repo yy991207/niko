@@ -3,7 +3,7 @@ import {
   EllipsisVertical,
   ListChecks,
   MessagesSquare,
-  Package,
+  PanelLeft,
   Pencil,
   Trash2,
 } from 'lucide-react'
@@ -43,10 +43,16 @@ interface Props {
   onOpenConversation?: () => void
   // 左侧栏是否展开：收起时列表面板顶到窗口左侧，需要给 macOS 红黄绿控制按钮留出顶部空间
   sidebarOpen: boolean
+  // 展开左侧栏（仅侧栏收起时显示按钮）
+  onToggleSidebar: () => void
 }
 
 // 资料库「产物」页签内容：左侧产物列表（可拖动宽度）+ 右侧只读预览
-export default function ArtifactsPage({ onOpenConversation }: Props): ReactElement {
+export default function ArtifactsPage({
+  onOpenConversation,
+  sidebarOpen,
+  onToggleSidebar,
+}: Props): ReactElement {
   const [artifacts, setArtifacts] = useState<ArtifactDTO[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -197,8 +203,26 @@ export default function ArtifactsPage({ onOpenConversation }: Props): ReactEleme
         )}
         style={hasArtifacts ? { width: listWidth } : undefined}
       >
-        {/* 顶部拖拽条：窗口隐藏系统标题栏，此区域用于拖动窗口（按钮不受影响） */}
-        <div className="h-12 shrink-0 [-webkit-app-region:drag]" />
+        {/* 顶部拖拽条：窗口隐藏系统标题栏，此区域用于拖动窗口；侧栏收起时在左侧显示展开按钮 */}
+        <div
+          className={cn(
+            'flex h-12 shrink-0 items-center px-2 [-webkit-app-region:drag]',
+            sidebarOpen ? 'justify-end' : 'pl-20'
+          )}
+        >
+          {!sidebarOpen && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground hover:text-foreground"
+              aria-label="展开左边栏"
+              title="展开左边栏"
+              onClick={onToggleSidebar}
+            >
+              <PanelLeft />
+            </Button>
+          )}
+        </div>
         {/* 批量操作条：从列表项三点菜单进入批量模式后显示，可全选、删除或取消 */}
         {batchMode && (
           <div className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-3">
@@ -240,7 +264,6 @@ export default function ArtifactsPage({ onOpenConversation }: Props): ReactEleme
             <div className="flex h-full items-center justify-center">
               <EmptyState
                 compact
-                icon={<Package />}
                 title="还没有产物"
                 action={
                   onOpenConversation && (
