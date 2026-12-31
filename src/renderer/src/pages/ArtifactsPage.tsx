@@ -618,24 +618,24 @@ export default function ArtifactsPage({
                 return (
                   <div key={group.key} className="space-y-0.5">
                     {/* 分组头：点击折叠/展开；文件夹可重命名或删除 */}
-                    <div className="group/header flex h-7 items-center gap-1 rounded-md px-1.5 text-[12px] font-medium text-muted-foreground hover:bg-accent/60">
+                    <div className="group/header flex h-8 items-center gap-1 rounded-md px-1.5 text-[13px] font-semibold text-foreground/85 hover:bg-accent/60">
                       <button
                         type="button"
-                        className="flex min-w-0 flex-1 items-center gap-1 text-left"
+                        className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
                         aria-expanded={!collapsed}
                         onClick={() => toggleGroupCollapsed(group.key)}
                       >
                         <ChevronRight
                           className={cn(
-                            "h-3.5 w-3.5 shrink-0 transition-transform",
+                            "h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform",
                             !collapsed && "rotate-90",
                           )}
                         />
                         {group.kind === "folder" && (
-                          <Folder className="h-3.5 w-3.5 shrink-0" />
+                          <Folder className="h-[18px] w-[18px] shrink-0 text-foreground/75" />
                         )}
                         <span className="min-w-0 truncate">{group.label}</span>
-                        <span className="shrink-0 tabular-nums opacity-70">
+                        <span className="shrink-0 text-[12px] font-normal tabular-nums text-muted-foreground">
                           {group.items.length}
                         </span>
                       </button>
@@ -681,11 +681,12 @@ export default function ArtifactsPage({
                     </div>
                     {!collapsed &&
                       (group.items.length === 0 ? (
-                        <p className="px-3 pb-1 text-[12px] text-muted-foreground/70">
+                        <p className="pb-1 pl-7 text-[12px] text-muted-foreground/70">
                           暂无产物
                         </p>
                       ) : (
-                        group.items.map((artifact) => {
+                        <div className="space-y-0.5 pl-3">
+                          {group.items.map((artifact) => {
                           const selected = selectedIds.has(artifact.id);
                           return (
                             <ListItem
@@ -713,7 +714,7 @@ export default function ArtifactsPage({
                                   format={artifact.format}
                                   kind={artifact.kind}
                                   path={artifact.path}
-                                  className="h-4 w-4 text-muted-foreground"
+                                  className="h-[18px] w-[18px] text-foreground/75"
                                 />
                               }
                               title={artifact.title}
@@ -825,7 +826,8 @@ export default function ArtifactsPage({
                               }
                             />
                           );
-                        })
+                        })}
+                        </div>
                       ))}
                   </div>
                 );

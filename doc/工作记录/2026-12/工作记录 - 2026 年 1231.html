@@ -1269,5 +1269,15 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (Artifacts): 资料库视图切换与图钉图标收进顶部拖拽条</code></li></ul>
+    <hr />
+    <h1>资料库列表参考 Quiet Notes 调整层级与图标视觉</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>：分组头高度 h-7 → h-8，名称 12px/medium → 13px/semibold 且提亮为 foreground/85，数量改为 12px muted；文件夹图标与产物图标放大到 18px 并加深颜色（foreground/75），视觉更清晰加粗；分组内产物列表增加 pl-3 缩进形成错位层级，空态文案对齐到 pl-7。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Artifacts): 资料库列表增加分组缩进并放大加深分组与产物图标</code></li></ul>
   </body>
 </html>
