@@ -619,10 +619,7 @@ export default function ArtifactsPage({
             <div className="relative space-y-1">
               {groups.map((group) => {
                 const collapsed = collapsedGroups.has(group.key);
-                // 分组内含有当前打开的产物视为选中态：与悬停一致，把文件夹图标换成展开/收起箭头
-                const groupActive = group.items.some(
-                  (item) => item.id === activeId,
-                );
+                // 打开产物不改变分组头图标，只有鼠标悬停分组头时才把文件夹图标换成展开/收起箭头
                 return (
                   <div key={group.key} className="space-y-0.5">
                     {/* 分组头：点击折叠/展开；文件夹可重命名或删除 */}
@@ -639,17 +636,13 @@ export default function ArtifactsPage({
                             className={cn(
                               "h-3.5 w-3.5 text-muted-foreground transition-transform",
                               !collapsed && "rotate-90",
-                              groupActive
-                                ? "opacity-100"
-                                : "opacity-0 group-hover/header:opacity-100",
+                              "opacity-0 group-hover/header:opacity-100",
                             )}
                           />
                           <Folder
                             className={cn(
                               "absolute h-[18px] w-[18px] text-foreground/75 transition-opacity",
-                              groupActive
-                                ? "opacity-0"
-                                : "opacity-100 group-hover/header:opacity-0",
+                              "opacity-100 group-hover/header:opacity-0",
                             )}
                           />
                         </span>

@@ -158,13 +158,13 @@ export default function ChatModelMenu({
               aria-label="选择模型与思考等级"
               title="选择模型与思考等级"
             >
+              <span className="shrink-0 text-muted-foreground/70">
+                {currentThinking.label}
+              </span>
               <span className="truncate">
                 {current
                   ? current.displayName || current.modelId
                   : "未配置模型"}
-              </span>
-              <span className="shrink-0 text-muted-foreground/70">
-                {currentThinking.label}
               </span>
               <ChevronDown className="shrink-0 opacity-60" />
             </InputGroupButton>

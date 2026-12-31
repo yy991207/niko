@@ -1343,5 +1343,17 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (Chat): 模型菜单按供应商分组错位排列，悬停模型行右侧子菜单选择思考等级</code></li></ul>
+    <hr />
+    <h1>修复子菜单触发项图标过大、分组头仅悬停切换图标、思考等级移到胶囊左侧</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/ui/dropdown-menu.tsx</code>：<code>DropdownMenuSubTrigger</code> 补齐 <code>[&amp;_svg]:size-4 [&amp;_svg]:shrink-0</code>，修复资料库「移动到文件夹」文件夹图标过大；已排查其他菜单组件，<code>DropdownMenuItem</code> 等已有图标尺寸约束，<code>SelectItem</code> 当前只放纯文本暂无此问题。</li>
+      <li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>：移除「分组内包含当前打开产物」的选中态判断，分组头仅在鼠标悬停时把文件夹图标切换为展开/收起箭头。</li>
+      <li><code>src/renderer/src/components/chat/ChatModelMenu.tsx</code>：胶囊内顺序改为「思考等级 + 模型名 + 箭头」。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>fix (UI): 修复子菜单触发器图标尺寸，资料库分组头仅悬停切换图标，思考等级前置显示</code></li></ul>
   </body>
 </html>
