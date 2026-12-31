@@ -453,5 +453,126 @@
     <ul>
       <li><code>style (Settings): 去登录卡外框、侧栏字号对齐正文、MCP 测试状态行内展示、技能描述可展开收起</code></li>
     </ul>
+    <hr />
+    <h1>追加：MCP/模型/技能面板提示精简 + 菜单改为悬停展开</h1>
+    <h2>改动背景</h2>
+    <ul>
+      <li>MCP 测试成功提示与模型保存成功提示占用行内空间，需要精简为状态点。</li>
+      <li>内置技能不应显示重命名/删除操作；技能 meta 文案冗长。</li>
+      <li>模型、思考强度、附件加号、底部账户四处菜单需从点击展开改为鼠标滑过即展开。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/settings/McpPanel.tsx</code>：测试成功仅显示绿点 <code>SuccessDot</code>（3 秒消失），失败保留红字并用 <code>title</code> 悬浮显示原因。</li>
+      <li><code>src/renderer/src/components/settings/ModelPanel.tsx</code>：保存成功改为绿点、3 秒后清除；底部提示与按钮分列左右。</li>
+      <li><code>src/renderer/src/components/settings/SkillsPanel.tsx</code>：内置技能只保留开关，「内置」改为圆角小标签，meta 改为 <code>· N 个文件</code>。</li>
+      <li>新增 <code>src/renderer/src/lib/useHoverMenu.ts</code>：控制器返回 <code>{ open, setOpen, triggerHandlers, contentHandlers }</code>，指针进入即开、离开延时收起。</li>
+      <li>接入 <code>ChatModelMenu.tsx</code>（模型/思考强度）、<code>ChatComposer.tsx</code>（加号菜单）、<code>AppSidebar.tsx</code>（账户菜单），均加 <code>modal={false}</code> 防止 Radix 模态层屏蔽悬停；资料库子菜单展开时不自动收起。</li>
+    </ul>
+    <h2>涉及模块</h2>
+    <p>渲染层：设置页 MCP/模型/技能面板、聊天输入区、侧栏。</p>
+    <h2>影响范围</h2>
+    <p>仅交互与展示；无接口与数据结构变化。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：悬停展开的真实手感（存在「悬停已开后点击触发器会立即关闭」的已知轻微副作用）。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>feat (Chat): 模型/思考强度/附件/账户菜单改为鼠标悬停自动展开</code></li>
+    </ul>
+
+    <hr />
+    <h1>追加：用户发言目录加入 Dock 式缩放与景深</h1>
+    <h2>改动背景</h2>
+    <ul>
+      <li>希望右侧「用户发言目录」展开后的列表具备 macOS 程序坞的靠近放大手感，并带景深（远离指针的项变小、变淡）。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/chat/UserMessageToc.tsx</code>：列表容器监听 <code>onPointerMove</code>，用指针相对容器 y 与各行中线（<code>offsetTop + offsetHeight/2</code>，不受 transform 影响）计算距离。</li>
+      <li>缩放按高斯衰减：<code>DOCK_BASE=0.95</code>、<code>DOCK_MAX=1.07</code>、<code>DOCK_SIGMA=65</code>；行内 <code>transform: scale()</code> + <code>opacity</code>（越远越淡）+ <code>zIndex</code> 保证放大行在上层。</li>
+      <li>指针离开列表或收起时重置缩放；去掉原 <code>hover:scale-[1.03]</code> 避免与内联 transform 冲突。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul>
+      <li>最大缩放 1.07 保证 164px 行宽放大后不超过 176px 容器，避免被 <code>overflow-hidden</code> 裁切。</li>
+    </ul>
+    <h2>涉及模块</h2>
+    <p>渲染层：聊天页用户发言目录。</p>
+    <h2>影响范围</h2>
+    <p>仅目录展开态的悬停样式；点击跳转、高亮推断逻辑不变。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：运行时缩放/景深观感与帧率，参数（最大缩放、衰减半径、透明度）需真机手感微调。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>feat (Chat): 用户发言目录展开列表加入 Dock 式靠近缩放与景深</code></li>
+    </ul>
+    <hr />
+    <h1>追加：目录列表加宽；产物目录与模型/思考菜单同步 Dock 效果</h1>
+    <h2>改动背景</h2>
+    <ul>
+      <li>用户发言目录与左侧产物目录展开后过窄，标题大量被截断，需要加宽显示宽度。</li>
+      <li>Dock 式缩放/景深效果需推广到左侧产物目录、模型选择菜单、思考强度菜单，保持一致手感。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li>新增 <code>src/renderer/src/lib/useDockList.ts</code>：抽出通用的 Dock 缩放控制器（<code>listRef/registerItem/containerHandlers/itemStyle/reset</code>，参数 <code>max/base/sigma/minOpacity</code>），条目 ref 类型放宽为 <code>HTMLElement</code> 以兼容 Radix 菜单项。</li>
+      <li><code>UserMessageToc.tsx</code>：改用 <code>useDockList()</code>，展开宽度 <code>176px</code> → <code>264px</code>，容器内边距改 <code>px-2.5 py-1.5</code> 预留放大空间。</li>
+      <li><code>ArtifactToc.tsx</code>：同样接入 <code>useDockList()</code>，展开宽度 <code>210px</code> → <code>304px</code>，去掉 <code>hover:scale-[1.03]</code> 改内联 transform。</li>
+      <li><code>ChatModelMenu.tsx</code>：模型与思考强度菜单各建 <code>useDockList({ max: 1.05, sigma: 46 })</code>，内容容器挂 <code>ref/onPointerMove/onPointerLeave</code>，各 <code>DropdownMenuRadioItem</code> 挂 <code>ref</code> 与 <code>style</code>；内容 padding 改 <code>p-2</code> 避免放大被 <code>overflow-hidden</code> 裁切。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul>
+      <li>加宽后按 1.07 倍放大仍在水平内边距内，避免裁切；菜单项放大上限降到 1.05 并加大内边距。</li>
+    </ul>
+    <h2>涉及模块</h2>
+    <p>渲染层：聊天页用户发言目录 / 产物目录、模型与思考强度下拉菜单。</p>
+    <h2>影响范围</h2>
+    <p>仅悬停展示样式与目录宽度；点击、跳转、选中逻辑不变。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；<code>prettier --write</code> 已格式化四个文件。</li>
+      <li>未验证项：真机观察宽度与放大手感、菜单项放大是否有边缘裁切。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>feat (Chat): 目录列表加宽，产物目录与模型/思考菜单同步 Dock 缩放景深</code></li>
+    </ul>
+    <hr />
+    <h1>追加：Dock 效果改为只放大选中项并同步到会话列表</h1>
+    <h2>改动背景</h2>
+    <ul>
+      <li>原高斯衰减 Dock 会同时放大相邻两项，观感不清且过渡 100ms 不跟手。</li>
+      <li>需求改为只放大指针所在的那一项，并把同样的悬停放大同步到左侧会话列表。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/lib/useDockList.ts</code>：新增 <code>mode</code> 选项，默认 <code>'single'</code>——按指针命中行（落在空隙取最近行）只放大一项；保留 <code>'dock'</code> 高斯多项目模式。新增 <code>hovering</code> 状态，未悬停时不返回样式。</li>
+      <li>过渡统一由 <code>duration-100</code> 降为 <code>duration-75 ease-out</code>，提升跟手感。</li>
+      <li><code>AppSidebar.tsx</code>：新增 <code>sessionDock = useDockList({ max: 1.04 })</code>，会话列表用内层 <code>div</code> 承载 <code>ref/onPointerMove/onPointerLeave</code>，每行挂 <code>ref/style</code>，行高亮样式不变。</li>
+      <li><code>UserMessageToc.tsx</code> / <code>ArtifactToc.tsx</code> / <code>ChatModelMenu.tsx</code>：沿用 single 模式（菜单 max 1.05），样式过渡改为 75ms。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul>
+      <li>指针在行间 2px 空隙时用最近行兜底，避免放大闪烁中断。</li>
+    </ul>
+    <h2>涉及模块</h2>
+    <p>渲染层：侧栏会话列表、聊天页用户发言/产物目录、模型与思考强度菜单。</p>
+    <h2>影响范围</h2>
+    <p>仅悬停放大样式；点击、选中、跳转逻辑不变。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；<code>prettier --write</code> 已格式化。</li>
+      <li>未验证项：真机跟手感与放大倍数观感。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>feat (Chat): 悬停放大改为只放大选中项并同步到会话列表</code></li>
+    </ul>
   </body>
 </html>
