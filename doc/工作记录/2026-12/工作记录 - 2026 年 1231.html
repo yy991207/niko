@@ -65,5 +65,27 @@
     </ul>
     <h2>提交文案</h2>
     <p><code>fix (Chat): 修复用户发言目录上滑时高亮乱跳</code></p>
+
+    <hr />
+    <h1>追加：登录页删除顶部标题区</h1>
+    <h2>改动背景</h2>
+    <p>登录页顶部的图标与「登录 AI 同步教辅伴学 / 登录后查看你自己的对话记录与产物」标题区不需要保留，需删除。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/LoginPage.tsx</code>：删除顶部标题区（图标、标题、副标题）及不再使用的 <code>GraduationCap</code> 导入；首个「账号」输入组去掉 <code>mt-5</code>，避免卡片顶部多余空白。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无新增异常分支。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层登录页组件。</p>
+    <h2>影响范围</h2>
+    <p>仅影响登录页视觉结构，表单字段、登录逻辑与默认账号提示不变。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：Electron 运行态下登录页实际排版效果。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <p><code>style (Login): 删除登录页顶部标题区</code></p>
   </body>
 </html>

@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactElement } from 'react'
-import { GraduationCap, LogIn } from 'lucide-react'
+import { LogIn } from 'lucide-react'
 import type { AuthState } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
 import { Button } from './ui/button'
@@ -52,17 +52,7 @@ export default function LoginPage({ onLoggedIn }: Props): ReactElement {
         onSubmit={handleSubmit}
         className="w-full max-w-[380px] rounded-[16px] border border-border bg-card p-7 shadow-[0_2px_12px_rgba(0,0,0,0.04)]"
       >
-        <div className="flex flex-col items-center text-center">
-          <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-[12px] bg-primary text-primary-foreground">
-            <GraduationCap className="h-5 w-5" />
-          </span>
-          <h1 className="text-[18px] font-semibold tracking-tight">登录 AI 同步教辅伴学</h1>
-          <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
-            登录后查看你自己的对话记录与产物
-          </p>
-        </div>
-
-        <div className="mt-5 flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1.5">
           <Label htmlFor="login-username" className="text-[13px]">
             账号
           </Label>
