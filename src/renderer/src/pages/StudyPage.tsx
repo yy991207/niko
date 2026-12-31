@@ -647,7 +647,14 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
         <BtwPanel />
 
         <div className="relative min-h-0 flex-1">
-          {!isDefaultPage && (
+          {isDefaultPage ? (
+            // 默认会话页：问候语居中放在内容区，推荐胶囊留在输入框上方
+            <div className="flex h-full items-center justify-center px-6">
+              <p className="text-center text-[13px] leading-5 text-muted-foreground">
+                嗨，我是 niko。今天想从哪儿开始？
+              </p>
+            </div>
+          ) : (
             <ChatMessageList
               messages={messages}
               chatThinking={chatThinking}
@@ -677,7 +684,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
           )}
         </div>
 
-        {/* 底部输入区：新会话页在输入框上方展示极简问候与推荐提问胶囊 */}
+        {/* 底部输入区：新会话页在输入框上方展示推荐提问胶囊 */}
         <div className="shrink-0 px-6 pb-4 pt-2">
           <div className="mx-auto w-full max-w-[760px]">
             {isDefaultPage && (
@@ -704,9 +711,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
                     ))}
                   </div>
                 )}
-                <p className="px-0.5 text-[13px] leading-5 text-muted-foreground">
-                  嗨，我是 niko。今天想从哪儿开始？
-                </p>
               </div>
             )}
             <ChatComposer

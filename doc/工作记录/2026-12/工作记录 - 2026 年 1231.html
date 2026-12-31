@@ -1803,5 +1803,17 @@
     </ul>
     <h2>提交文案</h2>
     <ul><li><code>style (StudyPage): 新会话首页改为输入框上方极简问候与推荐胶囊</code></li></ul>
+    <hr />
+    <h1>新会话首页问候语居中显示</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：将「嗨，我是 niko。今天想从哪儿开始？」从输入框上方左侧移到默认页内容区水平垂直居中显示；推荐提问胶囊仍保留在输入框上方一排，交互与配置不变。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；未实机复核。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (StudyPage): 新会话首页问候语改为内容区居中显示</code></li></ul>
   </body>
 </html>
