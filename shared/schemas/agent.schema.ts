@@ -119,10 +119,20 @@ export const TraceItemSchema = z.discriminatedUnion('kind', [
 ])
 export type TraceItem = z.infer<typeof TraceItemSchema>
 
-// 进行中的思考过程快照：随步骤/思考增量更新，running=false 表示本轮已结束
+// 助手回复时间线条目：正文文本段与思考/工具项按实际发生顺序交错保存
+export const ChatTimelineTextSchema = z.object({ kind: z.literal('text'), text: z.string() })
+export const ChatTimelineItemSchema = z.union([TraceItemSchema, ChatTimelineTextSchema])
+export type ChatTimelineItem = z.infer<typeof ChatTimelineItemSchema>
+export const ChatTimelineSnapshotSchema = z.object({
+  items: z.array(ChatTimelineItemSchema),
+  duration_ms: z.number(),
+})
+export type ChatTimelineSnapshot = z.infer<typeof ChatTimelineSnapshotSchema>
+
+// 进行中的回复时间线快照：随正文/步骤/思考增量更新，running=false 表示本轮已结束
 export const ChatTracePayloadSchema = z.object({
   session_id: z.string(),
-  items: z.array(TraceItemSchema),
+  items: z.array(ChatTimelineItemSchema),
   duration_ms: z.number(),
   running: z.boolean(),
 })

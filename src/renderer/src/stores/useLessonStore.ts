@@ -30,6 +30,7 @@ import {
   type ConversationReply,
   type QueueMessage,
   type SessionState,
+  type ChatTimelineItem,
   type SessionTokenUsage,
   type SessionUsageEventPayload,
   type TraceItem,
@@ -42,8 +43,10 @@ export interface ChatMessage {
   text: string
   artifactId?: string
   createdAt?: number
-  // AI 回复的思考过程（步骤 / 思考内容），在消息上方以收起面板展示
+  // AI 回复的思考过程（步骤 / 思考内容），在消息上方以收起面板展示（旧消息兼容）
   trace?: TraceItem[]
+  // 助手回复时间线：正文文本段与思考/工具日志按发生顺序交错
+  timeline?: ChatTimelineItem[]
   // 本轮思考过程耗时（毫秒）
   traceMs?: number
   // AI 回复首字延迟（毫秒）
@@ -79,8 +82,8 @@ interface LessonState {
   compactingMessage: string | null
   // 压缩进行中的真实阶段信息（阶段、重试次数、压缩前上下文占用）
   compactingInfo: CompactingPayload | null
-  // 当前进行中 AI 回复的思考过程，进行中实时刷新，结束随消息落库
-  chatTrace: { items: TraceItem[]; durationMs: number; running: boolean; traceKey: string } | null
+  // 当前进行中 AI 回复的时间线（正文与思考/工具日志交错），进行中实时刷新，结束随消息落库
+  chatTrace: { items: ChatTimelineItem[]; durationMs: number; running: boolean; traceKey: string } | null
   // 当前会话进行中 AI 回复的流式正文（未落库），结束后由落库消息接管
   streamingReply: { sessionId: string; text: string } | null
   // 当前会话的排队发言（回复进行中追加，最多 MAX_QUEUED_MESSAGES 条）
@@ -226,13 +229,15 @@ function traceRowKey(item: TraceItem, index: number, items: TraceItem[]): string
 }
 
 // 实时面板的展开态（外层与内层行）迁移到落库消息 id 对应的 key 下，保持同一轮展开状态连续
-function migrateTraceOpenState(fromKey: string, toKey: string, items: TraceItem[]): void {
+function migrateTraceOpenState(fromKey: string, toKey: string, items: ChatTimelineItem[]): void {
   if (!readTraceOpen(fromKey)) return
   writeTraceOpen(toKey, true)
-  // 清掉实时 key，避免下一轮实时面板沜用同一会话 key 时误展开
+  // 清掉实时 key，避免下一轮实时面板复用同一会话 key 时误展开
   writeTraceOpen(fromKey, false)
-  items.forEach((item, index) => {
-    const rowKey = traceRowKey(item, index, items)
+  // 展开态迁移只针对思考/工具项，正文文本段不参与行级状态持久化
+  const traceItems = items.filter((item): item is TraceItem => item.kind !== 'text')
+  traceItems.forEach((item, index) => {
+    const rowKey = traceRowKey(item, index, traceItems)
     if (rowKey && readTraceRowOpen(fromKey, rowKey)) {
       writeTraceRowOpen(toKey, rowKey, true)
       writeTraceRowOpen(fromKey, rowKey, false)
@@ -241,13 +246,13 @@ function migrateTraceOpenState(fromKey: string, toKey: string, items: TraceItem[
 }
 
 // 本轮实时面板快照：session:updated 回拉会先清空 chatTrace，这里保留 key 与条目用于后续迁移
-let liveTraceSnapshot: { traceKey: string; items: TraceItem[] } | null = null
+let liveTraceSnapshot: { traceKey: string; items: ChatTimelineItem[] } | null = null
 
 // 把实时面板展开态迁移到落库消息 id，迁移后清空快照，保证幂等
 function migrateLiveTraceToMessage(
   sessionId: string,
   messageId: string,
-  fallback?: { traceKey: string; items: TraceItem[] } | null
+  fallback?: { traceKey: string; items: ChatTimelineItem[] } | null
 ): void {
   const fromKey = liveTraceSnapshot?.traceKey ?? fallback?.traceKey ?? liveTraceKey(sessionId)
   const items = liveTraceSnapshot?.items ?? fallback?.items ?? []
@@ -259,7 +264,9 @@ function migrateLiveTraceToMessage(
 function migrateLiveTraceToMessages(sessionId: string, messages: ChatMessage[]): void {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]
-    if (message.role !== 'assistant' || !message.trace || message.trace.length === 0) continue
+    const hasTimeline = Boolean(message.timeline && message.timeline.length > 0)
+    const hasTrace = Boolean(message.trace && message.trace.length > 0)
+    if (message.role !== 'assistant' || (!hasTimeline && !hasTrace)) continue
     migrateLiveTraceToMessage(sessionId, message.id)
     return
   }
@@ -277,6 +284,7 @@ async function fetchSessionMessages(sessionId: string): Promise<ChatMessage[] | 
       artifactId: m.artifact_id ?? undefined,
       createdAt: m.created_at,
       ...(m.trace && m.trace.length > 0 ? { trace: m.trace, traceMs: m.trace_ms } : {}),
+      ...(m.timeline && m.timeline.length > 0 ? { timeline: m.timeline } : {}),
       ttftMs: m.ttft_ms,
       outputTokens: m.output_tokens,
       durationMs: m.duration_ms,
@@ -352,7 +360,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     res: ConversationReply,
     options: {
       beforeAppend?: (messages: ChatMessage[]) => ChatMessage[]
-      traceFrom?: { messageId: string; trace?: TraceItem[] }
+      traceFrom?: { messageId: string; trace?: TraceItem[]; timeline?: ChatTimelineItem[] }
     } = {}
   ): void => {
     awaitingNewSession = false
@@ -363,11 +371,15 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
     const replyId = res.assistant_message_id ?? nextMessageId()
     // 重新生成时把被替换消息的思考面板展开态迁移到新消息 id
     if (options.traceFrom) {
-      const { messageId, trace } = options.traceFrom
+      const { messageId, trace, timeline } = options.traceFrom
+      const fallbackTimeline =
+        timeline && timeline.length > 0
+          ? timeline
+          : (trace ?? []).map((item) => item)
       migrateTraceOpenState(
         messageId,
         replyId,
-        trace && trace.length > 0 ? trace : (live?.items ?? [])
+        fallbackTimeline.length > 0 ? fallbackTimeline : (live?.items ?? [])
       )
     }
     // 实时面板展开态迁移到落库消息 id（成功路径已知消息 id，快照与当前面板二选一）
@@ -399,7 +411,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
             text: res.reply,
             createdAt: Date.now(),
             ...(live && live.items.length > 0
-              ? { trace: live.items, traceMs: live.durationMs }
+              ? { timeline: live.items, traceMs: live.durationMs }
               : {}),
           },
         ],
@@ -726,6 +738,7 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
                 ...(m.trace && m.trace.length > 0
                   ? { trace: m.trace, traceMs: m.trace_ms }
                   : {}),
+                ...(m.timeline && m.timeline.length > 0 ? { timeline: m.timeline } : {}),
                 ttftMs: m.ttft_ms,
                 outputTokens: m.output_tokens,
                 durationMs: m.duration_ms,
@@ -1242,7 +1255,9 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       const seq = turnSeq
       stopChatSpeech()
       // 记录被替换消息的思考过程，删除后用于把展开态迁移到新消息 id
-      const retryTrace = get().messages.find((m) => m.id === assistantMessageId)?.trace
+      const retriedMessage = get().messages.find((m) => m.id === assistantMessageId)
+      const retryTrace = retriedMessage?.trace
+      const retryTimeline = retriedMessage?.timeline
       // 新一轮开始：重新接收流式正文增量
       chatStreamClosed = false
       lastChatDeltaSeq = 0
@@ -1270,7 +1285,11 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
           targetSessionId
         )
         completeConversationReply(res, {
-          traceFrom: { messageId: assistantMessageId, trace: retryTrace },
+          traceFrom: {
+            messageId: assistantMessageId,
+            trace: retryTrace,
+            timeline: retryTimeline,
+          },
         })
       } catch (err) {
         finalizeConversationFailure(err, targetSessionId, seq)

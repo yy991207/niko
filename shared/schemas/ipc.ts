@@ -54,7 +54,7 @@ import type {
   ImportSkillZipInput,
   ModelListInput,
 } from './settings.schema'
-import { TraceItemSchema, type SessionTokenUsage } from './agent.schema'
+import { ChatTimelineItemSchema, TraceItemSchema, type SessionTokenUsage } from './agent.schema'
 
 // ========== IPC 通道名（invoke：Renderer -> Main） ==========
 export type { ChatImage } from './event.schema'
@@ -294,6 +294,8 @@ export const ChatMessageDTOSchema = z.object({
   created_at: z.number(),
   // AI 回复的思考过程（步骤 / 思考内容 / 工具调用等），默认在前端收起展示
   trace: z.array(TraceItemSchema).optional(),
+  // 助手回复时间线：正文与思考/工具日志按发生顺序交错保存
+  timeline: z.array(ChatTimelineItemSchema).optional(),
   // 本轮思考过程耗时（毫秒）
   trace_ms: z.number().optional(),
   // 助手回复首字延迟（毫秒，请求发出到第一个模型输出 token）

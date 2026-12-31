@@ -12,7 +12,6 @@ import { Button } from '../ui/button'
 import StatusBanner from './StatusBanner'
 import ChatMessage, { ChatMessageActions } from './ChatMessage'
 import LiveTracePanel from './LiveTracePanel'
-import StreamingReplyItem from './StreamingReplyItem'
 import TraceAutoScroll from './TraceAutoScroll'
 import UserMessageToc from './UserMessageToc'
 import ArtifactToc from './ArtifactToc'
@@ -113,7 +112,9 @@ function ChatMessageList({
     const isVisibleMessage = (m: ChatMessageRecord): boolean =>
       m.kind === 'compact' ||
       (m.kind !== 'artifact' &&
-        ((m.text.trim() !== '' && m.text !== '我来看看…') || (m.trace?.length ?? 0) > 0))
+        ((m.text.trim() !== '' && m.text !== '我来看看…') ||
+          (m.trace?.length ?? 0) > 0 ||
+          (m.timeline?.length ?? 0) > 0))
     const visible = messages.filter(isVisibleMessage)
     // 只有最新一条 AI 回复显示重试按钮，历史回复不显示：
     // 必须是可见消息的最后一条，且当前没有正在进行的生成（生成中的回复还没进入 messages）
@@ -268,6 +269,7 @@ function ChatMessageList({
                       createdAt={message.createdAt}
                       images={message.images}
                       trace={message.trace}
+                      timeline={message.timeline}
                       traceMs={message.traceMs}
                       ttftMs={message.ttftMs}
                       outputTokens={message.outputTokens}
@@ -365,10 +367,8 @@ function ChatMessageList({
                 </StatusBanner>
               </MessageScrollerItem>
             )}
-            {/* 进行中的思考过程：由 LiveTracePanel 自己订阅 chatTrace，高频更新不带动消息列表重渲染 */}
+            {/* 进行中的回复时间线：由 LiveTracePanel 自己订阅 chatTrace，高频更新不带动消息列表重渲染 */}
             <LiveTracePanel />
-            {/* 主对话流式正文：同样由 StreamingReplyItem 自己订阅 streamingReply，结束后由落库消息接管 */}
-            <StreamingReplyItem />
           </MessageScrollerContent>
         </MessageScrollerViewport>
         <MessageScrollerButton />

@@ -1,4 +1,5 @@
 import type {
+  ChatTimelineItem,
   TraceItem,
   TraceSubagentTool,
   TraceToolStatus,
@@ -51,18 +52,31 @@ function safeDuration(value: unknown): number | undefined {
     : undefined
 }
 
+// 回复时间线快照：正文文本段与思考/工具项按发生顺序交错
 export interface TraceSnapshot {
-  items: TraceItem[]
+  items: ChatTimelineItem[]
   duration_ms: number
 }
 
 export class TraceRecorder {
-  private items: TraceItem[] = []
+  private items: ChatTimelineItem[] = []
   private startedAt = Date.now()
   private timer: ReturnType<typeof setTimeout> | null = null
   private finished = false
 
   constructor(private readonly onEmit: (snapshot: TraceSnapshot, running: boolean) => void) {}
+
+  // 正文增量：追加到时间线末尾的文本段，与思考/工具项按实际发生顺序交错
+  text(delta: string): void {
+    if (this.finished || !delta) return
+    const last = this.items[this.items.length - 1]
+    if (last && last.kind === 'text') {
+      last.text += delta
+    } else {
+      this.items.push({ kind: 'text', text: delta })
+    }
+    this.scheduleEmit(60)
+  }
 
   // 普通步骤（如“判断你的问题类型”）
   step(text: string): void {
@@ -318,6 +332,17 @@ export class TraceRecorder {
     if (error !== undefined) item.error = error
   }
 
+  // 分段落库后清空时间线，下一段回复从新的时间线开始记录
+  reset(): void {
+    if (this.timer) {
+      clearTimeout(this.timer)
+      this.timer = null
+    }
+    this.items = []
+    this.startedAt = Date.now()
+    this.finished = false
+  }
+
   private emit(): void {
     if (this.timer) {
       clearTimeout(this.timer)
@@ -326,11 +351,11 @@ export class TraceRecorder {
     this.onEmit(this.snapshot(), true)
   }
 
-  private scheduleEmit(): void {
+  private scheduleEmit(delay = 120): void {
     if (this.timer) return
     this.timer = setTimeout(() => {
       this.timer = null
       if (!this.finished) this.onEmit(this.snapshot(), true)
-    }, 120)
+    }, delay)
   }
 }

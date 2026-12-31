@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
-import { ArrowUp, Check, Library, Maximize2, Minimize2, Paperclip, Plus, Square, Trash2 } from 'lucide-react'
+import { ArrowUp, Check, Library, Maximize2, Minimize2, Paperclip, Plus, Shrink, Square, Trash2 } from 'lucide-react'
 import type { ArtifactDTO } from '@shared/schemas/ipc'
 import { cn } from '@renderer/lib/utils'
 import { useHoverMenu } from '@renderer/lib/useHoverMenu'
@@ -103,6 +103,7 @@ function buildTokenUsageView(tokenUsage: SessionTokenUsage): {
   prefix: string
   context: string
   contextTone: string
+  compactThreshold: number | null
   tooltip: string
 } {
   const parts: string[] = []
@@ -124,11 +125,7 @@ function buildTokenUsageView(tokenUsage: SessionTokenUsage): {
   if (tokenUsage.context_window > 0) {
     const percent =
       tokenUsage.context_percent !== null ? `${tokenUsage.context_percent.toFixed(1)}%` : '?'
-    const compactSuffix =
-      tokenUsage.auto_compact_threshold !== null
-        ? ` (${tokenUsage.auto_compact_threshold}%)`
-        : ''
-    context = `${percent}/${formatTokenCount(tokenUsage.context_window)}${compactSuffix}`
+    context = `${percent}/${formatTokenCount(tokenUsage.context_window)}`
   }
   const contextPercent = tokenUsage.context_percent ?? 0
   const contextTone =
@@ -153,6 +150,7 @@ function buildTokenUsageView(tokenUsage: SessionTokenUsage): {
     prefix: parts.join(' '),
     context,
     contextTone,
+    compactThreshold: tokenUsage.auto_compact_threshold,
     tooltip: tooltipParts.filter(Boolean).join(' · '),
   }
 }
@@ -933,6 +931,15 @@ export default function ChatComposer({
                 {tokenUsageView.prefix && tokenUsageView.context && ' '}
                 {tokenUsageView.context && (
                   <span className={tokenUsageView.contextTone}>{tokenUsageView.context}</span>
+                )}
+                {tokenUsageView.compactThreshold !== null && (
+                  <span
+                    className="ml-1 inline-flex items-center gap-0.5 text-muted-foreground"
+                    title={`自动压缩阈值 ${tokenUsageView.compactThreshold}%`}
+                  >
+                    <Shrink className="size-3" aria-hidden="true" />
+                    {tokenUsageView.compactThreshold}%
+                  </span>
                 )}
               </span>
             )}

@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   artifact_id TEXT,
   artifact_path TEXT NOT NULL DEFAULT '',
   trace_json TEXT NOT NULL DEFAULT '',
+  timeline_json TEXT NOT NULL DEFAULT '',
   trace_ms INTEGER NOT NULL DEFAULT 0,
   ttft_ms INTEGER NOT NULL DEFAULT 0,
   output_tokens INTEGER NOT NULL DEFAULT 0,
@@ -225,6 +226,8 @@ export function initDatabase(): AppDb {
   ensureColumn(sqlite, 'artifacts', 'audio_ready', 'INTEGER NOT NULL DEFAULT 0')
   // 旧库补列：AI 回复的思考过程（步骤 / 技能调用 / 思考内容）与耗时
   ensureColumn(sqlite, 'chat_messages', 'trace_json', "TEXT NOT NULL DEFAULT ''")
+  // 旧库补列：助手回复时间线（正文与思考/工具日志按发生顺序交错）
+  ensureColumn(sqlite, 'chat_messages', 'timeline_json', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'chat_messages', 'trace_ms', 'INTEGER NOT NULL DEFAULT 0')
   // 旧库补列：助手回复的首字延迟、输出 token 数与生成耗时
   ensureColumn(sqlite, 'chat_messages', 'ttft_ms', 'INTEGER NOT NULL DEFAULT 0')

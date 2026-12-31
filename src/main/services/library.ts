@@ -21,8 +21,8 @@ import type {
 } from '@shared/schemas/ipc'
 import type { ChatImage } from '@shared/schemas/event.schema'
 import { requireAccountId } from './auth'
-import { TraceItemSchema } from '@shared/schemas/agent.schema'
-import type { TraceItem } from '@shared/schemas/agent.schema'
+import { ChatTimelineItemSchema, TraceItemSchema } from '@shared/schemas/agent.schema'
+import type { ChatTimelineItem, TraceItem } from '@shared/schemas/agent.schema'
 import { disposeChatSession, truncateChatSession } from '../agent/chatSession'
 import { abortSessionControllers } from '../agent/sessionAbort'
 import { setSessionRunState } from './sessionRunState'
@@ -265,10 +265,20 @@ export function renameChatSession(id: string, title: string): void {
     .run()
 }
 
-// AI 回复的思考过程（落库在 chat_messages.trace_json / trace_ms）
-export interface ChatTraceSnapshot {
-  items: TraceItem[]
+// 助手回复时间线快照（正文文本段与思考/工具项按发生顺序交错）
+export interface ChatTimelineSnapshot {
+  items: ChatTimelineItem[]
   duration_ms: number
+}
+
+function parseTimeline(timelineJson: string): ChatTimelineItem[] {
+  if (!timelineJson) return []
+  try {
+    const parsed = z.array(ChatTimelineItemSchema).safeParse(JSON.parse(timelineJson))
+    return parsed.success ? parsed.data : []
+  } catch {
+    return []
+  }
 }
 
 function parseTrace(traceJson: string): TraceItem[] {
@@ -361,13 +371,15 @@ export function appendChatMessage(
   content: string,
   artifactId: string | null = null,
   kind: 'text' | 'artifact' | 'compact' = 'text',
-  trace?: ChatTraceSnapshot | null,
+  timeline?: ChatTimelineSnapshot | null,
   artifactPath = '',
   metrics?: ChatReplyMetrics,
   createdAt?: number
 ): string {
-  const traceItems = trace?.items ?? []
-  if (!content.trim() && traceItems.length === 0) return ''
+  const timelineItems = timeline?.items ?? []
+  if (!content.trim() && timelineItems.length === 0) return ''
+  // 兼容旧字段 trace_json：从时间线中过滤出思考/工具项，供旧版本与导出逻辑继续读取
+  const traceItems = timelineItems.filter((item): item is TraceItem => item.kind !== 'text')
   const now = createdAt ?? Date.now()
   const id = randomUUID()
   getDb()
@@ -381,7 +393,8 @@ export function appendChatMessage(
       artifactId,
       artifactPath,
       traceJson: traceItems.length > 0 ? JSON.stringify(traceItems) : '',
-      traceMs: trace && traceItems.length > 0 ? Math.max(0, Math.round(trace.duration_ms)) : 0,
+      timelineJson: timelineItems.length > 0 ? JSON.stringify(timelineItems) : '',
+      traceMs: timeline && timelineItems.length > 0 ? Math.max(0, Math.round(timeline.duration_ms)) : 0,
       ttftMs: metrics?.ttftMs ? Math.max(0, Math.round(metrics.ttftMs)) : 0,
       outputTokens: metrics?.outputTokens ? Math.max(0, Math.round(metrics.outputTokens)) : 0,
       durationMs: metrics?.durationMs ? Math.max(0, Math.round(metrics.durationMs)) : 0,
@@ -557,6 +570,7 @@ export function listSessionMessages(sessionId: string): ChatMessageDTO[] {
     .all()
   return rows.map((row) => {
     const trace = parseTrace(row.traceJson)
+    const timeline = parseTimeline(row.timelineJson)
     const images = parseImages(row.imagesJson)
     return {
       id: row.id,
@@ -570,6 +584,7 @@ export function listSessionMessages(sessionId: string): ChatMessageDTO[] {
       ...(trace.length > 0
         ? { trace, trace_ms: row.traceMs > 0 ? row.traceMs : undefined }
         : {}),
+      ...(timeline.length > 0 ? { timeline } : {}),
       ...(row.ttftMs > 0 ? { ttft_ms: row.ttftMs } : {}),
       ...(row.outputTokens > 0 ? { output_tokens: row.outputTokens } : {}),
       ...(row.durationMs > 0 ? { duration_ms: row.durationMs } : {}),

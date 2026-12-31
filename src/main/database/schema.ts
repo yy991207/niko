@@ -170,6 +170,8 @@ export const chatMessages = sqliteTable('chat_messages', {
   artifactPath: text('artifact_path').notNull().default(''),
   // AI 回复的思考过程（步骤 / 技能调用 / 思考内容，JSON 数组），空串表示没有记录
   traceJson: text('trace_json').notNull().default(''),
+  // 助手回复时间线（正文文本段与思考/工具项按发生顺序交错，JSON 数组），空串表示旧消息无时间线
+  timelineJson: text('timeline_json').notNull().default(''),
   // 思考过程耗时（毫秒）
   traceMs: integer('trace_ms').notNull().default(0),
   // 助手回复首字延迟（毫秒），0 表示未记录

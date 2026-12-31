@@ -1746,16 +1746,46 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>fix (Chat): 上下文用量显示配置的压缩阈值并调整接口配置入口顺序</code></li></ul>
+    <hr />
+    <h1>底部上下文用量压缩阈值改为图标加数值</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/chat/ChatComposer.tsx</code>：<code>buildTokenUsageView</code> 拆出 <code>compactThreshold</code>，用量行不再拼接 <code> (80%)</code> 括号；上下文占用右侧单独渲染 <code>Shrink</code> 压缩图标与 <code>80%</code> 数值，悬停提示保留自动压缩阈值说明。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Chat): 上下文用量压缩阈值改用压缩图标展示并去掉括号</code></li></ul>
+    <hr />
+    <h1>助手回复按时间顺序交错展示正文与思考工具日志</h1>
+    <h2>改动背景</h2>
+    <ul><li>用户反馈流式输出过程中所有工具日志聚在上方、正文聚在下方，未按实际发生顺序交错渲染，并确认思考与工具日志需要按时序落库，旧数据不做迁移。</li></ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>shared/schemas/agent.schema.ts</code>：新增 <code>ChatTimelineItemSchema</code>（<code>TraceItem</code> 或 <code>{ kind: 'text', text }</code>）与 <code>ChatTimelineSnapshotSchema</code>；实时快照 <code>ChatTracePayloadSchema</code> 的 <code>items</code> 改为时间线条目。</li>
+      <li><code>shared/schemas/ipc.ts</code>：<code>ChatMessageDTOSchema</code> 新增有序 <code>timeline</code> 字段。</li>
+      <li><code>src/main/services/trace.ts</code>：<code>TraceRecorder</code> 的 <code>items</code> 改为时间线条目，新增 <code>text(delta)</code> 按发生顺序追加正文文本段，<code>snapshot</code> 带完整时间线，新增 <code>reset()</code> 供排队分段后重新记录。</li>
+      <li><code>src/main/agent/chatSession.ts</code>：<code>text_delta</code> 同步调用 <code>turn.trace?.text(delta)</code>；a2ui 工具结果按顺序把 a2ui 围栏写入时间线；<code>message_end</code> 无流式增量时用完整助手文本补齐时间线；排队消息分段时通过 <code>AssistantSegment.timeline</code> 保存当前时间线并重置记录器。</li>
+      <li><code>src/main/services/library.ts</code>、<code>src/main/database/schema.ts</code>、<code>src/main/database/index.ts</code>：新增 <code>chat_messages.timeline_json</code> 列及旧库 <code>ensureColumn</code>；<code>appendChatMessage</code> 接收时间线快照并落库，同时兼容写入过滤后的 <code>trace_json</code>；<code>listSessionMessages</code> 返回 <code>timeline</code>。</li>
+      <li><code>src/main/agent/wsServer.ts</code>：移除独立的 <code>chat:delta</code> 正文广播链路，统一由时间线快照 <code>chat:trace</code> 推送；分段落库时带上 <code>segment.timeline</code>，正常与异常落库都保存时间线。</li>
+      <li><code>src/renderer/src/components/chat/ChatTimeline.tsx</code>：新增时间线渲染组件，把相邻思考/工具项合并为 <code>ChatTrace</code> 面板块，正文段按 Markdown/A2UI 渲染，按顺序交错展示。</li>
+      <li><code>src/renderer/src/components/chat/ChatMessage.tsx</code>、<code>LiveTracePanel.tsx</code>、<code>ChatMessageList.tsx</code>：支持 <code>timeline</code> 渲染；实时面板改为展示整条时间线（含流式正文），移除独立流式正文组件挂载；旧消息无 <code>timeline</code> 时保留原 <code>trace</code> + 正文回退。</li>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code>：消息结构增加 <code>timeline</code>，数据库消息映射与实时快照迁移逻辑兼容时间线条目。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul>
+      <li>停止/报错时仍由兜底逻辑落库部分回复与当前时间线快照；旧数据库通过 <code>ensureColumn</code> 补齐 <code>timeline_json</code> 列；旧消息无时间线时走原渲染分支。</li>
+    </ul>
+    <h2>涉及模块</h2>
+    <p>共享 Schema、Trace 记录器、ChatSession 事件处理、WS 服务、聊天消息存储与迁移、前端聊天消息渲染与 Zustand store。</p>
+    <h2>影响范围</h2>
+    <p>新产生的助手消息按时间顺序保存并渲染正文与思考/工具日志；实时推送由 <code>chat:trace</code> 时间线快照替代原 <code>chat:delta</code> 正文增量，旧 <code>chat:delta</code> 事件定义保留但不再广播；<code>trace_json</code> 保留供导出与兼容读取。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；<code>npm run build</code> 生产构建通过。</li>
+      <li>未验证项：尚未在运行中的 Electron 应用中实机验证流式正文与工具日志交错展示、排队消息分段落库及旧数据回退效果。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul><li><code>feat (Chat): 助手回复按实际发生顺序保存并交错展示正文与思考工具日志</code></li></ul>
   </body>
 </html>
-
-
-
-
-
-
-
-
-
-
-

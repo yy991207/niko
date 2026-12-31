@@ -16,7 +16,6 @@ import {
   SessionStateQuerySchema,
   type BtwDeltaPayload,
   type BtwMessage,
-  type ChatDeltaPayload,
   type ConversationReply,
 } from '@shared/schemas/agent.schema'
 import { LessonError } from './client'
@@ -145,10 +144,10 @@ function broadcastSessionCreated(sessionId: string): void {
   })
 }
 
-// 为一次 AI 回复创建“思考过程”记录器：步骤/思考内容变化时把快照推给页面（chat:trace）
+// 为一次 AI 回复创建时间线记录器：正文/步骤/思考内容变化时把快照推给页面（chat:trace）
 function createTrace(sessionId: string): TraceRecorder {
   return new TraceRecorder((snapshot, running) => {
-    // 运行中缓存最新快照，结束后移除（已落库的消息自带完整 trace）
+    // 运行中缓存最新时间线快照，结束后移除（已落库的消息自带完整 timeline）
     if (running) activeTraces.set(sessionId, snapshot)
     else activeTraces.delete(sessionId)
     broadcast({
@@ -191,15 +190,6 @@ function broadcastBtwUpdated(message: BtwMessage): void {
 function broadcastBtwDelta(payload: BtwDeltaPayload): void {
   broadcast({
     type: AgentServerEvent.btwDelta,
-    session_id: payload.session_id,
-    payload,
-  })
-}
-
-// 向所有页面广播主对话流式正文增量（已按约 50ms 合并）
-function broadcastChatDelta(payload: ChatDeltaPayload): void {
-  broadcast({
-    type: AgentServerEvent.chatDelta,
     session_id: payload.session_id,
     payload,
   })
@@ -293,37 +283,10 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
         let assistantSaved = false
         // 本轮回复性能统计：首字延迟、输出 token 数与生成耗时
         let replyMetrics: ReplyMetrics | undefined
-        // 本轮正文流式增量：先累积到缓冲，与旁路问答一致的约 50ms 合并广播一次，避免每个 token 一次推送
-        let deltaBuffer = ''
-        let deltaTimer: ReturnType<typeof setTimeout> | null = null
-        // 已广播的正文增量序号：每 flush 一次自增，随 payload 下发供前端去重
-        let deltaSeq = 0
         // 本轮回复所用模型的显示名：随助手消息落库，页面在回复下方标注模型
         let replyModelName = ''
         let replyThinkingLevel = ''
-        // 立即广播缓冲中的正文增量：整轮结束、分段落库、异常落库前都要先 flush，保证不丢字、不乱序
-        const flushChatDelta = (): void => {
-          if (deltaTimer) {
-            clearTimeout(deltaTimer)
-            deltaTimer = null
-          }
-          if (!deltaBuffer || !sid) return
-          // 先取出并清空缓冲再广播，防止 flush 重入把同一段增量广播两次
-          const delta = deltaBuffer
-          deltaBuffer = ''
-          deltaSeq += 1
-          broadcastChatDelta({ session_id: sid, delta, seq: deltaSeq })
-        }
-        const queueChatDelta = (delta: string): void => {
-          if (!delta || !sid) return
-          deltaBuffer += delta
-          if (deltaTimer) return
-          deltaTimer = setTimeout(() => {
-            deltaTimer = null
-            flushChatDelta()
-          }, 50)
-          deltaTimer.unref?.()
-        }
+
         try {
           const sessionId = input.session_id ?? null
           // 只能继续自己账户下的会话
@@ -409,24 +372,27 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
                 thinkingLevel: replyThinkingLevel,
               }
             },
-            // 排队消息在下一次模型调用前注入：之前已生成的助手内容作为独立一段先落库
-            // （不带思考过程、不提前广播，本轮结束后统一 broadcastSessionUpdated 回拉）
+            // 排队消息在下一次模型调用前注入：之前已生成的助手内容与对应时间线作为独立一段先落库
+            // （不提前广播，本轮结束后统一 broadcastSessionUpdated 回拉）
             (segment) => {
-              // 分段落库前先把待广播的增量推完，保证流式气泡内容先于分段落库
-              flushChatDelta()
               if (sid) {
-                appendChatMessage(sid, 'assistant', segment.text, null, 'text', null, '', {
-                  ...segment.metrics,
-                  modelName: replyModelName,
-                  thinkingLevel: replyThinkingLevel,
-                })
+                appendChatMessage(
+                  sid,
+                  'assistant',
+                  segment.text,
+                  null,
+                  'text',
+                  segment.timeline ?? null,
+                  '',
+                  {
+                    ...segment.metrics,
+                    modelName: replyModelName,
+                    thinkingLevel: replyThinkingLevel,
+                  }
+                )
               }
-            },
-            // 正文流式增量：合并后广播给页面实时渲染
-            queueChatDelta
+            }
           )
-          // 整轮结束：先把剩余增量推完，再由落库消息接管流式气泡
-          flushChatDelta()
           const assistantMessageId = appendChatMessage(
             sid,
             'assistant',
@@ -454,8 +420,6 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           // 停止/报错/超时/强制打断：把已生成的部分正文与思考过程快照落库为一条 assistant 消息
           // （正文可为空，只有思考过程也保存）；落库完成后才广播 session:updated，页面此时回拉消息即可
           if (sid && !assistantSaved) {
-            // 异常落库前先推完待广播的增量，避免落库后还有增量迟到
-            flushChatDelta()
             const partialText = err instanceof LessonError ? err.partialText : ''
             const snapshot = trace ? trace.finish() : { items: [], duration_ms: 0 }
             const messageId = appendChatMessage(
@@ -486,12 +450,6 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             }
           }
           if (trace) trace.finish()
-          // 清理节流定时器，避免本轮结束后再触发广播
-          if (deltaTimer) {
-            clearTimeout(deltaTimer)
-            deltaTimer = null
-          }
-          deltaBuffer = ''
           untrack()
         }
         return

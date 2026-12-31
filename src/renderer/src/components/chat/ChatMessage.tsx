@@ -14,6 +14,7 @@ import Markdown from '../Markdown'
 import A2uiBlock from '../a2ui/A2uiBlock'
 import { splitA2uiSegments, type A2uiActionPayload } from '@renderer/utils/a2ui'
 import ChatTrace from './ChatTrace'
+import ChatTimeline from './ChatTimeline'
 import { cn } from '@renderer/lib/utils'
 import { parseChatMessageAttachments } from '@renderer/utils/chatAttachments'
 import ImageLightbox from './ImageLightbox'
@@ -28,7 +29,7 @@ import {
   AttachmentTitle,
 } from '../ui/attachment'
 import { formatClock } from '@renderer/utils/time'
-import type { TraceItem } from '@shared/schemas/agent.schema'
+import type { ChatTimelineItem, TraceItem } from '@shared/schemas/agent.schema'
 import { Message, MessageContent, MessageFooter } from '../ui/message'
 import { Bubble, BubbleContent } from '../ui/bubble'
 import { Button } from '../ui/button'
@@ -49,8 +50,12 @@ interface ChatMessageProps {
   // AI 回复点读语音状态：loading=正在合成，playing=正在播放，空=未播放
   speakPhase?: 'loading' | 'playing' | null
   onSpeak?: () => void
-  // 这条 AI 回复的思考过程（步骤 / 思考内容），在正文上方默认收起展示
+  // 这条 AI 回复的思考过程（步骤 / 思考内容），旧消息兼容展示
   trace?: TraceItem[]
+  // 这条 AI 回复的时间线：正文文本段与思考/工具日志按发生顺序交错
+  timeline?: ChatTimelineItem[]
+  // 思考面板展开态持久化 key，实时面板传入 liveTraceKey，落库消息默认用 messageId
+  traceKey?: string
   traceMs?: number
   // 本条 AI 回复的首字延迟与输出速度统计
   ttftMs?: number
@@ -182,6 +187,8 @@ export default function ChatMessage({
   speakPhase = null,
   onSpeak,
   trace,
+  timeline,
+  traceKey,
   traceMs,
   ttftMs,
   outputTokens,
@@ -395,29 +402,41 @@ export default function ChatMessage({
   return (
     <Message>
       <MessageContent className="gap-2">
-        {trace && trace.length > 0 && (
-          <ChatTrace
-            items={trace}
+        {timeline !== undefined ? (
+          <ChatTimeline
+            items={timeline}
             durationMs={traceMs}
             running={traceRunning}
-            traceKey={messageId}
-            className="mb-1"
+            traceKey={traceKey ?? messageId}
+            onA2uiAction={onA2uiAction}
           />
-        )}
-        <div className="min-w-0 text-sm leading-relaxed text-foreground">
-          {/* 正文按 a2ui 围栏分段：普通文本走 markdown，A2UI 块走原生组件渲染 */}
-          {splitA2uiSegments(text).map((segment, index) =>
-            segment.type === 'a2ui' ? (
-              <A2uiBlock key={index} code={segment.content} closed={segment.closed} onAction={onA2uiAction} />
-            ) : (
-              <Markdown
-                key={index}
-                text={segment.content}
-                className="[&_p:first-child]:mt-0 [&_p:last-child]:mb-0"
+        ) : (
+          <>
+            {trace && trace.length > 0 && (
+              <ChatTrace
+                items={trace}
+                durationMs={traceMs}
+                running={traceRunning}
+                traceKey={traceKey ?? messageId}
+                className="mb-1"
               />
-            )
-          )}
-        </div>
+            )}
+            <div className="min-w-0 text-sm leading-relaxed text-foreground">
+              {/* 正文按 a2ui 围栏分段：普通文本走 markdown，A2UI 块走原生组件渲染 */}
+              {splitA2uiSegments(text).map((segment, index) =>
+                segment.type === 'a2ui' ? (
+                  <A2uiBlock key={index} code={segment.content} closed={segment.closed} onAction={onA2uiAction} />
+                ) : (
+                  <Markdown
+                    key={index}
+                    text={segment.content}
+                    className="[&_p:first-child]:mt-0 [&_p:last-child]:mb-0"
+                  />
+                )
+              )}
+            </div>
+          </>
+        )}
         {!deferActions && (
           <ChatMessageActions
             messageId={messageId}

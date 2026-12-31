@@ -45,7 +45,7 @@ import type {
 } from '@shared/schemas/agent.schema'
 import type { ChatImage } from '@shared/schemas/event.schema'
 import { isModelCallErrorCode } from '@shared/schemas/ipc'
-import type { SubagentTracePatch, TraceRecorder } from '../services/trace'
+import type { SubagentTracePatch, TraceRecorder, TraceSnapshot } from '../services/trace'
 
 export interface ReplyMetrics {
   ttftMs?: number
@@ -61,6 +61,8 @@ export interface ReplyMetrics {
 export interface AssistantSegment {
   text: string
   metrics?: ReplyMetrics
+  // 当前分段的回复时间线快照（正文与思考/工具日志按发生顺序交错）
+  timeline?: TraceSnapshot
 }
 
 // 本轮回复的实时状态（事件回调写、promptChatSession 读）
@@ -871,10 +873,12 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
           // 先把此前已生成的助手回复作为独立一段落库，再落库新送达的用户消息，
           // 保证消息顺序为「旧回复 -> 新用户发言」，不会把旧回复排到新发言后面
           const segmentText = composeTurnText(turn)
+          const segmentTimeline = turn.trace?.snapshot()
           if (segmentText.trim()) {
             turn.onSegmentComplete?.({
               text: segmentText,
               ...(turn.currentMetrics ? { metrics: turn.currentMetrics } : {}),
+              ...(segmentTimeline ? { timeline: segmentTimeline } : {}),
             })
           }
           // 重置本轮累计状态，下一段助手回复从零开始计数
@@ -887,6 +891,9 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
           turn.requestStartedAt = Date.now()
           turn.requestTimestampSet = false
           turn.firstTokenAt = undefined
+          // 分段已落库，时间线重新开始记录下一段回复
+          turn.trace?.reset()
+          turn.trace?.step('组织回复内容')
         }
         // 用户消息落库后再广播排队变化，保证页面收到队列更新后回拉消息能看到这条用户发言
         item.onDelivered?.()
@@ -918,6 +925,8 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
         const delta = ame.delta
         if (delta) {
           turn.text += delta
+          // 正文增量同步写入时间线，与思考/工具项按发生顺序交错
+          turn.trace?.text(delta)
           turn.onDelta?.(delta)
         }
       }
@@ -1001,7 +1010,12 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
       const details = (event.result as { details?: { messages?: unknown } } | undefined)?.details
       const messages = details?.messages
       if (Array.isArray(messages)) {
-        for (const item of messages) turn.a2uiBlocks.push(JSON.stringify(item))
+        const serialized = messages.map((item) => JSON.stringify(item))
+        for (const item of serialized) turn.a2uiBlocks.push(item)
+        // a2ui 围栏也按发生顺序写入时间线，保证界面消息出现在工具结果之后
+        if (serialized.length > 0) {
+          turn.trace?.text(`\n\n\`\`\`a2ui\n${serialized.join('\n')}\n\`\`\`\n`)
+        }
       }
     }
     if (event.type === 'message_end' && event.message.role === 'assistant') {
@@ -1052,7 +1066,11 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
         )
         .map((block) => block.text)
         .join('')
-      if (text) turn.lastAssistantText = text
+      if (text) {
+        // 流式增量未收到时用完整助手文本补齐时间线，避免只有思考过程没有正文
+        if (!turn.text.trim()) turn.trace?.text(text)
+        turn.lastAssistantText = text
+      }
     }
     // 上下文压缩 / 独立用量条目变化后同样刷新用量
     if (
