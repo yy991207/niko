@@ -108,6 +108,8 @@ export default function AppSidebar({
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   // 正在导出会话记录的会话 id，导出中禁用该项避免重复点击
   const [exportingId, setExportingId] = useState<string | null>(null);
+  // 当前展开更多操作菜单的会话 id：菜单打开时保持该项选中态（Radix modal 会屏蔽 hover，不能靠 hover 维持）
+  const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   // 侧栏宽度：可左右拖动调整（200~420），持久化到 localStorage
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem("app.sidebarWidth"));
@@ -284,6 +286,8 @@ export default function AppSidebar({
                 ? selectedIds.has(session.id)
                 : sessionId === session.id;
               const selected = selectedIds.has(session.id);
+              // 该项的操作菜单展开时也视为选中，与当前会话同一种高亮
+              const highlighted = active || menuOpenId === session.id;
               return (
                 <div
                   key={session.id}
@@ -294,7 +298,7 @@ export default function AppSidebar({
                   }
                   className={cn(
                     "group relative flex items-center rounded-lg transition-[transform] duration-75 ease-out will-change-transform",
-                    active ? "bg-accent" : "hover:bg-accent",
+                    highlighted ? "bg-accent" : "hover:bg-accent",
                   )}
                 >
                   {batchMode && (
@@ -350,7 +354,14 @@ export default function AppSidebar({
                           )}
                         </span>
                       )}
-                      <DropdownMenu>
+                      <DropdownMenu
+                        onOpenChange={(open) =>
+                          setMenuOpenId((current) => {
+                            if (open) return session.id;
+                            return current === session.id ? null : current;
+                          })
+                        }
+                      >
                         <DropdownMenuTrigger asChild>
                           {/* 菜单打开时隐藏三点按钮，避免与状态图标重合 */}
                           <Button
@@ -397,7 +408,10 @@ export default function AppSidebar({
             <PopoverTrigger asChild>
               <button
                 type="button"
-                className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors hover:bg-accent"
+                className={cn(
+                  "flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors",
+                  accountMenu.open ? "bg-accent" : "hover:bg-accent",
+                )}
               >
                 <span className="min-w-0 flex-1 truncate text-[13px]">
                   {account.username}

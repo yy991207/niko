@@ -813,5 +813,29 @@
     <ul>
       <li><code>fix (Appearance): 深色主题毛玻璃侧栏文字颜色固定，不再随模糊度变淡</code></li>
     </ul>
+    <hr />
+    <h1>会话项打开更多操作菜单时保持选中高亮</h1>
+    <h2>改动背景</h2>
+    <ul>
+      <li>用户反馈：会话项打开「更多操作」子菜单后，该项取消选中只显示子菜单；期望打开子菜单时默认保持当前对象选中。</li>
+      <li>原因：Radix DropdownMenu 模态打开时给 body 加 pointer-events:none，会话项靠 <code>hover:bg-accent</code> 的高亮失效。</li>
+    </ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：新增 <code>menuOpenId</code> 状态；<code>DropdownMenu</code> 的 <code>onOpenChange</code> 维护当前展开菜单的会话 id；会话项高亮条件改为 <code>active || menuOpenId === session.id</code>，与当前会话同用 <code>bg-accent</code>。</li>
+      <li>底部账户 Popover 菜单打开时同样用 <code>accountMenu.open</code> 固定 <code>bg-accent</code>。</li>
+    </ul>
+    <h2>涉及模块 / 影响范围</h2>
+    <ul>
+      <li>仅左侧栏会话列表与底部账户按钮高亮态。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；未实机复核。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>fix (Sidebar): 会话项打开操作菜单时保持选中高亮</code></li>
+    </ul>
   </body>
 </html>
