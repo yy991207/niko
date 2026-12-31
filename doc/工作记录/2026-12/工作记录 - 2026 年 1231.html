@@ -1474,5 +1474,13 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>feat (Sessions): 支持会话内联重命名并同步资料库会话名称</code></li></ul>
+    <hr />
+    <h1>侧栏「最近」标题与批量操作栏同位切换</h1>
+    <h2>主要修改点</h2>
+    <ul><li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：进入批量模式时「最近」标题行原地切换为批量操作控件（已选数量、全选、删除、取消），不再额外增加一行；退出批量后恢复「最近」。</li></ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Sidebar): 侧栏标题与批量操作控件同位切换显示</code></li></ul>
   </body>
 </html>

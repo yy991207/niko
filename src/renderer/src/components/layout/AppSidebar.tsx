@@ -296,12 +296,9 @@ export default function AppSidebar({
         ))}
       </nav>
 
-      {/* 最近会话 */}
-      <div className="px-3 pb-1.5 pt-4 text-[11px] text-muted-foreground">
-        最近
-      </div>
-      {batchMode && (
-        <div className="flex flex-wrap items-center gap-1 px-2.5 pb-1.5">
+      {/* 最近会话：普通状态显示「最近」标题，批量状态同一位置切换为批量操作控件 */}
+      {batchMode ? (
+        <div className="flex flex-wrap items-center gap-1 px-2.5 pb-1.5 pt-4">
           <span className="mr-auto truncate text-[11px] text-muted-foreground">
             已选 {selectedIds.size} 项
           </span>
@@ -322,6 +319,10 @@ export default function AppSidebar({
           <Button variant="ghost" size="xs" onClick={exitBatchMode}>
             取消
           </Button>
+        </div>
+      ) : (
+        <div className="px-3 pb-1.5 pt-4 text-[11px] text-muted-foreground">
+          最近
         </div>
       )}
       <ScrollArea className="min-h-0 flex-1" viewportClassName="px-2 pb-2">
