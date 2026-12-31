@@ -11,6 +11,7 @@ import { ChevronRight, PanelLeft, Sparkles } from 'lucide-react'
 import type { ArtifactDTO, ChatImageMeta } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
 import { cn } from '@renderer/lib/utils'
+import { Bubble, BubbleContent, BubbleGroup } from '@renderer/components/ui/bubble'
 import { Button } from '../components/ui/button'
 import { ScrollArea } from '../components/ui/scroll-area'
 import ConfirmDialog from '../components/common/ConfirmDialog'
@@ -632,31 +633,37 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
             <ScrollArea className="h-full">
               {/* 新会话页：主动问候 + 三条推荐提问；输入框与对话页一样固定在底部 */}
               <div className="mx-auto flex min-h-full w-full max-w-[808px] flex-col px-6 pb-6 pt-8">
-                <div className="space-y-3">
-                  <div className="max-w-[620px] rounded-[14px] border border-border bg-card px-4 py-3 text-sm leading-6 text-foreground shadow-sm">
-                    你好，我是 niko。有什么想聊的，可以直接告诉我。
-                  </div>
-                  <div className="max-w-[620px] rounded-[14px] border border-border bg-card px-4 py-3 shadow-sm">
-                    <p className="text-sm leading-6 text-muted-foreground">
-                      也可以从下面挑一个问题开始：
-                    </p>
-                    <div className="mt-3 space-y-2">
-                      {SUGGESTED_QUESTIONS.map((question) => (
-                        <button
-                          key={question}
-                          type="button"
-                          disabled={chatThinking}
-                          onClick={() => handleSuggestedQuestion(question)}
-                          className="flex w-full items-center gap-2 rounded-lg border border-border bg-background/70 px-3 py-2 text-left text-[13px] text-foreground transition-colors hover:bg-accent focus:outline-none disabled:pointer-events-none disabled:opacity-50"
-                        >
-                          <Sparkles className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                          <span className="min-w-0 flex-1 truncate">{question}</span>
-                          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
+                <BubbleGroup className="w-full">
+                  <Bubble variant="muted" className="max-w-[620px]">
+                    <BubbleContent>
+                      <span className="text-sm text-foreground">
+                        你好，我是 niko。有什么想聊的，可以直接告诉我。
+                      </span>
+                    </BubbleContent>
+                  </Bubble>
+                  <Bubble variant="muted" className="w-full max-w-[620px]">
+                    <BubbleContent className="w-full">
+                      <p className="text-sm text-muted-foreground">
+                        也可以从下面挑一个问题开始：
+                      </p>
+                      <div className="mt-2 space-y-1">
+                        {SUGGESTED_QUESTIONS.map((question) => (
+                          <button
+                            key={question}
+                            type="button"
+                            disabled={chatThinking}
+                            onClick={() => handleSuggestedQuestion(question)}
+                            className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-background/60 focus:outline-none disabled:pointer-events-none disabled:opacity-50"
+                          >
+                            <Sparkles className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            <span className="min-w-0 flex-1 truncate">{question}</span>
+                            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          </button>
+                        ))}
+                      </div>
+                    </BubbleContent>
+                  </Bubble>
+                </BubbleGroup>
               </div>
             </ScrollArea>
           ) : (

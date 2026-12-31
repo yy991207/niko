@@ -1135,5 +1135,15 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>feat (Study): 新会话页输入框移至底部并新增主动问候和推荐提问</code></li></ul>
+    <hr />
+    <h1>新会话页问候区去边框，改用现有消息气泡样式</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：问候与推荐提问改用现有 <code>BubbleGroup/Bubble/BubbleContent</code>（<code>variant="muted"</code>）气泡，去掉卡片边框与阴影；推荐按钮去掉 border，仅保留 hover 背景，样式与现有消息一致。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Study): 新会话页问候区改用现有消息气泡样式并去除边框</code></li></ul>
   </body>
 </html>
