@@ -26,6 +26,7 @@ import type {
 } from "@shared/schemas/ipc";
 import { cn } from "@renderer/lib/utils";
 import { useLessonStore } from "../stores/useLessonStore";
+import { useThemeStore } from "../stores/useThemeStore";
 import { useLibraryTabsStore } from "../stores/useLibraryTabsStore";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -91,6 +92,9 @@ export default function ArtifactsPage({
   onToggleSidebar,
 }: Props): ReactElement {
   const [artifacts, setArtifacts] = useState<ArtifactDTO[]>([]);
+  // 资料库外观开关：文件夹计数与产物日期由外观设置控制
+  const showFolderCount = useThemeStore((s) => s.showFolderCount);
+  const showFileDate = useThemeStore((s) => s.showFileDate);
   // 当前打开的产物与页签记录：存在全局 store，切到主对话再返回不丢失
   const activeId = useLibraryTabsStore((s) => s.activeId);
   const setActiveId = useLibraryTabsStore((s) => s.setActiveId);
@@ -635,9 +639,11 @@ export default function ArtifactsPage({
                           <Folder className="h-[18px] w-[18px] shrink-0 text-foreground/75" />
                         )}
                         <span className="min-w-0 truncate">{group.label}</span>
-                        <span className="shrink-0 text-[12px] font-normal tabular-nums text-muted-foreground">
-                          {group.items.length}
-                        </span>
+                        {showFolderCount && (
+                          <span className="shrink-0 text-[12px] font-normal tabular-nums text-muted-foreground">
+                            {group.items.length}
+                          </span>
+                        )}
                       </button>
                       {group.kind === "folder" && !batchMode && (
                         <DropdownMenu>
@@ -719,13 +725,15 @@ export default function ArtifactsPage({
                               }
                               title={artifact.title}
                               meta={
-                                <span className="tabular-nums">
-                                  {formatLabel(artifact.format)}
-                                  {artifact.kind === "lesson"
-                                    ? ` · ${artifact.block_count} 张卡片`
-                                    : ""}{" "}
-                                  · {formatDateTime(artifact.updated_at)}
-                                </span>
+                                showFileDate ? (
+                                  <span className="tabular-nums">
+                                    {formatLabel(artifact.format)}
+                                    {artifact.kind === "lesson"
+                                      ? ` · ${artifact.block_count} 张卡片`
+                                      : ""}{" "}
+                                    · {formatDateTime(artifact.updated_at)}
+                                  </span>
+                                ) : undefined
                               }
                               actions={
                                 <DropdownMenu>

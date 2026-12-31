@@ -7,6 +7,8 @@ const BOLD_STORAGE_KEY = "app.boldText";
 const DOCK_STORAGE_KEY = "app.dockEffect";
 const GLASS_STORAGE_KEY = "app.sidebarGlass";
 const GLASS_ENABLED_STORAGE_KEY = "app.sidebarGlassEnabled";
+const SHOW_FOLDER_COUNT_KEY = "app.library.showFolderCount";
+const SHOW_FILE_DATE_KEY = "app.library.showFileDate";
 
 // 侧栏毛玻璃强度默认值（0-100）：越高越透、背景越模糊
 const GLASS_DEFAULT = 60;
@@ -64,6 +66,25 @@ function readInitialGlassEnabled(): boolean {
   }
 }
 
+// 资料库外观开关：默认开启，仅显式关闭过才为 false
+function readInitialShowFolderCount(): boolean {
+  try {
+    return localStorage.getItem(SHOW_FOLDER_COUNT_KEY) !== "0";
+  } catch {
+    // 读取失败按默认开启处理
+    return true;
+  }
+}
+
+function readInitialShowFileDate(): boolean {
+  try {
+    return localStorage.getItem(SHOW_FILE_DATE_KEY) !== "0";
+  } catch {
+    // 读取失败按默认开启处理
+    return true;
+  }
+}
+
 function readInitialTheme(): ThemeMode {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -103,6 +124,8 @@ applyDock(initialDockEffect);
 const initialGlass = readInitialGlass();
 applyGlass(initialGlass);
 const initialGlassEnabled = readInitialGlassEnabled();
+const initialShowFolderCount = readInitialShowFolderCount();
+const initialShowFileDate = readInitialShowFileDate();
 
 interface ThemeState {
   theme: ThemeMode;
@@ -118,6 +141,12 @@ interface ThemeState {
   // 是否开启侧栏磨砂风格：关闭后侧栏使用实色背景
   sidebarGlassEnabled: boolean;
   setSidebarGlassEnabled: (enabled: boolean) => void;
+  // 资料库列表：是否显示文件夹右侧的产物计数
+  showFolderCount: boolean;
+  setShowFolderCount: (visible: boolean) => void;
+  // 资料库列表：是否显示产物标题下的格式与日期信息
+  showFileDate: boolean;
+  setShowFileDate: (visible: boolean) => void;
 }
 
 // 悬停放大开关：同步写到根元素，动效在指针事件里读 DOM 标记即可拿到最新值
@@ -168,6 +197,24 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
       // 忽略持久化失败
     }
     set({ sidebarGlass });
+  },
+  showFolderCount: initialShowFolderCount,
+  setShowFolderCount: (visible) => {
+    try {
+      localStorage.setItem(SHOW_FOLDER_COUNT_KEY, visible ? "1" : "0");
+    } catch {
+      // 忽略持久化失败
+    }
+    set({ showFolderCount: visible });
+  },
+  showFileDate: initialShowFileDate,
+  setShowFileDate: (visible) => {
+    try {
+      localStorage.setItem(SHOW_FILE_DATE_KEY, visible ? "1" : "0");
+    } catch {
+      // 忽略持久化失败
+    }
+    set({ showFileDate: visible });
   },
   dockEffect: initialDockEffect,
   setDockEffect: (dockEffect) => {

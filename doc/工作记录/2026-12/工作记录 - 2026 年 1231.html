@@ -1279,5 +1279,17 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (Artifacts): 资料库列表增加分组缩进并放大加深分组与产物图标</code></li></ul>
+    <hr />
+    <h1>外观设置新增资料库分区：文件夹计数与文件日期开关</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/stores/useThemeStore.ts</code>：新增 <code>showFolderCount</code> / <code>showFileDate</code> 两个开关状态，持久化到 localStorage（key <code>app.library.showFolderCount</code>、<code>app.library.showFileDate</code>），默认开启。</li>
+      <li><code>src/renderer/src/components/settings/AppearancePanel.tsx</code>：外观分区下方新增「资料库」分区，包含「文件夹计数」与「文件日期」两个开关。</li>
+      <li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>：分组头右侧数量受「文件夹计数」控制；产物标题下方格式/日期信息受「文件日期」控制，关闭时整行不显示。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>feat (Appearance): 外观设置新增资料库分区，控制文件夹计数与文件日期显示</code></li></ul>
   </body>
 </html>

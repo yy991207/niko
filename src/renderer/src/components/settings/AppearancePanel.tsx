@@ -26,8 +26,13 @@ export default function AppearancePanel(): ReactElement {
   const setSidebarGlassEnabled = useThemeStore(
     (s) => s.setSidebarGlassEnabled,
   );
+  const showFolderCount = useThemeStore((s) => s.showFolderCount);
+  const setShowFolderCount = useThemeStore((s) => s.setShowFolderCount);
+  const showFileDate = useThemeStore((s) => s.showFileDate);
+  const setShowFileDate = useThemeStore((s) => s.setShowFileDate);
 
   return (
+    <>
     <SettingsSection title="外观">
       <SettingsRow
         title="肤色"
@@ -129,5 +134,31 @@ export default function AppearancePanel(): ReactElement {
         </>
       )}
     </SettingsSection>
+    {/* 资料库分区：控制资料库左侧列表的计数与日期信息显示 */}
+    <SettingsSection title="资料库">
+      <SettingsRow
+        title="文件夹计数"
+        description="在文件夹名称右侧显示该文件夹内的产物数量"
+        control={
+          <Switch
+            checked={showFolderCount}
+            onCheckedChange={setShowFolderCount}
+            aria-label="文件夹计数"
+          />
+        }
+      />
+      <SettingsRow
+        title="文件日期"
+        description="在产物标题下方显示格式与更新时间"
+        control={
+          <Switch
+            checked={showFileDate}
+            onCheckedChange={setShowFileDate}
+            aria-label="文件日期"
+          />
+        }
+      />
+    </SettingsSection>
+    </>
   );
 }
