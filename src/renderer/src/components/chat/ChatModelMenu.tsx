@@ -1,11 +1,10 @@
 import {
   useCallback,
   useEffect,
-  useRef,
   useState,
   type ReactElement,
 } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import {
   MODEL_THINKING_LEVEL_VALUES,
   THINKING_LEVELS,
@@ -16,8 +15,10 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
+  DropdownMenuItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { InputGroupButton } from "../ui/input-group";
@@ -31,7 +32,20 @@ interface Props {
   className?: string;
 }
 
-// AI Elements Model Selector 模式：两个原生 DropdownMenu——左选模型，右选思考强度
+// 取某个模型可用的思考档位：不支持扩展思考时只能关闭，未开放档位不可选
+function allowedLevelsFor(item: ModelEntryDTO | null): string[] {
+  if (!item) return THINKING_LEVELS.map((level) => level.value);
+  return [
+    "off",
+    ...(item.supportsReasoning
+      ? MODEL_THINKING_LEVEL_VALUES.filter((level) =>
+          item.thinkingLevels.includes(level),
+        )
+      : []),
+  ];
+}
+
+// 模型与思考等级合并为一个胶囊：点击模型名后在其右侧展开思考等级子菜单
 export default function ChatModelMenu({
   sessionId,
   className,
@@ -43,15 +57,10 @@ export default function ChatModelMenu({
     null,
   );
   const [busy, setBusy] = useState(false);
-  // 下拉菜单宽度：模型菜单按模型名称长度自适应（向右对齐、向左变宽），思考强度菜单跟随胶囊触发器
-  const thinkingTriggerRef = useRef<HTMLSpanElement | null>(null);
-  const [thinkingWidth, setThinkingWidth] = useState<number | null>(null);
-  // 两个菜单均改为鼠标滑过自动展开，移开后延时收起
+  // 菜单改为鼠标滑过自动展开，移开后延时收起
   const modelMenu = useHoverMenu();
-  const thinkingMenu = useHoverMenu();
-  // 两个菜单的选项同样跟随指针做 Dock 式放大与景深
+  // 模型菜单选项跟随指针做 Dock 式放大与景深
   const modelDock = useDockList({ max: 1.05, sigmaRow: 1.2 });
-  const thinkingDock = useDockList({ max: 1.05, sigmaRow: 1.2 });
 
   const reload = useCallback(async (): Promise<void> => {
     try {
@@ -68,7 +77,7 @@ export default function ChatModelMenu({
     void reload();
   }, [reload, sessionId]);
 
-  // 设置页保存/删除模型配置、切换独立开关或更新 Agent 设置后立即刷新下拉菜单数据
+  // 设置页保存/删除模型配置、切换独立开关或更新 Agent 设置后立即刷新菜单数据
   useEffect(() => {
     const onConfigUpdated = (): void => {
       void reload();
@@ -86,17 +95,7 @@ export default function ChatModelMenu({
   );
   const current = entries.find((item) => item.id === currentEntryId) ?? null;
   const rawThinking = thinkingLevel ?? "medium";
-  // 当前模型可用的思考档位：不支持扩展思考时只能关闭；未开放档位不可选
-  const allowedLevels: string[] = current
-    ? [
-        "off",
-        ...(current.supportsReasoning
-          ? MODEL_THINKING_LEVEL_VALUES.filter((level) =>
-              current.thinkingLevels.includes(level),
-            )
-          : []),
-      ]
-    : THINKING_LEVELS.map((item) => item.value);
+  const allowedLevels = allowedLevelsFor(current);
   const effectiveThinking = allowedLevels.includes(rawThinking)
     ? rawThinking
     : "off";
@@ -138,8 +137,7 @@ export default function ChatModelMenu({
   };
 
   return (
-    <div className={cn("flex shrink-0 items-center gap-1.5", className)}>
-      {/* 模型菜单：单选模型 */}
+    <div className={cn("flex shrink-0 items-center", className)}>
       <DropdownMenu
         modal={false}
         open={modelMenu.open}
@@ -150,22 +148,25 @@ export default function ChatModelMenu({
       >
         <span
           {...modelMenu.triggerHandlers}
-          className="inline-flex max-w-[190px]"
+          className="inline-flex max-w-[260px]"
         >
           <DropdownMenuTrigger asChild>
             <InputGroupButton
               size="sm"
-              variant="outline"
-              className="max-w-[190px] rounded-full text-xs text-muted-foreground"
-              aria-label="选择模型"
-              title="选择模型"
+              variant="ghost"
+              className="max-w-[260px] gap-1.5 rounded-full border-0 bg-transparent text-xs text-muted-foreground shadow-none hover:bg-transparent"
+              aria-label="选择模型与思考等级"
+              title="选择模型与思考等级"
             >
               <span className="truncate">
                 {current
                   ? current.displayName || current.modelId
                   : "未配置模型"}
               </span>
-              <ChevronDown className="opacity-60" />
+              <span className="shrink-0 text-muted-foreground/70">
+                {currentThinking.label}
+              </span>
+              <ChevronDown className="shrink-0 opacity-60" />
             </InputGroupButton>
           </DropdownMenuTrigger>
         </span>
@@ -181,120 +182,87 @@ export default function ChatModelMenu({
             modelDock.reset();
           }}
         >
-          <DropdownMenuRadioGroup
-            value={current ? current.id : ""}
-            onValueChange={(value) => {
-              if (!value) return;
-              void handleSelectModel(value);
-            }}
-          >
-            {entries.length === 0 ? (
-              <div className="px-2 py-1.5 text-xs text-muted-foreground">
-                还没有配置模型
-              </div>
-            ) : (
-              entries.map((item, index) => (
-                <DropdownMenuRadioItem
-                  key={item.id}
-                  ref={modelDock.registerItem(index)}
-                  style={modelDock.itemStyle(index)}
-                  value={item.id}
-                  disabled={busy}
-                  // 模型列表不显示选中圆点，改为整行高亮 + 右侧勾选表示当前选中
-                  className="group p-0 transition-[transform,opacity] duration-75 ease-out will-change-transform [&>span:first-child]:hidden data-[state=checked]:bg-accent data-[state=checked]:font-medium data-[state=checked]:text-foreground"
-                >
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5">
-                        <span className="min-w-0 flex-1 truncate">
-                          {item.displayName || item.modelId}
+          {entries.length === 0 ? (
+            <div className="px-2 py-1.5 text-xs text-muted-foreground">
+              还没有配置模型
+            </div>
+          ) : (
+            entries.map((item, index) => {
+              const checked = item.id === currentEntryId;
+              const itemLevels = allowedLevelsFor(item);
+              const itemThinking = itemLevels.includes(rawThinking)
+                ? rawThinking
+                : "off";
+              return (
+                <DropdownMenuSub key={item.id}>
+                  <DropdownMenuSubTrigger
+                    ref={modelDock.registerItem(index)}
+                    style={modelDock.itemStyle(index)}
+                    disabled={busy}
+                    // 模型行不显示选中圆点，改为整行高亮 + 右侧勾选表示当前选中
+                    className={cn(
+                      "transition-[transform,opacity] duration-75 ease-out will-change-transform",
+                      checked &&
+                        "bg-accent font-medium text-foreground",
+                    )}
+                    onClick={() => {
+                      if (!checked) void handleSelectModel(item.id);
+                    }}
+                  >
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="flex min-w-0 flex-1 items-center gap-2">
+                          <span className="min-w-0 flex-1 truncate">
+                            {item.displayName || item.modelId}
+                          </span>
+                          {checked && (
+                            <Check className="shrink-0 opacity-60" />
+                          )}
                         </span>
-                        <Check className="hidden shrink-0 opacity-60 group-data-[state=checked]:block" />
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent side="left">
-                      提供商：
-                      {providerNameById.get(item.providerId) || "未知提供商"}
-                    </TooltipContent>
-                  </Tooltip>
-                </DropdownMenuRadioItem>
-              ))
-            )}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-
-      {/* 思考强度菜单 */}
-      <DropdownMenu
-        modal={false}
-        open={thinkingMenu.open}
-        onOpenChange={(open) => {
-          thinkingMenu.setOpen(open);
-          if (open) {
-            void reload();
-            setThinkingWidth(
-              thinkingTriggerRef.current?.getBoundingClientRect().width ?? null,
-            );
-          }
-        }}
-      >
-        <span
-          ref={thinkingTriggerRef}
-          className="inline-flex"
-          {...thinkingMenu.triggerHandlers}
-        >
-          <DropdownMenuTrigger asChild>
-            <InputGroupButton
-              size="sm"
-              variant="outline"
-              className="rounded-full text-xs text-muted-foreground"
-              aria-label="思考强度"
-              title="思考强度"
-            >
-              <span className="hidden text-muted-foreground/70 sm:inline">
-                思考强度
-              </span>
-              <span>{currentThinking.label}</span>
-              <ChevronDown className="opacity-60" />
-            </InputGroupButton>
-          </DropdownMenuTrigger>
-        </span>
-        <DropdownMenuContent
-          ref={thinkingDock.listRef}
-          align="end"
-          side="top"
-          style={thinkingWidth ? { width: thinkingWidth } : undefined}
-          className="p-2.5"
-          onPointerEnter={thinkingMenu.contentHandlers.onPointerEnter}
-          onPointerMove={thinkingDock.containerHandlers.onPointerMove}
-          onPointerLeave={() => {
-            thinkingMenu.contentHandlers.onPointerLeave();
-            thinkingDock.reset();
-          }}
-        >
-          <DropdownMenuRadioGroup
-            value={effectiveThinking}
-            onValueChange={(value) =>
-              void handleSelectThinking(value as ThinkingLevelValue)
-            }
-          >
-            {THINKING_LEVELS.filter((item) =>
-              allowedLevels.includes(item.value),
-            ).map((item, index) => (
-              <DropdownMenuRadioItem
-                key={item.value}
-                ref={thinkingDock.registerItem(index)}
-                style={thinkingDock.itemStyle(index)}
-                value={item.value}
-                disabled={!thinkingLevel}
-                // 思考强度列表同样不显示选中圆点，改为整行高亮 + 右侧勾选表示当前选中
-                className="group pl-2 transition-[transform,opacity] duration-75 ease-out will-change-transform [&>span:first-child]:hidden data-[state=checked]:bg-accent data-[state=checked]:font-medium data-[state=checked]:text-foreground"
-              >
-                <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                <Check className="hidden shrink-0 opacity-60 group-data-[state=checked]:block" />
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
+                      </TooltipTrigger>
+                      <TooltipContent side="left">
+                        提供商：
+                        {providerNameById.get(item.providerId) || "未知提供商"}
+                      </TooltipContent>
+                    </Tooltip>
+                    <ChevronRight className="ml-1 shrink-0 opacity-60" />
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    {THINKING_LEVELS.filter((level) =>
+                      itemLevels.includes(level.value),
+                    ).map((level) => {
+                      const levelChecked = checked && level.value === itemThinking;
+                      return (
+                        <DropdownMenuItem
+                          key={level.value}
+                          disabled={!thinkingLevel}
+                          className={cn(
+                            "group",
+                            levelChecked &&
+                              "bg-accent font-medium text-foreground",
+                          )}
+                          onSelect={() => {
+                            // 先选中模型，再写入思考等级
+                            void (async () => {
+                              if (!checked) await handleSelectModel(item.id);
+                              await handleSelectThinking(level.value);
+                            })();
+                          }}
+                        >
+                          <span className="min-w-0 flex-1 truncate">
+                            {level.label}
+                          </span>
+                          {levelChecked && (
+                            <Check className="shrink-0 opacity-60" />
+                          )}
+                        </DropdownMenuItem>
+                      );
+                    })}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+              );
+            })
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

@@ -1301,5 +1301,15 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (Welcome): 新会话推荐提问接入 Dock 悬停放大并移除悬停底色</code></li></ul>
+    <hr />
+    <h1>模型与思考等级合并为单胶囊，模型菜单右侧展开思考等级子菜单</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/chat/ChatModelMenu.tsx</code>：移除独立的思考强度下拉，触发按钮改为无边框、无阴影的幽灵胶囊，内部显示「模型名 + 当前思考等级 + 箭头」；模型下拉保留悬停展开与 Dock 动效，每个模型项改为子菜单触发器，右侧弹出该模型可用的思考等级选项，选中后先切换模型再写入思考等级。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>feat (Chat): 模型与思考等级合并为单胶囊，模型项右侧展开思考等级子菜单</code></li></ul>
   </body>
 </html>
