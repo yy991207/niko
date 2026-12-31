@@ -521,14 +521,6 @@ export function ChatMessageActions({
 
   return (
         <MessageFooter>
-          {modelName && (
-            <span
-              className="px-1 text-xs text-muted-foreground"
-              title={`本条回复由 ${modelName} 生成`}
-            >
-              {modelName}
-            </span>
-          )}
           {createdAt && (
             <span className="px-1 text-xs tabular-nums text-muted-foreground">
               {formatClock(createdAt)}
@@ -573,6 +565,14 @@ export function ChatMessageActions({
               title={metricsTitle}
             >
               {metricsText}
+            </span>
+          )}
+          {modelName && (
+            <span
+              className="px-1 text-xs text-muted-foreground"
+              title={`本条回复由 ${modelName} 生成`}
+            >
+              {modelName}
             </span>
           )}
         </MessageFooter>
