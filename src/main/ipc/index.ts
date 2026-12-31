@@ -1,4 +1,4 @@
-import { ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron'
+import { BrowserWindow, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron'
 import { IpcInvoke, IpcSchemas, type AuthState } from '@shared/schemas/ipc'
 import {
   getAgentSettings,
@@ -317,9 +317,18 @@ export function registerIpcHandlers(): void {
     return { success: true }
   })
   handle(IpcInvoke.workspacesList, () => listWorkspaces())
+  // 打开系统文件夹选择框，用户取消时返回空串
+  handle(IpcInvoke.workspacePickFolder, async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    const options = { title: '选择项目文件夹', properties: ['openDirectory' as const] }
+    const result = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options)
+    return result.canceled ? '' : (result.filePaths[0] ?? '')
+  })
   handle(IpcInvoke.workspaceCreate, (_event, raw) => {
     const input = IpcSchemas.workspaceCreate.parse(raw)
-    return createWorkspace(input.name)
+    return createWorkspace(input.name, input.path)
   })
   handle(IpcInvoke.sessionMessages, (_event, id) => listSessionMessages(String(id)))
   handle(IpcInvoke.sessionUsage, (_event, id) => {

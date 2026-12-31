@@ -71,7 +71,8 @@ const api: TutorBridgeApi = {
   setSessionWorkspace: (id, workspaceId) =>
     ipcRenderer.invoke(IpcInvoke.sessionSetWorkspace, { id, workspace_id: workspaceId }),
   listWorkspaces: () => ipcRenderer.invoke(IpcInvoke.workspacesList),
-  createWorkspace: (name) => ipcRenderer.invoke(IpcInvoke.workspaceCreate, { name }),
+  pickWorkspaceFolder: () => ipcRenderer.invoke(IpcInvoke.workspacePickFolder),
+  createWorkspace: (input) => ipcRenderer.invoke(IpcInvoke.workspaceCreate, input),
   listSessionMessages: (sessionId) => ipcRenderer.invoke(IpcInvoke.sessionMessages, sessionId),
   getSessionUsage: (sessionId) => ipcRenderer.invoke(IpcInvoke.sessionUsage, sessionId),
   exportSession: (sessionId) => ipcRenderer.invoke(IpcInvoke.sessionExport, sessionId),

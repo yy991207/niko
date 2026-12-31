@@ -1524,5 +1524,42 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核悬停交互。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (Workspace): 调整工作空间选择器到左侧并改为单边框悬停展开</code></li></ul>
+    <hr />
+    <h1>新建项目改为基于机器已有文件夹</h1>
+    <h2>改动背景</h2>
+    <ul><li>新建工作空间必须选择机器上已存在的文件夹，不再在应用数据目录下自动创建目录。</li></ul>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/main/services/workspaces.ts</code>：<code>createWorkspace(name, folderPath)</code> 校验文件夹存在且为目录、项目名与路径不重复后直接登记路径。</li>
+      <li><code>shared/schemas/ipc.ts</code>、<code>src/preload/index.ts</code>、<code>src/main/ipc/index.ts</code>：新增系统文件夹选择 IPC <code>workspaces:pick-folder</code>，创建入参改为 <code>{ name, path }</code>。</li>
+      <li><code>src/main/agent/tools/workspaceCreate.ts</code>：<code>workspace_create</code> 工具改为接收已有文件夹路径 <code>path</code>（可选 <code>name</code>，缺省取文件夹名）。</li>
+      <li><code>src/renderer/src/components/chat/ChatWorkspaceMenu.tsx</code>：新建项目态增加“选择已有文件夹”按钮与取消按钮，选择后自动回填文件夹名作为默认项目名，未选文件夹不可创建。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul><li>文件夹不存在或不是目录、项目名重复、文件夹已作为项目使用都会返回中文错误；用户取消系统选择框时保持当前状态。</li></ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核系统文件夹选择弹窗与 Agent 工具调用。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>feat (Workspace): 新建项目改为选择机器已有文件夹</code></li></ul>
+    <hr />
+    <h1>工作空间选择器去掉胶囊边框并改为点击外部关闭</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/chat/ChatWorkspaceMenu.tsx</code>：触发按钮移除边框；浮层不再随鼠标移出关闭，仅在点击空白处、按 Esc 或完成选择后关闭，悬停展开保留。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (Workspace): 去掉选择器胶囊边框并改为点击外部关闭</code></li></ul>
+    <hr />
+    <h1>去掉底部项目与模型下拉三角</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/chat/ChatWorkspaceMenu.tsx</code>、<code>src/renderer/src/components/chat/ChatModelMenu.tsx</code>：移除触发按钮右侧的向下箭头图标及未使用的导入。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (ChatComposer): 去掉项目与模型选择器的下拉三角图标</code></li></ul>
   </body>
 </html>

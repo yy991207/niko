@@ -4,7 +4,7 @@ import {
   useState,
   type ReactElement,
 } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check } from "lucide-react";
 import {
   MODEL_THINKING_LEVEL_VALUES,
   THINKING_LEVELS,
@@ -173,7 +173,6 @@ export default function ChatModelMenu({
               <span className="shrink-0 text-muted-foreground/70">
                 {currentThinking.label}
               </span>
-              <ChevronDown className="shrink-0 opacity-60" />
             </InputGroupButton>
           </DropdownMenuTrigger>
         </span>

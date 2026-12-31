@@ -142,6 +142,7 @@ export const IpcInvoke = {
   sessionSetWorkspace: 'sessions:set-workspace',
   workspacesList: 'workspaces:list',
   workspaceCreate: 'workspaces:create',
+  workspacePickFolder: 'workspaces:pick-folder',
   sessionMessages: 'sessions:messages',
   sessionUsage: 'sessions:usage',
   sessionExport: 'sessions:export',
@@ -422,9 +423,10 @@ export interface TutorBridgeApi {
   renameSession: (id: string, title: string) => Promise<{ success: boolean }>
   // 为会话绑定/解除工作空间（workspaceId 空串表示不在项目中工作）
   setSessionWorkspace: (id: string, workspaceId: string) => Promise<{ success: boolean }>
-  // 工作空间列表与新建
+  // 工作空间列表、选择系统文件夹与基于已有文件夹新建
   listWorkspaces: () => Promise<WorkspaceDTO[]>
-  createWorkspace: (name: string) => Promise<WorkspaceDTO>
+  pickWorkspaceFolder: () => Promise<string>
+  createWorkspace: (input: { name: string; path: string }) => Promise<WorkspaceDTO>
   listSessionMessages: (sessionId: string) => Promise<ChatMessageDTO[]>
   // 会话级 token 用量统计（底部输入框下方展示）
   getSessionUsage: (sessionId: string) => Promise<SessionTokenUsage>
@@ -474,6 +476,7 @@ export const SetSessionWorkspaceInputSchema = z.object({
 
 export const WorkspaceCreateInputSchema = z.object({
   name: z.string().trim().min(1).max(60),
+  path: z.string().trim().min(1).max(1000),
 })
 
 export const ArtifactPathInputSchema = z.object({

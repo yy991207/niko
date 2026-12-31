@@ -1,7 +1,6 @@
-import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, statSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { and, desc, eq } from 'drizzle-orm'
 import { getDb } from '../database'
 import { learningSessions, workspaces } from '../database/schema'
@@ -9,24 +8,8 @@ import { requireAccountId } from './auth'
 import { LessonError } from '../agent/client'
 import type { WorkspaceDTO } from '@shared/schemas/ipc'
 
-// 工作空间（本地项目目录）统一存放在应用数据目录下，供会话绑定和 agent 工具创建
+// 工作空间（本地项目目录）：直接绑定机器上已有的文件夹，不自动创建目录
 export const WORKSPACE_NAME_MAX = 60
-
-function workspacesRoot(): string {
-  return join(app.getPath('userData'), 'pi-agent', 'workspaces')
-}
-
-// 把用户输入的项目名清洗成安全的单级目录名（去掉路径分隔符和非法字符）
-function toFolderName(name: string): string {
-  const cleaned = name
-    .replace(/[\\/:*?"<>|]/g, '_')
-    .replace(/\s+/g, ' ')
-    .replace(/^\.+|\.+$/g, '')
-    .trim()
-    .slice(0, WORKSPACE_NAME_MAX)
-  if (!cleaned) throw new LessonError('UNKNOWN', '项目名称包含非法字符')
-  return cleaned
-}
 
 function toDTO(row: typeof workspaces.$inferSelect): WorkspaceDTO {
   return { id: row.id, name: row.name, path: row.path, created_at: row.createdAt }
@@ -44,31 +27,41 @@ export function listWorkspaces(): WorkspaceDTO[] {
     .map(toDTO)
 }
 
-// 新建工作空间：在应用数据目录下创建独立项目目录并登记到当前账户
-export function createWorkspace(name: string): WorkspaceDTO {
+// 基于机器上已存在的文件夹新建工作空间：校验目录存在且未被本账户占用
+export function createWorkspace(name: string, folderPath: string): WorkspaceDTO {
   const ownerId = requireAccountId()
   const trimmed = name.trim()
   if (!trimmed) throw new LessonError('UNKNOWN', '项目名称不能为空')
   if (trimmed.length > WORKSPACE_NAME_MAX) {
     throw new LessonError('UNKNOWN', `项目名称不能超过 ${WORKSPACE_NAME_MAX} 个字`)
   }
+  if (!folderPath.trim()) throw new LessonError('UNKNOWN', '请选择已有的项目文件夹')
+  const targetPath = resolve(folderPath.trim())
+  let isDirectory = false
+  try {
+    isDirectory = existsSync(targetPath) && statSync(targetPath).isDirectory()
+  } catch {
+    isDirectory = false
+  }
+  if (!isDirectory) throw new LessonError('UNKNOWN', '所选文件夹不存在或不是目录')
   const db = getDb()
-  const duplicated = db
+  const duplicatedName = db
     .select({ id: workspaces.id })
     .from(workspaces)
     .where(and(eq(workspaces.ownerId, ownerId), eq(workspaces.name, trimmed)))
     .get()
-  if (duplicated) throw new LessonError('UNKNOWN', '同名工作空间已存在')
-  const root = workspacesRoot()
-  const path = join(root, toFolderName(trimmed))
-  if (existsSync(path)) throw new LessonError('UNKNOWN', '同名项目目录已存在，请换一个名称')
-  mkdirSync(root, { recursive: true })
-  mkdirSync(path)
+  if (duplicatedName) throw new LessonError('UNKNOWN', '同名工作空间已存在')
+  const duplicatedPath = db
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(and(eq(workspaces.ownerId, ownerId), eq(workspaces.path, targetPath)))
+    .get()
+  if (duplicatedPath) throw new LessonError('UNKNOWN', '该文件夹已作为项目使用')
   const row = {
     id: randomUUID(),
     ownerId,
     name: trimmed,
-    path,
+    path: targetPath,
     createdAt: Date.now(),
   }
   db.insert(workspaces).values(row).run()
