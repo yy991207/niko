@@ -59,6 +59,9 @@ export default function ArtifactPreviewPanel({
   const [tabIds, setTabIds] = useState<string[]>(() =>
     initialTabIds && initialTabIds.length > 0 ? initialTabIds : [activeId],
   );
+  // 页签拖拽排序状态：正在拖动的页签与当前悬停目标，用于实时调整页签顺序
+  const [dragTabId, setDragTabId] = useState<string | null>(null);
+  const [dragOverTabId, setDragOverTabId] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [state, setState] = useState<DetailState>({
     detail: null,
@@ -132,6 +135,19 @@ export default function ArtifactPreviewPanel({
     };
   }, [activeId, artifacts]);
 
+  // 拖动页签时把它移动到目标页签的位置，实时重排 tabIds
+  const moveTab = useCallback((fromId: string, toId: string): void => {
+    setTabIds((prev) => {
+      const from = prev.indexOf(fromId);
+      const to = prev.indexOf(toId);
+      if (from < 0 || to < 0 || from === to) return prev;
+      const next = [...prev];
+      next.splice(from, 1);
+      next.splice(to, 0, fromId);
+      return next;
+    });
+  }, []);
+
   const closeTab = useCallback(
     (id: string): void => {
       const index = tabIds.indexOf(id);
@@ -176,11 +192,37 @@ export default function ArtifactPreviewPanel({
           return (
             <div
               key={item.id}
+              draggable
+              onDragStart={(event) => {
+                // 仅记录被拖页签，排序在悬停到其它页签时实时完成
+                setDragTabId(item.id);
+                event.dataTransfer.effectAllowed = "move";
+                event.dataTransfer.setData("text/plain", item.id);
+              }}
+              onDragOver={(event) => {
+                if (!dragTabId || dragTabId === item.id) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "move";
+                if (dragOverTabId !== item.id) {
+                  setDragOverTabId(item.id);
+                  moveTab(dragTabId, item.id);
+                }
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDragTabId(null);
+                setDragOverTabId(null);
+              }}
+              onDragEnd={() => {
+                setDragTabId(null);
+                setDragOverTabId(null);
+              }}
               className={cn(
-                "flex h-8 min-w-0 max-w-[200px] shrink-0 items-center gap-0.5 rounded-lg border pl-2.5 pr-1 text-[12px] transition-colors",
+                "flex h-8 min-w-0 max-w-[200px] shrink-0 cursor-grab select-none items-center gap-0.5 rounded-lg border pl-2.5 pr-1 text-[12px] transition-colors active:cursor-grabbing",
                 active
                   ? "border-border bg-accent font-medium text-foreground"
                   : "border-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                dragTabId === item.id && "opacity-50",
               )}
             >
               <button

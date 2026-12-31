@@ -1108,5 +1108,19 @@
     <ul>
       <li><code>fix (Artifacts): 去掉资料库列表与预览之间重复的边界线</code></li>
     </ul>
+    <hr />
+    <h1>产物预览页签支持拖拽调整顺序</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/artifacts/ArtifactPreviewPanel.tsx</code>：页签支持 HTML5 拖拽；拖动时在悬停到其它页签处实时 <code>moveTab</code> 重排 <code>tabIds</code>，拖动中页签半透明、光标 <code>grab/grabbing</code>。资料库页经 <code>onTabIdsChange</code> 持久化新顺序。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；未实机复核。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>feat (Artifacts): 产物预览页签支持拖拽调整显示顺序</code></li>
+    </ul>
   </body>
 </html>
