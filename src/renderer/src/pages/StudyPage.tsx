@@ -633,7 +633,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
               <div className="mx-auto flex min-h-full w-full max-w-[808px] flex-col px-6 pb-6 pt-8">
                 <div className="max-w-[620px] space-y-3">
                   <p className="text-sm leading-6 text-foreground">
-                    嗨，我是 niko。今天想从哪儿开始？直接说你的想法，或者点下面任意一个也行。
+                    嗨，我是 niko。今天想从哪儿开始？
                   </p>
                   <div className="space-y-1">
                     {SUGGESTED_QUESTIONS.map((question) => (
