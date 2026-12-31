@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../database'
 import {
+  artifactFolders,
   artifacts,
   chatImages,
   chatMessages,
@@ -12,6 +13,7 @@ import {
 import type {
   ArtifactDetailDTO,
   ArtifactDTO,
+  ArtifactFolderDTO,
   ChatImageMeta,
   ChatMessageDTO,
   LearningSessionDTO,
@@ -77,6 +79,7 @@ const ARTIFACT_META_COLUMNS = {
   kind: artifacts.kind,
   format: artifacts.format,
   path: artifacts.path,
+  folderId: artifacts.folderId,
   blocksJson: artifacts.blocksJson,
   createdAt: artifacts.createdAt,
   updatedAt: artifacts.updatedAt,
@@ -95,6 +98,7 @@ function toArtifactDTO(row: ArtifactMetaRow): ArtifactDTO {
     format: row.format || 'lesson',
     path: row.path,
     block_count: countContentBlocks(parseBlocksLoose(row.blocksJson)),
+    folder_id: row.folderId,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   }
@@ -662,6 +666,7 @@ function toArtifactDetailDTO(row: typeof artifacts.$inferSelect): ArtifactDetail
     format: row.format || 'lesson',
     path: row.path,
     block_count: countContentBlocks(parseBlocksLoose(row.blocksJson)),
+    folder_id: row.folderId,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
     audio_ready: row.audioReady === 1,
@@ -756,3 +761,106 @@ export function deleteArtifacts(ids: string[]): void {
   db.delete(artifacts).where(inArray(artifacts.id, owned)).run()
 }
 
+
+// =========== 资料库自定义文件夹（按账户隔离） ===========
+
+function toArtifactFolderDTO(row: typeof artifactFolders.$inferSelect): ArtifactFolderDTO {
+  return { id: row.id, name: row.name, created_at: row.createdAt, updated_at: row.updatedAt }
+}
+
+export function listArtifactFolders(): ArtifactFolderDTO[] {
+  const ownerId = requireAccountId()
+  return getDb()
+    .select()
+    .from(artifactFolders)
+    .where(eq(artifactFolders.ownerId, ownerId))
+    .orderBy(asc(artifactFolders.createdAt))
+    .all()
+    .map(toArtifactFolderDTO)
+}
+
+// 文件夹名去空格后校验非空、长度 1~30，且同一账户下不能重名（重命名时排除自身）
+function normalizeFolderName(name: string, ownerId: string, excludeId = ''): string {
+  const trimmed = name.trim()
+  if (!trimmed) throw new Error('文件夹名称不能为空')
+  if (trimmed.length > 30) throw new Error('文件夹名称不能超过 30 个字')
+  const duplicated = getDb()
+    .select({ id: artifactFolders.id })
+    .from(artifactFolders)
+    .where(and(eq(artifactFolders.ownerId, ownerId), eq(artifactFolders.name, trimmed)))
+    .all()
+    .some((row) => row.id !== excludeId)
+  if (duplicated) throw new Error('已存在同名文件夹')
+  return trimmed
+}
+
+function assertFolderOwned(id: string, ownerId: string): void {
+  const row = getDb()
+    .select({ id: artifactFolders.id })
+    .from(artifactFolders)
+    .where(and(eq(artifactFolders.id, id), eq(artifactFolders.ownerId, ownerId)))
+    .get()
+  if (!row) throw new Error('文件夹不存在或无权访问')
+}
+
+export function createArtifactFolder(name: string): ArtifactFolderDTO {
+  const ownerId = requireAccountId()
+  const folderName = normalizeFolderName(name, ownerId)
+  const now = Date.now()
+  const row = {
+    id: randomUUID(),
+    ownerId,
+    name: folderName,
+    createdAt: now,
+    updatedAt: now,
+  }
+  getDb().insert(artifactFolders).values(row).run()
+  return { id: row.id, name: row.name, created_at: now, updated_at: now }
+}
+
+export function renameArtifactFolder(id: string, name: string): void {
+  const ownerId = requireAccountId()
+  const folderName = normalizeFolderName(name, ownerId, id)
+  const result = getDb()
+    .update(artifactFolders)
+    .set({ name: folderName, updatedAt: Date.now() })
+    .where(and(eq(artifactFolders.id, id), eq(artifactFolders.ownerId, ownerId)))
+    .run()
+  if (result.changes === 0) throw new Error('文件夹不存在或无权访问')
+}
+
+// 删除文件夹只解绑产物（folder_id 置空回未归类），产物本身保留
+export function deleteArtifactFolder(id: string): void {
+  const ownerId = requireAccountId()
+  assertFolderOwned(id, ownerId)
+  const db = getDb()
+  db.transaction((tx) => {
+    tx.update(artifacts).set({ folderId: '' }).where(and(eq(artifacts.ownerId, ownerId), eq(artifacts.folderId, id))).run()
+    tx.delete(artifactFolders).where(and(eq(artifactFolders.id, id), eq(artifactFolders.ownerId, ownerId))).run()
+  })
+}
+
+// 把产物移入指定文件夹；folderId 为空串表示移回未归类
+export function moveArtifactToFolder(artifactId: string, folderId: string): void {
+  const ownerId = requireAccountId()
+  const artifact = getDb()
+    .select({ id: artifacts.id })
+    .from(artifacts)
+    .where(and(eq(artifacts.id, artifactId), eq(artifacts.ownerId, ownerId)))
+    .get()
+  if (!artifact) throw new Error('产物不存在或无权访问')
+  if (folderId) assertFolderOwned(folderId, ownerId)
+  getDb()
+    .update(artifacts)
+    .set({ folderId })
+    .where(and(eq(artifacts.id, artifactId), eq(artifacts.ownerId, ownerId)))
+    .run()
+}
+
+// 按名称或 id 查找当前账户的文件夹，供 Agent 工具用（先精确匹配 id，再匹配名称）
+export function findArtifactFolder(ref: string): ArtifactFolderDTO | null {
+  const key = ref.trim()
+  if (!key) return null
+  const rows = listArtifactFolders()
+  return rows.find((row) => row.id === key) ?? rows.find((row) => row.name === key) ?? null
+}

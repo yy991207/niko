@@ -35,6 +35,11 @@ import {
   listSessionMessages,
   listSessions,
   renameArtifact,
+  listArtifactFolders,
+  createArtifactFolder,
+  renameArtifactFolder,
+  deleteArtifactFolder,
+  moveArtifactToFolder,
 } from '../services/library'
 import {
   createAccount,
@@ -324,6 +329,26 @@ export function registerIpcHandlers(): void {
   handle(IpcInvoke.artifactsDeleteMany, (_event, raw) => {
     const input = IpcSchemas.batchDelete.parse(raw)
     deleteArtifacts(input.ids)
+    return { success: true }
+  })
+  // 资料库自定义文件夹：列表、新建、重命名、删除（解绑产物不删产物）、移动产物归类
+  handle(IpcInvoke.artifactFoldersList, () => listArtifactFolders())
+  handle(IpcInvoke.artifactFolderCreate, (_event, raw) => {
+    const input = IpcSchemas.artifactFolderCreate.parse(raw)
+    return createArtifactFolder(input.name)
+  })
+  handle(IpcInvoke.artifactFolderRename, (_event, raw) => {
+    const input = IpcSchemas.artifactFolderRename.parse(raw)
+    renameArtifactFolder(input.id, input.name)
+    return { success: true }
+  })
+  handle(IpcInvoke.artifactFolderDelete, (_event, id) => {
+    deleteArtifactFolder(String(id))
+    return { success: true }
+  })
+  handle(IpcInvoke.artifactMoveToFolder, (_event, raw) => {
+    const input = IpcSchemas.artifactMoveToFolder.parse(raw)
+    moveArtifactToFolder(input.id, input.folder_id)
     return { success: true }
   })
   // 用户消息图片：读取原图供已发送图片点击查看大图

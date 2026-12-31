@@ -24,6 +24,7 @@ import { skillInstallTool } from './tools/skillInstall'
 import { mcpInstallTool } from './tools/mcpInstall'
 import { createSaveArtifactTool } from './tools/saveArtifact'
 import { readArtifactTool } from './tools/readArtifact'
+import { artifactFolderTool } from './tools/artifactFolder'
 import { syncMcpServersToPiAdapter } from '../services/mcp'
 import { resolveEnabledPluginExtensions } from './plugins'
 import { deletePiSessions, getPiSessionContent, savePiSessionContent } from '../services/piSessions'
@@ -666,6 +667,7 @@ function buildCustomTools(sessionId: string) {
     ...(enabledTools.includes('a2ui') ? [a2uiTool] : []),
     ...(enabledTools.includes('save_artifact') ? [createSaveArtifactTool(sessionId)] : []),
     ...(enabledTools.includes('read_artifact') ? [readArtifactTool] : []),
+    ...(enabledTools.includes('artifact_folder') ? [artifactFolderTool] : []),
     ...(enabledTools.includes('office_read') ? [officeReadTool] : []),
     ...(enabledTools.includes('skill_install') ? [skillInstallTool] : []),
     ...(enabledTools.includes('mcp_install') ? [mcpInstallTool] : []),

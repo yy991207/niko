@@ -86,10 +86,18 @@ CREATE TABLE IF NOT EXISTS artifacts (
   kind TEXT NOT NULL DEFAULT 'lesson',
   format TEXT NOT NULL DEFAULT 'lesson',
   path TEXT NOT NULL DEFAULT '',
+  folder_id TEXT NOT NULL DEFAULT '',
   content TEXT NOT NULL DEFAULT '',
   blocks_json TEXT NOT NULL DEFAULT '[]',
   narration_json TEXT NOT NULL DEFAULT '[]',
   audio_ready INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS artifact_folders (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -185,6 +193,8 @@ export function initDatabase(): AppDb {
   ensureColumn(sqlite, 'artifacts', 'kind', "TEXT NOT NULL DEFAULT 'lesson'")
   ensureColumn(sqlite, 'artifacts', 'format', "TEXT NOT NULL DEFAULT 'lesson'")
   ensureColumn(sqlite, 'artifacts', 'path', "TEXT NOT NULL DEFAULT ''")
+  // 资料库自定义归类：产物所属文件夹 id，空串表示未归类
+  ensureColumn(sqlite, 'artifacts', 'folder_id', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'artifacts', 'content', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'learning_sessions', 'artifact_path', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'chat_messages', 'artifact_path', "TEXT NOT NULL DEFAULT ''")

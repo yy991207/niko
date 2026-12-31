@@ -147,6 +147,11 @@ export const IpcInvoke = {
   artifactRename: 'artifacts:rename',
   artifactDelete: 'artifacts:delete',
   artifactsDeleteMany: 'artifacts:delete-many',
+  artifactFoldersList: 'artifacts:folders:list',
+  artifactFolderCreate: 'artifacts:folders:create',
+  artifactFolderRename: 'artifacts:folders:rename',
+  artifactFolderDelete: 'artifacts:folders:delete',
+  artifactMoveToFolder: 'artifacts:move-to-folder',
   // 对话图片（data URL 存本地 SQLite，按消息 id 读取用于查看大图）
   chatImageGet: 'chat:image:get',
   // 用系统默认程序打开本机文件（仅传绝对路径，不传文件内容）
@@ -229,10 +234,20 @@ export const ArtifactDTOSchema = z.object({
   // 库内虚拟路径：artifacts/<产物id>/<文件名>
   path: z.string(),
   block_count: z.number(),
+  // 所属自定义文件夹 id，空串表示未归类
+  folder_id: z.string(),
   created_at: z.number(),
   updated_at: z.number(),
 })
 export type ArtifactDTO = z.infer<typeof ArtifactDTOSchema>
+
+export const ArtifactFolderDTOSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  created_at: z.number(),
+  updated_at: z.number(),
+})
+export type ArtifactFolderDTO = z.infer<typeof ArtifactFolderDTOSchema>
 
 export const LearningSessionDetailDTOSchema = LearningSessionDTOSchema.extend({
   // 该会话关联的全部产物（一个对话可关联多个产物），按加入时间升序
@@ -398,6 +413,11 @@ export interface TutorBridgeApi {
   renameArtifact: (id: string, title: string) => Promise<{ success: boolean }>
   deleteArtifact: (id: string) => Promise<{ success: boolean }>
   deleteArtifacts: (ids: string[]) => Promise<{ success: boolean }>
+  listArtifactFolders: () => Promise<ArtifactFolderDTO[]>
+  createArtifactFolder: (name: string) => Promise<ArtifactFolderDTO>
+  renameArtifactFolder: (id: string, name: string) => Promise<{ success: boolean }>
+  deleteArtifactFolder: (id: string) => Promise<{ success: boolean }>
+  moveArtifactToFolder: (id: string, folderId: string) => Promise<{ success: boolean }>
   // 读取用户消息图片（大图查看）
   getChatImage: (imageId: string) => Promise<string | null>
   // 获取浏览器 File 对象对应的本机绝对路径（附件路径直传）
@@ -424,6 +444,20 @@ export const ArtifactPathInputSchema = z.object({
 
 export const BatchDeleteInputSchema = z.object({
   ids: z.array(z.string().min(1)).min(1).max(500),
+})
+
+export const ArtifactFolderNameInputSchema = z.object({
+  name: z.string().trim().min(1).max(30),
+})
+
+export const ArtifactFolderRenameInputSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1).max(30),
+})
+
+export const ArtifactMoveToFolderInputSchema = z.object({
+  id: z.string().min(1),
+  folder_id: z.string(),
 })
 
 export const IpcSchemas = {
@@ -456,5 +490,8 @@ export const IpcSchemas = {
   artifactRename: RenameArtifactInputSchema,
   artifactPath: ArtifactPathInputSchema,
   batchDelete: BatchDeleteInputSchema,
+  artifactFolderCreate: ArtifactFolderNameInputSchema,
+  artifactFolderRename: ArtifactFolderRenameInputSchema,
+  artifactMoveToFolder: ArtifactMoveToFolderInputSchema,
   appSettingsDTO: AppSettingsDTOSchema,
 }

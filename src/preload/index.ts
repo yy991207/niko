@@ -76,6 +76,12 @@ const api: TutorBridgeApi = {
   renameArtifact: (id, title) => ipcRenderer.invoke(IpcInvoke.artifactRename, { id, title }),
   deleteArtifact: (id) => ipcRenderer.invoke(IpcInvoke.artifactDelete, id),
   deleteArtifacts: (ids) => ipcRenderer.invoke(IpcInvoke.artifactsDeleteMany, { ids }),
+  listArtifactFolders: () => ipcRenderer.invoke(IpcInvoke.artifactFoldersList),
+  createArtifactFolder: (name) => ipcRenderer.invoke(IpcInvoke.artifactFolderCreate, { name }),
+  renameArtifactFolder: (id, name) => ipcRenderer.invoke(IpcInvoke.artifactFolderRename, { id, name }),
+  deleteArtifactFolder: (id) => ipcRenderer.invoke(IpcInvoke.artifactFolderDelete, id),
+  moveArtifactToFolder: (id, folderId) =>
+    ipcRenderer.invoke(IpcInvoke.artifactMoveToFolder, { id, folder_id: folderId }),
   getChatImage: (imageId) => ipcRenderer.invoke(IpcInvoke.chatImageGet, imageId),
   // 附件路径直传：把渲染进程的 File 还原为本机绝对路径
   getFilePathForFile: (file) => webUtils.getPathForFile(file),

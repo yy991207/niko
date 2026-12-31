@@ -1232,5 +1232,22 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机点击验证弹窗。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>feat (Confirm): 所有删除入口增加二次确认弹窗并精简提示文案</code></li></ul>
+    <hr />
+    <h1>资料库分组重构：按会话汇总 / 自定义文件夹 + 图钉默认视图</h1>
+    <h2>改动背景</h2>
+    <p>资料库产物列表原先平铺，需要按「会话」或自定义「文件夹」分组展示，支持图钉保存默认视图，并让智能体可调用内置工具归类。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li>数据层：<code>artifacts.folder_id</code> 字段 + 新增 <code>artifact_folders</code> 表（<code>src/main/database/schema.ts</code>、<code>index.ts</code> 建表与 ensureColumn 迁移）。</li>
+      <li>服务与 IPC：<code>src/main/services/library.ts</code> 增加文件夹增删改查与 <code>moveArtifactToFolder</code>；<code>src/main/ipc/index.ts</code>、<code>src/preload/index.ts</code>、<code>shared/schemas/ipc.ts</code> 注册 5 个新通道。</li>
+      <li>内置工具：<code>src/main/agent/tools/artifactFolder.ts</code>（<code>artifact_folder</code>，action 支持 list/create/rename/delete/move），<code>shared/schemas/settings.schema.ts</code> 的 <code>BUILTIN_TOOLS</code> 增加可关闭的开关项，<code>src/main/agent/chatSession.ts</code> 注入。</li>
+      <li>前端 <code>src/renderer/src/pages/ArtifactsPage.tsx</code>：视图工具栏（按会话/按文件夹切换 + 图钉默认视图 + 新建文件夹）、可折叠分组头、文件夹重命名/删除菜单、产物「移动到文件夹」子菜单、新建/重命名文件夹弹窗与删除文件夹确认弹窗。一份产物只属于一个文件夹，删除文件夹时产物回到「未归类」。</li>
+    </ul>
+    <h2>未验证项</h2>
+    <ul><li>需要实机打开资料库验证各视图交互、文件夹操作、默认视图持久化与智能体调用 <code>artifact_folder</code>。</li></ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>feat (Artifacts): 资料库支持按会话汇总与自定义文件夹分组、图钉默认视图及智能体归类工具</code></li></ul>
   </body>
 </html>

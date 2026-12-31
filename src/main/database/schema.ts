@@ -102,6 +102,15 @@ export const learningSessions = sqliteTable('learning_sessions', {
 })
 
 // 产物（Agent 生成的文档，独立于会话保存）：内容存 SQLite，按库内虚拟路径寻址
+// 资料库自定义文件夹：按账户隔离，删除文件夹只解绑产物不删产物
+export const artifactFolders = sqliteTable('artifact_folders', {
+  id: text('id').primaryKey(),
+  ownerId: text('owner_id').notNull().default(''),
+  name: text('name').notNull().default(''),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+})
+
 export const artifacts = sqliteTable('artifacts', {
   id: text('id').primaryKey(),
   // 所属账户 id（产物按账户隔离）
@@ -115,6 +124,8 @@ export const artifacts = sqliteTable('artifacts', {
   format: text('format').notNull().default('lesson'),
   // 库内虚拟路径：artifacts/<产物id>/<文件名>
   path: text('path').notNull().default(''),
+  // 所属自定义文件夹 id，空串表示未归类；一份产物同时只归一个文件夹
+  folderId: text('folder_id').notNull().default(''),
   // 文档正文（md、html 原文）；讲义内容在 blocks_json / narration_json
   content: text('content').notNull().default(''),
   blocksJson: text('blocks_json').notNull().default('[]'),

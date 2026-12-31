@@ -6,14 +6,23 @@ import {
   type ReactElement,
 } from "react";
 import {
+  Check,
+  ChevronRight,
   EllipsisVertical,
+  Folder,
+  FolderPlus,
   ListChecks,
   MessagesSquare,
   PanelLeft,
   Pencil,
+  Pin,
   Trash2,
 } from "lucide-react";
-import type { ArtifactDTO } from "@shared/schemas/ipc";
+import type {
+  ArtifactDTO,
+  ArtifactFolderDTO,
+  LearningSessionDTO,
+} from "@shared/schemas/ipc";
 import { cn } from "@renderer/lib/utils";
 import { useLessonStore } from "../stores/useLessonStore";
 import { useLibraryTabsStore } from "../stores/useLibraryTabsStore";
@@ -34,6 +43,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
 import ActionButton from "../components/common/ActionButton";
@@ -44,6 +56,23 @@ import ArtifactFormatIcon from "../components/artifacts/ArtifactFormatIcon";
 import ArtifactPreviewPanel from "../components/artifacts/ArtifactPreviewPanel";
 import { formatLabel } from "../components/artifacts/ArtifactViewer";
 import { formatDateTime } from "../utils/time";
+
+// 资料库左侧产物列表的展示视图：按会话汇总 / 自定义文件夹归类
+type ViewMode = "session" | "folder";
+const DEFAULT_VIEW_KEY = "artifacts.defaultView";
+
+function readSavedView(): ViewMode | null {
+  const saved = localStorage.getItem(DEFAULT_VIEW_KEY);
+  return saved === "session" || saved === "folder" ? saved : null;
+}
+
+interface ArtifactGroup {
+  key: string;
+  label: string;
+  kind: "session" | "folder" | "unfiled";
+  folderId: string;
+  items: ArtifactDTO[];
+}
 
 interface Props {
   // 进入目标对话后切到学习页
@@ -75,6 +104,27 @@ export default function ArtifactsPage({
   const [batchMode, setBatchMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
+  // 视图切换：默认取上次用图钉钉住的视图，未钉住时按会话汇总
+  const [viewMode, setViewMode] = useState<ViewMode>(
+    () => readSavedView() ?? "session",
+  );
+  const [defaultView, setDefaultView] = useState<ViewMode | null>(() =>
+    readSavedView(),
+  );
+  // 自定义文件夹与所属会话（按会话汇总视图需要会话标题）
+  const [folders, setFolders] = useState<ArtifactFolderDTO[]>([]);
+  const [sessions, setSessions] = useState<LearningSessionDTO[]>([]);
+  const [folderDialog, setFolderDialog] = useState<
+    { mode: "create" } | { mode: "rename"; folder: ArtifactFolderDTO } | null
+  >(null);
+  const [folderName, setFolderName] = useState("");
+  const [folderError, setFolderError] = useState("");
+  const [folderDeleteTarget, setFolderDeleteTarget] =
+    useState<ArtifactFolderDTO | null>(null);
+  // 折叠的分组 key（session:<id> / folder:<id> / folder:unfiled）
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
+    () => new Set(),
+  );
   // 左侧产物列表宽度：可拖动分隔条调整，并记住上次宽度（220~460）
   const [listWidth, setListWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem("artifacts.listWidth"));
@@ -83,7 +133,14 @@ export default function ArtifactsPage({
 
   const load = useCallback(async (): Promise<void> => {
     try {
-      setArtifacts(await window.tutorApi.listArtifacts());
+      const [artifactList, folderList, sessionList] = await Promise.all([
+        window.tutorApi.listArtifacts(),
+        window.tutorApi.listArtifactFolders(),
+        window.tutorApi.listSessions().catch(() => []),
+      ]);
+      setArtifacts(artifactList);
+      setFolders(folderList);
+      setSessions(sessionList);
     } finally {
       setLoading(false);
     }
@@ -201,6 +258,139 @@ export default function ArtifactsPage({
     window.addEventListener("mouseup", onUp);
   };
 
+  // 图钉按钮：把当前视图钉为默认视图，再次点击取消（下次进资料库按默认视图显示）
+  const toggleDefaultView = (): void => {
+    if (defaultView === viewMode) {
+      localStorage.removeItem(DEFAULT_VIEW_KEY);
+      setDefaultView(null);
+      return;
+    }
+    localStorage.setItem(DEFAULT_VIEW_KEY, viewMode);
+    setDefaultView(viewMode);
+  };
+
+  const openFolderDialog = (
+    input: { mode: "create" } | { mode: "rename"; folder: ArtifactFolderDTO },
+  ): void => {
+    setFolderDialog(input);
+    setFolderName(input.mode === "rename" ? input.folder.name : "");
+    setFolderError("");
+  };
+
+  // 新建/重命名文件夹：校验非空后提交并重新加载列表
+  const submitFolderDialog = async (): Promise<void> => {
+    if (!folderDialog) return;
+    const name = folderName.trim();
+    if (!name) {
+      setFolderError("文件夹名称不能为空");
+      return;
+    }
+    try {
+      if (folderDialog.mode === "create") {
+        await window.tutorApi.createArtifactFolder(name);
+      } else {
+        await window.tutorApi.renameArtifactFolder(
+          folderDialog.folder.id,
+          name,
+        );
+      }
+      setFolderDialog(null);
+      setFolderError("");
+      await load();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "操作失败";
+      const idx = message.lastIndexOf("Error: ");
+      setFolderError(idx >= 0 ? message.slice(idx + 7) : message);
+    }
+  };
+
+  const handleFolderDelete = async (): Promise<void> => {
+    if (!folderDeleteTarget) return;
+    await window.tutorApi.deleteArtifactFolder(folderDeleteTarget.id);
+    setFolderDeleteTarget(null);
+    await load();
+  };
+
+  // 把产物移动到指定文件夹（空串表示未归类）；同一目标不重复提交
+  const moveArtifactToFolder = async (
+    artifact: ArtifactDTO,
+    folderId: string,
+  ): Promise<void> => {
+    if (artifact.folder_id === folderId) return;
+    await window.tutorApi.moveArtifactToFolder(artifact.id, folderId);
+    await load();
+  };
+
+  const toggleGroupCollapsed = (key: string): void => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  // 按当前视图生成分组：按会话汇总（会话标题取自章节名，缺失归到已删除会话）或自定义文件夹归类
+  const groups: ArtifactGroup[] = (() => {
+    if (viewMode === "session") {
+      const titleById = new Map<string, string>();
+      const orderIds: string[] = [];
+      for (const session of sessions) {
+        titleById.set(session.id, session.chapter || "未命名会话");
+        orderIds.push(session.id);
+      }
+      const bucket = new Map<string, ArtifactDTO[]>();
+      for (const artifact of artifacts) {
+        const key = artifact.session_id ?? "__deleted__";
+        const list = bucket.get(key) ?? [];
+        list.push(artifact);
+        bucket.set(key, list);
+      }
+      const result: ArtifactGroup[] = [];
+      for (const key of orderIds) {
+        const items = bucket.get(key);
+        if (items?.length) {
+          result.push({
+            key: `session:${key}`,
+            label: titleById.get(key) ?? "未命名会话",
+            kind: "session",
+            folderId: "",
+            items,
+          });
+        }
+        bucket.delete(key);
+      }
+      for (const [key, items] of bucket) {
+        result.push({
+          key: `session:${key}`,
+          label: key === "__deleted__" ? "已删除会话" : "未命名会话",
+          kind: "session",
+          folderId: "",
+          items,
+        });
+      }
+      return result;
+    }
+    const result: ArtifactGroup[] = folders.map((folder) => ({
+      key: `folder:${folder.id}`,
+      label: folder.name,
+      kind: "folder",
+      folderId: folder.id,
+      items: artifacts.filter((item) => item.folder_id === folder.id),
+    }));
+    const unfiled = artifacts.filter((item) => !item.folder_id);
+    if (unfiled.length > 0) {
+      result.push({
+        key: "folder:unfiled",
+        label: "未归类",
+        kind: "unfiled",
+        folderId: "",
+        items: unfiled,
+      });
+    }
+    return result;
+  })();
+
   const allArtifactsSelected =
     artifacts.length > 0 && artifacts.every((item) => selectedIds.has(item.id));
   const toggleSelectAllArtifacts = (): void => {
@@ -273,6 +463,89 @@ export default function ArtifactsPage({
             </Button>
           </div>
         )}
+        {/* 视图工具栏：切换「按会话汇总 / 自定义文件夹」，图钉把当前视图设为默认 */}
+        <div className="flex shrink-0 items-center justify-between gap-1 px-3 pb-2">
+          <div
+            role="tablist"
+            aria-label="产物分组视图"
+            className="inline-flex items-center gap-0.5 rounded-md bg-accent p-0.5"
+          >
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              role="tab"
+              aria-selected={viewMode === "session"}
+              className={cn(
+                "h-6 w-7 rounded-[5px]",
+                viewMode === "session"
+                  ? "bg-background text-foreground shadow-sm hover:bg-background"
+                  : "text-muted-foreground",
+              )}
+              aria-label="按会话汇总"
+              title="按会话汇总"
+              onClick={() => setViewMode("session")}
+            >
+              <MessagesSquare className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              role="tab"
+              aria-selected={viewMode === "folder"}
+              className={cn(
+                "h-6 w-7 rounded-[5px]",
+                viewMode === "folder"
+                  ? "bg-background text-foreground shadow-sm hover:bg-background"
+                  : "text-muted-foreground",
+              )}
+              aria-label="自定义文件夹"
+              title="自定义文件夹"
+              onClick={() => setViewMode("folder")}
+            >
+              <Folder className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+          <div className="flex items-center gap-0.5">
+            {viewMode === "folder" && !batchMode && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="text-muted-foreground hover:text-foreground"
+                aria-label="新建文件夹"
+                title="新建文件夹"
+                onClick={() => openFolderDialog({ mode: "create" })}
+              >
+                <FolderPlus className="h-3.5 w-3.5" />
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={cn(
+                defaultView === viewMode
+                  ? "text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+              aria-label={
+                defaultView === viewMode ? "取消默认视图" : "设为默认视图"
+              }
+              title={
+                defaultView === viewMode
+                  ? "取消默认视图"
+                  : "设为默认视图（下次打开资料库按此视图显示）"
+              }
+              aria-pressed={defaultView === viewMode}
+              onClick={toggleDefaultView}
+            >
+              <Pin
+                className={cn(
+                  "h-3.5 w-3.5",
+                  defaultView === viewMode && "fill-current",
+                )}
+              />
+            </Button>
+          </div>
+        </div>
         {/* 列表顶部不再额外加内边距，第一条紧贴顶部拖拽条下方，与侧栏导航首项对齐 */}
         <ScrollArea
           className="min-h-0 flex-1"
@@ -310,93 +583,227 @@ export default function ArtifactsPage({
               />
             </div>
           ) : (
-            <div className="relative space-y-0.5">
-              {artifacts.map((artifact) => {
-                const selected = selectedIds.has(artifact.id);
+            <div className="relative space-y-1">
+              {groups.map((group) => {
+                const collapsed = collapsedGroups.has(group.key);
                 return (
-                  <ListItem
-                    key={artifact.id}
-                    active={activeId === artifact.id}
-                    selectable={batchMode}
-                    selection={
-                      batchMode ? (
-                        <Checkbox
-                          checked={selected}
-                          onCheckedChange={() =>
-                            toggleSelectArtifact(artifact.id)
-                          }
-                          aria-label={`选择 ${artifact.title}`}
-                        />
-                      ) : undefined
-                    }
-                    onSelect={
-                      batchMode
-                        ? () => toggleSelectArtifact(artifact.id)
-                        : () => void open(artifact.id)
-                    }
-                    icon={
-                      <ArtifactFormatIcon
-                        format={artifact.format}
-                        kind={artifact.kind}
-                        path={artifact.path}
-                        className="h-4 w-4 text-muted-foreground"
-                      />
-                    }
-                    title={artifact.title}
-                    meta={
-                      <span className="tabular-nums">
-                        {formatLabel(artifact.format)}
-                        {artifact.kind === "lesson"
-                          ? ` · ${artifact.block_count} 张卡片`
-                          : ""}{" "}
-                        · {formatDateTime(artifact.updated_at)}
-                      </span>
-                    }
-                    actions={
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label="更多操作"
-                            title="更多操作"
-                          >
-                            <EllipsisVertical />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" side="bottom">
-                          {artifact.session_id ? (
-                            <DropdownMenuItem
-                              onSelect={() =>
-                                void goToSession(artifact.session_id as string)
-                              }
-                            >
-                              <MessagesSquare /> 前往会话
-                            </DropdownMenuItem>
-                          ) : (
-                            <DropdownMenuItem disabled>
-                              源对话已删除
-                            </DropdownMenuItem>
+                  <div key={group.key} className="space-y-0.5">
+                    {/* 分组头：点击折叠/展开；文件夹可重命名或删除 */}
+                    <div className="group/header flex h-7 items-center gap-1 rounded-md px-1.5 text-[12px] font-medium text-muted-foreground hover:bg-accent/60">
+                      <button
+                        type="button"
+                        className="flex min-w-0 flex-1 items-center gap-1 text-left"
+                        aria-expanded={!collapsed}
+                        onClick={() => toggleGroupCollapsed(group.key)}
+                      >
+                        <ChevronRight
+                          className={cn(
+                            "h-3.5 w-3.5 shrink-0 transition-transform",
+                            !collapsed && "rotate-90",
                           )}
-                          <DropdownMenuItem
-                            onSelect={() => openRename(artifact)}
-                          >
-                            <Pencil /> 重命名
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={enterBatchMode}>
-                            <ListChecks /> 批量操作
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            onSelect={() => setDeleteTarget(artifact)}
-                            aria-label="删除产物"
-                          >
-                            <Trash2 />
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    }
-                  />
+                        />
+                        {group.kind === "folder" && (
+                          <Folder className="h-3.5 w-3.5 shrink-0" />
+                        )}
+                        <span className="min-w-0 truncate">{group.label}</span>
+                        <span className="shrink-0 tabular-nums opacity-70">
+                          {group.items.length}
+                        </span>
+                      </button>
+                      {group.kind === "folder" && !batchMode && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              className="h-6 w-6 opacity-0 group-hover/header:opacity-100 data-[state=open]:opacity-100"
+                              aria-label={`${group.label} 文件夹操作`}
+                              title="文件夹操作"
+                            >
+                              <EllipsisVertical className="h-3.5 w-3.5" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" side="bottom">
+                            <DropdownMenuItem
+                              onSelect={() => {
+                                const folder = folders.find(
+                                  (item) => item.id === group.folderId,
+                                );
+                                if (folder) {
+                                  openFolderDialog({
+                                    mode: "rename",
+                                    folder,
+                                  });
+                                }
+                              }}
+                            >
+                              <Pencil /> 重命名
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              onSelect={() => {
+                                const folder = folders.find(
+                                  (item) => item.id === group.folderId,
+                                );
+                                if (folder) setFolderDeleteTarget(folder);
+                              }}
+                              aria-label="删除文件夹"
+                            >
+                              <Trash2 />
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
+                    </div>
+                    {!collapsed &&
+                      (group.items.length === 0 ? (
+                        <p className="px-3 pb-1 text-[12px] text-muted-foreground/70">
+                          暂无产物
+                        </p>
+                      ) : (
+                        group.items.map((artifact) => {
+                          const selected = selectedIds.has(artifact.id);
+                          return (
+                            <ListItem
+                              key={artifact.id}
+                              active={activeId === artifact.id}
+                              selectable={batchMode}
+                              selection={
+                                batchMode ? (
+                                  <Checkbox
+                                    checked={selected}
+                                    onCheckedChange={() =>
+                                      toggleSelectArtifact(artifact.id)
+                                    }
+                                    aria-label={`选择 ${artifact.title}`}
+                                  />
+                                ) : undefined
+                              }
+                              onSelect={
+                                batchMode
+                                  ? () => toggleSelectArtifact(artifact.id)
+                                  : () => void open(artifact.id)
+                              }
+                              icon={
+                                <ArtifactFormatIcon
+                                  format={artifact.format}
+                                  kind={artifact.kind}
+                                  path={artifact.path}
+                                  className="h-4 w-4 text-muted-foreground"
+                                />
+                              }
+                              title={artifact.title}
+                              meta={
+                                <span className="tabular-nums">
+                                  {formatLabel(artifact.format)}
+                                  {artifact.kind === "lesson"
+                                    ? ` · ${artifact.block_count} 张卡片`
+                                    : ""}{" "}
+                                  · {formatDateTime(artifact.updated_at)}
+                                </span>
+                              }
+                              actions={
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon-sm"
+                                      aria-label="更多操作"
+                                      title="更多操作"
+                                    >
+                                      <EllipsisVertical />
+                                    </Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent
+                                    align="end"
+                                    side="bottom"
+                                  >
+                                    {artifact.session_id ? (
+                                      <DropdownMenuItem
+                                        onSelect={() =>
+                                          void goToSession(
+                                            artifact.session_id as string,
+                                          )
+                                        }
+                                      >
+                                        <MessagesSquare /> 前往会话
+                                      </DropdownMenuItem>
+                                    ) : (
+                                      <DropdownMenuItem disabled>
+                                        源对话已删除
+                                      </DropdownMenuItem>
+                                    )}
+                                    <DropdownMenuItem
+                                      onSelect={() => openRename(artifact)}
+                                    >
+                                      <Pencil /> 重命名
+                                    </DropdownMenuItem>
+                                    <DropdownMenuSub>
+                                      <DropdownMenuSubTrigger>
+                                        <Folder /> 移动到文件夹
+                                      </DropdownMenuSubTrigger>
+                                      <DropdownMenuSubContent>
+                                        {folders.map((folder) => (
+                                          <DropdownMenuItem
+                                            key={folder.id}
+                                            onSelect={() =>
+                                              void moveArtifactToFolder(
+                                                artifact,
+                                                folder.id,
+                                              )
+                                            }
+                                          >
+                                            <span className="flex w-4 items-center justify-center">
+                                              {artifact.folder_id ===
+                                                folder.id && (
+                                                <Check className="h-3.5 w-3.5" />
+                                              )}
+                                            </span>
+                                            <span className="max-w-[160px] truncate">
+                                              {folder.name}
+                                            </span>
+                                          </DropdownMenuItem>
+                                        ))}
+                                        {folders.length > 0 && (
+                                          <DropdownMenuSeparator />
+                                        )}
+                                        <DropdownMenuItem
+                                          onSelect={() =>
+                                            void moveArtifactToFolder(
+                                              artifact,
+                                              "",
+                                            )
+                                          }
+                                        >
+                                          <span className="flex w-4 items-center justify-center">
+                                            {!artifact.folder_id && (
+                                              <Check className="h-3.5 w-3.5" />
+                                            )}
+                                          </span>
+                                          未归类
+                                        </DropdownMenuItem>
+                                      </DropdownMenuSubContent>
+                                    </DropdownMenuSub>
+                                    <DropdownMenuItem onSelect={enterBatchMode}>
+                                      <ListChecks /> 批量操作
+                                    </DropdownMenuItem>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem
+                                      onSelect={() =>
+                                        setDeleteTarget(artifact)
+                                      }
+                                      aria-label="删除产物"
+                                    >
+                                      <Trash2 />
+                                    </DropdownMenuItem>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              }
+                            />
+                          );
+                        })
+                      ))}
+                  </div>
                 );
               })}
             </div>
@@ -516,6 +923,87 @@ export default function ArtifactsPage({
         }
         confirmText="删除"
         onConfirm={handleDelete}
+      />
+
+      {/* 新建/重命名文件夹弹窗 */}
+      <Dialog
+        open={Boolean(folderDialog)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setFolderDialog(null);
+            setFolderError("");
+          }
+        }}
+      >
+        <DialogContent className="max-w-[400px] overflow-hidden">
+          <DialogTitle>
+            {folderDialog?.mode === "rename" ? "重命名文件夹" : "新建文件夹"}
+          </DialogTitle>
+          <DialogDescription>
+            {folderDialog?.mode === "rename"
+              ? "修改后的名称会立即生效。"
+              : "新建一个文件夹，用来归类资料库产物。"}
+          </DialogDescription>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submitFolderDialog();
+            }}
+          >
+            <Input
+              name="folderName"
+              aria-label="文件夹名称"
+              value={folderName}
+              maxLength={30}
+              required
+              autoFocus
+              autoComplete="off"
+              onChange={(e) => {
+                setFolderName(e.target.value);
+                if (folderError) setFolderError("");
+              }}
+              onFocus={(e) => e.currentTarget.select()}
+              placeholder="例如：函数笔记"
+              className="h-10"
+            />
+            {folderError && (
+              <p className="text-[13px] text-destructive">{folderError}</p>
+            )}
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setFolderDialog(null);
+                    setFolderError("");
+                  }}
+                >
+                  取消
+                </Button>
+              </DialogClose>
+              <Button type="submit" size="sm">
+                保存
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(folderDeleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setFolderDeleteTarget(null);
+        }}
+        title={
+          folderDeleteTarget
+            ? `删除文件夹「${folderDeleteTarget.name}」？`
+            : "删除文件夹？"
+        }
+        description="文件夹内的产物不会被删除，会移到「未归类」。"
+        confirmText="删除"
+        onConfirm={handleFolderDelete}
       />
 
       <ConfirmDialog
