@@ -361,7 +361,7 @@ export function registerIpcHandlers(): void {
   handle(IpcInvoke.artifactFoldersList, () => listArtifactFolders())
   handle(IpcInvoke.artifactFolderCreate, (_event, raw) => {
     const input = IpcSchemas.artifactFolderCreate.parse(raw)
-    return createArtifactFolder(input.name)
+    return createArtifactFolder(input.name, input.parent_id ?? '')
   })
   handle(IpcInvoke.artifactFolderRename, (_event, raw) => {
     const input = IpcSchemas.artifactFolderRename.parse(raw)

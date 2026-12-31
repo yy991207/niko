@@ -11,19 +11,19 @@ import {
 
 // 资料库文件夹归类工具：内置工具，不可删除，可在设置页工具列表中关闭
 // 工具描述即提示词协议，Pi 会自动把描述注入系统提示；关闭开关时不注册该工具
-const ARTIFACT_FOLDER_DESCRIPTION = `管理资料库的自定义文件夹，并把产物归入文件夹（仅操作当前账户的资料库）。
-当用户要求给资料库建文件夹、重命名/删除文件夹、把某份产物归类到文件夹或移出文件夹时调用本工具。
+const ARTIFACT_FOLDER_DESCRIPTION = `管理资料库的自定义文件夹（支持最多 5 层嵌套），并把产物归入文件夹（仅操作当前账户的资料库）。
+当用户要求给资料库建文件夹/子文件夹、重命名/删除文件夹、把某份产物归类到文件夹或移出文件夹时调用本工具。
 
 参数：
 - action：必填，取值为 list / create / rename / delete / move
-- list：列出所有文件夹及各自 id、名称
-- create：新建文件夹，folder 必填（文件夹名，1~30 字，不可重名）
-- rename：重命名文件夹，folder 为目标文件夹（id 或名称），new_name 必填
-- delete：删除文件夹，folder 必填；只解除归类，文件夹内的产物会回到「未归类」，不会删除产物
-- move：移动产物，artifact 必填（产物 id 或完整标题），folder 填目标文件夹（id 或名称），传空串表示移出到「未归类」
+- list：列出所有文件夹及各自 id、名称、父文件夹、完整路径与层级
+- create：新建文件夹，folder 必填（文件夹名，1~30 字，同级不可重名），parent 可选（父文件夹 id 或完整路径，空为顶层；最多 5 层）
+- rename：重命名文件夹，folder 为目标文件夹（id、完整路径或名称），new_name 必填
+- delete：删除文件夹及其所有子文件夹，folder 必填；只解除归类，子树内产物会回到「未归类」，不会删除产物
+- move：移动产物，artifact 必填（产物 id 或完整标题），folder 填目标文件夹（id、完整路径或名称），传空串表示移出到「未归类」
 
 要求：
-1. 不确定文件夹或产物名称时，先用 list 或 read_artifact 查询，不要猜测 id。
+1. 不确定文件夹或产物名称时，先用 list 或 read_artifact 查询，不要猜测 id；同名文件夹请用 id 或完整路径（父/子）。
 2. 一份产物同时只属于一个文件夹，重复移动会覆盖原归类。`
 
 const parameters = {
@@ -36,7 +36,11 @@ const parameters = {
     },
     folder: {
       type: 'string',
-      description: '目标文件夹（id 或名称）；create 时为新建的文件夹名，move 传空串表示未归类',
+      description: '目标文件夹（id、完整路径或名称）；create 时为新建的文件夹名，move 传空串表示未归类',
+    },
+    parent: {
+      type: 'string',
+      description: 'create 时的父文件夹（id 或完整路径），不传或空串表示新建顶层文件夹',
     },
     new_name: {
       type: 'string',
@@ -85,15 +89,41 @@ export const artifactFolderTool: ToolDefinition = {
       for (const item of listArtifacts()) {
         if (item.folder_id) counts.set(item.folder_id, (counts.get(item.folder_id) ?? 0) + 1)
       }
+      const byId = new Map(folders.map((folder) => [folder.id, folder]))
+      // 计算文件夹完整路径（父/子）与层级，便于 Agent 区分同名文件夹
+      const pathOf = (folder: (typeof folders)[number]): string[] => {
+        const names: string[] = []
+        let current: (typeof folders)[number] | undefined = folder
+        const seen = new Set<string>()
+        while (current && !seen.has(current.id)) {
+          seen.add(current.id)
+          names.unshift(current.name)
+          current = current.parent_id ? byId.get(current.parent_id) : undefined
+        }
+        return names
+      }
       result = {
-        folders: folders.map((folder) => ({
-          id: folder.id,
-          name: folder.name,
-          artifact_count: counts.get(folder.id) ?? 0,
-        })),
+        folders: folders.map((folder) => {
+          const names = pathOf(folder)
+          return {
+            id: folder.id,
+            name: folder.name,
+            parent_id: folder.parent_id,
+            path: names.join('/'),
+            depth: names.length,
+            artifact_count: counts.get(folder.id) ?? 0,
+          }
+        }),
       }
     } else if (action === 'create') {
-      const folder = createArtifactFolder(requireText(input.folder, 'folder'))
+      const parentRef = typeof input.parent === 'string' ? input.parent.trim() : ''
+      let parentId = ''
+      if (parentRef) {
+        const parent = findArtifactFolder(parentRef)
+        if (!parent) throw new Error('父文件夹不存在，请先用 list 查询')
+        parentId = parent.id
+      }
+      const folder = createArtifactFolder(requireText(input.folder, 'folder'), parentId)
       result = { success: true, folder }
     } else if (action === 'rename') {
       const ref = requireText(input.folder, 'folder')

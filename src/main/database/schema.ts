@@ -119,6 +119,8 @@ export const artifactFolders = sqliteTable('artifact_folders', {
   id: text('id').primaryKey(),
   ownerId: text('owner_id').notNull().default(''),
   name: text('name').notNull().default(''),
+  // 父文件夹 id，空串表示顶层文件夹；最多嵌套 5 层
+  parentId: text('parent_id').notNull().default(''),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 })

@@ -560,7 +560,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
         ? '排队已满（3/3）：等待当前回复或先删除排队消息'
         : `AI 回复中：按 Enter 发送会加入排队（${conversationQueue.length}/3）`
     }
-    return 'Enter 发送 · Shift+Enter 换行'
+    return '内容由 AI 生成，请核实重要信息'
   })()
 
   // 新会话创建前后还没有写入章节字段时，用首条有效用户发言作为标题兜底
@@ -724,9 +724,6 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
               onPreviewArtifact={handlePreviewArtifact}
               onOpenLocalFile={handleOpenLocalFile}
             />
-            <p className="mt-1 text-center text-[11px] text-muted-foreground/70">
-              内容由 AI 生成，请核实重要信息
-            </p>
           </div>
         </div>
       </section>

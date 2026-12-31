@@ -83,7 +83,8 @@ const api: TutorBridgeApi = {
   deleteArtifact: (id) => ipcRenderer.invoke(IpcInvoke.artifactDelete, id),
   deleteArtifacts: (ids) => ipcRenderer.invoke(IpcInvoke.artifactsDeleteMany, { ids }),
   listArtifactFolders: () => ipcRenderer.invoke(IpcInvoke.artifactFoldersList),
-  createArtifactFolder: (name) => ipcRenderer.invoke(IpcInvoke.artifactFolderCreate, { name }),
+  createArtifactFolder: (name, parentId = '') =>
+    ipcRenderer.invoke(IpcInvoke.artifactFolderCreate, { name, parent_id: parentId }),
   renameArtifactFolder: (id, name) => ipcRenderer.invoke(IpcInvoke.artifactFolderRename, { id, name }),
   deleteArtifactFolder: (id) => ipcRenderer.invoke(IpcInvoke.artifactFolderDelete, id),
   moveArtifactToFolder: (id, folderId) =>

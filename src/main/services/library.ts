@@ -784,10 +784,18 @@ export function deleteArtifacts(ids: string[]): void {
 }
 
 
-// =========== 资料库自定义文件夹（按账户隔离） ===========
+// =========== 资料库自定义文件夹（按账户隔离，支持最多 5 层嵌套） ===========
+
+export const ARTIFACT_FOLDER_MAX_DEPTH = 5
 
 function toArtifactFolderDTO(row: typeof artifactFolders.$inferSelect): ArtifactFolderDTO {
-  return { id: row.id, name: row.name, created_at: row.createdAt, updated_at: row.updatedAt }
+  return {
+    id: row.id,
+    name: row.name,
+    parent_id: row.parentId,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  }
 }
 
 export function listArtifactFolders(): ArtifactFolderDTO[] {
@@ -801,64 +809,132 @@ export function listArtifactFolders(): ArtifactFolderDTO[] {
     .map(toArtifactFolderDTO)
 }
 
-// 文件夹名去空格后校验非空、长度 1~30，且同一账户下不能重名（重命名时排除自身）
-function normalizeFolderName(name: string, ownerId: string, excludeId = ''): string {
+// 文件夹名去空格后校验非空、长度 1~30，且同一父级下不能重名（重命名时排除自身）
+function normalizeFolderName(name: string, ownerId: string, parentId: string, excludeId = ''): string {
   const trimmed = name.trim()
   if (!trimmed) throw new Error('文件夹名称不能为空')
   if (trimmed.length > 30) throw new Error('文件夹名称不能超过 30 个字')
   const duplicated = getDb()
     .select({ id: artifactFolders.id })
     .from(artifactFolders)
-    .where(and(eq(artifactFolders.ownerId, ownerId), eq(artifactFolders.name, trimmed)))
+    .where(
+      and(
+        eq(artifactFolders.ownerId, ownerId),
+        eq(artifactFolders.name, trimmed),
+        eq(artifactFolders.parentId, parentId)
+      )
+    )
     .all()
     .some((row) => row.id !== excludeId)
-  if (duplicated) throw new Error('已存在同名文件夹')
+  if (duplicated) throw new Error('同级目录下已存在同名文件夹')
   return trimmed
 }
 
-function assertFolderOwned(id: string, ownerId: string): void {
+// 读取当前账户下的文件夹行，不存在时抛出可读错误
+function getOwnedFolder(id: string, ownerId: string): typeof artifactFolders.$inferSelect {
   const row = getDb()
-    .select({ id: artifactFolders.id })
+    .select()
     .from(artifactFolders)
     .where(and(eq(artifactFolders.id, id), eq(artifactFolders.ownerId, ownerId)))
     .get()
   if (!row) throw new Error('文件夹不存在或无权访问')
+  return row
 }
 
-export function createArtifactFolder(name: string): ArtifactFolderDTO {
+// 计算文件夹层级（顶层为 1），遇到异常环时直接判为超限
+function folderLevel(id: string, ownerId: string): number {
+  const rows = getDb()
+    .select({ id: artifactFolders.id, parentId: artifactFolders.parentId })
+    .from(artifactFolders)
+    .where(eq(artifactFolders.ownerId, ownerId))
+    .all()
+  const byId = new Map(rows.map((row) => [row.id, row.parentId]))
+  let level = 0
+  let current = id
+  const seen = new Set<string>()
+  while (current) {
+    if (seen.has(current)) throw new Error('文件夹层级异常')
+    seen.add(current)
+    if (!byId.has(current)) throw new Error('父文件夹不存在或无权访问')
+    level += 1
+    if (level > ARTIFACT_FOLDER_MAX_DEPTH) break
+    current = byId.get(current) ?? ''
+  }
+  return level
+}
+
+export function createArtifactFolder(name: string, parentId = ''): ArtifactFolderDTO {
   const ownerId = requireAccountId()
-  const folderName = normalizeFolderName(name, ownerId)
+  const trimmedParentId = parentId.trim()
+  if (trimmedParentId) {
+    getOwnedFolder(trimmedParentId, ownerId)
+    if (folderLevel(trimmedParentId, ownerId) >= ARTIFACT_FOLDER_MAX_DEPTH) {
+      throw new Error(`文件夹最多支持 ${ARTIFACT_FOLDER_MAX_DEPTH} 层嵌套`)
+    }
+  }
+  const folderName = normalizeFolderName(name, ownerId, trimmedParentId)
   const now = Date.now()
   const row = {
     id: randomUUID(),
     ownerId,
     name: folderName,
+    parentId: trimmedParentId,
     createdAt: now,
     updatedAt: now,
   }
   getDb().insert(artifactFolders).values(row).run()
-  return { id: row.id, name: row.name, created_at: now, updated_at: now }
+  return {
+    id: row.id,
+    name: row.name,
+    parent_id: row.parentId,
+    created_at: now,
+    updated_at: now,
+  }
 }
 
 export function renameArtifactFolder(id: string, name: string): void {
   const ownerId = requireAccountId()
-  const folderName = normalizeFolderName(name, ownerId, id)
-  const result = getDb()
+  const folder = getOwnedFolder(id, ownerId)
+  const folderName = normalizeFolderName(name, ownerId, folder.parentId, id)
+  getDb()
     .update(artifactFolders)
     .set({ name: folderName, updatedAt: Date.now() })
     .where(and(eq(artifactFolders.id, id), eq(artifactFolders.ownerId, ownerId)))
     .run()
-  if (result.changes === 0) throw new Error('文件夹不存在或无权访问')
 }
 
-// 删除文件夹只解绑产物（folder_id 置空回未归类），产物本身保留
+// 删除文件夹及其所有子文件夹，子树内产物统一解绑回「未归类」，产物本身保留
 export function deleteArtifactFolder(id: string): void {
   const ownerId = requireAccountId()
-  assertFolderOwned(id, ownerId)
+  getOwnedFolder(id, ownerId)
   const db = getDb()
+  const rows = db
+    .select({ id: artifactFolders.id, parentId: artifactFolders.parentId })
+    .from(artifactFolders)
+    .where(eq(artifactFolders.ownerId, ownerId))
+    .all()
+  const childrenByParent = new Map<string, string[]>()
+  for (const row of rows) {
+    const list = childrenByParent.get(row.parentId) ?? []
+    list.push(row.id)
+    childrenByParent.set(row.parentId, list)
+  }
+  const ids: string[] = []
+  const stack = [id]
+  while (stack.length > 0) {
+    const current = stack.pop() as string
+    if (ids.includes(current)) continue
+    ids.push(current)
+    stack.push(...(childrenByParent.get(current) ?? []))
+  }
   db.transaction((tx) => {
-    tx.update(artifacts).set({ folderId: '' }).where(and(eq(artifacts.ownerId, ownerId), eq(artifacts.folderId, id))).run()
-    tx.delete(artifactFolders).where(and(eq(artifactFolders.id, id), eq(artifactFolders.ownerId, ownerId))).run()
+    tx.update(artifacts)
+      .set({ folderId: '' })
+      .where(and(eq(artifacts.ownerId, ownerId), inArray(artifacts.folderId, ids)))
+      .run()
+    tx.delete(artifactFolders)
+      .where(and(eq(artifactFolders.ownerId, ownerId), inArray(artifactFolders.id, ids)))
+      .run()
   })
 }
 
@@ -871,7 +947,7 @@ export function moveArtifactToFolder(artifactId: string, folderId: string): void
     .where(and(eq(artifacts.id, artifactId), eq(artifacts.ownerId, ownerId)))
     .get()
   if (!artifact) throw new Error('产物不存在或无权访问')
-  if (folderId) assertFolderOwned(folderId, ownerId)
+  if (folderId) getOwnedFolder(folderId, ownerId)
   getDb()
     .update(artifacts)
     .set({ folderId })
@@ -879,10 +955,29 @@ export function moveArtifactToFolder(artifactId: string, folderId: string): void
     .run()
 }
 
-// 按名称或 id 查找当前账户的文件夹，供 Agent 工具用（先精确匹配 id，再匹配名称）
+// 按 id、完整路径（父/子）或名称查找当前账户的文件夹，供 Agent 工具用
 export function findArtifactFolder(ref: string): ArtifactFolderDTO | null {
   const key = ref.trim()
   if (!key) return null
   const rows = listArtifactFolders()
-  return rows.find((row) => row.id === key) ?? rows.find((row) => row.name === key) ?? null
+  const byId = new Map(rows.map((row) => [row.id, row]))
+  const pathOf = (row: ArtifactFolderDTO): string => {
+    const names: string[] = []
+    let current: ArtifactFolderDTO | undefined = row
+    const seen = new Set<string>()
+    while (current) {
+      if (seen.has(current.id)) break
+      seen.add(current.id)
+      names.unshift(current.name)
+      current = current.parent_id ? byId.get(current.parent_id) : undefined
+    }
+    return names.join('/')
+  }
+  const byIdMatch = byId.get(key)
+  if (byIdMatch) return byIdMatch
+  const byPath = rows.find((row) => pathOf(row) === key)
+  if (byPath) return byPath
+  const byName = rows.filter((row) => row.name === key)
+  if (byName.length > 1) throw new Error('存在多个同名文件夹，请改用文件夹 id 或完整路径（父/子）')
+  return byName[0] ?? null
 }

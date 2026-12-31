@@ -260,6 +260,7 @@ export type ArtifactDTO = z.infer<typeof ArtifactDTOSchema>
 export const ArtifactFolderDTOSchema = z.object({
   id: z.string(),
   name: z.string(),
+  parent_id: z.string(),
   created_at: z.number(),
   updated_at: z.number(),
 })
@@ -440,7 +441,7 @@ export interface TutorBridgeApi {
   deleteArtifact: (id: string) => Promise<{ success: boolean }>
   deleteArtifacts: (ids: string[]) => Promise<{ success: boolean }>
   listArtifactFolders: () => Promise<ArtifactFolderDTO[]>
-  createArtifactFolder: (name: string) => Promise<ArtifactFolderDTO>
+  createArtifactFolder: (name: string, parentId?: string) => Promise<ArtifactFolderDTO>
   renameArtifactFolder: (id: string, name: string) => Promise<{ success: boolean }>
   deleteArtifactFolder: (id: string) => Promise<{ success: boolean }>
   moveArtifactToFolder: (id: string, folderId: string) => Promise<{ success: boolean }>
@@ -489,6 +490,7 @@ export const BatchDeleteInputSchema = z.object({
 
 export const ArtifactFolderNameInputSchema = z.object({
   name: z.string().trim().min(1).max(30),
+  parent_id: z.string().optional(),
 })
 
 export const ArtifactFolderRenameInputSchema = z.object({

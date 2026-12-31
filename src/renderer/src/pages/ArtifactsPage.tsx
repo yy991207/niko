@@ -64,8 +64,18 @@ interface ArtifactGroup {
   label: string;
   kind: "session" | "folder" | "unfiled";
   folderId: string;
+  // 父文件夹 id：文件夹视图用于折叠祖先时隐藏后代，顶层为空串
+  parentId: string;
+  // 缩进层级：会话分组为 0，文件夹按树深度递增
+  depth: number;
+  // 直接子文件夹数量与包含子文件夹产物的总数
+  childCount: number;
+  subtreeCount: number;
   items: ArtifactDTO[];
 }
+
+// 与主进程 library.ts 的 ARTIFACT_FOLDER_MAX_DEPTH 保持一致：文件夹最多 5 层
+const ARTIFACT_FOLDER_MAX_DEPTH = 5;
 
 interface Props {
   // 进入目标对话后切到学习页
@@ -115,8 +125,9 @@ export default function ArtifactsPage({
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
   const [renamingFolderName, setRenamingFolderName] = useState("");
   const [renamingFolderError, setRenamingFolderError] = useState("");
-  // 新建文件夹：在文件夹列表里直接插入一行内联输入，失焦或点 X 取消
+  // 新建文件夹：在目标父文件夹下直接插入一行内联输入，失焦或点 X 取消；空串表示新建顶层文件夹
   const [creatingFolder, setCreatingFolder] = useState(false);
+  const [creatingParentId, setCreatingParentId] = useState("");
   const [creatingName, setCreatingName] = useState("");
   const [creatingError, setCreatingError] = useState("");
   const [folderDeleteTarget, setFolderDeleteTarget] =
@@ -315,8 +326,18 @@ export default function ArtifactsPage({
     }
   };
 
-  // 开始内联新建文件夹：展开文件夹视图并在列表里插入输入行
-  const startCreateFolder = (): void => {
+  // 开始内联新建文件夹：parentId 为空新建顶层，否则在该文件夹下新建子文件夹；父文件夹折叠时先展开
+  const startCreateFolder = (parentId = ""): void => {
+    if (parentId) {
+      setCollapsedGroups((prev) => {
+        const key = `folder:${parentId}`;
+        if (!prev.has(key)) return prev;
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+    }
+    setCreatingParentId(parentId);
     setCreatingFolder(true);
     setCreatingName("");
     setCreatingError("");
@@ -324,6 +345,7 @@ export default function ArtifactsPage({
 
   const cancelCreateFolder = (): void => {
     setCreatingFolder(false);
+    setCreatingParentId("");
     setCreatingName("");
     setCreatingError("");
   };
@@ -336,7 +358,7 @@ export default function ArtifactsPage({
       return;
     }
     try {
-      await window.tutorApi.createArtifactFolder(name);
+      await window.tutorApi.createArtifactFolder(name, creatingParentId);
       cancelCreateFolder();
       await load();
     } catch (err) {
@@ -370,7 +392,31 @@ export default function ArtifactsPage({
     });
   };
 
-  // 按当前视图生成分组：按会话汇总（会话标题取自章节名，缺失归到已删除会话）或自定义文件夹归类
+  // 文件夹树：按父子关系展开为带深度与路径的顺序列表，供分组展示和「移动到文件夹」菜单共用
+  const folderTree = (() => {
+    const childrenByParent = new Map<string, ArtifactFolderDTO[]>();
+    for (const folder of folders) {
+      const parentKey = folder.parent_id || "";
+      const list = childrenByParent.get(parentKey) ?? [];
+      list.push(folder);
+      childrenByParent.set(parentKey, list);
+    }
+    const rows: { folder: ArtifactFolderDTO; depth: number; path: string }[] = [];
+    const walk = (parentId: string, depth: number, prefix: string): void => {
+      for (const folder of childrenByParent.get(parentId) ?? []) {
+        const path = prefix ? `${prefix}/${folder.name}` : folder.name;
+        rows.push({ folder, depth, path });
+        walk(folder.id, depth + 1, path);
+      }
+    };
+    walk("", 0, "");
+    return { rows, childrenByParent };
+  })();
+  const folderParentById = new Map(
+    folders.map((folder) => [folder.id, folder.parent_id || ""]),
+  );
+
+  // 按当前视图生成分组：按会话汇总（会话标题取自章节名，缺失归到已删除会话）或自定义文件夹归类（树形顺序）
   const groups: ArtifactGroup[] = (() => {
     if (viewMode === "session") {
       const titleById = new Map<string, string>();
@@ -395,6 +441,10 @@ export default function ArtifactsPage({
             label: titleById.get(key) ?? "未命名会话",
             kind: "session",
             folderId: "",
+            parentId: "",
+            depth: 0,
+            childCount: 0,
+            subtreeCount: items.length,
             items,
           });
         }
@@ -406,16 +456,36 @@ export default function ArtifactsPage({
           label: key === "__deleted__" ? "已删除会话" : "未命名会话",
           kind: "session",
           folderId: "",
+          parentId: "",
+          depth: 0,
+          childCount: 0,
+          subtreeCount: items.length,
           items,
         });
       }
       return result;
     }
-    const result: ArtifactGroup[] = folders.map((folder) => ({
+    // 先统计每个文件夹子树内的产物总数（自身 + 所有后代文件夹），用于分组头计数
+    const subtreeCounts = new Map<string, number>();
+    for (let index = folderTree.rows.length - 1; index >= 0; index -= 1) {
+      const { folder } = folderTree.rows[index];
+      const own = artifacts.filter((item) => item.folder_id === folder.id).length;
+      const children = folderTree.childrenByParent.get(folder.id) ?? [];
+      const childTotal = children.reduce(
+        (sum, child) => sum + (subtreeCounts.get(child.id) ?? 0),
+        0,
+      );
+      subtreeCounts.set(folder.id, own + childTotal);
+    }
+    const result: ArtifactGroup[] = folderTree.rows.map(({ folder, depth }) => ({
       key: `folder:${folder.id}`,
       label: folder.name,
       kind: "folder",
       folderId: folder.id,
+      parentId: folder.parent_id || "",
+      depth,
+      childCount: folderTree.childrenByParent.get(folder.id)?.length ?? 0,
+      subtreeCount: subtreeCounts.get(folder.id) ?? 0,
       items: artifacts.filter((item) => item.folder_id === folder.id),
     }));
     const unfiled = artifacts.filter((item) => !item.folder_id);
@@ -425,11 +495,30 @@ export default function ArtifactsPage({
         label: "未归类",
         kind: "unfiled",
         folderId: "",
+        parentId: "",
+        depth: 0,
+        childCount: 0,
+        subtreeCount: unfiled.length,
         items: unfiled,
       });
     }
     return result;
   })();
+
+  // 某个文件夹被祖先折叠时隐藏（会话视图没有父子关系，始终可见）
+  const isGroupHidden = (group: ArtifactGroup): boolean => {
+    if (group.kind !== "folder") return false;
+    let parentId = group.parentId;
+    const seen = new Set<string>();
+    while (parentId) {
+      if (seen.has(parentId)) break;
+      seen.add(parentId);
+      if (collapsedGroups.has(`folder:${parentId}`)) return true;
+      parentId = folderParentById.get(parentId) ?? "";
+    }
+    return false;
+  };
+  const visibleGroups = groups.filter((group) => !isGroupHidden(group));
 
   const allArtifactsSelected =
     artifacts.length > 0 && artifacts.every((item) => selectedIds.has(item.id));
@@ -443,6 +532,70 @@ export default function ArtifactsPage({
 
   // 有产物时才渲染右侧详情分区；无产物时只显示产物列表区
   const hasArtifacts = artifacts.length > 0;
+
+  // 新建文件夹的内联输入行：depth 控制缩进；失焦且焦点未落在行内时取消
+  const renderCreateFolderInput = (depth: number): ReactElement => (
+    <div
+      className="space-y-1 rounded-md bg-accent/60 px-1.5 py-1"
+      style={depth > 0 ? { paddingLeft: 6 + depth * 14 } : undefined}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          cancelCreateFolder();
+        }
+      }}
+    >
+      <div className="flex h-7 items-center gap-1">
+        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        <Folder className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        <Input
+          name="newFolderName"
+          aria-label="新文件夹名称"
+          value={creatingName}
+          maxLength={30}
+          autoFocus
+          autoComplete="off"
+          placeholder="输入文件夹名称"
+          className="h-6 min-w-0 flex-1 bg-transparent px-1.5 py-0 text-[12px] dark:bg-transparent"
+          onChange={(e) => {
+            setCreatingName(e.target.value);
+            if (creatingError) setCreatingError("");
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void submitCreateFolder();
+            }
+            if (e.key === "Escape") cancelCreateFolder();
+          }}
+        />
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="h-6 w-6 shrink-0"
+          aria-label="保存文件夹"
+          title="保存"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => void submitCreateFolder()}
+        >
+          <Check className="h-3.5 w-3.5" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="h-6 w-6 shrink-0"
+          aria-label="取消新建文件夹"
+          title="取消"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={cancelCreateFolder}
+        >
+          <X className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+      {creatingError && (
+        <p className="pl-6 text-[12px] text-destructive">{creatingError}</p>
+      )}
+    </div>
+  );
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 bg-card">
@@ -553,7 +706,7 @@ export default function ArtifactsPage({
                 className="text-muted-foreground hover:text-foreground"
                 aria-label="新建文件夹"
                 title="新建文件夹"
-                onClick={startCreateFolder}
+                onClick={() => startCreateFolder()}
               >
                 <FolderPlus className="h-3.5 w-3.5" />
               </Button>
@@ -627,13 +780,20 @@ export default function ArtifactsPage({
             </div>
           ) : (
             <div className="relative space-y-1">
-              {groups.map((group) => {
+              {visibleGroups.map((group) => {
                 const collapsed = collapsedGroups.has(group.key);
                 // 打开产物不改变分组头图标，只有鼠标悬停分组头时才把文件夹图标换成展开/收起箭头
                 return (
                   <div key={group.key} className="space-y-0.5">
-                    {/* 分组头：点击折叠/展开；文件夹可重命名或删除 */}
-                    <div className="group/header flex h-8 items-center gap-1 rounded-md px-1.5 text-[13px] font-semibold text-foreground/85 hover:bg-accent/60">
+                    {/* 分组头：点击折叠/展开；文件夹可重命名或删除，按树深度缩进 */}
+                    <div
+                      className="group/header flex h-8 items-center gap-1 rounded-md px-1.5 text-[13px] font-semibold text-foreground/85 hover:bg-accent/60"
+                      style={
+                        group.depth > 0
+                          ? { paddingLeft: 6 + group.depth * 14 }
+                          : undefined
+                      }
+                    >
                       {group.kind === "folder" &&
                       renamingFolderId === group.folderId ? (
                         <>
@@ -712,7 +872,7 @@ export default function ArtifactsPage({
                         <span className="min-w-0 truncate">{group.label}</span>
                         {showFolderCount && (
                           <span className="shrink-0 text-[12px] font-normal tabular-nums text-muted-foreground">
-                            {group.items.length}
+                            {group.subtreeCount}
                           </span>
                         )}
                       </button>
@@ -733,6 +893,15 @@ export default function ArtifactsPage({
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" side="bottom">
+                            {group.depth + 1 < ARTIFACT_FOLDER_MAX_DEPTH && (
+                              <DropdownMenuItem
+                                onSelect={() =>
+                                  startCreateFolder(group.folderId)
+                                }
+                              >
+                                <FolderPlus /> 新建子文件夹
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem
                               onSelect={() => {
                                 const folder = folders.find(
@@ -761,11 +930,27 @@ export default function ArtifactsPage({
                     </div>
                     {!collapsed &&
                       (group.items.length === 0 ? (
-                        <p className="pb-1 pl-7 text-[12px] text-muted-foreground/70">
-                          暂无产物
-                        </p>
+                        group.childCount === 0 &&
+                        !(
+                          creatingFolder &&
+                          creatingParentId === group.folderId
+                        ) && (
+                          <p
+                            className="pb-1 text-[12px] text-muted-foreground/70"
+                            style={{
+                              paddingLeft: 28 + group.depth * 14,
+                            }}
+                          >
+                            暂无产物
+                          </p>
+                        )
                       ) : (
-                        <div className="space-y-0.5 pl-3">
+                        <div
+                          className="space-y-0.5"
+                          style={{
+                            paddingLeft: 12 + group.depth * 14,
+                          }}
+                        >
                           {group.items.map((artifact) => {
                           const selected = selectedIds.has(artifact.id);
                           // 重命名中的产物：原行替换为内联输入框，交互与新建文件夹一致
@@ -913,27 +1098,37 @@ export default function ArtifactsPage({
                                         <Folder /> 移动到文件夹
                                       </DropdownMenuSubTrigger>
                                       <DropdownMenuSubContent>
-                                        {folders.map((folder) => (
-                                          <DropdownMenuItem
-                                            key={folder.id}
-                                            onSelect={() =>
-                                              void moveArtifactToFolder(
-                                                artifact,
-                                                folder.id,
-                                              )
-                                            }
-                                          >
-                                            <span className="flex w-4 items-center justify-center">
-                                              {artifact.folder_id ===
-                                                folder.id && (
-                                                <Check className="h-3.5 w-3.5" />
-                                              )}
-                                            </span>
-                                            <span className="max-w-[160px] truncate">
-                                              {folder.name}
-                                            </span>
-                                          </DropdownMenuItem>
-                                        ))}
+                                        {folderTree.rows.map(
+                                          ({ folder, depth, path }) => (
+                                            <DropdownMenuItem
+                                              key={folder.id}
+                                              onSelect={() =>
+                                                void moveArtifactToFolder(
+                                                  artifact,
+                                                  folder.id,
+                                                )
+                                              }
+                                            >
+                                              <span
+                                                className="flex w-4 shrink-0 items-center justify-center"
+                                                style={{
+                                                  marginLeft: depth * 12,
+                                                }}
+                                              >
+                                                {artifact.folder_id ===
+                                                  folder.id && (
+                                                  <Check className="h-3.5 w-3.5" />
+                                                )}
+                                              </span>
+                                              <span
+                                                className="max-w-[160px] truncate"
+                                                title={path}
+                                              >
+                                                {folder.name}
+                                              </span>
+                                            </DropdownMenuItem>
+                                          ),
+                                        )}
                                         {folders.length > 0 && (
                                           <DropdownMenuSeparator />
                                         )}
@@ -974,76 +1169,17 @@ export default function ArtifactsPage({
                         })}
                         </div>
                       ))}
+                    {!collapsed &&
+                      creatingFolder &&
+                      creatingParentId === group.folderId &&
+                      renderCreateFolderInput(group.depth + 1)}
                   </div>
                 );
               })}
-              {viewMode === "folder" && creatingFolder && (
-                <div
-                  className="space-y-1 rounded-md bg-accent/60 px-1.5 py-1"
-                  onBlur={(event) => {
-                    if (
-                      !event.currentTarget.contains(
-                        event.relatedTarget as Node | null,
-                      )
-                    ) {
-                      cancelCreateFolder();
-                    }
-                  }}
-                >
-                  <div className="flex h-7 items-center gap-1">
-                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                    <Folder className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                    <Input
-                      name="newFolderName"
-                      aria-label="新文件夹名称"
-                      value={creatingName}
-                      maxLength={30}
-                      autoFocus
-                      autoComplete="off"
-                      placeholder="输入文件夹名称"
-                      className="h-6 min-w-0 flex-1 bg-transparent px-1.5 py-0 text-[12px] dark:bg-transparent"
-                      onChange={(e) => {
-                        setCreatingName(e.target.value);
-                        if (creatingError) setCreatingError("");
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          void submitCreateFolder();
-                        }
-                        if (e.key === "Escape") cancelCreateFolder();
-                      }}
-                    />
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="h-6 w-6 shrink-0"
-                      aria-label="保存文件夹"
-                      title="保存"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => void submitCreateFolder()}
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="h-6 w-6 shrink-0"
-                      aria-label="取消新建文件夹"
-                      title="取消"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={cancelCreateFolder}
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                  {creatingError && (
-                    <p className="pl-6 text-[12px] text-destructive">
-                      {creatingError}
-                    </p>
-                  )}
-                </div>
-              )}
+              {viewMode === "folder" &&
+                creatingFolder &&
+                creatingParentId === "" &&
+                renderCreateFolderInput(0)}
             </div>
           )}
         </ScrollArea>
@@ -1113,7 +1249,7 @@ export default function ArtifactsPage({
             ? `删除文件夹「${folderDeleteTarget.name}」？`
             : "删除文件夹？"
         }
-        description="文件夹内的产物不会被删除，会移到「未归类」。"
+        description="文件夹及其子文件夹内的产物不会被删除，会移到「未归类」。"
         confirmText="删除"
         onConfirm={handleFolderDelete}
       />

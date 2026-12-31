@@ -163,7 +163,7 @@ export default function ChatWorkspaceMenu({
       <PopoverContent
         align="start"
         side="top"
-        className="w-72 p-2"
+        className="w-56 p-2"
         onClick={stopBubble}
         onMouseDown={stopBubble}
         onKeyDown={stopBubble}

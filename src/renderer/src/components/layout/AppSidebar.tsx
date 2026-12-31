@@ -10,8 +10,10 @@ import {
   Check,
   CircleAlert,
   CircleCheck,
+  Clock3,
   Download,
   EllipsisVertical,
+  FolderKanban,
   Loader2,
   ListChecks,
   LogOut,
@@ -23,7 +25,11 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { AccountDTO, LearningSessionDTO } from "@shared/schemas/ipc";
+import type {
+  AccountDTO,
+  LearningSessionDTO,
+  WorkspaceDTO,
+} from "@shared/schemas/ipc";
 import { useLessonStore } from "../../stores/useLessonStore";
 import { useThemeStore } from "../../stores/useThemeStore";
 import { formatMonthDayTime } from "../../utils/time";
@@ -60,6 +66,15 @@ interface Props {
 
 const SIDEBAR_MIN_WIDTH = 200;
 const SIDEBAR_MAX_WIDTH = 420;
+
+// 侧栏会话展示方式：按时间排序 / 按工作空间分组
+type SidebarSessionView = "time" | "workspace";
+const SIDEBAR_SESSION_VIEW_KEY = "app.sidebarSessionView";
+
+function readSidebarSessionView(): SidebarSessionView {
+  const saved = localStorage.getItem(SIDEBAR_SESSION_VIEW_KEY);
+  return saved === "workspace" ? "workspace" : "time";
+}
 
 const NAV_ITEMS: { value: AppView; label: string; icon: ReactNode }[] = [
   {
@@ -118,6 +133,11 @@ export default function AppSidebar({
   const [exportingId, setExportingId] = useState<string | null>(null);
   // 当前展开更多操作菜单的会话 id：菜单打开时保持该项选中态（Radix modal 会屏蔽 hover，不能靠 hover 维持）
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+  // 会话列表视图与工作空间列表：分工作空间视图需要名称映射
+  const [sessionView, setSessionView] = useState<SidebarSessionView>(
+    readSidebarSessionView,
+  );
+  const [workspaces, setWorkspaces] = useState<WorkspaceDTO[]>([]);
   // 会话内联重命名：与资料库一致，在原条目位置显示输入框
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renamingTitle, setRenamingTitle] = useState("");
@@ -156,7 +176,17 @@ export default function AppSidebar({
 
   useEffect(() => {
     void loadSessions();
+    // 工作空间列表用于「按工作空间分组」视图展示名称；失败不影响时间视图
+    window.tutorApi
+      .listWorkspaces()
+      .then(setWorkspaces)
+      .catch((err) => console.error("加载工作空间列表失败：", err));
   }, [loadSessions]);
+
+  const switchSessionView = (next: SidebarSessionView): void => {
+    setSessionView(next);
+    localStorage.setItem(SIDEBAR_SESSION_VIEW_KEY, next);
+  };
 
   const handleNewSession = (): void => {
     useLessonStore.getState().newSession();
@@ -241,96 +271,55 @@ export default function AppSidebar({
     );
   };
 
-  return (
-    // 展开/收起做宽度过渡动画：外层裁剪切边，内层固定宽度，避免动画过程中文字被挤压换行
-    <aside
-      className="relative h-full shrink-0 overflow-hidden transition-[width] duration-200 ease-out"
-      style={{ width: open ? sidebarWidth : 0 }}
-      aria-hidden={!open}
-    >
-      <div
-        // macOS 窗口带 vibrancy：侧栏用 glass-sidebar（透明度与模糊半径由外观设置控制），让桌面壁纸透出来
-        className={cn(
-          "relative flex h-full flex-col",
-          isMacPlatform && glassEnabled
-            ? "glass-sidebar"
-            : "border-r border-sidebar-border bg-sidebar",
-          !open && "pointer-events-none",
-        )}
-        style={{ width: sidebarWidth }}
-      >
-      {/* 顶部拖拽条：避开窗口左上角红黄绿控制按钮，同时提供拖动窗口的热区；右侧为收起侧栏按钮 */}
-      <div className="flex h-12 shrink-0 items-center justify-end px-2 [-webkit-app-region:drag]">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="text-muted-foreground hover:text-foreground [-webkit-app-region:no-drag]"
-          aria-label="收起左边栏"
-          title="收起左边栏"
-          onClick={onToggleSidebar}
-        >
-          <PanelLeft />
-        </Button>
-      </div>
-      {/* 导航区 */}
-      <nav className="space-y-0.5 px-2">
-        <button
-          type="button"
-          onClick={handleNewSession}
-          className={navRowClass(false)}
-        >
-          <Plus className="h-4 w-4 shrink-0" />
-          新建会话
-        </button>
-        {NAV_ITEMS.map((item) => (
-          <button
-            key={item.value}
-            type="button"
-            onClick={() => onNavigate(item.value)}
-            aria-current={view === item.value ? "page" : undefined}
-            className={navRowClass(view === item.value)}
-          >
-            {item.icon}
-            {item.label}
-          </button>
-        ))}
-      </nav>
+  // 时间排序统一取更新时间倒序；分工作空间视图保留同样顺序
+  const sortedSessions = [...sessions].sort(
+    (a, b) => b.updated_at - a.updated_at,
+  );
+  const workspaceGroups = (() => {
+    const groups: {
+      key: string;
+      label: string;
+      sessions: LearningSessionDTO[];
+    }[] = [];
+    for (const workspace of workspaces) {
+      const items = sortedSessions.filter(
+        (session) => session.workspace_id === workspace.id,
+      );
+      if (items.length > 0) {
+        groups.push({
+          key: `ws:${workspace.id}`,
+          label: workspace.name,
+          sessions: items,
+        });
+      }
+    }
+    const unassigned = sortedSessions.filter(
+      (session) => !session.workspace_id,
+    );
+    if (unassigned.length > 0) {
+      groups.push({
+        key: "ws:none",
+        label: "不在项目中工作",
+        sessions: unassigned,
+      });
+    }
+    // 工作空间已被删除但会话还留着工作空间 id 时兜底归到一起，避免会话消失
+    const knownIds = new Set(workspaces.map((workspace) => workspace.id));
+    const orphaned = sortedSessions.filter(
+      (session) => session.workspace_id && !knownIds.has(session.workspace_id),
+    );
+    if (orphaned.length > 0) {
+      groups.push({
+        key: "ws:others",
+        label: "其他工作空间",
+        sessions: orphaned,
+      });
+    }
+    return groups;
+  })();
 
-      {/* 最近会话：普通状态显示「最近」标题，批量状态同一位置切换为批量操作控件 */}
-      {batchMode ? (
-        <div className="flex flex-wrap items-center gap-1 px-2.5 pb-1.5 pt-4">
-          <span className="mr-auto truncate text-[11px] text-muted-foreground">
-            已选 {selectedIds.size} 项
-          </span>
-          <Button variant="ghost" size="xs" onClick={toggleSelectAll}>
-            {allSelected ? "取消全选" : "全选"}
-          </Button>
-          <Button
-            variant="ghost"
-            size="xs"
-            className="px-2"
-            disabled={selectedIds.size === 0}
-            onClick={() => setBatchDeleteOpen(true)}
-            aria-label="删除选中的会话"
-            title="删除选中的会话"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
-          <Button variant="ghost" size="xs" onClick={exitBatchMode}>
-            取消
-          </Button>
-        </div>
-      ) : (
-        <div className="px-3 pb-1.5 pt-4 text-[11px] text-muted-foreground">
-          最近
-        </div>
-      )}
-      <ScrollArea className="min-h-0 flex-1" viewportClassName="px-2 pb-2">
-        {sessions.length === 0 ? (
-          <EmptyState compact title="还没有对话记录" />
-        ) : (
-          <div className="relative space-y-0.5">
-            {sessions.map((session) => {
+  // 单个会话条目：按时间排序与按工作空间分组两种视图共用同一套渲染
+  const renderSession = (session: LearningSessionDTO): ReactElement => {
               // 仅学习视图下会话才显示选中态：切到资料库后不再同时高亮会话
               const active =
                 view === "study" &&
@@ -513,7 +502,153 @@ export default function AppSidebar({
                   )}
                 </div>
               );
-            })}
+
+  };
+
+  return (
+    // 展开/收起做宽度过渡动画：外层裁剪切边，内层固定宽度，避免动画过程中文字被挤压换行
+    <aside
+      className="relative h-full shrink-0 overflow-hidden transition-[width] duration-200 ease-out"
+      style={{ width: open ? sidebarWidth : 0 }}
+      aria-hidden={!open}
+    >
+      <div
+        // macOS 窗口带 vibrancy：侧栏用 glass-sidebar（透明度与模糊半径由外观设置控制），让桌面壁纸透出来
+        className={cn(
+          "relative flex h-full flex-col",
+          isMacPlatform && glassEnabled
+            ? "glass-sidebar"
+            : "border-r border-sidebar-border bg-sidebar",
+          !open && "pointer-events-none",
+        )}
+        style={{ width: sidebarWidth }}
+      >
+      {/* 顶部拖拽条：避开窗口左上角红黄绿控制按钮，同时提供拖动窗口的热区；右侧为收起侧栏按钮 */}
+      <div className="flex h-12 shrink-0 items-center justify-end px-2 [-webkit-app-region:drag]">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="text-muted-foreground hover:text-foreground [-webkit-app-region:no-drag]"
+          aria-label="收起左边栏"
+          title="收起左边栏"
+          onClick={onToggleSidebar}
+        >
+          <PanelLeft />
+        </Button>
+      </div>
+      {/* 导航区 */}
+      <nav className="space-y-0.5 px-2">
+        <button
+          type="button"
+          onClick={handleNewSession}
+          className={navRowClass(false)}
+        >
+          <Plus className="h-4 w-4 shrink-0" />
+          新建会话
+        </button>
+        {NAV_ITEMS.map((item) => (
+          <button
+            key={item.value}
+            type="button"
+            onClick={() => onNavigate(item.value)}
+            aria-current={view === item.value ? "page" : undefined}
+            className={navRowClass(view === item.value)}
+          >
+            {item.icon}
+            {item.label}
+          </button>
+        ))}
+      </nav>
+
+      {/* 最近会话：普通状态显示「最近」标题，批量状态同一位置切换为批量操作控件 */}
+      {batchMode ? (
+        <div className="flex flex-wrap items-center gap-1 px-2.5 pb-1.5 pt-4">
+          <span className="mr-auto truncate text-[11px] text-muted-foreground">
+            已选 {selectedIds.size} 项
+          </span>
+          <Button variant="ghost" size="xs" onClick={toggleSelectAll}>
+            {allSelected ? "取消全选" : "全选"}
+          </Button>
+          <Button
+            variant="ghost"
+            size="xs"
+            className="px-2"
+            disabled={selectedIds.size === 0}
+            onClick={() => setBatchDeleteOpen(true)}
+            aria-label="删除选中的会话"
+            title="删除选中的会话"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+          <Button variant="ghost" size="xs" onClick={exitBatchMode}>
+            取消
+          </Button>
+        </div>
+      ) : (
+        <div className="flex items-center px-3 pb-1.5 pt-4">
+          <div
+            role="tablist"
+            aria-label="会话展示方式"
+            className="inline-flex items-center gap-0.5 rounded-md bg-accent p-0.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sessionView === "time"}
+              aria-label="按时间排序"
+              title="按时间排序"
+              onClick={() => switchSessionView("time")}
+              className={cn(
+                "flex h-5 w-6 items-center justify-center rounded-[4px] transition-colors",
+                sessionView === "time"
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Clock3 className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sessionView === "workspace"}
+              aria-label="按工作空间分组"
+              title="按工作空间分组"
+              onClick={() => switchSessionView("workspace")}
+              className={cn(
+                "flex h-5 w-6 items-center justify-center rounded-[4px] transition-colors",
+                sessionView === "workspace"
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <FolderKanban className="h-3 w-3" />
+            </button>
+          </div>
+        </div>
+      )}
+      <ScrollArea className="min-h-0 flex-1" viewportClassName="px-2 pb-2">
+        {sessions.length === 0 ? (
+          <EmptyState compact title="还没有对话记录" />
+        ) : (
+          <div className="relative space-y-0.5">
+            {sessionView === "time" ? (
+              sortedSessions.map((session) => renderSession(session))
+            ) : (
+              workspaceGroups.map((group) => (
+                <div key={group.key} className="space-y-0.5 pt-1">
+                  <div className="flex h-6 items-center gap-1.5 px-2.5 text-[11px] font-medium text-muted-foreground">
+                    <FolderKanban className="h-3.5 w-3.5 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate">{group.label}</span>
+                    <span className="shrink-0 tabular-nums opacity-70">
+                      {group.sessions.length}
+                    </span>
+                  </div>
+                  <div className="space-y-0.5">
+                    {group.sessions.map((session) => renderSession(session))}
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         )}
       </ScrollArea>

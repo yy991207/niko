@@ -1561,5 +1561,40 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>style (ChatComposer): 去掉项目与模型选择器的下拉三角图标</code></li></ul>
+    <hr />
+    <h1>资料库文件夹支持最多 5 层嵌套</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/main/database/schema.ts</code>、<code>src/main/database/index.ts</code>、<code>shared/schemas/ipc.ts</code>、<code>src/preload/index.ts</code>、<code>src/main/ipc/index.ts</code>、<code>src/main/services/library.ts</code>：文件夹新增 <code>parent_id</code>，创建支持指定父文件夹并限制最多 5 层、同级不可重名；删除文件夹时递归删除子文件夹并把子树内产物移回「未归类」；查找支持 id、完整路径（父/子）与唯一名称。</li>
+      <li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>：文件夹视图按树形层级缩进展示，父文件夹折叠时隐藏后代；文件夹操作菜单新增「新建子文件夹」，内联输入按目标父级缩进；「移动到文件夹」菜单按层级缩进显示文件夹树；计数改为包含子树产物的总数。</li>
+      <li><code>src/main/agent/tools/artifactFolder.ts</code>：<code>artifact_folder</code> 工具新增 <code>parent</code> 参数，<code>list</code> 返回父级、完整路径与层级，创建支持子文件夹，描述更新嵌套与删除说明。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核嵌套文件夹交互与 Agent 工具调用。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>feat (Artifacts): 资料库文件夹支持最多 5 层嵌套</code></li></ul>
+    <hr />
+    <h1>侧栏会话支持按时间排序与按工作空间分组</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：会话列表新增视图切换（时间排序 / 工作空间分组），选择持久化到 localStorage；时间视图按更新时间倒序，工作空间视图按工作空间分组展示并单独归类「不在项目中工作」与会话关联工作空间已不存在的情况。</li>
+      <li>根据反馈去掉「最近」字样，将两个切换图标移到左侧显示。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核分组展示。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>feat (AppSidebar): 会话列表支持按时间排序与按工作空间分组切换</code></li></ul>
+    <hr />
+    <h1>底部工作空间弹层缩短宽度与输入框提示替换</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/chat/ChatWorkspaceMenu.tsx</code>：弹层宽度由 <code>w-72</code> 缩短为 <code>w-56</code>。</li>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：默认输入提示由「Enter 发送 · Shift+Enter 换行」替换为「内容由 AI 生成，请核实重要信息」，并移除输入框下方单独的 AI 提示行。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>style (ChatComposer): 缩短工作空间弹层宽度并把默认提示改为 AI 生成提示</code></li></ul>
   </body>
 </html>
+

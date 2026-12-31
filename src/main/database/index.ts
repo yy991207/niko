@@ -106,6 +106,7 @@ CREATE TABLE IF NOT EXISTS artifact_folders (
   id TEXT PRIMARY KEY,
   owner_id TEXT NOT NULL DEFAULT '',
   name TEXT NOT NULL DEFAULT '',
+  parent_id TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -206,6 +207,8 @@ export function initDatabase(): AppDb {
   ensureColumn(sqlite, 'artifacts', 'path', "TEXT NOT NULL DEFAULT ''")
   // 资料库自定义归类：产物所属文件夹 id，空串表示未归类
   ensureColumn(sqlite, 'artifacts', 'folder_id', "TEXT NOT NULL DEFAULT ''")
+  // 旧库补列：资料库文件夹支持嵌套，parent_id 为空表示顶层
+  ensureColumn(sqlite, 'artifact_folders', 'parent_id', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'artifacts', 'content', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'learning_sessions', 'artifact_path', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'chat_messages', 'artifact_path', "TEXT NOT NULL DEFAULT ''")
