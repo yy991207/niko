@@ -1420,5 +1420,17 @@
     <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
     <h2>提交文案</h2>
     <ul><li><code>feat (Appearance): 支持在设置中配置新会话推荐提问并统一 Dock 切换手感</code></li></ul>
+    <hr />
+    <h1>推荐提问限长 10 字，修复 single Dock 取消选中左偏闪动</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/settings/AppearancePanel.tsx</code>：推荐提问输入框 maxLength 60 → 10，并更新分区说明。</li>
+      <li><code>src/renderer/src/stores/useThemeStore.ts</code>：新增 <code>MAX_RECOMMENDED_QUESTION_LENGTH = 10</code>，读取与保存时统一截断。</li>
+      <li><code>src/renderer/src/lib/useDockList.ts</code>：<code>single</code> 模式下所有条目始终保留 <code>transformOrigin: "left center"</code>，取消选中时不再因原点切回中心导致条目先向左偏再回正。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>fix (Dock): 推荐提问限制 10 字并修复取消选中时的左偏闪动</code></li></ul>
   </body>
 </html>

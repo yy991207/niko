@@ -179,17 +179,22 @@ export function useDockList({
 
   const itemStyle = useCallback(
     (index: number): CSSProperties | undefined => {
-      if (!dockEnabled() || !hovering) return undefined;
+      if (!dockEnabled()) return undefined;
 
       if (mode === "single") {
-        if (index !== activeIndex) return undefined;
-        // 以左侧中线为缩放原点：放大时左边缘不向左偏移，保持与原行对齐
+        // 始终保留左侧缩放原点：取消选中时若同时移除 transformOrigin，
+        // 浏览器切回中心原点再缩放，会出现条目先向左偏再回正的闪动
+        if (index !== activeIndex || !hovering) {
+          return { transformOrigin: "left center" };
+        }
         return {
           transform: `scale(${max})`,
           transformOrigin: "left center",
           zIndex: 50,
         };
       }
+
+      if (!hovering) return undefined;
 
       const scale = scales[index] ?? 1;
       if (scale === 1) return undefined;

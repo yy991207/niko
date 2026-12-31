@@ -17,6 +17,8 @@ const DEFAULT_RECOMMENDED_QUESTIONS = [
   "帮我润色一段正在写的文字",
 ];
 export const MAX_RECOMMENDED_QUESTIONS = 5;
+// 单条推荐提问最大长度
+export const MAX_RECOMMENDED_QUESTION_LENGTH = 10;
 
 // 侧栏毛玻璃强度默认值（0-100）：越高越透、背景越模糊
 const GLASS_DEFAULT = 60;
@@ -82,7 +84,8 @@ function readInitialRecommendedQuestions(): string[] {
     if (!Array.isArray(parsed)) return DEFAULT_RECOMMENDED_QUESTIONS;
     const list = parsed
       .filter((item): item is string => typeof item === "string")
-      .slice(0, MAX_RECOMMENDED_QUESTIONS);
+      .slice(0, MAX_RECOMMENDED_QUESTIONS)
+      .map((item) => item.slice(0, MAX_RECOMMENDED_QUESTION_LENGTH));
     return list;
   } catch {
     return DEFAULT_RECOMMENDED_QUESTIONS;
@@ -236,7 +239,9 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   },
   recommendedQuestions: initialRecommendedQuestions,
   setRecommendedQuestions: (questions) => {
-    const next = questions.slice(0, MAX_RECOMMENDED_QUESTIONS);
+    const next = questions
+      .slice(0, MAX_RECOMMENDED_QUESTIONS)
+      .map((item) => item.slice(0, MAX_RECOMMENDED_QUESTION_LENGTH));
     try {
       localStorage.setItem(RECOMMENDED_QUESTIONS_KEY, JSON.stringify(next));
     } catch {
