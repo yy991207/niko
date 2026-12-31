@@ -994,5 +994,25 @@
     <ul>
       <li><code>fix (Theme): 深色毛玻璃同步原生外观并按主题底色叠透明度</code></li>
     </ul>
+    <hr />
+    <h1>米色主题选中态加强 &amp; 回复模型名显示排查</h1>
+    <h2>米色选中态</h2>
+    <ul>
+      <li><code>src/renderer/src/index.css</code>：米色主题 <code>--accent</code> 40 25% 91% → 40 26% 87%。</li>
+      <li><code>AppSidebar.tsx</code>（导航激活、会话高亮、账户菜单打开）与 <code>SettingsPage.tsx</code>（设置侧栏激活项）：选中态补 <code>ring-1 ring-inset ring-foreground/15</code>，与 ListItem 一致。</li>
+    </ul>
+    <h2>回复底部模型名</h2>
+    <ul>
+      <li>代码链路已完整（wsServer 写 <code>modelName</code> → library 落 <code>model_name</code> → store 映射 → ChatMessage 在性能行后渲染）。</li>
+      <li>查库：最新一条 20:06 的 assistant 消息 <code>model_name</code> 为空，该消息是在主进程更新前落库的；<code>chat_messages</code> 已有 <code>model_name</code> 列。重启后新发消息即可显示，历史消息不显示。</li>
+    </ul>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过；未实机复核。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>style (Theme): 加强米色主题侧栏选中态显示</code></li>
+    </ul>
   </body>
 </html>

@@ -155,7 +155,7 @@ export default function SettingsPage({ onClose, account }: Props): ReactElement 
                             className={cn(
                               'flex h-8 w-full items-center gap-2 rounded-[8px] px-2 text-left text-[13px] transition-colors',
                               active
-                                ? 'bg-accent font-medium text-foreground'
+                                ? 'bg-accent font-medium text-foreground ring-1 ring-inset ring-foreground/15'
                                 : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
                             )}
                           >

@@ -67,7 +67,7 @@ function navRowClass(active: boolean): string {
   return cn(
     "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors",
     active
-      ? "bg-accent font-medium text-foreground"
+      ? "bg-accent font-medium text-foreground ring-1 ring-inset ring-foreground/15"
       : "text-sidebar-foreground hover:bg-accent",
   );
 }
@@ -289,7 +289,9 @@ export default function AppSidebar({
                   }
                   className={cn(
                     "group relative flex items-center rounded-lg transition-colors",
-                    highlighted ? "bg-accent" : "hover:bg-accent",
+                    highlighted
+                      ? "bg-accent ring-1 ring-inset ring-foreground/15"
+                      : "hover:bg-accent",
                   )}
                 >
                   {batchMode && (
@@ -406,7 +408,9 @@ export default function AppSidebar({
                 type="button"
                 className={cn(
                   "flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors",
-                  accountMenu.open ? "bg-accent" : "hover:bg-accent",
+                  accountMenu.open
+                    ? "bg-accent ring-1 ring-inset ring-foreground/15"
+                    : "hover:bg-accent",
                 )}
               >
                 <span className="min-w-0 flex-1 truncate text-[13px]">
