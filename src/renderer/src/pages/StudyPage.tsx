@@ -7,7 +7,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactElement,
 } from 'react'
-import { PanelLeft } from 'lucide-react'
+import { ChevronRight, PanelLeft, Sparkles } from 'lucide-react'
 import type { ArtifactDTO, ChatImageMeta } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
 import { cn } from '@renderer/lib/utils'
@@ -46,6 +46,12 @@ interface Props {
 }
 
 const CHAT_MAX_LENGTH = 10000
+// 新会话页推荐提问：点击后直接创建会话并发送该问题
+const SUGGESTED_QUESTIONS = [
+  '帮我规划一项一直想学的新技能',
+  '把一段复杂的内容讲得通俗易懂',
+  '一起动手做一个小作品',
+]
 
 // 产物在附件清单里展示的文件名：优先取 SQLite 虚拟路径最后一段
 function artifactFileName(artifact: ArtifactDTO): string {
@@ -333,6 +339,13 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
     await sendConversation(value, false, images, undefined, imagePreviewUrls, attachments)
   }
 
+  // 点击推荐提问：清空当前草稿并直接把问题作为新会话的首条消息发送
+  const handleSuggestedQuestion = (question: string): void => {
+    if (chatThinking) return
+    clearDraftAfterSend()
+    void sendPromptText(question)
+  }
+
   // 输入变化时清掉本地校验提示，避免提示滞留
   const handleInputChange = (value: string): void => {
     setInput(value)
@@ -617,42 +630,31 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
         <div className="relative min-h-0 flex-1">
           {isDefaultPage ? (
             <ScrollArea className="h-full">
-              {/* 默认会话页：输入框垂直居中 + 底部提示 */}
-              <div className="mx-auto flex min-h-full w-full max-w-[820px] flex-col px-6 pb-6 pt-6">
-                <div className="flex flex-1 items-center justify-center">
-                  <div className="w-full">
-                    {/* niko 品牌 logo：仅新对话页显示，贴在输入框右上角上方 */}
-                    <div className="mb-2 flex justify-end pr-1">
-                      <NikoLogo className="text-foreground/75" />
-                    </div>
-                    <ChatComposer
-                      key={draftKey}
-                      value={input}
-                      onChange={handleInputChange}
-                      onSend={(files) => void handleSend(files)}
-                      onFilesChange={handleDraftFilesChange}
-                      onCompact={handleCompactCommand}
-                      sending={chatThinking || compacting}
-                      onStop={compacting ? undefined : stopConversation}
-                      placeholder=""
-                      hint={composerHint}
-                      hideHint
-                      variant="hero"
-                      queue={conversationQueue}
-                      onRemoveQueued={(itemId) => void removeQueuedMessage(itemId)}
-                      onClearQueue={() => void clearConversationQueue()}
-                      injectedFiles={injectedFiles}
-                      maxLength={CHAT_MAX_LENGTH}
-                      textareaRef={inputRef}
-                      sessionId={sessionId}
-                      editing={Boolean(editingMessageId)}
-                      onCancelEdit={handleCancelEdit}
-                      onPreviewArtifact={handlePreviewArtifact}
-                      onOpenLocalFile={handleOpenLocalFile}
-                    />
-                    <p className="mt-3 text-center text-[11px] text-muted-foreground/70">
-                      内容由 AI 生成，请核实重要信息
+              {/* 新会话页：主动问候 + 三条推荐提问；输入框与对话页一样固定在底部 */}
+              <div className="mx-auto flex min-h-full w-full max-w-[808px] flex-col px-6 pb-6 pt-8">
+                <div className="space-y-3">
+                  <div className="max-w-[620px] rounded-[14px] border border-border bg-card px-4 py-3 text-sm leading-6 text-foreground shadow-sm">
+                    你好，我是 niko。有什么想聊的，可以直接告诉我。
+                  </div>
+                  <div className="max-w-[620px] rounded-[14px] border border-border bg-card px-4 py-3 shadow-sm">
+                    <p className="text-sm leading-6 text-muted-foreground">
+                      也可以从下面挑一个问题开始：
                     </p>
+                    <div className="mt-3 space-y-2">
+                      {SUGGESTED_QUESTIONS.map((question) => (
+                        <button
+                          key={question}
+                          type="button"
+                          disabled={chatThinking}
+                          onClick={() => handleSuggestedQuestion(question)}
+                          className="flex w-full items-center gap-2 rounded-lg border border-border bg-background/70 px-3 py-2 text-left text-[13px] text-foreground transition-colors hover:bg-accent focus:outline-none disabled:pointer-events-none disabled:opacity-50"
+                        >
+                          <Sparkles className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                          <span className="min-w-0 flex-1 truncate">{question}</span>
+                          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -686,9 +688,14 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
           )}
         </div>
 
-        {/* 底部输入区：默认会话页的输入框在引导区内，这里只在对话状态显示 */}
-        {!isDefaultPage && (
-          <div className="shrink-0 px-6 pb-4 pt-2">
+        {/* 底部输入区：新会话页与对话页共用同一位置与样式，niko logo 仅新会话页显示在输入框右上角 */}
+        <div className="shrink-0 px-6 pb-4 pt-2">
+          <div className="mx-auto w-full max-w-[760px]">
+            {isDefaultPage && (
+              <div className="mb-2 flex justify-end pr-1">
+                <NikoLogo className="text-foreground/75" />
+              </div>
+            )}
             <ChatComposer
               key={draftKey}
               value={input}
@@ -703,13 +710,13 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
               queue={conversationQueue}
               onRemoveQueued={(itemId) => void removeQueuedMessage(itemId)}
               onClearQueue={() => void clearConversationQueue()}
+              injectedFiles={injectedFiles}
               maxLength={CHAT_MAX_LENGTH}
               textareaRef={inputRef}
               sessionId={sessionId}
               tokenUsage={tokenUsage}
               editing={Boolean(editingMessageId)}
               onCancelEdit={handleCancelEdit}
-              injectedFiles={injectedFiles}
               onPreviewArtifact={handlePreviewArtifact}
               onOpenLocalFile={handleOpenLocalFile}
             />
@@ -717,7 +724,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
               内容由 AI 生成，请核实重要信息
             </p>
           </div>
-        )}
+        </div>
       </section>
 
       {/* 对话区与右侧预览之间的拖动条：拖动改变预览面板宽度 */}

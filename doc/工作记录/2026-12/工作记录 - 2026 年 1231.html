@@ -1122,5 +1122,18 @@
     <ul>
       <li><code>feat (Artifacts): 产物预览页签支持拖拽调整显示顺序</code></li>
     </ul>
+    <hr />
+    <h1>新会话页：输入框固定底部 + 主动问候与三条推荐提问</h1>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：新会话页（<code>isDefaultPage</code>）输入框改为与对话页共用同一底部容器（<code>shrink-0 px-6 pb-4 pt-2</code>、默认 <code>ChatComposer</code>、显示 hint 与 token 用量）；<code>NikoLogo</code> 样式不变，仍在新会话页输入框右上角上方。</li>
+      <li>新会话页消息区新增主动问候气泡与三条推荐提问（<code>SUGGESTED_QUESTIONS</code>），点击后调用 <code>handleSuggestedQuestion</code>：<code>clearDraftAfterSend()</code> 后 <code>sendPromptText</code> 直接创建会话并发送问题。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul><li>回复中（<code>chatThinking</code>）推荐按钮禁用。</li></ul>
+    <h2>测试或检查情况</h2>
+    <ul><li><code>npx tsc --noEmit</code> 通过；未实机复核。</li></ul>
+    <h2>提交文案</h2>
+    <ul><li><code>feat (Study): 新会话页输入框移至底部并新增主动问候和推荐提问</code></li></ul>
   </body>
 </html>
