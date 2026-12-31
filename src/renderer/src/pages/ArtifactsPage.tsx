@@ -236,19 +236,21 @@ export default function ArtifactsPage({ onOpenConversation }: Props): ReactEleme
               ))}
             </div>
           ) : artifacts.length === 0 ? (
-            <EmptyState
-              compact
-              className="pt-10"
-              icon={<Package />}
-              title="还没有产物"
-              action={
-                onOpenConversation && (
-                  <ActionButton variant="soft" size="sm" onClick={onOpenConversation}>
-                    去对话
-                  </ActionButton>
-                )
-              }
-            />
+            // 无产物时空状态在列表区域内水平、垂直居中
+            <div className="flex h-full items-center justify-center">
+              <EmptyState
+                compact
+                icon={<Package />}
+                title="还没有产物"
+                action={
+                  onOpenConversation && (
+                    <ActionButton variant="soft" size="sm" onClick={onOpenConversation}>
+                      去对话
+                    </ActionButton>
+                  )
+                }
+              />
+            </div>
           ) : (
             <div className="space-y-0.5">
               {artifacts.map((artifact) => {

@@ -200,5 +200,29 @@
     <ul>
       <li><code>feat (Library): 无产物时隐藏右侧分区，有产物时默认打开第一份详情</code></li>
     </ul>
+
+    <hr />
+    <h1>追加：资料库空状态居中显示</h1>
+    <h2>改动背景</h2>
+    <p>无产物时列表区占满后，空状态仍靠上对齐，需求改为在页面区域水平、垂直居中。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>：空状态外层包 <code>flex h-full items-center justify-center</code>，去掉原 <code>pt-10</code>。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层资料库页。</p>
+    <h2>影响范围</h2>
+    <p>仅无产物时空状态位置。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：运行态下空状态居中效果。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <ul>
+      <li><code>style (Library): 资料库无产物空状态居中显示</code></li>
+    </ul>
   </body>
 </html>
