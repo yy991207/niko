@@ -155,16 +155,16 @@ export default function App(): ReactElement {
       <div
         className={`flex h-screen w-screen overflow-hidden text-foreground ${isMacPlatform ? 'bg-transparent' : 'bg-background'}`}
       >
-        {sidebarOpen && (
-          <AppSidebar
-            view={view}
-            onNavigate={setView}
-            onOpenSettings={() => setModalOpen(true)}
-            account={account}
-            onLogout={handleLogout}
-            onToggleSidebar={toggleSidebar}
-          />
-        )}
+        {/* 侧栏常驻挂载，展开/收起由组件内部宽度过渡完成动画 */}
+        <AppSidebar
+          view={view}
+          onNavigate={setView}
+          onOpenSettings={() => setModalOpen(true)}
+          account={account}
+          onLogout={handleLogout}
+          onToggleSidebar={toggleSidebar}
+          open={sidebarOpen}
+        />
         <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
           {view === 'study' && (
             <StudyPage

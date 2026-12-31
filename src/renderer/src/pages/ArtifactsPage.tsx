@@ -226,7 +226,7 @@ export default function ArtifactsPage({
         {/* 顶部拖拽条：窗口隐藏系统标题栏，此区域用于拖动窗口；侧栏收起时在左侧显示展开按钮 */}
         <div
           className={cn(
-            "flex h-12 shrink-0 items-center px-2 [-webkit-app-region:drag]",
+            "flex h-12 shrink-0 items-center px-2 transition-[padding] duration-200 ease-out [-webkit-app-region:drag]",
             sidebarOpen ? "justify-end" : "pl-20",
           )}
         >

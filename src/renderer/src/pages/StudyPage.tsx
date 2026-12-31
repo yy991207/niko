@@ -566,7 +566,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
         {isDefaultPage ? (
           <header
             className={cn(
-              'flex h-12 shrink-0 items-center justify-between px-4 pr-36 [-webkit-app-region:drag]',
+              'flex h-12 shrink-0 items-center justify-between px-4 pr-36 transition-[padding] duration-200 ease-out [-webkit-app-region:drag]',
               !sidebarOpen && 'pl-20'
             )}
           >
@@ -586,7 +586,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
         ) : (
           <header
             className={cn(
-              'flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-4 pr-36 [-webkit-app-region:drag]',
+              'flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-4 pr-36 transition-[padding] duration-200 ease-out [-webkit-app-region:drag]',
               !sidebarOpen && 'pl-20'
             )}
           >

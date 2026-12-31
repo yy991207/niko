@@ -49,6 +49,8 @@ interface Props {
   onLogout: () => void | Promise<void>;
   // 收起左侧栏
   onToggleSidebar: () => void;
+  // 侧栏是否展开：收起时宽度过渡到 0，展开时回到保存的宽度
+  open: boolean;
 }
 
 const SIDEBAR_MIN_WIDTH = 200;
@@ -67,7 +69,7 @@ function navRowClass(active: boolean): string {
   return cn(
     "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors",
     active
-      ? "bg-accent font-medium text-foreground ring-1 ring-inset ring-foreground/15"
+      ? "bg-accent font-medium text-foreground shadow-sm"
       : "text-sidebar-foreground hover:bg-accent",
   );
 }
@@ -87,6 +89,7 @@ export default function AppSidebar({
   account,
   onLogout,
   onToggleSidebar,
+  open,
 }: Props): ReactElement {
   const sessions = useLessonStore((s) => s.sessions);
   const sessionId = useLessonStore((s) => s.sessionId);
@@ -199,14 +202,23 @@ export default function AppSidebar({
   };
 
   return (
+    // 展开/收起做宽度过渡动画：外层裁剪切边，内层固定宽度，避免动画过程中文字被挤压换行
     <aside
-      // macOS 窗口带 vibrancy：侧栏用 glass-sidebar（透明度与模糊半径由外观设置控制），让桌面壁纸透出来
-      className={cn(
-        "relative flex shrink-0 flex-col",
-        isMacPlatform ? "glass-sidebar" : "border-r border-sidebar-border bg-sidebar",
-      )}
-      style={{ width: sidebarWidth }}
+      className="relative h-full shrink-0 overflow-hidden transition-[width] duration-200 ease-out"
+      style={{ width: open ? sidebarWidth : 0 }}
+      aria-hidden={!open}
     >
+      <div
+        // macOS 窗口带 vibrancy：侧栏用 glass-sidebar（透明度与模糊半径由外观设置控制），让桌面壁纸透出来
+        className={cn(
+          "relative flex h-full flex-col",
+          isMacPlatform
+            ? "glass-sidebar"
+            : "border-r border-sidebar-border bg-sidebar",
+          !open && "pointer-events-none",
+        )}
+        style={{ width: sidebarWidth }}
+      >
       {/* 顶部拖拽条：避开窗口左上角红黄绿控制按钮，同时提供拖动窗口的热区；右侧为收起侧栏按钮 */}
       <div className="flex h-12 shrink-0 items-center justify-end px-2 [-webkit-app-region:drag]">
         <Button
@@ -290,7 +302,7 @@ export default function AppSidebar({
                   className={cn(
                     "group relative flex items-center rounded-lg transition-colors",
                     highlighted
-                      ? "bg-accent ring-1 ring-inset ring-foreground/15"
+                      ? "bg-accent shadow-sm"
                       : "hover:bg-accent",
                   )}
                 >
@@ -407,9 +419,9 @@ export default function AppSidebar({
               <button
                 type="button"
                 className={cn(
-                  "flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors",
+                  "flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors focus:outline-none",
                   accountMenu.open
-                    ? "bg-accent ring-1 ring-inset ring-foreground/15"
+                    ? "bg-accent shadow-sm"
                     : "hover:bg-accent",
                 )}
               >
@@ -434,7 +446,7 @@ export default function AppSidebar({
                   accountMenu.setOpen(false);
                   onOpenSettings();
                 }}
-                className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] transition-colors hover:bg-accent"
+                className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] transition-colors hover:bg-accent focus:outline-none"
               >
                 <Settings className="h-4 w-4 shrink-0" />
                 设置
@@ -445,7 +457,7 @@ export default function AppSidebar({
                   accountMenu.setOpen(false);
                   void onLogout();
                 }}
-                className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] transition-colors hover:bg-accent"
+                className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] transition-colors hover:bg-accent focus:outline-none"
               >
                 <LogOut className="h-4 w-4 shrink-0" />
                 退出登录
@@ -499,6 +511,7 @@ export default function AppSidebar({
         className="group absolute inset-y-0 -right-[3px] z-20 w-[6px] cursor-col-resize"
       >
         <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition-colors group-hover:bg-muted-foreground/40 group-active:bg-muted-foreground/60" />
+      </div>
       </div>
     </aside>
   );
