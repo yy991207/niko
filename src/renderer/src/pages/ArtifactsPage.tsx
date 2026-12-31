@@ -246,9 +246,10 @@ export default function ArtifactsPage({
             </Button>
           </div>
         )}
+        {/* 列表顶部不再额外加内边距，第一条紧贴顶部拖拽条下方，与侧栏导航首项对齐 */}
         <ScrollArea
           className="min-h-0 flex-1"
-          viewportClassName={cn('space-y-0.5 px-2 pb-2', batchMode ? 'pt-1' : 'pt-3')}
+          viewportClassName={cn('space-y-0.5 px-2 pb-2', batchMode && 'pt-1')}
         >
           {loading ? (
             <div className="space-y-0.5">

@@ -22,14 +22,15 @@ export default function UserMessageToc({ items }: Props): ReactElement | null {
   // 上一次有效高亮：视口内暂时没有用户发言时沿用，避免回落到最新一条造成高亮乱跳
   const lastActiveRef = useRef<string | null>(null)
   // 当前高亮：消息项已不再打 scrollAnchor，库的 currentAnchorId 恒为 null，
-  // 改用视口内可见消息集合推断：优先取可见的最后一条用户消息，一条都不可见时沿用上一次有效高亮
+  // 改用视口内可见消息集合推断：取顶部第一条可见的用户消息（集合按文档顺序返回），
+  // 保证滚到顶部时高亮第一条，而不是被下方可见的后续消息抢走；一条都不可见时沿用上一次有效高亮
   const visibleItems = items.filter((item) => visibleMessageIds.includes(item.id))
-  const lastVisibleId = visibleItems[visibleItems.length - 1]?.id
+  const firstVisibleId = visibleItems[0]?.id
   const fallbackId =
     lastActiveRef.current && items.some((item) => item.id === lastActiveRef.current)
       ? lastActiveRef.current
       : items[items.length - 1]?.id
-  const activeId = lastVisibleId ?? fallbackId
+  const activeId = firstVisibleId ?? fallbackId
   useEffect(() => {
     if (activeId) lastActiveRef.current = activeId
   }, [activeId])
