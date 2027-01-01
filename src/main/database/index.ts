@@ -73,6 +73,8 @@ CREATE TABLE IF NOT EXISTS learning_sessions (
   quiz_state_json TEXT NOT NULL DEFAULT '',
   quiz_ui_json TEXT NOT NULL DEFAULT '',
   checkpoint_block_id TEXT NOT NULL DEFAULT '',
+  parent_session_id TEXT NOT NULL DEFAULT '',
+  branch_from_message_id TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 ,
@@ -217,6 +219,9 @@ export function initDatabase(): AppDb {
   ensureColumn(sqlite, 'artifact_folders', 'parent_id', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'artifacts', 'content', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'learning_sessions', 'artifact_path', "TEXT NOT NULL DEFAULT ''")
+  // 旧库补列：分支会话的父会话 id 与分叉点消息 id（空串表示非分支）
+  ensureColumn(sqlite, 'learning_sessions', 'parent_session_id', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(sqlite, 'learning_sessions', 'branch_from_message_id', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'chat_messages', 'artifact_path', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'app_settings', 'current_account_id', "TEXT NOT NULL DEFAULT ''")
   // 旧库补列：设置页「提示词」配置的全局系统提示词

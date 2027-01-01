@@ -566,6 +566,24 @@ export default function StudyPage({
     [chatThinking, sendConversation]
   )
 
+  // 分支：以该条 AI 回复为界复制历史创建新会话，并切到新会话（生成中禁用）
+  const handleBranchMessage = useCallback(
+    (messageId: string): void => {
+      const sourceId = useLessonStore.getState().sessionId
+      if (!sourceId || chatThinking) return
+      void (async () => {
+        try {
+          const result = await window.tutorApi.branchSession(sourceId, messageId)
+          await useLessonStore.getState().loadSessions()
+          await useLessonStore.getState().loadSession(result.sessionId)
+        } catch (err) {
+          console.warn('会话分支失败', err)
+        }
+      })()
+    },
+    [chatThinking]
+  )
+
   // 输入框底部提示：压缩中 > 本地校验 > 旁路错误 > 命令态提示 > 排队提示 > 默认发送快捷键
   const composerHint = ((): string => {
     if (compacting) return '正在压缩上下文，不可中断…'
@@ -685,6 +703,7 @@ export default function StudyPage({
               onToggleArtifactPreview={handleToggleArtifactPreview}
               onEditMessage={handleEditMessage}
               onRetryReply={handleRetryReply}
+              onBranchMessage={handleBranchMessage}
               onA2uiAction={handleA2uiAction}
               onSpeakMessage={speakChatMessage}
             />

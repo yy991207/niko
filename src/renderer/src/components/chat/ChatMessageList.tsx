@@ -50,6 +50,8 @@ interface ChatMessageListProps {
   onToggleArtifactPreview: (artifactId: string) => void
   onEditMessage: (text: string, messageId: string, images?: ChatImageMeta[]) => void
   onRetryReply: (assistantMessageId: string, promptText: string) => void
+  // 分支：以该条 AI 回复为界创建新会话
+  onBranchMessage: (messageId: string) => void
   onA2uiAction: (action: A2uiActionPayload) => void
   onSpeakMessage: (messageId: string, text: string) => void
 }
@@ -78,6 +80,7 @@ function ChatMessageList({
   onToggleArtifactPreview,
   onEditMessage,
   onRetryReply,
+  onBranchMessage,
   onA2uiAction,
   onSpeakMessage,
 }: ChatMessageListProps): ReactElement {
@@ -290,6 +293,9 @@ function ChatMessageList({
                           : undefined
                       }
                       onRetry={retryAction}
+                      onBranch={
+                        message.role === 'assistant' ? onBranchMessage : undefined
+                      }
                       onA2uiAction={message.role === 'assistant' ? onA2uiAction : undefined}
                       speakPhase={speakPhaseOf(message.id)}
                       onSpeak={
@@ -314,6 +320,11 @@ function ChatMessageList({
                         speakPhase={speakPhaseOf(message.id)}
                         onSpeak={() => onSpeakMessage(message.id, message.text)}
                         onRetry={retryAction}
+                        onBranch={
+                          message.role === 'assistant'
+                            ? () => onBranchMessage(message.id)
+                            : undefined
+                        }
                         actionsBusy={chatThinking}
                         ttftMs={message.ttftMs}
                         outputTokens={message.outputTokens}

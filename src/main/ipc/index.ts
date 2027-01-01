@@ -23,6 +23,7 @@ import { fetchAvailableModels, testConnection } from '../services/llm'
 import { synthesizeSpeech, testTts } from '../services/speech'
 import {
   assertSessionOwned,
+  createBranchSession,
   deleteArtifact,
   deleteArtifacts,
   deleteSession,
@@ -79,6 +80,7 @@ import {
 import { logger } from '../logger'
 import { listOpenWays, openFileWithApp } from '../services/localOpenWays'
 import { createSessionWindow } from '../windows'
+import { isChatSessionBusy, saveBranchPiContext } from '../agent/chatSession'
 import { existsSync } from 'node:fs'
 
 function authState(): AuthState {
@@ -426,5 +428,17 @@ export function registerIpcHandlers(): void {
     if (!sessionId) throw new Error('缺少会话 ID')
     assertSessionOwned(sessionId)
     return createSessionWindow(sessionId)
+  })
+  // 会话分支：以某条消息为界复制历史创建新会话，并把源会话 Pi 上下文截断后写给新会话
+  handle(IpcInvoke.sessionBranch, (_event, raw) => {
+    const input = IpcSchemas.sessionBranch.parse(raw)
+    if (isChatSessionBusy(input.sessionId)) {
+      throw new Error('当前会话正在生成，请等待结束后再分支')
+    }
+    const result = createBranchSession(input.sessionId, input.messageId)
+    if (result.targetUser) {
+      saveBranchPiContext(input.sessionId, result.sessionId, result.targetUser)
+    }
+    return { sessionId: result.sessionId }
   })
 }

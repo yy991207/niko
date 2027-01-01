@@ -35,7 +35,7 @@ import {
   getEnabledSkillsSignature,
   materializeEnabledSkills,
 } from '../services/skills'
-import { truncatePiSessionJsonl } from './piSessionTruncate'
+import { truncatePiSessionJsonl, truncatePiSessionJsonlToTurnEnd } from './piSessionTruncate'
 import type {
   TraceSubagentTool,
   CompactingPayload,
@@ -1418,6 +1418,27 @@ export function truncateChatSession(
   } catch (err) {
     logger.warn('LLM', '删除截断后的会话运行时文件失败', err)
   }
+}
+
+// 会话是否正在生成（分支等操作前校验，避免复制到半截上下文）
+export function isChatSessionBusy(sessionId: string): boolean {
+  return Boolean(chatSessions.get(sessionId)?.busy)
+}
+
+// 分支会话：把源会话的 Pi 上下文截断到目标用户消息所在轮次结束，写到新会话名下。
+// 新会话首次加载时用这份 JSONL 恢复模型上下文；源会话无上下文或截断失败时不写，新会话按空上下文处理。
+export function saveBranchPiContext(
+  sourceSessionId: string,
+  newSessionId: string,
+  targetUser: { content: string; createdAt: number }
+): void {
+  // 源会话可能常驻内存：先同步最新 JSONL 进库，避免分支拿到旧内容
+  const entry = chatSessions.get(sourceSessionId)
+  if (entry) syncSessionFileSync(sourceSessionId, entry)
+  const saved = getPiSessionContent(sourceSessionId)
+  if (!saved.trim()) return
+  const truncated = truncatePiSessionJsonlToTurnEnd(saved, targetUser)
+  if (truncated) savePiSessionContent(newSessionId, truncated)
 }
 
 // 活跃会话的原始用量数据：供 sessionUsage 服务聚合统计（历史会话直接解析库内 JSONL）

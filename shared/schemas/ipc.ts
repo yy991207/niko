@@ -170,6 +170,8 @@ export const IpcInvoke = {
   localFileReveal: 'local-file:reveal',
   // 把会话开成独立窗口（同一会话已开窗口时聚焦已有窗口）
   sessionWindowOpen: 'session-window:open',
+  // 以某条消息为界分支创建新会话（携带该条及之前的历史）
+  sessionBranch: 'sessions:branch',
 } as const
 
 // ========== 下行语音载荷（主对话朗读） ==========
@@ -234,6 +236,8 @@ export const LearningSessionDTOSchema = z.object({
   accuracy: z.number().nullable(), // 本节正确率（0~1），无答题记录时为 null
   modelId: z.string(), // 本会话选中的模型 id，空串表示跟随全局当前模型
   replyState: z.enum(['idle', 'ing', 'success', 'error']), // 最近一次 AI 回复状态，供左侧列表展示
+  parent_session_id: z.string(), // 父会话 id（分支会话指向来源会话），空串表示顶层普通会话
+  branch_from_message_id: z.string(), // 分叉点消息 id，空串表示非分支会话
 })
 export type LearningSessionDTO = z.infer<typeof LearningSessionDTOSchema>
 
@@ -472,6 +476,8 @@ export interface TutorBridgeApi {
   revealLocalFile: (path: string) => Promise<{ success: boolean; error?: string }>
   // 把指定会话开成独立窗口（同一会话已开窗口时聚焦已有窗口）
   openSessionWindow: (sessionId: string) => Promise<{ success: boolean }>
+  // 以某条消息为界分支创建新会话，返回新会话 id
+  branchSession: (sessionId: string, messageId: string) => Promise<{ sessionId: string }>
 }
 
 // 可打开某文件的单个应用：icon 为空串表示未取到图标
@@ -504,6 +510,12 @@ export const RenameArtifactInputSchema = z.object({
 export const RenameSessionInputSchema = z.object({
   id: z.string().min(1),
   title: z.string().trim().min(1).max(60),
+})
+
+// 会话分支入参：源会话与分叉点消息（该条及之前的历史复制到新会话）
+export const SessionBranchInputSchema = z.object({
+  sessionId: z.string().min(1),
+  messageId: z.string().min(1),
 })
 
 export const SetSessionWorkspaceInputSchema = z.object({
@@ -572,6 +584,7 @@ export const IpcSchemas = {
   skillsDelete: z.string().min(1),
   artifactRename: RenameArtifactInputSchema,
   sessionRename: RenameSessionInputSchema,
+  sessionBranch: SessionBranchInputSchema,
   sessionSetWorkspace: SetSessionWorkspaceInputSchema,
   workspaceCreate: WorkspaceCreateInputSchema,
   workspaceDelete: WorkspaceDeleteInputSchema,

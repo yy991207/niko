@@ -105,6 +105,10 @@ export const learningSessions = sqliteTable('learning_sessions', {
   modelName: text('model_name').notNull().default(''),
   // 本会话选中的思考等级，空串表示未设置、回落全局思考等级
   thinkingLevel: text('thinking_level').notNull().default(''),
+  // 父会话 id（分支会话指向来源会话），空串表示顶层普通会话；不限层级，只记直接父
+  parentSessionId: text('parent_session_id').notNull().default(''),
+  // 分叉点消息 id（父会话中的那条消息），空串表示非分支会话
+  branchFromMessageId: text('branch_from_message_id').notNull().default(''),
   // 最近一次 AI 回复运行状态：idle / ing / success / error（左侧列表未悬停时展示）
   replyState: text('reply_state').notNull().default('idle'),
   // 答题进度（服务端运行时状态，JSON），刷新/重启后恢复

@@ -53,6 +53,8 @@ export function listSessions(): LearningSessionDTO[] {
     replyState: (['idle', 'ing', 'success', 'error'].includes(row.replyState)
       ? row.replyState
       : 'idle') as LearningSessionDTO['replyState'],
+    parent_session_id: row.parentSessionId ?? '',
+    branch_from_message_id: row.branchFromMessageId ?? '',
   }))
 }
 
@@ -220,6 +222,8 @@ export function getSession(id: string): LearningSessionDetailDTO | null {
     replyState: (['idle', 'ing', 'success', 'error'].includes(row.replyState)
       ? row.replyState
       : 'idle') as LearningSessionDTO['replyState'],
+    parent_session_id: row.parentSessionId ?? '',
+    branch_from_message_id: row.branchFromMessageId ?? '',
     artifacts: sessionArtifactList,
   }
 }
@@ -251,6 +255,127 @@ export function createChatSession(title: string, workspaceId = ''): string {
     })
     .run()
   return id
+}
+
+// 会话分支：以源会话的一条消息为界（该条及之前），复制消息、图片与产物绑定到新会话，
+// 继承工作空间与模型/思考等级配置；产物只共享绑定不复制内容。返回新会话 id 与 Pi 上下文截断目标。
+export function createBranchSession(
+  sourceSessionId: string,
+  messageId: string
+): { sessionId: string; targetUser: { content: string; createdAt: number } | null } {
+  assertSessionOwned(sourceSessionId)
+  const db = getDb()
+  return db.transaction((tx) => {
+    const source = tx
+      .select()
+      .from(learningSessions)
+      .where(eq(learningSessions.id, sourceSessionId))
+      .get()
+    if (!source) throw new Error('会话不存在或无权访问')
+    const target = tx
+      .select({
+        id: chatMessages.id,
+        role: chatMessages.role,
+        content: chatMessages.content,
+        createdAt: chatMessages.createdAt,
+      })
+      .from(chatMessages)
+      .where(and(eq(chatMessages.id, messageId), eq(chatMessages.sessionId, sourceSessionId)))
+      .get()
+    if (!target) throw new Error('目标消息不存在或不属于当前会话')
+    // 分叉点对应的用户消息（用于截断 Pi 上下文）：用户消息用自身，助手消息取它之前最近一条用户消息
+    let targetUser: { content: string; createdAt: number } | null = null
+    if (target.role === 'user') {
+      targetUser = { content: target.content, createdAt: target.createdAt }
+    } else {
+      const userRow = tx
+        .select({ content: chatMessages.content, createdAt: chatMessages.createdAt })
+        .from(chatMessages)
+        .where(
+          and(
+            eq(chatMessages.sessionId, sourceSessionId),
+            eq(chatMessages.role, 'user'),
+            sql`rowid < (SELECT rowid FROM chat_messages WHERE id = ${messageId})`
+          )
+        )
+        .orderBy(desc(sql`rowid`))
+        .get()
+      if (userRow) targetUser = { content: userRow.content, createdAt: userRow.createdAt }
+    }
+    const newSessionId = randomUUID()
+    const now = Date.now()
+    // 新会话标题：旧标题加「（分支）」后缀，限制与标题列一致的 60 字
+    const branchTitle = `${source.chapter}（分支）`.slice(0, 60)
+    tx.insert(learningSessions)
+      .values({
+        id: newSessionId,
+        ownerId: source.ownerId,
+        subject: source.subject,
+        chapter: branchTitle,
+        status: 'IN_PROGRESS',
+        artifactId: source.artifactId ?? '',
+        workspaceId: source.workspaceId ?? '',
+        artifactPath: source.artifactPath ?? '',
+        modelId: source.modelId ?? '',
+        modelName: source.modelName ?? '',
+        thinkingLevel: source.thinkingLevel ?? '',
+        parentSessionId: sourceSessionId,
+        branchFromMessageId: messageId,
+        replyState: 'idle',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run()
+    // 复制该条及之前的消息（保留原 created_at，供时间线与后续 Pi 截断匹配）
+    const sourceMessages = tx
+      .select()
+      .from(chatMessages)
+      .where(
+        and(
+          eq(chatMessages.sessionId, sourceSessionId),
+          sql`rowid <= (SELECT rowid FROM chat_messages WHERE id = ${messageId})`
+        )
+      )
+      .orderBy(sql`rowid`)
+      .all()
+    const idMap = new Map<string, string>()
+    for (const row of sourceMessages) {
+      const newId = randomUUID()
+      idMap.set(row.id, newId)
+      tx.insert(chatMessages)
+        .values({ ...row, id: newId, sessionId: newSessionId })
+        .run()
+    }
+    // 复制被复制消息的图片原图（属于消息内容，避免删父会话后新会话图片失效）
+    const sourceImages = tx
+      .select()
+      .from(chatImages)
+      .where(eq(chatImages.sessionId, sourceSessionId))
+      .all()
+    for (const img of sourceImages) {
+      const newMessageId = idMap.get(img.messageId)
+      if (!newMessageId) continue
+      tx.insert(chatImages)
+        .values({ ...img, id: randomUUID(), sessionId: newSessionId, messageId: newMessageId })
+        .run()
+    }
+    // 共享产物：只复制会话与产物的绑定，不复制 artifacts 表内容
+    const bindings = tx
+      .select()
+      .from(sessionArtifacts)
+      .where(eq(sessionArtifacts.sessionId, sourceSessionId))
+      .all()
+    for (const binding of bindings) {
+      tx.insert(sessionArtifacts)
+        .values({
+          sessionId: newSessionId,
+          artifactId: binding.artifactId,
+          createdAt: binding.createdAt,
+        })
+        .run()
+    }
+    return { sessionId: newSessionId, targetUser }
+  })
 }
 
 // 重命名会话：只更新标题（chapter 列），不改 updatedAt，避免侧栏排序位置变化

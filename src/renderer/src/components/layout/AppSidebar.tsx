@@ -16,6 +16,7 @@ import {
   EllipsisVertical,
   ExternalLink,
   FolderKanban,
+  GitBranch,
   Inbox,
   Loader2,
   ListChecks,
@@ -481,13 +482,30 @@ export default function AppSidebar({
                   >
                     <span
                       className={cn(
-                        "truncate text-[13px] leading-5",
+                        "flex min-w-0 items-center gap-1 text-[13px] leading-5",
                         active
                           ? "font-medium text-foreground"
                           : "text-foreground",
                       )}
                     >
-                      {sessionTitle(session)}
+                      {session.parent_session_id && (
+                        <span
+                          className="flex shrink-0 items-center text-muted-foreground"
+                          title={
+                            (() => {
+                              const parent = sessions.find(
+                                (item) => item.id === session.parent_session_id,
+                              );
+                              return parent
+                                ? `分支自：${sessionTitle(parent)}`
+                                : "分支会话";
+                            })()
+                          }
+                        >
+                          <GitBranch className="h-3 w-3" />
+                        </span>
+                      )}
+                      <span className="truncate">{sessionTitle(session)}</span>
                     </span>
                     <span className="truncate text-[11px] leading-4 text-muted-foreground">
                       {formatMonthDayTime(session.updated_at)}

@@ -99,6 +99,8 @@ const api: TutorBridgeApi = {
     ipcRenderer.invoke(IpcInvoke.localFileOpenWith, { path, appPath }),
   revealLocalFile: (path) => ipcRenderer.invoke(IpcInvoke.localFileReveal, path),
   openSessionWindow: (sessionId) => ipcRenderer.invoke(IpcInvoke.sessionWindowOpen, sessionId),
+  branchSession: (sessionId, messageId) =>
+    ipcRenderer.invoke(IpcInvoke.sessionBranch, { sessionId, messageId }),
 }
 
 contextBridge.exposeInMainWorld('tutorApi', api)

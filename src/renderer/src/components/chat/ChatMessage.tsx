@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react'
 import {
   Check,
   Copy,
+  GitBranch,
   ImageIcon,
   Loader2,
   Pencil,
@@ -72,6 +73,8 @@ interface ChatMessageProps {
   // 编辑时连同消息 id 与图片一起交给上层，用于回填输入框并按目标消息截断重发
   onEdit?: (text: string, messageId: string, images?: ChatImageItem[]) => void
   onRetry?: () => void
+  // 分支：以这条 AI 回复为界复制历史创建新会话（仅 AI 回复操作行展示）
+  onBranch?: (messageId: string) => void
   // A2UI 界面交互（如点击提交按钮）：把动作交给上层发送给模型
   onA2uiAction?: (action: A2uiActionPayload) => void
   // 操作行（时间/复制/朗读/赞踩/重试）延后渲染：由上层放到产物卡片下方
@@ -206,6 +209,7 @@ export default function ChatMessage({
   actionsBusy = false,
   onEdit,
   onRetry,
+  onBranch,
   onA2uiAction,
   deferActions = false,
   compactStatus,
@@ -461,6 +465,7 @@ export default function ChatMessage({
             speakPhase={speakPhase}
             onSpeak={onSpeak}
             onRetry={onRetry}
+            onBranch={onBranch ? () => onBranch(messageId) : undefined}
             actionsBusy={actionsBusy}
             ttftMs={ttftMs}
             outputTokens={outputTokens}
@@ -481,6 +486,8 @@ interface ChatMessageActionsProps {
   speakPhase?: 'loading' | 'playing' | null
   onSpeak?: () => void
   onRetry?: () => void
+  // 分支：从此处开始新对话（复制该条及之前历史创建新会话）
+  onBranch?: () => void
   actionsBusy?: boolean
   ttftMs?: number
   outputTokens?: number
@@ -499,6 +506,7 @@ export function ChatMessageActions({
   speakPhase = null,
   onSpeak,
   onRetry,
+  onBranch,
   actionsBusy = false,
   ttftMs,
   outputTokens,
@@ -600,6 +608,11 @@ export function ChatMessageActions({
           >
             <ThumbsDown className={feedback === 'dislike' ? 'fill-current' : undefined} />
           </MessageAction>
+          {onBranch && (
+            <MessageAction label="从此处开始新对话" disabled={actionsBusy} onClick={onBranch}>
+              <GitBranch />
+            </MessageAction>
+          )}
           {onRetry && (
             <MessageAction label="重试" disabled={actionsBusy} onClick={onRetry}>
               <RefreshCw />
