@@ -84,13 +84,22 @@ export const TraceSubagentToolSchema = z.object({
 })
 export type TraceSubagentTool = z.infer<typeof TraceSubagentToolSchema>
 
+// 条目首次产生时的 epoch 毫秒时间戳，原地更新不改写
+const TimestampField = { atMs: z.number().optional() }
+
 // AI 回复过程的“思考过程”条目：步骤说明 / 模型思考内容（累计文本）/ 带进度的执行项 /
 // 普通工具调用 / 子 agent / 网页来源 / 错误
 // 新增类型保持向后兼容：旧数据可通过校验
 export const TraceItemSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('step'), text: z.string() }),
-  z.object({ kind: z.literal('thinking'), text: z.string() }),
-  z.object({ kind: z.literal('progress'), text: z.string(), current: z.number(), total: z.number() }),
+  z.object({ kind: z.literal('step'), text: z.string(), ...TimestampField }),
+  z.object({ kind: z.literal('thinking'), text: z.string(), ...TimestampField }),
+  z.object({
+    kind: z.literal('progress'),
+    text: z.string(),
+    current: z.number(),
+    total: z.number(),
+    ...TimestampField,
+  }),
   z.object({
     kind: z.literal('tool'),
     id: z.string(),
@@ -100,6 +109,7 @@ export const TraceItemSchema = z.discriminatedUnion('kind', [
     output: z.string().optional(),
     error: z.string().optional(),
     durationMs: z.number().optional(),
+    ...TimestampField,
   }),
   z.object({
     kind: z.literal('subagent'),
@@ -113,14 +123,29 @@ export const TraceItemSchema = z.discriminatedUnion('kind', [
     tools: z.array(TraceSubagentToolSchema).optional(),
     output: z.string().optional(),
     error: z.string().optional(),
+    ...TimestampField,
   }),
-  z.object({ kind: z.literal('source'), title: z.string().optional(), url: z.string() }),
-  z.object({ kind: z.literal('error'), message: z.string(), detail: z.string().optional() }),
+  z.object({
+    kind: z.literal('source'),
+    title: z.string().optional(),
+    url: z.string(),
+    ...TimestampField,
+  }),
+  z.object({
+    kind: z.literal('error'),
+    message: z.string(),
+    detail: z.string().optional(),
+    ...TimestampField,
+  }),
 ])
 export type TraceItem = z.infer<typeof TraceItemSchema>
 
 // 助手回复时间线条目：正文文本段与思考/工具项按实际发生顺序交错保存
-export const ChatTimelineTextSchema = z.object({ kind: z.literal('text'), text: z.string() })
+export const ChatTimelineTextSchema = z.object({
+  kind: z.literal('text'),
+  text: z.string(),
+  ...TimestampField,
+})
 export const ChatTimelineItemSchema = z.union([TraceItemSchema, ChatTimelineTextSchema])
 export type ChatTimelineItem = z.infer<typeof ChatTimelineItemSchema>
 export const ChatTimelineSnapshotSchema = z.object({

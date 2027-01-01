@@ -604,7 +604,7 @@ export default function ChatTrace({
     return 'running' as const
   })()
   const meta = [
-    ...(running ? [] : [`共用时 ${formatDuration(durationMs)}`]),
+    ...(durationMs > 0 ? [running ? `已用 ${formatDuration(durationMs)}` : `共用时 ${formatDuration(durationMs)}`] : []),
     ...(stepCount > 0 ? [`${stepCount} 步`] : []),
   ].join(' · ')
   const active = running ? findActiveProgress(items) : null

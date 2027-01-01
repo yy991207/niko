@@ -73,7 +73,8 @@ export class TraceRecorder {
     if (last && last.kind === 'text') {
       last.text += delta
     } else {
-      this.items.push({ kind: 'text', text: delta })
+      // 仅新建文本段时打点，后续追加保留原 atMs
+      this.items.push({ kind: 'text', text: delta, atMs: Date.now() })
     }
     this.scheduleEmit(60)
   }
@@ -84,7 +85,7 @@ export class TraceRecorder {
     if (this.finished || !value) return
     const last = this.items[this.items.length - 1]
     if (last && last.kind === 'step' && last.text === value) return
-    this.items.push({ kind: 'step', text: value })
+    this.items.push({ kind: 'step', text: value, atMs: Date.now() })
     this.emit()
   }
 
@@ -104,7 +105,14 @@ export class TraceRecorder {
       this.emit()
       return
     }
-    this.items.push({ kind: 'progress', text: value, current: safeCurrent, total: safeTotal })
+    // 新建进度项时打点，同名进度项原地更新保留原 atMs
+    this.items.push({
+      kind: 'progress',
+      text: value,
+      current: safeCurrent,
+      total: safeTotal,
+      atMs: Date.now(),
+    })
     this.emit()
   }
 
@@ -115,7 +123,8 @@ export class TraceRecorder {
     if (last && last.kind === 'thinking') {
       last.text += delta
     } else {
-      this.items.push({ kind: 'thinking', text: delta })
+      // 仅新建思考段时打点，后续追加保留原 atMs
+      this.items.push({ kind: 'thinking', text: delta, atMs: Date.now() })
     }
     this.scheduleEmit()
   }
@@ -133,7 +142,8 @@ export class TraceRecorder {
       this.emit()
       return
     }
-    const item: ToolTraceItem = { kind: 'tool', id: key, name, status: 'running' }
+    // 仅新建工具项时打点，已存在项原地更新不改 atMs
+    const item: ToolTraceItem = { kind: 'tool', id: key, name, status: 'running', atMs: Date.now() }
     if (argsText !== undefined) item.args = argsText
     this.items.push(item)
     this.emit()
@@ -165,7 +175,7 @@ export class TraceRecorder {
     const key = id.trim() || name
     let item = this.findTool(key)
     if (!item) {
-      item = { kind: 'tool', id: key, name, status: 'running' }
+      item = { kind: 'tool', id: key, name, status: 'running', atMs: Date.now() }
       this.items.push(item)
     }
     if (name) item.name = name
@@ -192,7 +202,12 @@ export class TraceRecorder {
       this.emit()
       return
     }
-    const item: SubagentTraceItem = { kind: 'subagent', id: key, status: 'running' }
+    const item: SubagentTraceItem = {
+      kind: 'subagent',
+      id: key,
+      status: 'running',
+      atMs: Date.now(),
+    }
     this.applySubagentPatch(item, info)
     this.items.push(item)
     this.emit()
@@ -204,7 +219,8 @@ export class TraceRecorder {
     const key = id.trim() || 'subagent'
     let item = this.findSubagent(key)
     if (!item) {
-      item = { kind: 'subagent', id: key, status: 'running' }
+      // 补建子 agent 项时打点，已有项由 applySubagentPatch 原地更新
+      item = { kind: 'subagent', id: key, status: 'running', atMs: Date.now() }
       this.items.push(item)
     }
     this.applySubagentPatch(item, patch)
@@ -217,7 +233,7 @@ export class TraceRecorder {
     const key = id.trim() || 'subagent'
     let item = this.findSubagent(key)
     if (!item) {
-      item = { kind: 'subagent', id: key, status: 'running' }
+      item = { kind: 'subagent', id: key, status: 'running', atMs: Date.now() }
       this.items.push(item)
     }
     this.applySubagentPatch(item, {
@@ -233,7 +249,11 @@ export class TraceRecorder {
     const cleanUrl = url.trim()
     if (!cleanUrl) return
     if (this.items.some((item) => item.kind === 'source' && item.url === cleanUrl)) return
-    const item: Extract<TraceItem, { kind: 'source' }> = { kind: 'source', url: cleanUrl }
+    const item: Extract<TraceItem, { kind: 'source' }> = {
+      kind: 'source',
+      url: cleanUrl,
+      atMs: Date.now(),
+    }
     const cleanTitle = clipOptional(title)
     if (cleanTitle !== undefined) item.title = cleanTitle
     this.items.push(item)
@@ -259,12 +279,17 @@ export class TraceRecorder {
     ) {
       return
     }
-    const item: Extract<TraceItem, { kind: 'error' }> = { kind: 'error', message: cleanMessage }
+    const item: Extract<TraceItem, { kind: 'error' }> = {
+      kind: 'error',
+      message: cleanMessage,
+      atMs: Date.now(),
+    }
     if (cleanDetail !== undefined) item.detail = cleanDetail
     this.items.push(item)
     this.emit()
   }
 
+  // 浅拷贝各条目即可保留 atMs，仅子 agent 内部工具需单独深拷贝
   snapshot(): TraceSnapshot {
     return {
       items: this.items.map((item) => {
