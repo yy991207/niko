@@ -30,6 +30,12 @@ function isImageName(name: string): boolean {
   return IMAGE_EXTENSIONS.includes(fileExtension(name))
 }
 
+// 判断附件路径是否为本机绝对路径（排除资料库虚拟路径 artifacts/...）
+export function isAbsoluteLocalPath(path: string | undefined): boolean {
+  if (!path) return false
+  return path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('\\\\')
+}
+
 export function isImageFile(file: File): boolean {
   return file.type.startsWith('image/') || isImageName(file.name)
 }

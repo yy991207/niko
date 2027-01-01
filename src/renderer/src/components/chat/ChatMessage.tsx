@@ -16,7 +16,8 @@ import { splitA2uiSegments, type A2uiActionPayload } from '@renderer/utils/a2ui'
 import ChatTrace from './ChatTrace'
 import ChatTimeline from './ChatTimeline'
 import { cn } from '@renderer/lib/utils'
-import { parseChatMessageAttachments } from '@renderer/utils/chatAttachments'
+import { isAbsoluteLocalPath, parseChatMessageAttachments } from '@renderer/utils/chatAttachments'
+import LocalFileOpenMenu from './LocalFileOpenMenu'
 import ImageLightbox from './ImageLightbox'
 import CompactMessageCard from './CompactMessageCard'
 import { attachmentKindOf } from '@renderer/utils/attachmentKind'
@@ -130,10 +131,13 @@ function readFeedback(messageId: string): FeedbackValue {
 function ChatImageThumbnail({
   image,
   fallbackName,
+  path,
   onOpen,
 }: {
   image?: ChatImageItem
   fallbackName: string
+  // 本机绝对路径（有值时右上角提供打开方式下拉）
+  path?: string
   onOpen: (src: string, title: string) => void
 }): ReactElement {
   const directSrc = image?.previewUrl ?? null
@@ -159,20 +163,23 @@ function ChatImageThumbnail({
   }
   const title = fallbackName || image?.name || '查看图片'
   return (
-    <button
-      type="button"
-      title="点击查看大图"
-      aria-label="点击查看大图"
-      className="size-[120px] shrink-0 cursor-zoom-in overflow-hidden rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      onClick={() => onOpen(src, title)}
-    >
-      <img
-        src={src}
-        alt={title}
-        draggable={false}
-        className="block size-full rounded-lg object-cover"
-      />
-    </button>
+    <div className="relative size-[120px] shrink-0">
+      <button
+        type="button"
+        title="点击查看大图"
+        aria-label="点击查看大图"
+        className="size-full cursor-zoom-in overflow-hidden rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={() => onOpen(src, title)}
+      >
+        <img
+          src={src}
+          alt={title}
+          draggable={false}
+          className="block size-full rounded-lg object-cover"
+        />
+      </button>
+      {path && <LocalFileOpenMenu path={path} variant="image" />}
+    </div>
   )
 }
 
@@ -296,14 +303,19 @@ export default function ChatMessage({
                     body && 'mt-2'
                   )}
                 >
-                  {imageMetas.map((imageMeta, index) => (
-                    <ChatImageThumbnail
-                      key={`${imageMeta.id}-${index}`}
-                      image={imageMeta}
-                      fallbackName={imageAttachments[index]?.name ?? imageMeta.name}
-                      onOpen={openPreview}
-                    />
-                  ))}
+                  {imageMetas.map((imageMeta, index) => {
+                    // 清单里对应图片的本机路径（有值才能选择打开方式）
+                    const rawPath = imageAttachments[index]?.path
+                    return (
+                      <ChatImageThumbnail
+                        key={`${imageMeta.id}-${index}`}
+                        image={imageMeta}
+                        fallbackName={imageAttachments[index]?.name ?? imageMeta.name}
+                        path={isAbsoluteLocalPath(rawPath) ? rawPath : undefined}
+                        onOpen={openPreview}
+                      />
+                    )
+                  })}
                   {fallbackAttachments.map((attachment, index) => {
                     // 非图片附件按格式渲染对应图标与类型名（PDF / Word / 表格等）
                     const kind = attachmentKindOf(attachment.name)
@@ -317,7 +329,7 @@ export default function ChatMessage({
                     const canOpenLocal =
                       !attachment.isImage &&
                       !canPreview &&
-                      Boolean(attachment.path?.startsWith('/')) &&
+                      isAbsoluteLocalPath(attachment.path) &&
                       Boolean(onOpenLocalFile)
                     const clickable = canPreview || canOpenLocal
                     const handleOpen = (): void => {
@@ -329,7 +341,8 @@ export default function ChatMessage({
                         key={`${attachment.name}-${index}`}
                         size="sm"
                         className={cn(
-                          'w-[200px] shrink-0 bg-background/60',
+                          'shrink-0 bg-background/60',
+                          canOpenLocal ? 'w-[260px]' : 'w-[200px]',
                           clickable &&
                             'cursor-pointer transition-colors hover:border-input hover:bg-accent/60'
                         )}
@@ -364,6 +377,9 @@ export default function ChatMessage({
                               : `${kind.label} · ${attachment.sizeLabel}`}
                           </AttachmentDescription>
                         </AttachmentContent>
+                        {canOpenLocal && attachment.path && (
+                          <LocalFileOpenMenu path={attachment.path} variant="card" />
+                        )}
                       </Attachment>
                     )
                   })}

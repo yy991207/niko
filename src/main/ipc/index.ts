@@ -77,6 +77,8 @@ import {
   setSkillEnabled,
 } from '../services/skills'
 import { logger } from '../logger'
+import { listOpenWays, openFileWithApp } from '../services/localOpenWays'
+import { existsSync } from 'node:fs'
 
 function authState(): AuthState {
   return { account: getCurrentAccount(), ws_token: getWsToken() }
@@ -394,5 +396,27 @@ export function registerIpcHandlers(): void {
     const path = String(raw ?? '')
     const error = await shell.openPath(path)
     return { success: !error, error: error || undefined }
+  })
+  // 列出可打开该本机文件的应用（仅 macOS 返回应用列表，其它平台返回空列表）
+  handle(IpcInvoke.localFileOpenWays, async (_event, raw) => {
+    const path = String(raw ?? '')
+    try {
+      const apps = await listOpenWays(path)
+      return { success: true, apps }
+    } catch (err) {
+      return { success: false, apps: [], error: err instanceof Error ? err.message : '查询打开方式失败' }
+    }
+  })
+  // 用指定应用（.app 路径）打开本机文件
+  handle(IpcInvoke.localFileOpenWith, async (_event, raw) => {
+    const payload = (raw ?? {}) as { path?: unknown; appPath?: unknown }
+    return openFileWithApp(String(payload.path ?? ''), String(payload.appPath ?? ''))
+  })
+  // 在系统文件管理器中定位该文件（macOS 为访达中显示）
+  handle(IpcInvoke.localFileReveal, (_event, raw) => {
+    const path = String(raw ?? '')
+    if (!path || !existsSync(path)) return { success: false, error: '文件不存在' }
+    shell.showItemInFolder(path)
+    return { success: true }
   })
 }

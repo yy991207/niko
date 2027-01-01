@@ -162,6 +162,12 @@ export const IpcInvoke = {
   chatImageGet: 'chat:image:get',
   // 用系统默认程序打开本机文件（仅传绝对路径，不传文件内容）
   localFileOpen: 'local-file:open',
+  // 列出可打开该本机文件的应用（仅 macOS 返回列表，其它平台为空）
+  localFileOpenWays: 'local-file:open-ways',
+  // 用指定应用打开本机文件
+  localFileOpenWith: 'local-file:open-with',
+  // 在系统文件管理器中定位该本机文件（文件夹中打开）
+  localFileReveal: 'local-file:reveal',
 } as const
 
 // ========== 下行语音载荷（主对话朗读） ==========
@@ -456,6 +462,27 @@ export interface TutorBridgeApi {
   getFilePathForFile: (file: File) => string
   // 用系统默认程序打开本机文件
   openLocalFile: (path: string) => Promise<{ success: boolean; error?: string }>
+  // 列出可打开该本机文件的应用（应用名、应用路径与图标 data URL）
+  getLocalFileOpenWays: (path: string) => Promise<LocalFileOpenWaysResult>
+  // 用指定应用（.app 路径）打开本机文件
+  openLocalFileWith: (path: string, appPath: string) => Promise<{ success: boolean; error?: string }>
+  // 在系统文件管理器中显示该本机文件
+  revealLocalFile: (path: string) => Promise<{ success: boolean; error?: string }>
+}
+
+// 可打开某文件的单个应用：icon 为空串表示未取到图标
+// 说明：类型定义放在 Bridge 接口之后由调用方按需 import，避免与上方类型顺序耦合
+export interface LocalFileOpenApp {
+  name: string
+  path: string
+  icon: string
+}
+
+// 打开方式列表查询结果（失败时 apps 为空并附错误原因）
+export interface LocalFileOpenWaysResult {
+  success: boolean
+  apps: LocalFileOpenApp[]
+  error?: string
 }
 
 // 运行时校验用的输入 Schema（主进程 IPC 入口统一用它们校验）

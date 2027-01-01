@@ -94,6 +94,10 @@ const api: TutorBridgeApi = {
   // 附件路径直传：把渲染进程的 File 还原为本机绝对路径
   getFilePathForFile: (file) => webUtils.getPathForFile(file),
   openLocalFile: (path) => ipcRenderer.invoke(IpcInvoke.localFileOpen, path),
+  getLocalFileOpenWays: (path) => ipcRenderer.invoke(IpcInvoke.localFileOpenWays, path),
+  openLocalFileWith: (path, appPath) =>
+    ipcRenderer.invoke(IpcInvoke.localFileOpenWith, { path, appPath }),
+  revealLocalFile: (path) => ipcRenderer.invoke(IpcInvoke.localFileReveal, path),
 }
 
 contextBridge.exposeInMainWorld('tutorApi', api)
