@@ -23,7 +23,6 @@ import {
 } from "../ui/dropdown-menu";
 import { InputGroupButton } from "../ui/input-group";
 import { cn } from "@renderer/lib/utils";
-import { useHoverMenu } from "@renderer/lib/useHoverMenu";
 
 interface Props {
   sessionId: string | null;
@@ -55,8 +54,8 @@ export default function ChatModelMenu({
     null,
   );
   const [busy, setBusy] = useState(false);
-  // 菜单改为鼠标滑过自动展开，移开后延时收起
-  const modelMenu = useHoverMenu();
+  // 点击模型胶囊展开菜单
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const reload = useCallback(async (): Promise<void> => {
     try {
       const res = await window.tutorApi.listModels(sessionId);
@@ -137,17 +136,13 @@ export default function ChatModelMenu({
       <DropdownMenu
         dir="rtl"
         modal={false}
-        open={modelMenu.open}
+        open={modelMenuOpen}
         onOpenChange={(open) => {
-          modelMenu.setOpen(open);
+          setModelMenuOpen(open);
           if (open) void reload();
         }}
       >
-        <span
-          {...modelMenu.triggerHandlers}
-          dir="ltr"
-          className="inline-flex max-w-[260px]"
-        >
+        <span dir="ltr" className="inline-flex max-w-[260px]">
           <DropdownMenuTrigger asChild>
             <InputGroupButton
               size="sm"
@@ -171,8 +166,6 @@ export default function ChatModelMenu({
           align="end"
           side="top"
           className="w-[220px] p-1.5"
-          onPointerEnter={modelMenu.contentHandlers.onPointerEnter}
-          onPointerLeave={modelMenu.contentHandlers.onPointerLeave}
         >
           <div dir="ltr">
           {entries.length === 0 ? (

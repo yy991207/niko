@@ -36,7 +36,6 @@ import { useLessonStore } from "../../stores/useLessonStore";
 import { useThemeStore } from "../../stores/useThemeStore";
 import { formatMonthDayTime } from "../../utils/time";
 import { cn, isMacPlatform } from "@renderer/lib/utils";
-import { useHoverMenu } from "@renderer/lib/useHoverMenu";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { ScrollArea } from "../ui/scroll-area";
@@ -123,8 +122,8 @@ export default function AppSidebar({
   const deleteSessions = useLessonStore((s) => s.deleteSessions);
   const renameSession = useLessonStore((s) => s.renameSession);
 
-  // 底部账户菜单：鼠标滑过自动展开，移开后延时收起
-  const accountMenu = useHoverMenu();
+  // 底部账户菜单：点击展开
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<LearningSessionDTO | null>(
     null,
   );
@@ -707,16 +706,14 @@ export default function AppSidebar({
           !isMacPlatform && "border-t border-sidebar-border",
         )}
       >
-        <Popover open={accountMenu.open} onOpenChange={accountMenu.setOpen}>
-          <span {...accountMenu.triggerHandlers} className="block">
+        <Popover open={accountMenuOpen} onOpenChange={setAccountMenuOpen}>
+          <span className="block">
             <PopoverTrigger asChild>
               <button
                 type="button"
                 className={cn(
                   "flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors focus:outline-none",
-                  accountMenu.open
-                    ? "bg-accent shadow-sm"
-                    : "hover:bg-accent",
+                  accountMenuOpen ? "bg-accent shadow-sm" : "hover:bg-accent",
                 )}
               >
                 <span className="min-w-0 flex-1 truncate text-[13px]">
@@ -731,13 +728,12 @@ export default function AppSidebar({
             side="top"
             align="start"
             className="w-auto p-0"
-            {...accountMenu.contentHandlers}
           >
             <div className="p-1">
               <button
                 type="button"
                 onClick={() => {
-                  accountMenu.setOpen(false);
+                  setAccountMenuOpen(false);
                   onOpenSettings();
                 }}
                 className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] transition-colors hover:bg-accent focus:outline-none"
@@ -748,7 +744,7 @@ export default function AppSidebar({
               <button
                 type="button"
                 onClick={() => {
-                  accountMenu.setOpen(false);
+                  setAccountMenuOpen(false);
                   void onLogout();
                 }}
                 className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] transition-colors hover:bg-accent focus:outline-none"

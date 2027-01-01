@@ -11,7 +11,6 @@ import type { WorkspaceDTO } from '@shared/schemas/ipc'
 import { cn } from '@renderer/lib/utils'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
-import { useHoverMenu } from '@renderer/lib/useHoverMenu'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import { InputGroupButton } from '../ui/input-group'
 
@@ -38,9 +37,8 @@ export default function ChatWorkspaceMenu({
   className,
   onSelect,
 }: Props): ReactElement {
-  // 鼠标滑过触发按钮自动展开；移入空白处不自动收起，仅点击外部、按 Esc 或选择后关闭
-  const workspaceMenu = useHoverMenu()
-  const open = workspaceMenu.open
+  // 点击触发按钮展开；仅点击外部、按 Esc 或选择后关闭
+  const [open, setOpen] = useState(false)
   const [workspaces, setWorkspaces] = useState<WorkspaceDTO[]>([])
   const [keyword, setKeyword] = useState('')
   const [creating, setCreating] = useState(false)
@@ -95,7 +93,7 @@ export default function ChatWorkspaceMenu({
   const pick = async (id: string): Promise<void> => {
     setError('')
     await onSelect?.(id)
-    workspaceMenu.setOpen(false)
+    setOpen(false)
   }
 
   // 通过系统文件夹选择框选择一个机器上已有的文件夹作为项目目录
@@ -137,14 +135,8 @@ export default function ChatWorkspaceMenu({
   }
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => workspaceMenu.setOpen(next)}
-    >
-      <span
-        onPointerEnter={workspaceMenu.triggerHandlers.onPointerEnter}
-        className="inline-flex min-w-0"
-      >
+    <Popover open={open} onOpenChange={setOpen}>
+      <span className="inline-flex min-w-0">
         <PopoverTrigger asChild>
           <InputGroupButton
             size="sm"
@@ -168,9 +160,8 @@ export default function ChatWorkspaceMenu({
         onClick={stopBubble}
         onMouseDown={stopBubble}
         onKeyDown={stopBubble}
-        // 悬停展开时不抢走主输入框焦点，点击后再正常聚焦
+        // 弹层内输入框自行聚焦，不抢主输入框焦点
         onOpenAutoFocus={(event) => event.preventDefault()}
-        onPointerEnter={workspaceMenu.contentHandlers.onPointerEnter}
       >
         {creating ? (
           <div className="space-y-1.5">
