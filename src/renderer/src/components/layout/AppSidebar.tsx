@@ -533,7 +533,7 @@ export default function AppSidebar({
                       {session.replyState !== "idle" && (
                         <span
                           aria-hidden="true"
-                          className="pointer-events-none absolute right-2 top-3 flex h-4 w-4 items-center justify-center text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0"
+                          className="pointer-events-none absolute right-2 top-1/2 flex h-4 w-4 -translate-y-1/2 items-center justify-center text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0"
                         >
                           {session.replyState === "ing" ? (
                             <Loader2 className="h-4 w-4 animate-spin" />
@@ -558,7 +558,7 @@ export default function AppSidebar({
                             variant="ghost"
                             size="icon-sm"
                             aria-label="更多操作"
-                            className="absolute right-1 top-1.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-0"
+                            className="absolute right-1 top-1/2 h-6 w-6 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-0"
                           >
                             <EllipsisVertical />
                           </Button>
