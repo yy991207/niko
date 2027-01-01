@@ -46,7 +46,8 @@ shared/
   utils/text.ts          # 公式与朗读文本处理
   utils/jsonScan.ts      # 未使用（待清理）
 src/main/
-  index.ts               # 应用启动、单实例锁、窗口创建、WS 与 IPC 初始化
+  index.ts               # 应用启动、单实例锁、WS 与 IPC 初始化
+  windows.ts             # 主窗口与独立会话窗口创建、去重聚焦、主窗口关闭时级联关闭
   logger.ts              # 异步日志、脱敏、5MB 滚动
   agent/
     wsServer.ts          # Agent WS 服务：鉴权、路由、广播、请求中止
@@ -135,6 +136,7 @@ src/renderer/src/
 | `main/services/localOpenWays.ts` | 本地文件打开方式：macOS 用 `osascript`（JXA `NSWorkspace`）枚举可打开文件的应用、过滤标准应用目录并去重、取应用图标；`open -a` 指定应用打开 | 仅 macOS 枚举，其它平台返回空列表 |
 | `main/agent/tools/*` | `save_artifact` 与 `a2ui` 工具定义 | `save_artifact` 调 `library.createDocumentArtifact` |
 | `main/ipc/index.ts` | 37 个 invoke 通道注册、`requireAccountId` 包装、客户端错误日志转发 | 对话与流式推送不走 IPC |
+| `main/windows.ts` | 主窗口与独立会话窗口创建（共用外观参数）、`sessionId → 窗口` 去重聚焦、主窗口关闭时级联关闭独立窗口 | 独立窗口通过 URL query `window=session&session=<id>` 指定会话 |
 | `renderer/src/agent/agentSocket.ts` | WS 连接、令牌配置、请求/响应配对、事件订阅、自动重连 | 不存业务状态 |
 | `renderer/src/stores/useLessonStore.ts` | 会话/消息/思考过程/语音状态，WS 事件处理，发送、停止、编辑重发、朗读 | 以数据库回拉结果为准 |
 | `renderer/src/pages/StudyPage.tsx` | 对话页布局、输入与附件、消息过滤与产物卡片锚定、编辑确认 | 无右侧产物面板 |
@@ -433,6 +435,7 @@ ChatMessage 朗读按钮
 | | `local-file:open-ways` | 列出可打开该本机文件的应用（仅 macOS，返回 `{ name, path, icon }[]`，最多 12 个） |
 | | `local-file:open-with` | 用指定 `.app` 路径打开本机文件（`open -a`） |
 | | `local-file:reveal` | 在系统文件管理器中定位该文件（`shell.showItemInFolder`） |
+| | `session-window:open` | 把会话开成独立窗口（先 `assertSessionOwned`，同一会话已开时聚焦已有窗口） |
 
 * 所有通道经 `ipc/index.ts` 的 `handle` 包装：除 `auth:current` / `auth:login` / `auth:logout` 外都先 `requireAccountId()`；异常记录日志后抛给渲染进程。
 * 对话与流式推送不走 IPC，统一走 Agent WebSocket。
@@ -441,7 +444,7 @@ ChatMessage 朗读按钮
 * 单向 `log:client-error`：渲染进程把 `window` 的 `error` / `unhandledrejection` 消息发给主进程写入日志。
 
 ### 6.3 桥接接口 `TutorBridgeApi` `[已实现]`
-`window.tutorApi` 暴露：`agentWsUrl`；`getAuthState` / `login` / `logout` / `listAccounts` / `createAccount` / `deleteAccount`；`getSettings` / `saveSettings` / `testConnection` / `testTts` / `speak`；`listMcpServers` / `saveMcpServer` / `deleteMcpServer` / `testMcpServer` / `importMcpServers`；`listModels` / `saveModel` / `deleteModel` / `selectModel`；`getAgentSettings` / `saveAgentSettings`；`getTools` / `saveTools` / `getPlugins` / `savePlugins`；`listSessions` / `getSession` / `deleteSession` / `deleteSessions` / `listSessionMessages`；`listArtifacts` / `getArtifact` / `readArtifactByPath` / `renameArtifact` / `deleteArtifact` / `deleteArtifacts`；`getChatImage` / `getFilePathForFile` / `openLocalFile` / `getLocalFileOpenWays` / `openLocalFileWith` / `revealLocalFile`。共 37 个方法与 37 个 invoke 通道一一对应（`auth:current` 对应 `getAuthState`）。
+`window.tutorApi` 暴露：`agentWsUrl`；`getAuthState` / `login` / `logout` / `listAccounts` / `createAccount` / `deleteAccount`；`getSettings` / `saveSettings` / `testConnection` / `testTts` / `speak`；`listMcpServers` / `saveMcpServer` / `deleteMcpServer` / `testMcpServer` / `importMcpServers`；`listModels` / `saveModel` / `deleteModel` / `selectModel`；`getAgentSettings` / `saveAgentSettings`；`getTools` / `saveTools` / `getPlugins` / `savePlugins`；`listSessions` / `getSession` / `deleteSession` / `deleteSessions` / `listSessionMessages`；`listArtifacts` / `getArtifact` / `readArtifactByPath` / `renameArtifact` / `deleteArtifact` / `deleteArtifacts`；`getChatImage` / `getFilePathForFile` / `openLocalFile` / `getLocalFileOpenWays` / `openLocalFileWith` / `revealLocalFile` / `openSessionWindow`。共 37 个方法与 37 个 invoke 通道一一对应（`auth:current` 对应 `getAuthState`）。
 
 ### 6.4 Agent WebSocket 协议 `[已实现]`
 * 地址：`ws://127.0.0.1:17321`（`AI_TUTOR_WS_PORT` 可覆盖）；连接必须带 `?token=<wsToken>`，校验失败 `close(4001, 'UNAUTHORIZED')`。

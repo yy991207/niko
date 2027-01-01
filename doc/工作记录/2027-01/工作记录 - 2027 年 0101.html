@@ -173,3 +173,39 @@
     </ul>
     <h2>提交文案</h2>
     <p><code>feat(ChatTrace): 思考面板新增处理被中断状态并记录中断项</code></p>
+
+    <hr />
+    <h1>追加：支持把会话拖出/菜单打开为独立会话窗口</h1>
+    <h2>改动背景</h2>
+    <p>用户希望在同一屏幕上同时看多个对话，提出把会话页面拖出来单独成窗口。经 A2UI 表单确认方案：入口为「拖出窗口 + 菜单按钮」两者、独立窗口不带侧栏、同一会话重复打开聚焦已有窗口、主窗口关闭时一并关闭所有独立窗口、本次只做独立窗口不做应用内分屏。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/main/windows.ts</code>（新增）：抽出主窗口/会话窗口共用外观参数；<code>createMainWindow</code>（主窗口关闭时调用 <code>closeSessionWindows</code> 级联关闭）、<code>createSessionWindow</code>（<code>sessionId → BrowserWindow</code> 映射去重，重复打开时 restore + focus；加载 URL 带 <code>window=session&amp;session=&lt;id&gt;</code>）、<code>focusMainWindow</code>。</li>
+      <li><code>src/main/index.ts</code>：删除内联 <code>createWindow</code>，改用 <code>windows.ts</code>；second-instance 改为聚焦主窗口。</li>
+      <li><code>shared/schemas/ipc.ts</code>：新增 <code>session-window:open</code> 通道与桥接方法 <code>openSessionWindow</code>。</li>
+      <li><code>src/main/ipc/index.ts</code>：注册通道，先 <code>assertSessionOwned</code> 再创建窗口。</li>
+      <li><code>src/preload/index.ts</code>：暴露 <code>openSessionWindow</code>。</li>
+      <li><code>src/renderer/src/utils/windowParams.ts</code>（新增）：读取 URL query 的 <code>window=session</code> / <code>session=&lt;id&gt;</code>，导出 <code>isSessionWindow</code>、<code>initialSessionId</code>。</li>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code>：<code>rememberSession</code> 在会话窗口跳过写 localStorage；<code>restoreActiveSession</code> 在会话窗口固定加载 URL 指定的会话，不读主窗口的最近会话记录。</li>
+      <li><code>src/renderer/src/App.tsx</code>：会话窗口不渲染 <code>AppSidebar</code>，主区固定 <code>StudyPage standalone</code>。</li>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：新增 <code>standalone</code> 属性，隐藏展开侧栏按钮；header 现 <code>pl-20</code> 继续给 macOS 红绿灯留白。</li>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：会话项 <code>draggable</code>，<code>dragend</code> 判断松手位置在窗口外（或 0,0）时调 <code>openSessionWindow</code>；更多菜单新增「在新窗口打开」。</li>
+      <li><code>PRD.md</code> 5.4、<code>TDD.md</code> 目录/服务表/6.1/6.3：补充独立会话窗口规则与通道说明。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul>
+      <li>打开前校验会话归属当前账户；同一会话重复打开聚焦已有窗口；主窗口关闭时级联关闭全部独立窗口。</li>
+      <li>会话窗口不写 <code>study.activeSessionId</code>，避免污染主窗口恢复；URL 指定的会话不存在时停在默认页。</li>
+      <li>拖拽在批量操作模式下禁用；拖拽松手未给出坐标（0,0）也按拖出处理。</li>
+    </ul>
+    <h2>涉及模块</h2>
+    <p>主进程窗口管理与 IPC、共享 schema、preload、渲染层 App/侧栏/StudyPage/lesson store。</p>
+    <h2>影响范围</h2>
+    <p>主窗口原有行为不变（新窗口仅在用户触发时打开）；单会话页面内部交互、消息与后端会话/生成逻辑不变。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 与 <code>npm run build</code> 通过。</li>
+      <li>未验证项：Electron 运行态（需重启主进程）下拖出窗口、菜单在新窗口打开、两窗口同时显示/各自独立发送与停止、重复打开聚焦、主窗口关闭级联关闭。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <p><code>feat(session): 支持把会话拖出或经菜单打开为独立会话窗口</code></p>
