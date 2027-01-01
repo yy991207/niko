@@ -209,3 +209,38 @@
     </ul>
     <h2>提交文案</h2>
     <p><code>feat(session): 支持把会话拖出或经菜单打开为独立会话窗口</code></p>
+
+    <hr />
+    <h1>追加：会话分支（从此处开始新对话）</h1>
+    <h2>改动背景</h2>
+    <p>用户提出在 AI 回复操作行新增「分支」图标，点击以该条消息为界复制该条及之前全部历史创建新会话；新会话记录父会话 id（不限层级），继承工作空间与模型/思考等级，会话历史独立存储，产物只共享绑定不复制内容。按参考图确认：入口只放 AI 回复操作行、tooltip 文案「从此处开始新对话」；其余按推荐：标题旧标题加「（分支）」、侧栏平铺+分支小图标、删除父会话保留子会话。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/main/database/schema.ts</code>、<code>src/main/database/index.ts</code>：<code>learning_sessions</code> 新增 <code>parent_session_id</code>、<code>branch_from_message_id</code> 两列（建表 SQL + ensureColumn 旧库补列）。</li>
+      <li><code>shared/schemas/ipc.ts</code>：<code>LearningSessionDTOSchema</code> 增加两字段；新增 <code>sessions:branch</code> 通道、<code>SessionBranchInputSchema</code> 与桥接方法 <code>branchSession</code>。</li>
+      <li><code>src/main/services/library.ts</code>：新增 <code>createBranchSession</code>（事务内：校验归属与目标消息、复制该条及之前消息保留原 created_at、复制消息图片、复制产物绑定不复制产物、插入新会话复制工作空间/模型/思考等级与标题后缀）；listSessions/getSession 返回新字段。</li>
+      <li><code>src/main/agent/piSessionTruncate.ts</code>：抽出链路解析与用户消息定位 helper；新增 <code>truncatePiSessionJsonlToTurnEnd</code>（保留到目标用户消息所在轮次结束）。</li>
+      <li><code>src/main/agent/chatSession.ts</code>：新增 <code>isChatSessionBusy</code> 与 <code>saveBranchPiContext</code>（同步源会话常驻 JSONL 后截断写入新会话 pi_sessions）。</li>
+      <li><code>src/main/ipc/index.ts</code>、<code>src/preload/index.ts</code>：注册 <code>sessions:branch</code>（生成中拒绝）并暴露 <code>branchSession</code>。</li>
+      <li><code>src/renderer/src/components/chat/ChatMessage.tsx</code>：AI 回复操作行赞踩后新增分支图标按钮（GitBranch，tooltip「从此处开始新对话」，生成中禁用）。</li>
+      <li><code>ChatMessageList.tsx</code>、<code>StudyPage.tsx</code>：透传分支回调，分支成功后刷新列表并切到新会话。</li>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：分支会话标题前显示 GitBranch 小图标，悬停提示「分支自：父会话标题」。</li>
+      <li><code>PRD.md</code> 5.4、<code>TDD.md</code> 5.4/6.1/6.3：同步分支规则、字段与通道说明。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul>
+      <li>分支前校验会话归属、目标消息归属与源会话是否生成中；校验失败抛出错误且不写入任何数据（事务回滚）。</li>
+      <li>源会话无 Pi 上下文或截断找不到对应条目时不写新会话 pi_sessions，新会话按空上下文处理。</li>
+      <li>分支成功后切换失败只打印警告，不重复建会话。</li>
+    </ul>
+    <h2>涉及模块</h2>
+    <p>主进程数据库 schema/补列、会话服务、Pi 上下文截断、IPC 与 preload、渲染层消息操作行与侧栏。</p>
+    <h2>影响范围</h2>
+    <p>新增会话分支能力；原有会话消息、产物表结构与其他会话操作不变；删除父会话保留子会话（父链接悬空时侧栏只显示分支图标）。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 与 <code>npm run build</code> 通过。</li>
+      <li>未验证项：Electron 运行态下（需重启主进程）点分支图标创建新会话、新会话历史/产物/工作空间/模型一致、模型上下文连续、侧栏分支图标与提示、生成中禁用。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <p><code>feat(session): 支持从 AI 回复处分支创建新会话（共享产物绑定、继承工作空间与模型）</code></p>

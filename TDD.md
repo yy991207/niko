@@ -356,6 +356,8 @@ ChatMessage 朗读按钮
 | `quiz_state_json` | TEXT | 仅兼容保留，代码不再写入/读取 |
 | `quiz_ui_json` | TEXT | 仅兼容保留，代码不再写入/读取 |
 | `checkpoint_block_id` | TEXT | 仅兼容保留，代码不再写入/读取 |
+| `parent_session_id` | TEXT | 父会话 id（分支会话指向来源会话），空串表示顶层普通会话；不限层级 |
+| `branch_from_message_id` | TEXT | 分叉点消息 id（父会话中的那条消息），空串表示非分支会话 |
 | `created_at` / `updated_at` | INTEGER | 时间戳；新消息落库与截断时更新 `updated_at` |
 
 ### 5.5 `artifacts` 与 `session_artifacts`
@@ -436,6 +438,7 @@ ChatMessage 朗读按钮
 | | `local-file:open-with` | 用指定 `.app` 路径打开本机文件（`open -a`） |
 | | `local-file:reveal` | 在系统文件管理器中定位该文件（`shell.showItemInFolder`） |
 | | `session-window:open` | 把会话开成独立窗口（先 `assertSessionOwned`，同一会话已开时聚焦已有窗口） |
+| | `sessions:branch` | 以某条消息为界分支创建新会话（生成中拒绝；事务复制消息/图片/产物绑定，Pi 上下文截断到该轮结束写给新会话） |
 
 * 所有通道经 `ipc/index.ts` 的 `handle` 包装：除 `auth:current` / `auth:login` / `auth:logout` 外都先 `requireAccountId()`；异常记录日志后抛给渲染进程。
 * 对话与流式推送不走 IPC，统一走 Agent WebSocket。
@@ -444,7 +447,7 @@ ChatMessage 朗读按钮
 * 单向 `log:client-error`：渲染进程把 `window` 的 `error` / `unhandledrejection` 消息发给主进程写入日志。
 
 ### 6.3 桥接接口 `TutorBridgeApi` `[已实现]`
-`window.tutorApi` 暴露：`agentWsUrl`；`getAuthState` / `login` / `logout` / `listAccounts` / `createAccount` / `deleteAccount`；`getSettings` / `saveSettings` / `testConnection` / `testTts` / `speak`；`listMcpServers` / `saveMcpServer` / `deleteMcpServer` / `testMcpServer` / `importMcpServers`；`listModels` / `saveModel` / `deleteModel` / `selectModel`；`getAgentSettings` / `saveAgentSettings`；`getTools` / `saveTools` / `getPlugins` / `savePlugins`；`listSessions` / `getSession` / `deleteSession` / `deleteSessions` / `listSessionMessages`；`listArtifacts` / `getArtifact` / `readArtifactByPath` / `renameArtifact` / `deleteArtifact` / `deleteArtifacts`；`getChatImage` / `getFilePathForFile` / `openLocalFile` / `getLocalFileOpenWays` / `openLocalFileWith` / `revealLocalFile` / `openSessionWindow`。共 37 个方法与 37 个 invoke 通道一一对应（`auth:current` 对应 `getAuthState`）。
+`window.tutorApi` 暴露：`agentWsUrl`；`getAuthState` / `login` / `logout` / `listAccounts` / `createAccount` / `deleteAccount`；`getSettings` / `saveSettings` / `testConnection` / `testTts` / `speak`；`listMcpServers` / `saveMcpServer` / `deleteMcpServer` / `testMcpServer` / `importMcpServers`；`listModels` / `saveModel` / `deleteModel` / `selectModel`；`getAgentSettings` / `saveAgentSettings`；`getTools` / `saveTools` / `getPlugins` / `savePlugins`；`listSessions` / `getSession` / `deleteSession` / `deleteSessions` / `listSessionMessages`；`listArtifacts` / `getArtifact` / `readArtifactByPath` / `renameArtifact` / `deleteArtifact` / `deleteArtifacts`；`getChatImage` / `getFilePathForFile` / `openLocalFile` / `getLocalFileOpenWays` / `openLocalFileWith` / `revealLocalFile` / `openSessionWindow` / `branchSession`。共 37 个方法与 37 个 invoke 通道一一对应（`auth:current` 对应 `getAuthState`）。
 
 ### 6.4 Agent WebSocket 协议 `[已实现]`
 * 地址：`ws://127.0.0.1:17321`（`AI_TUTOR_WS_PORT` 可覆盖）；连接必须带 `?token=<wsToken>`，校验失败 `close(4001, 'UNAUTHORIZED')`。
