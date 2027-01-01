@@ -410,3 +410,25 @@
     </ul>
     <h2>提交文案</h2>
     <p><code>style(Sidebar): 隐藏回复成功图标，未分类分组改用收件箱图标</code></p>
+
+    <hr />
+    <h1>追加：修复恢复草稿后输入光标停在开头</h1>
+    <h2>改动背景</h2>
+    <p>输入框草稿已不丢失，但切会话/切设置或资料库返回后，聚焦时未把光标移到文本末尾，光标停在草稿文本开头。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：<code>sessionId</code> 变化（含页面重新挂载）的聚焦 effect 在 <code>focus()</code> 后调用 <code>setSelectionRange(end, end)</code>，把光标置于草稿文本末尾。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>输入框未挂载时直接返回，不抛错。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层对话页输入框聚焦逻辑。</p>
+    <h2>影响范围</h2>
+    <p>仅影响切换会话或从设置/资料库返回后的输入光标位置；草稿保存、发送与编辑回填逻辑不变。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：运行态下输入草稿后切设置/资料库/会话再返回，光标是否位于文本末尾。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <p><code>fix(composer): 恢复草稿后输入光标置于文本末尾</code></p>
