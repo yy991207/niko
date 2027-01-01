@@ -104,14 +104,23 @@ export default function UserMessageToc({ items }: Props): ReactElement | null {
                         : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
                     )}
                   >
-                    {time && (
-                      <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                        {time}
-                      </span>
-                    )}
                     <span className="min-w-0 flex-1 truncate text-left">
                       {item.text}
                     </span>
+                    {/* 时间靠行尾且默认极淡，避免长列表里数字抢走消息文本的注意力；
+                        只有悬停该条或它正是当前项（active）时才提亮到清晰可读 */}
+                    {time && (
+                      <span
+                        className={cn(
+                          "shrink-0 text-[11px] tabular-nums text-muted-foreground transition-opacity duration-150",
+                          active
+                            ? "opacity-100"
+                            : "opacity-40 group-hover:opacity-100",
+                        )}
+                      >
+                        {time}
+                      </span>
+                    )}
                   </Button>
                 );
               })}
