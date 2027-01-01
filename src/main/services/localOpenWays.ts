@@ -1,4 +1,3 @@
-import { app } from 'electron'
 import { execFile, spawn } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -14,18 +13,34 @@ const MAX_OPEN_WAYS = 12
 // 仅保留系统/用户标准应用目录下的 .app，过滤工作区、缓存目录里的辅助应用
 const ALLOWED_ROOTS = ['/Applications', '/System/Applications', join(homedir(), 'Applications')]
 
-// JXA 脚本：argv[0] 为文件路径，输出可打开该文件的应用（每行：应用路径\t本地化显示名）
+// JXA 脚本：argv[0] 为文件路径，输出可打开该文件的应用
+// 每行：应用路径\t本地化显示名\t32px PNG 图标 base64（Electron 的 app.getFileIcon 对 .app 目录只返通用图标，故图标也在这里取）
 const LIST_APPS_JXA = `
 ObjC.import('AppKit')
 function run(argv) {
   var urls = $.NSWorkspace.sharedWorkspace.URLsForApplicationsToOpenURL($.NSURL.fileURLWithPath(argv[0]))
   var fm = $.NSFileManager.defaultManager
+  var ws = $.NSWorkspace.sharedWorkspace
   var out = []
   var count = urls.count
   for (var i = 0; i < count; i++) {
     var path = ObjC.unwrap(urls.objectAtIndex(i).path)
     var displayName = ObjC.unwrap(fm.displayNameAtPath(path)) || ''
-    out.push(path + '\\t' + displayName)
+    var iconBase64 = ''
+    try {
+      var icon = ws.iconForFile(path)
+      var rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel($(), 32, 32, 8, 4, true, false, $.NSDeviceRGBColorSpace, 0, 0)
+      var ctx = $.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep)
+      $.NSGraphicsContext.saveGraphicsState
+      $.NSGraphicsContext.setCurrentContext(ctx)
+      icon.drawInRectFromRectOperationFraction($.NSMakeRect(0, 0, 32, 32), $.NSZeroRect, $.NSCompositingOperationSourceOver, 1.0)
+      $.NSGraphicsContext.restoreGraphicsState
+      var png = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $())
+      iconBase64 = ObjC.unwrap(png.base64EncodedStringWithOptions(0)) || ''
+    } catch (e) {
+      iconBase64 = ''
+    }
+    out.push(path + '\\t' + displayName + '\\t' + iconBase64)
   }
   return out.join('\\n')
 }
@@ -56,28 +71,15 @@ function isInAllowedRoots(appPath: string, roots: string[]): boolean {
   return roots.some((root) => real.startsWith(root.endsWith(sep) ? root : root + sep))
 }
 
-// 取应用图标 data URL；取不到时返回空串（前端只显示应用名）
-async function loadAppIcon(appPath: string): Promise<string> {
-  const cached = iconCache.get(appPath)
-  if (cached !== undefined) return cached
-  try {
-    const icon = await app.getFileIcon(appPath, { size: 'normal' })
-    const dataUrl = icon.isEmpty() ? '' : icon.toDataURL()
-    iconCache.set(appPath, dataUrl)
-    return dataUrl
-  } catch {
-    iconCache.set(appPath, '')
-    return ''
-  }
-}
-
-// 调用 JXA 枚举可打开该文件的应用（路径 + 本地化显示名），失败时返回空数组（由上层显示「无更多可选应用」）
-function queryApps(filePath: string): Promise<{ path: string; displayName: string }[]> {
+// 调用 JXA 枚举可打开该文件的应用（路径、显示名、图标 base64），失败时返回空数组（由上层显示「无更多可选应用」）
+function queryApps(
+  filePath: string
+): Promise<{ path: string; displayName: string; iconBase64: string }[]> {
   return new Promise((resolve) => {
     execFile(
       'osascript',
       ['-l', 'JavaScript', '-e', LIST_APPS_JXA, filePath],
-      { timeout: 5000, maxBuffer: 1024 * 1024 },
+      { timeout: 5000, maxBuffer: 4 * 1024 * 1024 },
       (err, stdout) => {
         if (err) {
           resolve([])
@@ -89,8 +91,12 @@ function queryApps(filePath: string): Promise<{ path: string; displayName: strin
             .map((line) => line.trim())
             .filter((line) => line.includes('\t'))
             .map((line) => {
-              const [path = '', displayName = ''] = line.split('\t')
-              return { path: path.trim(), displayName: displayName.trim() }
+              const [path = '', displayName = '', iconBase64 = ''] = line.split('\t')
+              return {
+                path: path.trim(),
+                displayName: displayName.trim(),
+                iconBase64: iconBase64.trim(),
+              }
             })
             .filter((item) => item.path.endsWith('.app'))
         )
@@ -106,7 +112,7 @@ export async function listOpenWays(filePath: string): Promise<LocalFileOpenApp[]
   const roots = allowedRoots()
   const found = await queryApps(filePath)
   const seenNames = new Set<string>()
-  const picked: { name: string; path: string }[] = []
+  const picked: { name: string; path: string; iconBase64: string }[] = []
   for (const item of found) {
     if (picked.length >= MAX_OPEN_WAYS) break
     if (!isInAllowedRoots(item.path, roots)) continue
@@ -114,11 +120,16 @@ export async function listOpenWays(filePath: string): Promise<LocalFileOpenApp[]
     const key = name.toLowerCase()
     if (seenNames.has(key)) continue
     seenNames.add(key)
-    picked.push({ name, path: item.path })
+    picked.push({ name, path: item.path, iconBase64: item.iconBase64 })
   }
-  return Promise.all(
-    picked.map(async ({ name, path }) => ({ name, path, icon: await loadAppIcon(path) }))
-  )
+  return picked.map(({ name, path, iconBase64 }) => {
+    let icon = iconCache.get(path)
+    if (icon === undefined) {
+      icon = iconBase64 ? `data:image/png;base64,${iconBase64}` : ''
+      iconCache.set(path, icon)
+    }
+    return { name, path, icon }
+  })
 }
 
 // 用指定应用（.app 路径）打开本机文件；非 macOS 或参数非法时返回错误原因

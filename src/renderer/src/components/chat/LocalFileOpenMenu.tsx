@@ -149,7 +149,7 @@ export default function LocalFileOpenMenu({
           </Button>
         )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-60">
+      <DropdownMenuContent align="end" className="w-44">
         <OpenWaysMenuBody
           loading={loading}
           error={error}
@@ -170,7 +170,7 @@ export default function LocalFileOpenMenu({
     <div className={cn('relative z-20 flex shrink-0 items-center', className)}>
       <Button
         variant="outline"
-        className="h-6 rounded-r-none px-2 text-xs"
+        className="h-6 rounded-r-none border-r-0 px-2 text-xs"
         title="用系统默认程序打开"
         onClick={(event) => {
           stop(event)
