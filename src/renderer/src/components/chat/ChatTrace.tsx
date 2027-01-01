@@ -42,7 +42,7 @@ import {
 interface ChatTraceProps {
   items: TraceItem[]
   durationMs?: number
-  // 进行中：标题固定显示“正在处理...”，结束后显示总用时
+  // 进行中：标题固定显示“正在处理...”，结束后按是否出现错误项显示“处理失败/处理完毕”
   running?: boolean
   // 展开态持久化 key：落库消息用 messageId，实时面板用会话内轮次 key
   traceKey?: string
@@ -587,11 +587,12 @@ export default function ChatTrace({
       [...items].reverse().find((item) => item.kind === 'progress') ??
       [...items].reverse().find((item) => item.kind === 'thinking')
     : undefined
-  // 进行中标题固定为“正在处理...”，不再跟随当前执行项变化
-  const title = running ? '正在处理...' : '思考过程'
+  // 标题三态：进行中「正在处理...」，结束后有错误项「处理失败」否则「处理完毕」；进行中不跟随当前执行项变化
+  const hasError = items.some((item) => item.kind === 'error')
+  const title = running ? '正在处理...' : hasError ? '处理失败' : '处理完毕'
   // 一级状态图标同步当前执行项：运行中旋转、失败显示叉号、完成显示勾选
   const liveStatus = (() => {
-    if (!running) return undefined
+    if (!running) return hasError ? ('error' as const) : undefined
     if (liveItem && (liveItem.kind === 'subagent' || liveItem.kind === 'tool')) {
       return liveItem.status === 'error' ? ('error' as const) : ('running' as const)
     }

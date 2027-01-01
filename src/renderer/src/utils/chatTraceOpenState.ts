@@ -21,7 +21,7 @@ function writeBool(key: string, value: boolean): void {
   }
 }
 
-// 读取外层「正在思考/思考过程」面板的展开态；无记录时返回 null（由调用方按 running 决定默认态，不固化默认态）
+// 读取外层思考面板（正在处理/处理完毕/处理失败）的展开态；无记录时返回 null（由调用方按 running 决定默认态，不固化默认态）
 export function readTraceOpen(traceKey: string): boolean | null {
   return readBool(`${OUTER_PREFIX}${traceKey}`)
 }
