@@ -432,3 +432,32 @@
     </ul>
     <h2>提交文案</h2>
     <p><code>fix(composer): 恢复草稿后输入光标置于文本末尾</code></p>
+
+    <hr />
+    <h1>追加：会话未读提示（侧栏小圆点，点击消失）</h1>
+    <h2>改动背景</h2>
+    <p>用户要求为侧栏会话新增未读提示：对话处理结束后在会话条目右侧显示小圆点（参考 codex），提示用户点击查看，点开后消失。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/main/database/schema.ts</code>、<code>src/main/database/index.ts</code>：<code>learning_sessions</code> 新增 <code>unread_at</code>（INTEGER NOT NULL DEFAULT 0；建表 SQL + ensureColumn 旧库补列）。</li>
+      <li><code>shared/schemas/ipc.ts</code>：<code>LearningSessionDTOSchema</code> 加 <code>unread_at</code>；新增 <code>sessions:mark-read</code> 通道与桥接方法 <code>markSessionRead</code>。</li>
+      <li><code>src/main/services/library.ts</code>：新增 <code>markSessionUnread</code>（回复结束写时间戳）与 <code>markSessionRead</code>（清 0）；listSessions/getSession 返回 <code>unread_at</code>。</li>
+      <li><code>src/main/agent/wsServer.ts</code>：助手消息落库（正常完成与失败/中断兑底）后调用 <code>markSessionUnread</code>。</li>
+      <li><code>src/main/ipc/index.ts</code>、<code>src/preload/index.ts</code>：注册 <code>sessions:mark-read</code>（先 <code>assertSessionOwned</code>）并暴露 <code>markSessionRead</code>。</li>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code>：<code>onSessionUpdated</code> 后台会话也刷新会话列表（更新未读标记），当前会话回拉后调用 <code>markSessionRead</code> 并本地清零；<code>loadSession</code> 打开会话时清未读。</li>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：会话右侧状态位优先级为进行中转圈 &gt; 未读蓝色小圆点 &gt; 失败感叹号；未读点仅在非当前打开会话显示，悬停让位三点按钮。</li>
+      <li><code>PRD.md</code> 5.4、<code>TDD.md</code> 5.4/6.1/6.3：同步未读规则、字段与通道说明。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>清未读失败不阻断页面；打开会话与当前会话实时完成两条路径都会清未读，避免残点；未读标记持久化，重启后仍显示。</p>
+    <h2>涉及模块</h2>
+    <p>主进程数据库 schema/补列、会话服务、WS 完成落库、IPC 与 preload、渲染层会话 store 与侧栏。</p>
+    <h2>影响范围</h2>
+    <p>仅新增未读标记与侧栏小圆点；会话排序、置顶、分支与其它交互不变。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 与 <code>npm run build</code> 通过。</li>
+      <li>未验证项：Electron 运行态（需重启主进程）下后台会话完成后侧栏出现小圆点、点击后消失、当前会话完成不显示点、重启后未读保留。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <p><code>feat(session): 新增会话未读提示（侧栏小圆点，打开会话后清除）</code></p>
