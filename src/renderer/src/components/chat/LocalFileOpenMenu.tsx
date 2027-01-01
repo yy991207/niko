@@ -87,9 +87,10 @@ export default function LocalFileOpenMenu({
     if (!next || loading || waysCache.has(path)) return
     setLoading(true)
     setError('')
-    void window.tutorApi
-      .getLocalFileOpenWays(path)
-      .then((result) => {
+    // 用 async 包住同步异常（如旧版 preload 没有该方法），保证 loading 一定能结束
+    void (async () => {
+      try {
+        const result = await window.tutorApi.getLocalFileOpenWays(path)
         if (!result.success) {
           setError(result.error ?? '查询打开方式失败')
           setApps([])
@@ -97,9 +98,12 @@ export default function LocalFileOpenMenu({
         }
         waysCache.set(path, result.apps)
         setApps(result.apps)
-      })
-      .catch(() => setError('查询打开方式失败'))
-      .finally(() => setLoading(false))
+      } catch {
+        setError('查询打开方式失败')
+      } finally {
+        setLoading(false)
+      }
+    })()
   }
 
   // 用系统默认程序打开
