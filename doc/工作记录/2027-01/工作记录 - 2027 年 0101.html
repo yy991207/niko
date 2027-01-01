@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>工作记录 - 2027 年 0101</title>
+    <style>
+      body { font-family: -apple-system, "PingFang SC", sans-serif; max-width: 880px; margin: 32px auto; padding: 0 20px; line-height: 1.7; color: #222; }
+      h1 { font-size: 22px; }
+      h2 { font-size: 16px; margin-top: 24px; }
+      code { background: #f4f4f4; padding: 1px 4px; border-radius: 4px; }
+      ul { padding-left: 20px; }
+    </style>
+  </head>
+  <body>
+    <h1>工作记录 - 2027 年 0101</h1>
+
+    <h2>改动背景</h2>
+    <p>用户提供参考截图，要求本地附件卡片新增「打开方式选择」：卡片右侧「打开」按钮 + 下拉箭头，下拉列出可打开该文件的本机应用（图标 + 应用名），底部为「文件夹中打开」。经确认：仅 macOS 枚举应用（其它平台只保留默认打开 + 文件夹中打开）；只保留 <code>/Applications</code>、<code>/System/Applications</code>、<code>~/Applications</code> 下的 <code>.app</code> 并按应用名去重；点卡片本体仍用系统默认程序打开；本地文档与图片都要支持下拉。</p>
+
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/main/services/localOpenWays.ts</code>（新增）：<code>listOpenWays</code> 用 <code>osascript -l JavaScript</code> 调 <code>NSWorkspace.URLsForApplicationsToOpenURL</code> 枚举可打开文件的应用路径与本地化显示名，过滤标准应用目录、按应用名去重、上限 12 个，并用 <code>app.getFileIcon</code> 取图标（按应用路径缓存）；<code>openFileWithApp</code> 用 <code>open -a &lt;appPath&gt; &lt;filePath&gt;</code> 指定应用打开并做路径/存在性校验；非 macOS 返回空列表或错误。</li>
+      <li><code>shared/schemas/ipc.ts</code>：新增通道 <code>local-file:open-ways</code> / <code>local-file:open-with</code> / <code>local-file:reveal</code>，新增 <code>LocalFileOpenApp</code>、<code>LocalFileOpenWaysResult</code> 类型与 <code>TutorBridgeApi</code> 三个方法。</li>
+      <li><code>src/main/ipc/index.ts</code>：注册上述三个通道；<code>local-file:reveal</code> 校验文件存在后调用 <code>shell.showItemInFolder</code>。</li>
+      <li><code>src/preload/index.ts</code>：暴露 <code>getLocalFileOpenWays</code> / <code>openLocalFileWith</code> / <code>revealLocalFile</code>。</li>
+      <li><code>src/renderer/src/components/chat/LocalFileOpenMenu.tsx</code>（新增）：附件卡片分体「打开 + 下拉」按钮与图片缩略图角标箭头两种形态；展开下拉时懒加载应用列表并按文件路径缓存，加载中/失败/空列表均有文案，应用列表限高滚动，底部「文件夹中打开」。</li>
+      <li><code>src/renderer/src/components/chat/ChatMessage.tsx</code>：本地文档卡片挂分体按钮（卡片宽度 200px 放宽到 260px）；图片缩略图外层改为 <code>relative</code> 容器并叠加角标下拉，点缩略图本体仍查看大图；卡片本体点击仍走系统默认程序打开。</li>
+      <li><code>src/renderer/src/utils/chatAttachments.ts</code>：新增 <code>isAbsoluteLocalPath</code> 判断本机绝对路径（含 Windows 盘符与 UNC），替换原先只判断 <code>startsWith('/')</code> 的可点击条件。</li>
+      <li><code>PRD.md</code> 5.2、<code>TDD.md</code> 2 服务表 / 6.1 invoke 通道 / 6.3 桥接接口：同步新增的交互规则与通道说明。</li>
+    </ul>
+
+    <h2>异常处理</h2>
+    <ul>
+      <li>应用枚举失败（<code>osascript</code> 超时/报错）返回空列表，下拉显示「无更多可选应用」，不缓存失败结果。</li>
+      <li>指定应用打开时校验绝对路径、<code>.app</code> 后缀、文件与应用是否存在，失败返回错误原因；前端仅在控制台忽略失败，不弹窗打断。</li>
+      <li>「文件夹中打开」前校验文件是否存在；卡片内按钮点击与键盘事件阻止冒泡，避免同时触发卡片本体的默认打开。</li>
+    </ul>
+
+    <h2>涉及模块</h2>
+    <p>主进程 services / ipc、共享 schema、preload、渲染层 chat 组件与附件工具。</p>
+
+    <h2>影响范围</h2>
+    <p>仅影响对话流本地附件的打开入口与 IPC 通道；上传、附件清单生成、模型读取（<code>office_read</code> / <code>read</code>）、资料库预览、图片查看大图逻辑不变。</p>
+
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 与 <code>npm run build</code> 通过。</li>
+      <li>本机实测 JXA 枚举 docx 应用列表与过滤逻辑：输出 WPS Office、文本编辑、豆包、WorkBuddy AI、WorkBuddy、ChatGPT（辅助目录里的 LibreOffice 已被过滤）。</li>
+      <li>未验证项：Electron 运行态下卡片分体按钮与图片角标的下拉交互排版、应用图标加载效果、「文件夹中打开」与指定应用打开的系统行为。</li>
+    </ul>
+
+    <h2>提交文案</h2>
+    <p><code>feat(chat): 本地附件新增打开方式选择（枚举可用应用并支持指定应用打开与文件夹中定位）</code></p>
+  </body>
+</html>

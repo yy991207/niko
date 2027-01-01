@@ -132,6 +132,7 @@ src/renderer/src/
 | `main/services/settings.ts` | `app_settings` 读写、工具/插件/Agent 设置、`encryptKey` / `decryptKey` | 不含模型与 MCP 业务 |
 | `main/services/mcp.ts` | MCP 配置 CRUD、导入、测试、同步到 Pi 适配器 | 配置整体加密 |
 | `main/services/auth.ts` | 账户、登录、wsToken、默认账户与历史数据归属 | 不处理 IPC 通道 |
+| `main/services/localOpenWays.ts` | 本地文件打开方式：macOS 用 `osascript`（JXA `NSWorkspace`）枚举可打开文件的应用、过滤标准应用目录并去重、取应用图标；`open -a` 指定应用打开 | 仅 macOS 枚举，其它平台返回空列表 |
 | `main/agent/tools/*` | `save_artifact` 与 `a2ui` 工具定义 | `save_artifact` 调 `library.createDocumentArtifact` |
 | `main/ipc/index.ts` | 37 个 invoke 通道注册、`requireAccountId` 包装、客户端错误日志转发 | 对话与流式推送不走 IPC |
 | `renderer/src/agent/agentSocket.ts` | WS 连接、令牌配置、请求/响应配对、事件订阅、自动重连 | 不存业务状态 |
@@ -428,6 +429,10 @@ ChatMessage 朗读按钮
 | | `plugins:get` / `plugins:save` | 插件开关 |
 | 会话 | `sessions:list` / `sessions:get` / `sessions:delete` / `sessions:delete-many` / `sessions:messages` | 会话列表、详情、删除、批量删除、消息列表 |
 | 产物 | `artifacts:list` / `artifacts:get` / `artifacts:read-by-path` / `artifacts:rename` / `artifacts:delete` / `artifacts:delete-many` | 产物列表、详情、按路径读取、重命名、删除、批量删除 |
+| 本地文件 | `local-file:open` | 用系统默认程序打开本机文件（`shell.openPath`） |
+| | `local-file:open-ways` | 列出可打开该本机文件的应用（仅 macOS，返回 `{ name, path, icon }[]`，最多 12 个） |
+| | `local-file:open-with` | 用指定 `.app` 路径打开本机文件（`open -a`） |
+| | `local-file:reveal` | 在系统文件管理器中定位该文件（`shell.showItemInFolder`） |
 
 * 所有通道经 `ipc/index.ts` 的 `handle` 包装：除 `auth:current` / `auth:login` / `auth:logout` 外都先 `requireAccountId()`；异常记录日志后抛给渲染进程。
 * 对话与流式推送不走 IPC，统一走 Agent WebSocket。
@@ -436,7 +441,7 @@ ChatMessage 朗读按钮
 * 单向 `log:client-error`：渲染进程把 `window` 的 `error` / `unhandledrejection` 消息发给主进程写入日志。
 
 ### 6.3 桥接接口 `TutorBridgeApi` `[已实现]`
-`window.tutorApi` 暴露：`agentWsUrl`；`getAuthState` / `login` / `logout` / `listAccounts` / `createAccount` / `deleteAccount`；`getSettings` / `saveSettings` / `testConnection` / `testTts` / `speak`；`listMcpServers` / `saveMcpServer` / `deleteMcpServer` / `testMcpServer` / `importMcpServers`；`listModels` / `saveModel` / `deleteModel` / `selectModel`；`getAgentSettings` / `saveAgentSettings`；`getTools` / `saveTools` / `getPlugins` / `savePlugins`；`listSessions` / `getSession` / `deleteSession` / `deleteSessions` / `listSessionMessages`；`listArtifacts` / `getArtifact` / `readArtifactByPath` / `renameArtifact` / `deleteArtifact` / `deleteArtifacts`。共 37 个方法与 37 个 invoke 通道一一对应（`auth:current` 对应 `getAuthState`）。
+`window.tutorApi` 暴露：`agentWsUrl`；`getAuthState` / `login` / `logout` / `listAccounts` / `createAccount` / `deleteAccount`；`getSettings` / `saveSettings` / `testConnection` / `testTts` / `speak`；`listMcpServers` / `saveMcpServer` / `deleteMcpServer` / `testMcpServer` / `importMcpServers`；`listModels` / `saveModel` / `deleteModel` / `selectModel`；`getAgentSettings` / `saveAgentSettings`；`getTools` / `saveTools` / `getPlugins` / `savePlugins`；`listSessions` / `getSession` / `deleteSession` / `deleteSessions` / `listSessionMessages`；`listArtifacts` / `getArtifact` / `readArtifactByPath` / `renameArtifact` / `deleteArtifact` / `deleteArtifacts`；`getChatImage` / `getFilePathForFile` / `openLocalFile` / `getLocalFileOpenWays` / `openLocalFileWith` / `revealLocalFile`。共 37 个方法与 37 个 invoke 通道一一对应（`auth:current` 对应 `getAuthState`）。
 
 ### 6.4 Agent WebSocket 协议 `[已实现]`
 * 地址：`ws://127.0.0.1:17321`（`AI_TUTOR_WS_PORT` 可覆盖）；连接必须带 `?token=<wsToken>`，校验失败 `close(4001, 'UNAUTHORIZED')`。
