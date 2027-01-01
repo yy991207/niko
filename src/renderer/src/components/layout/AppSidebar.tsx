@@ -11,7 +11,6 @@ import {
   Check,
   ChevronRight,
   CircleAlert,
-  CircleCheck,
   Clock3,
   Download,
   EllipsisVertical,
@@ -19,6 +18,7 @@ import {
   Folder,
   FolderKanban,
   GitBranch,
+  Inbox,
   Loader2,
   ListChecks,
   LogOut,
@@ -543,16 +543,15 @@ export default function AppSidebar({
                   </button>
                   {!batchMode && (
                     <>
-                      {/* 未悬停时只展示最近一次回复状态的单个黑白 icon；鼠标悬停/聚焦/菜单打开时让位给三点操作按钮 */}
-                      {session.replyState !== "idle" && (
+                      {/* 未悬停时只展示进行中/失败的状态 icon（成功不再显图标）；鼠标悬停/聚焦/菜单打开时让位给三点操作按钮 */}
+                      {(session.replyState === "ing" ||
+                        session.replyState === "error") && (
                         <span
                           aria-hidden="true"
                           className="pointer-events-none absolute right-2 top-1/2 flex h-4 w-4 -translate-y-1/2 items-center justify-center text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0"
                         >
                           {session.replyState === "ing" ? (
                             <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : session.replyState === "success" ? (
-                            <CircleCheck className="h-4 w-4" />
                           ) : (
                             <CircleAlert className="h-4 w-4" />
                           )}
@@ -768,6 +767,8 @@ export default function AppSidebar({
             ) : (
               workspaceGroups.map((group) => {
                 const collapsed = collapsedWorkspaceGroups.has(group.key);
+                // 未分类/无工作空间分组用收件箱图标，与工作空间的文件夹图标区分
+                const GroupIcon = group.workspaceId ? Folder : Inbox;
                 return (
                   <div key={group.key} className="space-y-0.5 pt-1">
                     {/* 分组头：样式与展开/收起交互与资料库文件夹树一致，悬停时文件夹图标切换为箭头 */}
@@ -786,7 +787,7 @@ export default function AppSidebar({
                               "opacity-0 group-hover/ws:opacity-100",
                             )}
                           />
-                          <Folder
+                          <GroupIcon
                             className={cn(
                               "absolute h-[18px] w-[18px] text-foreground/75 transition-opacity",
                               "opacity-100 group-hover/ws:opacity-0",
