@@ -82,7 +82,7 @@ import {
 } from '../services/skills'
 import { logger } from '../logger'
 import { listOpenWays, openFileWithApp } from '../services/localOpenWays'
-import { createSessionWindow } from '../windows'
+import { createSessionWindow, focusSessionWindow } from '../windows'
 import { isChatSessionBusy, saveBranchPiContext } from '../agent/chatSession'
 import { existsSync } from 'node:fs'
 
@@ -425,12 +425,19 @@ export function registerIpcHandlers(): void {
     shell.showItemInFolder(path)
     return { success: true }
   })
-  // 把会话开成独立窗口：先校验会话归属当前账户，同一会话已开窗口时聚焦已有窗口
+  // 把会话开成独立窗口：先校验会话归属当前账户；同一会话已有独立窗口时恢复聚焦原窗口，不新建
   handle(IpcInvoke.sessionWindowOpen, (_event, raw) => {
     const sessionId = String(raw ?? '')
     if (!sessionId) throw new Error('缺少会话 ID')
     assertSessionOwned(sessionId)
     return createSessionWindow(sessionId)
+  })
+  // 聚焦指定会话的独立窗口：校验会话归属后返回是否找到存活窗口
+  handle(IpcInvoke.sessionWindowFocus, (_event, raw) => {
+    const sessionId = String(raw ?? '')
+    if (!sessionId) throw new Error('缺少会话 ID')
+    assertSessionOwned(sessionId)
+    return focusSessionWindow(sessionId)
   })
   // 会话分支：以某条消息为界复制历史创建新会话，并把源会话 Pi 上下文截断后写给新会话
   handle(IpcInvoke.sessionBranch, (_event, raw) => {

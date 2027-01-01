@@ -98,7 +98,10 @@ const api: TutorBridgeApi = {
   openLocalFileWith: (path, appPath) =>
     ipcRenderer.invoke(IpcInvoke.localFileOpenWith, { path, appPath }),
   revealLocalFile: (path) => ipcRenderer.invoke(IpcInvoke.localFileReveal, path),
+  // 把会话开成独立窗口（同一会话已开独立窗口时恢复聚焦原窗口，不新建）
   openSessionWindow: (sessionId) => ipcRenderer.invoke(IpcInvoke.sessionWindowOpen, sessionId),
+  // 聚焦指定会话的独立窗口（found 为 true 表示该会话正在独立窗口打开）
+  focusSessionWindow: (sessionId) => ipcRenderer.invoke(IpcInvoke.sessionWindowFocus, sessionId),
   branchSession: (sessionId, messageId) =>
     ipcRenderer.invoke(IpcInvoke.sessionBranch, { sessionId, messageId }),
   setSessionPinned: (id, pinned) =>

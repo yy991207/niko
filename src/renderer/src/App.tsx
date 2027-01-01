@@ -21,23 +21,47 @@ import type {
   SessionUsageEventPayload,
 } from '@shared/schemas/agent.schema'
 import { TooltipProvider } from './components/ui/tooltip'
-import { isSessionWindow } from './utils/windowParams'
+import { useIsNarrow } from './lib/useIsNarrow'
 
 // 应用外壳：登录门禁 + 侧栏导航 + 主工作区（设置页整窗接管）
 export default function App(): ReactElement {
   const loadSettings = useSettingsStore((s) => s.loadSettings)
   const [modalOpen, setModalOpen] = useState(false)
   const [view, setView] = useState<AppView>('study')
-  // 左侧栏收起/展开状态，持久化到本地；收起后主内容区自动占满剩余宽度
+  const isNarrow = useIsNarrow()
+  // 左侧栏收起/展开状态（桌面宽屏），持久化到本地；收起后主内容区自动占满剩余宽度
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(
     () => localStorage.getItem('app.sidebarCollapsed') !== '1'
   )
+  // 窄屏抽屉侧栏开合：独立状态，默认关闭，不读写桌面收起偏好
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  // 窄屏与宽屏共用同一开关入口：窄屏切抽屉，宽屏切持久化侧栏
   const toggleSidebar = (): void => {
+    if (isNarrow) {
+      setDrawerOpen((prev) => !prev)
+      return
+    }
     setSidebarOpen((prev) => {
       const next = !prev
       localStorage.setItem('app.sidebarCollapsed', next ? '0' : '1')
       return next
     })
+  }
+  const closeDrawer = (): void => setDrawerOpen(false)
+  // 窗口从宽变窄（或反向）时收起抽屉，避免残留展开浮层
+  useEffect(() => {
+    setDrawerOpen(false)
+  }, [isNarrow])
+  const effectiveSidebarOpen = isNarrow ? drawerOpen : sidebarOpen
+  // 窄屏导航后自动收起抽屉（选会话/新建会话/切换资料库等）
+  const handleNavigate = (next: AppView): void => {
+    setView(next)
+    if (isNarrow) setDrawerOpen(false)
+  }
+  // 打开设置整页时收起抽屉，返回后不会残留展开浮层
+  const handleOpenSettings = (): void => {
+    if (isNarrow) setDrawerOpen(false)
+    setModalOpen(true)
   }
   // undefined 表示正在检查本地登录状态
   const [auth, setAuth] = useState<AuthState | undefined>(undefined)
@@ -74,6 +98,7 @@ export default function App(): ReactElement {
     useLessonStore.getState().reset()
     setView('study')
     setModalOpen(false)
+    setDrawerOpen(false)
     setAuth({ account: null, ws_token: '' })
   }
 
@@ -159,46 +184,34 @@ export default function App(): ReactElement {
     <TooltipProvider delayDuration={350}>
       {/* macOS 窗口为透明以透出 vibrancy，根节点不能铺底色；主工作区自带 bg-background */}
       <div
-        className={`flex h-screen w-screen overflow-hidden text-foreground ${isMacPlatform ? 'bg-transparent' : 'bg-background'}`}
+        className={`app-shell flex h-screen w-screen overflow-hidden text-foreground ${isMacPlatform ? 'bg-transparent' : 'bg-background'}`}
       >
-        {/* 侧栏常驻挂载，展开/收起由组件内部宽度过渡完成动画；独立会话窗口不显示侧栏 */}
-        {!isSessionWindow && (
-          <AppSidebar
-            view={view}
-            onNavigate={setView}
-            onOpenSettings={() => setModalOpen(true)}
-            account={account}
-            onLogout={handleLogout}
-            onToggleSidebar={toggleSidebar}
-            open={sidebarOpen}
-          />
-        )}
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-          {isSessionWindow ? (
-            // 独立会话窗口：固定展示 URL 指定的会话，不提供会话列表与页面切换
+        {/* 侧栏常驻挂载，展开/收起由组件内部宽度过渡完成动画；窄屏下改为抽屉浮层 */}
+        <AppSidebar
+          view={view}
+          onNavigate={handleNavigate}
+          onOpenSettings={handleOpenSettings}
+          account={account}
+          onLogout={handleLogout}
+          onToggleSidebar={toggleSidebar}
+          open={effectiveSidebarOpen}
+          overlayMode={isNarrow}
+          onCloseOverlay={closeDrawer}
+        />
+        <main className="app-main-region flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+          {view === 'study' && (
             <StudyPage
-              standalone
-              onOpenSettings={() => setModalOpen(true)}
+              onOpenSettings={handleOpenSettings}
               onToggleSidebar={toggleSidebar}
-              sidebarOpen={false}
+              sidebarOpen={effectiveSidebarOpen}
             />
-          ) : (
-            <>
-              {view === 'study' && (
-                <StudyPage
-                  onOpenSettings={() => setModalOpen(true)}
-                  onToggleSidebar={toggleSidebar}
-                  sidebarOpen={sidebarOpen}
-                />
-              )}
-              {view === 'library' && (
-                <LibraryPage
-                  onOpenConversation={() => setView('study')}
-                  sidebarOpen={sidebarOpen}
-                  onToggleSidebar={toggleSidebar}
-                />
-              )}
-            </>
+          )}
+          {view === 'library' && (
+            <LibraryPage
+              onOpenConversation={() => handleNavigate('study')}
+              sidebarOpen={effectiveSidebarOpen}
+              onToggleSidebar={toggleSidebar}
+            />
           )}
         </main>
       </div>

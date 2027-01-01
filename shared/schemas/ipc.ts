@@ -168,8 +168,10 @@ export const IpcInvoke = {
   localFileOpenWith: 'local-file:open-with',
   // 在系统文件管理器中定位该本机文件（文件夹中打开）
   localFileReveal: 'local-file:reveal',
-  // 把会话开成独立窗口（同一会话已开窗口时聚焦已有窗口）
+  // 把会话开成独立窗口（同一会话已开独立窗口时恢复聚焦原窗口，不新建）
   sessionWindowOpen: 'session-window:open',
+  // 聚焦指定会话的独立窗口（返回是否找到存活窗口，用于主窗口判断是否跳过自身切换）
+  sessionWindowFocus: 'session-window:focus',
   // 以某条消息为界分支创建新会话（携带该条及之前的历史）
   sessionBranch: 'sessions:branch',
   // 会话置顶/取消置顶
@@ -484,8 +486,14 @@ export interface TutorBridgeApi {
   openLocalFileWith: (path: string, appPath: string) => Promise<{ success: boolean; error?: string }>
   // 在系统文件管理器中显示该本机文件
   revealLocalFile: (path: string) => Promise<{ success: boolean; error?: string }>
-  // 把指定会话开成独立窗口（同一会话已开窗口时聚焦已有窗口）
-  openSessionWindow: (sessionId: string) => Promise<{ success: boolean }>
+  // 把指定会话开成独立窗口（同一会话已开独立窗口时恢复聚焦原窗口，existing 为 true）
+  openSessionWindow: (
+    sessionId: string
+  ) => Promise<{ success: boolean; existing?: boolean }>
+  // 聚焦指定会话的独立窗口：found 为 true 表示该会话正在独立窗口打开
+  focusSessionWindow: (
+    sessionId: string
+  ) => Promise<{ success: boolean; found: boolean }>
   // 以某条消息为界分支创建新会话，返回新会话 id
   branchSession: (sessionId: string, messageId: string) => Promise<{ sessionId: string }>
   // 会话置顶/取消置顶（置顶项在侧栏各视图与工作空间分组内排最前）

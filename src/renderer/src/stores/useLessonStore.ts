@@ -326,6 +326,8 @@ function artifactMessage(artifactId: string, title: string): ChatMessage {
 
 // 当前这轮对话是否由用户主动点了停止（用于吞掉服务端返回的 INTERRUPTED 错误）
 let conversationStopped = false
+// 独立会话窗口仅在首次恢复时打开 URL 指定的会话，后续切页/新建会话不再重复固定
+let sessionWindowRestored = false
 // 新会话首条消息发出后等待服务端返回 session_id：期间到达的 session:created / chat:trace 可接管当前选中会话
 let awaitingNewSession = false
 // 对话轮次序号：发送新消息后让上一轮迟到的消息回拉失效
@@ -543,6 +545,8 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
       if (get().sessionId) return
       // 独立会话窗口：固定打开 URL 指定的会话，不读取主窗口记录的最近会话
       if (isSessionWindow) {
+        if (sessionWindowRestored) return
+        sessionWindowRestored = true
         const pinnedId = initialSessionId
         if (!pinnedId) return
         await get().loadSessions()

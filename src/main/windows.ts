@@ -7,7 +7,7 @@ import { join } from 'path'
 // macOS 毛玻璃侧栏：窗口透明并交给系统 vibrancy 做壁纸模糊，渲染层只铺半透明底色
 const isMac = process.platform === 'darwin'
 
-// 会话 id -> 独立会话窗口：同一会话只保留一个窗口，重复打开时聚焦已有窗口
+// 独立会话窗口集合：按 sessionId 去重，同一会话同一时间只保留一个独立窗口
 const sessionWindows = new Map<string, BrowserWindow>()
 let mainWindow: BrowserWindow | null = null
 
@@ -59,7 +59,7 @@ function loadRenderer(win: BrowserWindow, query?: Record<string, string>): void 
 
 // 创建主窗口；主窗口关闭时一并关闭所有独立会话窗口（避免遗留孤立窗口）
 export function createMainWindow(): BrowserWindow {
-  const win = new BrowserWindow(baseWindowOptions({ width: 1280, height: 860, minWidth: 1024, minHeight: 720 }))
+  const win = new BrowserWindow(baseWindowOptions({ width: 1280, height: 860, minWidth: 360, minHeight: 600 }))
   mainWindow = win
   loadRenderer(win)
   win.on('closed', () => {
@@ -69,27 +69,42 @@ export function createMainWindow(): BrowserWindow {
   return win
 }
 
-// 把会话开成独立窗口：同一会话已开窗口时聚焦已有窗口，不重复创建
-export function createSessionWindow(sessionId: string): { success: boolean } {
+// 把会话开成独立窗口：该会话已有独立窗口时恢复并聚焦原窗口，不再新建
+export function createSessionWindow(sessionId: string): { success: boolean; existing: boolean } {
   const existing = sessionWindows.get(sessionId)
   if (existing && !existing.isDestroyed()) {
     if (existing.isMinimized()) existing.restore()
     existing.show()
     existing.focus()
-    return { success: true }
+    return { success: true, existing: true }
   }
-  const win = new BrowserWindow(baseWindowOptions({ width: 1024, height: 760, minWidth: 720, minHeight: 560 }))
+  const win = new BrowserWindow(baseWindowOptions({ width: 1024, height: 760, minWidth: 360, minHeight: 560 }))
   sessionWindows.set(sessionId, win)
   loadRenderer(win, { window: 'session', session: sessionId })
   win.on('closed', () => {
+    // 仅当映射仍指向本窗口时才清理，避免旧窗口关闭误删新窗口记录
     if (sessionWindows.get(sessionId) === win) sessionWindows.delete(sessionId)
   })
-  return { success: true }
+  return { success: true, existing: false }
+}
+
+// 聚焦指定会话的独立窗口：存在存活窗口则恢复并聚焦，返回 found 表示是否找到
+export function focusSessionWindow(sessionId: string): { success: boolean; found: boolean } {
+  const win = sessionWindows.get(sessionId)
+  if (!win || win.isDestroyed()) {
+    if (win) sessionWindows.delete(sessionId)
+    return { success: true, found: false }
+  }
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+  return { success: true, found: true }
 }
 
 // 关闭全部独立会话窗口（主窗口关闭或登出时调用）
 export function closeSessionWindows(): void {
-  for (const win of sessionWindows.values()) {
+  // 先复制一份：关闭窗口会触发 closed 事件并删除映射元素
+  for (const win of [...sessionWindows.values()]) {
     if (!win.isDestroyed()) win.close()
   }
   sessionWindows.clear()

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import type { AccountDTO } from '@shared/schemas/ipc'
 import { cn, isMacPlatform } from '../../lib/utils'
+import { readSidebarWidth } from '../../lib/sidebarWidth'
 import { useThemeStore } from '../../stores/useThemeStore'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
@@ -77,6 +78,8 @@ interface Props {
 // 设置页：整窗两栏布局，左侧分类导航（返回应用 / 搜索 / 分组导航），右侧为当前分类内容
 export default function SettingsPage({ onClose, account }: Props): ReactElement {
   const [tab, setTab] = useState<SettingsTab>('llm')
+  // 设置页左侧分类栏宽度与主界面左侧栏共用同一持久化宽度，避免打开/关闭设置页宽度跳变
+  const [sidebarWidth] = useState<number>(() => readSidebarWidth())
   // 侧栏磨砂开关：决定设置页左侧栏是否使用毛玻璃风格
   const sidebarGlassEnabled = useThemeStore((s) => s.sidebarGlassEnabled)
   const [query, setQuery] = useState('')
@@ -101,15 +104,16 @@ export default function SettingsPage({ onClose, account }: Props): ReactElement 
     // macOS 窗口为透明以透出 vibrancy，设置页根节点不能铺底色；侧栏同样用毛玻璃，右侧内容区保持不透明
     <div
       className={cn(
-        'flex h-screen w-screen overflow-hidden text-foreground',
+        'app-shell flex h-screen w-screen overflow-hidden text-foreground',
         isMacPlatform ? 'bg-transparent' : 'bg-background',
       )}
     >
       <aside
         className={cn(
-          'flex w-[232px] shrink-0 flex-col border-r border-border/70',
+          'app-settings-sidebar flex shrink-0 flex-col border-r border-border/70',
           isMacPlatform && sidebarGlassEnabled ? 'glass-sidebar' : 'bg-sidebar',
         )}
+        style={{ width: sidebarWidth }}
       >
         {/* 顶部留白区可拖拽窗口，避让系统红绿灯按钮 */}
         <div className="h-12 shrink-0 [-webkit-app-region:drag]" />
@@ -179,7 +183,7 @@ export default function SettingsPage({ onClose, account }: Props): ReactElement 
         </ScrollArea>
       </aside>
 
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      <main className="app-content-panel app-settings-content flex min-h-0 min-w-0 flex-1 flex-col bg-background">
         <div className="h-12 shrink-0 [-webkit-app-region:drag]" />
         <ScrollArea className="min-h-0 flex-1">
           <div className="mx-auto w-full max-w-[720px] px-10 pb-16 pt-2">
