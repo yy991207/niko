@@ -25,6 +25,8 @@ import {
   Library,
   PanelLeft,
   Pencil,
+  Pin,
+  PinOff,
   Plus,
   Settings,
   Trash2,
@@ -124,6 +126,7 @@ export default function AppSidebar({
   const deleteSession = useLessonStore((s) => s.deleteSession);
   const deleteSessions = useLessonStore((s) => s.deleteSessions);
   const renameSession = useLessonStore((s) => s.renameSession);
+  const setSessionPinned = useLessonStore((s) => s.setSessionPinned);
 
   // 底部账户菜单：点击展开
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -314,10 +317,13 @@ export default function AppSidebar({
     );
   };
 
-  // 时间排序统一取更新时间倒序；分工作空间视图保留同样顺序
-  const sortedSessions = [...sessions].sort(
-    (a, b) => b.updated_at - a.updated_at,
-  );
+  // 时间排序统一取最近活动倒序，但置顶会话始终排最前（置顶时间倒序）；分工作空间视图保留同样顺序
+  const sortedSessions = [...sessions].sort((a, b) => {
+    const pinRank = Number(b.pinned_at > 0) - Number(a.pinned_at > 0);
+    if (pinRank !== 0) return pinRank;
+    if (a.pinned_at !== b.pinned_at) return b.pinned_at - a.pinned_at;
+    return b.updated_at - a.updated_at;
+  });
   const workspaceGroups = (() => {
     const groups: {
       key: string;
@@ -501,6 +507,14 @@ export default function AppSidebar({
                           : "text-foreground",
                       )}
                     >
+                      {session.pinned_at > 0 && (
+                        <span
+                          className="flex shrink-0 items-center text-muted-foreground"
+                          title="已置顶"
+                        >
+                          <Pin className="h-3 w-3 fill-current" />
+                        </span>
+                      )}
                       {session.parent_session_id && (
                         <span
                           className="flex shrink-0 items-center text-muted-foreground"
@@ -568,6 +582,24 @@ export default function AppSidebar({
                           side="bottom"
                           onCloseAutoFocus={(event) => event.preventDefault()}
                         >
+                          <DropdownMenuItem
+                            onSelect={() =>
+                              void setSessionPinned(
+                                session.id,
+                                session.pinned_at === 0,
+                              )
+                            }
+                          >
+                            {session.pinned_at > 0 ? (
+                              <>
+                                <PinOff /> 取消置顶
+                              </>
+                            ) : (
+                              <>
+                                <Pin /> 置顶
+                              </>
+                            )}
+                          </DropdownMenuItem>
                           <DropdownMenuItem
                             onSelect={() => startRenameSession(session)}
                           >

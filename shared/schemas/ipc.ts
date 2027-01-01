@@ -172,6 +172,10 @@ export const IpcInvoke = {
   sessionWindowOpen: 'session-window:open',
   // 以某条消息为界分支创建新会话（携带该条及之前的历史）
   sessionBranch: 'sessions:branch',
+  // 会话置顶/取消置顶
+  sessionSetPinned: 'sessions:set-pinned',
+  // 产物置顶/取消置顶
+  artifactSetPinned: 'artifacts:set-pinned',
 } as const
 
 // ========== 下行语音载荷（主对话朗读） ==========
@@ -238,6 +242,7 @@ export const LearningSessionDTOSchema = z.object({
   replyState: z.enum(['idle', 'ing', 'success', 'error']), // 最近一次 AI 回复状态，供左侧列表展示
   parent_session_id: z.string(), // 父会话 id（分支会话指向来源会话），空串表示顶层普通会话
   branch_from_message_id: z.string(), // 分叉点消息 id，空串表示非分支会话
+  pinned_at: z.number(), // 置顶时间戳（毫秒），0 表示未置顶
 })
 export type LearningSessionDTO = z.infer<typeof LearningSessionDTOSchema>
 
@@ -265,6 +270,8 @@ export const ArtifactDTOSchema = z.object({
   block_count: z.number(),
   // 所属自定义文件夹 id，空串表示未归类
   folder_id: z.string(),
+  // 置顶时间戳（毫秒），0 表示未置顶
+  pinned_at: z.number(),
   created_at: z.number(),
   updated_at: z.number(),
 })
@@ -478,6 +485,10 @@ export interface TutorBridgeApi {
   openSessionWindow: (sessionId: string) => Promise<{ success: boolean }>
   // 以某条消息为界分支创建新会话，返回新会话 id
   branchSession: (sessionId: string, messageId: string) => Promise<{ sessionId: string }>
+  // 会话置顶/取消置顶（置顶项在侧栏各视图与工作空间分组内排最前）
+  setSessionPinned: (id: string, pinned: boolean) => Promise<{ success: boolean }>
+  // 产物置顶/取消置顶（置顶项在资料库列表与文件夹分组内排最前）
+  setArtifactPinned: (id: string, pinned: boolean) => Promise<{ success: boolean }>
 }
 
 // 可打开某文件的单个应用：icon 为空串表示未取到图标
@@ -516,6 +527,12 @@ export const RenameSessionInputSchema = z.object({
 export const SessionBranchInputSchema = z.object({
   sessionId: z.string().min(1),
   messageId: z.string().min(1),
+})
+
+// 会话/产物置顶入参（两者结构相同：id + pinned 开关）
+export const SetPinnedInputSchema = z.object({
+  id: z.string().min(1),
+  pinned: z.boolean(),
 })
 
 export const SetSessionWorkspaceInputSchema = z.object({
@@ -585,6 +602,8 @@ export const IpcSchemas = {
   artifactRename: RenameArtifactInputSchema,
   sessionRename: RenameSessionInputSchema,
   sessionBranch: SessionBranchInputSchema,
+  sessionSetPinned: SetPinnedInputSchema,
+  artifactSetPinned: SetPinnedInputSchema,
   sessionSetWorkspace: SetSessionWorkspaceInputSchema,
   workspaceCreate: WorkspaceCreateInputSchema,
   workspaceDelete: WorkspaceDeleteInputSchema,

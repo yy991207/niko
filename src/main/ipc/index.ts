@@ -42,6 +42,8 @@ import {
   deleteArtifactFolder,
   moveArtifactToFolder,
   renameChatSession,
+  setSessionPinned,
+  setArtifactPinned,
 } from '../services/library'
 import {
   createWorkspace,
@@ -440,5 +442,18 @@ export function registerIpcHandlers(): void {
       saveBranchPiContext(input.sessionId, result.sessionId, result.targetUser)
     }
     return { sessionId: result.sessionId }
+  })
+  // 会话置顶/取消置顶
+  handle(IpcInvoke.sessionSetPinned, (_event, raw) => {
+    const input = IpcSchemas.sessionSetPinned.parse(raw)
+    assertSessionOwned(input.id)
+    setSessionPinned(input.id, input.pinned)
+    return { success: true }
+  })
+  // 产物置顶/取消置顶（置顶归属在库内按账户过滤）
+  handle(IpcInvoke.artifactSetPinned, (_event, raw) => {
+    const input = IpcSchemas.artifactSetPinned.parse(raw)
+    setArtifactPinned(input.id, input.pinned)
+    return { success: true }
   })
 }

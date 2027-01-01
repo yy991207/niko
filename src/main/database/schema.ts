@@ -109,6 +109,8 @@ export const learningSessions = sqliteTable('learning_sessions', {
   parentSessionId: text('parent_session_id').notNull().default(''),
   // 分叉点消息 id（父会话中的那条消息），空串表示非分支会话
   branchFromMessageId: text('branch_from_message_id').notNull().default(''),
+  // 置顶时间戳（毫秒），0 表示未置顶；置顶会话在列表与工作空间分组里排最前
+  pinnedAt: integer('pinned_at').notNull().default(0),
   // 最近一次 AI 回复运行状态：idle / ing / success / error（左侧列表未悬停时展示）
   replyState: text('reply_state').notNull().default('idle'),
   // 答题进度（服务端运行时状态，JSON），刷新/重启后恢复
@@ -153,6 +155,8 @@ export const artifacts = sqliteTable('artifacts', {
   blocksJson: text('blocks_json').notNull().default('[]'),
   narrationJson: text('narration_json').notNull().default('[]'),
   audioReady: integer('audio_ready').notNull().default(0),
+  // 置顶时间戳（毫秒），0 表示未置顶；置顶产物在列表与文件夹分组里排最前
+  pinnedAt: integer('pinned_at').notNull().default(0),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 })

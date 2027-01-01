@@ -127,6 +127,8 @@ interface LessonState {
   deleteSessions: (ids: string[]) => Promise<void>
   // 重命名会话并同步侧栏、资料库与当前会话标题
   renameSession: (sessionId: string, title: string) => Promise<void>
+  // 会话置顶/取消置顶：成功后刷新会话列表以更新置顶排序
+  setSessionPinned: (sessionId: string, pinned: boolean) => Promise<void>
   // 选择/解除当前对话绑定的工作空间（新会话暂存到首条消息创建时写入）
   selectWorkspace: (workspaceId: string) => Promise<void>
   newSession: () => void
@@ -853,6 +855,11 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         ),
         chapterInput: state.sessionId === sessionId ? next : state.chapterInput,
       }))
+    },
+
+    setSessionPinned: async (sessionId, pinned) => {
+      await window.tutorApi.setSessionPinned(sessionId, pinned)
+      await get().loadSessions()
     },
 
     deleteSessions: async (ids) => {

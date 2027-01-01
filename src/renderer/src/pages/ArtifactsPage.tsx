@@ -16,6 +16,7 @@ import {
   PanelLeft,
   Pencil,
   Pin,
+  PinOff,
   Trash2,
   X,
 } from "lucide-react";
@@ -381,6 +382,19 @@ export default function ArtifactsPage({
     if (artifact.folder_id === folderId) return;
     await window.tutorApi.moveArtifactToFolder(artifact.id, folderId);
     await load();
+  };
+
+  // 产物置顶/取消置顶：成功后重新加载列表（后端已按置顶优先排序）
+  const toggleArtifactPinned = async (artifact: ArtifactDTO): Promise<void> => {
+    try {
+      await window.tutorApi.setArtifactPinned(
+        artifact.id,
+        artifact.pinned_at === 0,
+      );
+      await load();
+    } catch (err) {
+      setError(readErrorMessage(err, "置顶失败"));
+    }
   };
 
   const toggleGroupCollapsed = (key: string): void => {
@@ -1020,6 +1034,7 @@ export default function ArtifactsPage({
                             <ListItem
                               key={artifact.id}
                               active={activeId === artifact.id}
+                              pinned={artifact.pinned_at > 0}
                               selectable={batchMode}
                               selection={
                                 batchMode ? (
@@ -1073,6 +1088,21 @@ export default function ArtifactsPage({
                                     align="end"
                                     side="bottom"
                                   >
+                                    <DropdownMenuItem
+                                      onSelect={() =>
+                                        void toggleArtifactPinned(artifact)
+                                      }
+                                    >
+                                      {artifact.pinned_at > 0 ? (
+                                        <>
+                                          <PinOff /> 取消置顶
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Pin /> 置顶
+                                        </>
+                                      )}
+                                    </DropdownMenuItem>
                                     {artifact.session_id ? (
                                       <DropdownMenuItem
                                         onSelect={() =>

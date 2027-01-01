@@ -37,7 +37,12 @@ export function listSessions(): LearningSessionDTO[] {
     .select()
     .from(learningSessions)
     .where(eq(learningSessions.ownerId, ownerId))
-    .orderBy(desc(learningSessions.updatedAt))
+    // 置顶会话排最前（按置顶时间倒序），其余按最近活动倒序
+    .orderBy(
+      desc(sql`${learningSessions.pinnedAt} > 0`),
+      desc(learningSessions.pinnedAt),
+      desc(learningSessions.updatedAt)
+    )
     .all()
   return rows.map((row) => ({
     id: row.id,
@@ -55,6 +60,7 @@ export function listSessions(): LearningSessionDTO[] {
       : 'idle') as LearningSessionDTO['replyState'],
     parent_session_id: row.parentSessionId ?? '',
     branch_from_message_id: row.branchFromMessageId ?? '',
+    pinned_at: row.pinnedAt ?? 0,
   }))
 }
 
@@ -85,6 +91,7 @@ const ARTIFACT_META_COLUMNS = {
   path: artifacts.path,
   folderId: artifacts.folderId,
   blocksJson: artifacts.blocksJson,
+  pinnedAt: artifacts.pinnedAt,
   createdAt: artifacts.createdAt,
   updatedAt: artifacts.updatedAt,
 }
@@ -103,6 +110,7 @@ function toArtifactDTO(row: ArtifactMetaRow): ArtifactDTO {
     path: row.path,
     block_count: countContentBlocks(parseBlocksLoose(row.blocksJson)),
     folder_id: row.folderId,
+    pinned_at: row.pinnedAt,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   }
@@ -224,6 +232,7 @@ export function getSession(id: string): LearningSessionDetailDTO | null {
       : 'idle') as LearningSessionDTO['replyState'],
     parent_session_id: row.parentSessionId ?? '',
     branch_from_message_id: row.branchFromMessageId ?? '',
+    pinned_at: row.pinnedAt ?? 0,
     artifacts: sessionArtifactList,
   }
 }
@@ -376,6 +385,26 @@ export function createBranchSession(
     }
     return { sessionId: newSessionId, targetUser }
   })
+}
+
+// 会话置顶/取消置顶：只改 pinned_at，不动 updated_at（不改变未置顶区的时间排序）
+export function setSessionPinned(id: string, pinned: boolean): void {
+  const ownerId = requireAccountId()
+  getDb()
+    .update(learningSessions)
+    .set({ pinnedAt: pinned ? Date.now() : 0 })
+    .where(and(eq(learningSessions.id, id), eq(learningSessions.ownerId, ownerId)))
+    .run()
+}
+
+// 产物置顶/取消置顶：只改 pinned_at，不动 updated_at
+export function setArtifactPinned(id: string, pinned: boolean): void {
+  const ownerId = requireAccountId()
+  getDb()
+    .update(artifacts)
+    .set({ pinnedAt: pinned ? Date.now() : 0 })
+    .where(and(eq(artifacts.id, id), eq(artifacts.ownerId, ownerId)))
+    .run()
 }
 
 // 重命名会话：只更新标题（chapter 列），不改 updatedAt，避免侧栏排序位置变化
@@ -725,7 +754,12 @@ export function listArtifacts(): ArtifactDTO[] {
     .select()
     .from(artifacts)
     .where(eq(artifacts.ownerId, ownerId))
-    .orderBy(desc(artifacts.updatedAt))
+    // 置顶产物排最前（按置顶时间倒序），其余按最近更新倒序
+    .orderBy(
+      desc(sql`${artifacts.pinnedAt} > 0`),
+      desc(artifacts.pinnedAt),
+      desc(artifacts.updatedAt)
+    )
     .all()
   return rows.map((row) => toArtifactDTO(row))
 }
@@ -747,7 +781,12 @@ export function listArtifactsPage(input: {
     .select(ARTIFACT_META_COLUMNS)
     .from(artifacts)
     .where(eq(artifacts.ownerId, ownerId))
-    .orderBy(desc(artifacts.updatedAt))
+    // 置顶产物排最前（按置顶时间倒序），其余按最近更新倒序
+    .orderBy(
+      desc(sql`${artifacts.pinnedAt} > 0`),
+      desc(artifacts.pinnedAt),
+      desc(artifacts.updatedAt)
+    )
     .limit(input.pageSize)
     .offset((input.page - 1) * input.pageSize)
     .all()
@@ -828,6 +867,7 @@ function toArtifactDetailDTO(row: typeof artifacts.$inferSelect): ArtifactDetail
     path: row.path,
     block_count: countContentBlocks(parseBlocksLoose(row.blocksJson)),
     folder_id: row.folderId,
+    pinned_at: row.pinnedAt,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
     audio_ready: row.audioReady === 1,

@@ -1,3 +1,4 @@
+import { Pin } from "lucide-react";
 import type { CSSProperties, ReactElement, ReactNode, Ref } from "react";
 import { cn } from "@renderer/lib/utils";
 
@@ -5,6 +6,8 @@ interface Props {
   active?: boolean;
   title: string;
   meta?: ReactNode;
+  // 已置顶：标题前展示小图钉
+  pinned?: boolean;
   icon?: ReactNode;
   actions?: ReactNode;
   selection?: ReactNode;
@@ -21,6 +24,7 @@ export default function ListItem({
   active = false,
   title,
   meta,
+  pinned = false,
   icon,
   actions,
   selection,
@@ -74,6 +78,12 @@ export default function ListItem({
               active ? "font-medium text-foreground" : "text-foreground",
             )}
           >
+            {pinned && (
+              <Pin
+                className="mr-1 inline-block h-3 w-3 -translate-y-px text-muted-foreground"
+                aria-label="已置顶"
+              />
+            )}
             {title}
           </span>
           {meta && (
