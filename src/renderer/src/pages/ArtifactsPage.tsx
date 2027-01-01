@@ -8,8 +8,9 @@ import {
 import {
   Check,
   ChevronRight,
-  EllipsisVertical,
+  Ellipsis,
   Folder,
+  FolderOpen,
   FolderPlus,
   ListChecks,
   MessagesSquare,
@@ -25,6 +26,7 @@ import type {
   ArtifactFolderDTO,
 } from "@shared/schemas/ipc";
 import { cn } from "@renderer/lib/utils";
+import { useIsNarrow } from "@renderer/lib/useIsNarrow";
 import { useLessonStore } from "../stores/useLessonStore";
 import { useThemeStore } from "../stores/useThemeStore";
 import { useLibraryTabsStore } from "../stores/useLibraryTabsStore";
@@ -142,6 +144,9 @@ export default function ArtifactsPage({
     const saved = Number(localStorage.getItem("artifacts.listWidth"));
     return Number.isFinite(saved) && saved >= 220 && saved <= 460 ? saved : 300;
   });
+  const isNarrow = useIsNarrow();
+  // 窄屏预览覆盖层：点击产物后在列表上方全屏打开，关闭后回到列表
+  const [narrowPreviewOpen, setNarrowPreviewOpen] = useState(false);
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -157,15 +162,21 @@ export default function ArtifactsPage({
     }
   }, []);
 
-  // 打开产物：右侧预览面板负责加载内容并按页签展示
-  const open = useCallback((id: string): void => {
-    setAddError("");
-    setActiveId(id);
-  }, []);
+  // 打开产物：右侧预览面板负责加载内容并按页签展示；窄屏改为覆盖层打开
+  const open = useCallback(
+    (id: string): void => {
+      setAddError("");
+      setActiveId(id);
+      if (isNarrow) setNarrowPreviewOpen(true);
+    },
+    [isNarrow, setActiveId],
+  );
 
-  // 跳转到产物绑定的源对话
+  // 跳转到产物绑定的源对话：该会话已在独立窗口打开时只聚焦该窗口，主窗口不切换
   const goToSession = async (sessionId: string): Promise<void> => {
     try {
+      const focused = await window.tutorApi.focusSessionWindow(sessionId);
+      if (focused.found) return;
       await useLessonStore.getState().loadSession(sessionId);
       onOpenConversation?.();
     } catch (err) {
@@ -186,11 +197,13 @@ export default function ArtifactsPage({
       return;
     }
     if (initialOpenedRef.current) return;
+    // 窄屏不自动打开预览覆盖层，保留列表供用户选择；窗口拉宽后再自动打开
+    if (isNarrow) return;
     initialOpenedRef.current = true;
     // 已有记住的激活产物（如从主对话返回）时不覆盖
     if (activeId && artifacts.some((item) => item.id === activeId)) return;
     open(artifacts[0].id);
-  }, [loading, artifacts, open, activeId]);
+  }, [loading, artifacts, open, activeId, isNarrow]);
 
   // 开始重命名产物：改为在列表原行内联输入，不再弹窗
   const openRename = (artifact: ArtifactDTO): void => {
@@ -612,14 +625,14 @@ export default function ArtifactsPage({
   );
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 bg-card">
+    <div className="app-content-root flex min-h-0 min-w-0 flex-1 bg-background">
       <aside
         className={cn(
-          "flex min-h-0 flex-col bg-muted",
+          "app-content-panel flex min-h-0 flex-col bg-background",
           // 分隔线只由右侧拖动条绘制，这里不再画边框，避免出现两条边界线
-          hasArtifacts ? "shrink-0" : "flex-1",
+          isNarrow ? "min-w-0 flex-1" : hasArtifacts ? "shrink-0" : "flex-1",
         )}
-        style={hasArtifacts ? { width: listWidth } : undefined}
+        style={hasArtifacts && !isNarrow ? { width: listWidth } : undefined}
       >
         {/* 顶部拖拽条：窗口隐藏系统标题栏，此区域用于拖动窗口；视图切换、新建文件夹与图钉都收在这一行 */}
         <div
@@ -796,7 +809,7 @@ export default function ArtifactsPage({
             <div className="relative space-y-1">
               {visibleGroups.map((group) => {
                 const collapsed = collapsedGroups.has(group.key);
-                // 打开产物不改变分组头图标，只有鼠标悬停分组头时才把文件夹图标换成展开/收起箭头
+                // 文件夹图标按展开/收起显示打开或闭合样式，悬停时才切换为展开/收起箭头
                 return (
                   <div key={group.key} className="space-y-0.5">
                     {/* 分组头：点击折叠/展开；文件夹可重命名或删除，按树深度缩进 */}
@@ -811,7 +824,11 @@ export default function ArtifactsPage({
                       {group.kind === "folder" &&
                       renamingFolderId === group.folderId ? (
                         <>
-                          <Folder className="h-[18px] w-[18px] shrink-0 text-foreground/75" />
+                          {collapsed ? (
+                            <Folder className="h-[18px] w-[18px] shrink-0 text-foreground/75" />
+                          ) : (
+                            <FolderOpen className="h-[18px] w-[18px] shrink-0 text-foreground/75" />
+                          )}
                           <Input
                             name="renameFolderName"
                             aria-label="文件夹名称"
@@ -867,7 +884,7 @@ export default function ArtifactsPage({
                         aria-expanded={!collapsed}
                         onClick={() => toggleGroupCollapsed(group.key)}
                       >
-                        {/* 未选中/未悬停时显示文件夹图标；悬停或该分组有选中产物时切换为展开/收起箭头 */}
+                        {/* 收起显示闭合文件夹，展开显示打开文件夹；悬停时临时切换为展开/收起箭头 */}
                         <span className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center">
                           <ChevronRight
                             className={cn(
@@ -876,12 +893,21 @@ export default function ArtifactsPage({
                               "opacity-0 group-hover/header:opacity-100",
                             )}
                           />
-                          <Folder
-                            className={cn(
-                              "absolute h-[18px] w-[18px] text-foreground/75 transition-opacity",
-                              "opacity-100 group-hover/header:opacity-0",
-                            )}
-                          />
+                          {collapsed ? (
+                            <Folder
+                              className={cn(
+                                "absolute h-[18px] w-[18px] text-foreground/75 transition-opacity",
+                                "opacity-100 group-hover/header:opacity-0",
+                              )}
+                            />
+                          ) : (
+                            <FolderOpen
+                              className={cn(
+                                "absolute h-[18px] w-[18px] text-foreground/75 transition-opacity",
+                                "opacity-100 group-hover/header:opacity-0",
+                              )}
+                            />
+                          )}
                         </span>
                         <span className="min-w-0 truncate">{group.label}</span>
                         {showFolderCount && (
@@ -903,7 +929,7 @@ export default function ArtifactsPage({
                               aria-label={`${group.label} 文件夹操作`}
                               title="文件夹操作"
                             >
-                              <EllipsisVertical className="h-3.5 w-3.5" />
+                              <Ellipsis className="h-3.5 w-3.5" />
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" side="bottom">
@@ -1081,7 +1107,7 @@ export default function ArtifactsPage({
                                       aria-label="更多操作"
                                       title="更多操作"
                                     >
-                                      <EllipsisVertical />
+                                      <Ellipsis />
                                     </Button>
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent
@@ -1215,7 +1241,7 @@ export default function ArtifactsPage({
         </ScrollArea>
       </aside>
 
-      {hasArtifacts && (
+      {hasArtifacts && !isNarrow && (
         <>
           {/* 左右分栏拖动条：拖动改变产物列表宽度 */}
           <div
@@ -1226,7 +1252,7 @@ export default function ArtifactsPage({
             onMouseDown={beginResizeList}
             className="group relative w-[5px] shrink-0 cursor-col-resize"
           >
-            <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-muted-foreground/40 group-active:bg-muted-foreground/60" />
+            <div className="app-panel-divider absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-muted-foreground/40 group-active:bg-muted-foreground/60" />
           </div>
 
           <section className="flex min-w-0 flex-1 flex-col">
@@ -1252,6 +1278,22 @@ export default function ArtifactsPage({
             )}
           </section>
         </>
+      )}
+
+      {/* 窄屏产物预览：全屏覆盖列表，关闭后回到列表 */}
+      {hasArtifacts && isNarrow && activeId && narrowPreviewOpen && (
+        <ArtifactPreviewPanel
+          overlay
+          artifacts={artifacts}
+          activeId={activeId}
+          onActiveChange={setActiveId}
+          onClose={() => {
+            setNarrowPreviewOpen(false);
+            setActiveId(null);
+          }}
+          initialTabIds={tabIds}
+          onTabIdsChange={setTabs}
+        />
       )}
 
       <ConfirmDialog

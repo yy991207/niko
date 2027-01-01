@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
   type ReactElement,
@@ -13,10 +14,10 @@ import {
   CircleAlert,
   Clock3,
   Download,
-  EllipsisVertical,
+  Ellipsis,
   ExternalLink,
   Folder,
-  FolderKanban,
+  FolderOpen,
   GitBranch,
   Inbox,
   Loader2,
@@ -40,6 +41,12 @@ import type {
 import { useLessonStore } from "../../stores/useLessonStore";
 import { useThemeStore } from "../../stores/useThemeStore";
 import { formatMonthDayTime } from "../../utils/time";
+import {
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+  readSidebarWidth,
+  saveSidebarWidth,
+} from "@renderer/lib/sidebarWidth";
 import { cn, isMacPlatform } from "@renderer/lib/utils";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -68,10 +75,11 @@ interface Props {
   onToggleSidebar: () => void;
   // 侧栏是否展开：收起时宽度过渡到 0，展开时回到保存的宽度
   open: boolean;
+  // 窄屏抽屉模式：侧栏固定定位为浮层并渲染半透明遮罩
+  overlayMode?: boolean;
+  // 关闭窄屏抽屉（点遮罩、点收起按钮或完成导航时调用）
+  onCloseOverlay?: () => void;
 }
-
-const SIDEBAR_MIN_WIDTH = 200;
-const SIDEBAR_MAX_WIDTH = 420;
 
 // 侧栏会话展示方式：按时间排序 / 按工作空间分组
 type SidebarSessionView = "time" | "workspace";
@@ -116,12 +124,15 @@ export default function AppSidebar({
   onLogout,
   onToggleSidebar,
   open,
+  overlayMode = false,
+  onCloseOverlay,
 }: Props): ReactElement {
   const sessions = useLessonStore((s) => s.sessions);
   const sessionId = useLessonStore((s) => s.sessionId);
   const loadSessions = useLessonStore((s) => s.loadSessions);
   // 外观设置里的侧栏磨砂开关：关闭后侧栏用实色背景
   const glassEnabled = useThemeStore((s) => s.sidebarGlassEnabled);
+  const pageRounded = useThemeStore((s) => s.pageRounded);
   const loadSession = useLessonStore((s) => s.loadSession);
   const deleteSession = useLessonStore((s) => s.deleteSession);
   const deleteSessions = useLessonStore((s) => s.deleteSessions);
@@ -162,31 +173,61 @@ export default function AppSidebar({
   const [renamingTitle, setRenamingTitle] = useState("");
   const [renamingError, setRenamingError] = useState("");
   // 侧栏宽度：可左右拖动调整（200~420），持久化到 localStorage
-  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
-    const saved = Number(localStorage.getItem("app.sidebarWidth"));
-    return Number.isFinite(saved) &&
-      saved >= SIDEBAR_MIN_WIDTH &&
-      saved <= SIDEBAR_MAX_WIDTH
-      ? saved
-      : 240;
-  });
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() =>
+    readSidebarWidth(),
+  );
+  // 拖动调宽期间关闭宽度过渡动画，避免侧栏与拖拽边相对主内容滞后不同步
+  const [resizing, setResizing] = useState(false);
+  // 拖动时直接改 DOM 样式（rAF 节流），避免每个 mousemove 都触发整棵侧栏 React 重渲染
+  const asideRef = useRef<HTMLElement | null>(null);
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const handleRef = useRef<HTMLDivElement | null>(null);
+  // 窄屏抽屉浮层宽度：不超过侧栏设定宽度与窗口宽度的 82%，超宽时仍需保证能看到遮罩
+  const [viewportWidth, setViewportWidth] = useState<number>(() => window.innerWidth);
+  useEffect(() => {
+    if (!overlayMode) return;
+    const onResize = (): void => setViewportWidth(window.innerWidth);
+    setViewportWidth(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [overlayMode]);
+  const overlayWidth = Math.min(sidebarWidth, Math.round(viewportWidth * 0.82));
+  const contentWidth = overlayMode ? overlayWidth : sidebarWidth;
 
   const beginResize = (event: ReactMouseEvent): void => {
     event.preventDefault();
+    setResizing(true);
     const startX = event.clientX;
     const startWidth = sidebarWidth;
+    const handleOffset = pageRounded ? 9 : -3;
+    let latestWidth = startWidth;
+    let frame: number | null = null;
+    // 一帧只应用一次宽度变化，减少拖动过程中的布局抖动
+    const applyWidth = (): void => {
+      frame = null;
+      if (asideRef.current) asideRef.current.style.width = `${latestWidth}px`;
+      if (surfaceRef.current) surfaceRef.current.style.width = `${latestWidth}px`;
+      if (handleRef.current) handleRef.current.style.left = `${latestWidth + handleOffset}px`;
+    };
     const onMove = (ev: MouseEvent): void => {
-      const next = Math.min(
+      latestWidth = Math.min(
         SIDEBAR_MAX_WIDTH,
         Math.max(SIDEBAR_MIN_WIDTH, startWidth + ev.clientX - startX),
       );
-      setSidebarWidth(next);
-      localStorage.setItem("app.sidebarWidth", String(next));
+      if (frame === null) frame = window.requestAnimationFrame(applyWidth);
     };
     const onUp = (): void => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
       document.body.style.userSelect = "";
+      if (frame !== null) {
+        window.cancelAnimationFrame(frame);
+        frame = null;
+      }
+      applyWidth();
+      setSidebarWidth(latestWidth);
+      saveSidebarWidth(latestWidth);
+      setResizing(false);
     };
     document.body.style.userSelect = "none";
     window.addEventListener("mousemove", onMove);
@@ -267,7 +308,31 @@ export default function AppSidebar({
     }
   };
 
-  const handleOpenSession = (id: string): void => {
+  // 把会话开成独立窗口：窗口打开后若主窗口正显示该会话，则回到「新建对话」页，
+  // 保证同一会话同一时间只在一个窗口显示
+  const openSessionInStandaloneWindow = async (id: string): Promise<void> => {
+    try {
+      const result = await window.tutorApi.openSessionWindow(id);
+      if (!result.success) return;
+      const state = useLessonStore.getState();
+      if (state.sessionId === id) state.newSession();
+    } catch (err) {
+      console.error("打开独立窗口失败：", err);
+    }
+  };
+
+  // 点击侧栏会话：该会话已在独立窗口打开时只聚焦该窗口，主窗口不切换会话
+  const handleOpenSession = async (id: string): Promise<void> => {
+    try {
+      const result = await window.tutorApi.focusSessionWindow(id);
+      if (result.found) {
+        // 抽屉里点击已在其它窗口打开的会话时也要收起抽屉
+        onCloseOverlay?.();
+        return;
+      }
+    } catch (err) {
+      console.error("聚焦独立窗口失败：", err);
+    }
     void loadSession(id);
     onNavigate("study");
   };
@@ -465,7 +530,7 @@ export default function AppSidebar({
                             event.screenY > window.screenY + window.outerHeight ||
                             (event.screenX === 0 && event.screenY === 0);
                           if (outside) {
-                            void window.tutorApi.openSessionWindow(session.id);
+                            void openSessionInStandaloneWindow(session.id);
                           }
                         }
                   }
@@ -493,7 +558,7 @@ export default function AppSidebar({
                     onClick={
                       batchMode
                         ? undefined
-                        : () => handleOpenSession(session.id)
+                        : () => void handleOpenSession(session.id)
                     }
                     className={cn(
                       "flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-black/10",
@@ -578,7 +643,7 @@ export default function AppSidebar({
                             aria-label="更多操作"
                             className="absolute right-1 top-1/2 h-6 w-6 -translate-y-1/2 border-0 opacity-0 transition-opacity hover:bg-transparent focus-visible:ring-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-0"
                           >
-                            <EllipsisVertical />
+                            <Ellipsis />
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent
@@ -620,7 +685,7 @@ export default function AppSidebar({
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             onSelect={() =>
-                              void window.tutorApi.openSessionWindow(session.id)
+                              void openSessionInStandaloneWindow(session.id)
                             }
                           >
                             <ExternalLink /> 在新窗口打开
@@ -642,23 +707,42 @@ export default function AppSidebar({
   };
 
   return (
-    // 展开/收起做宽度过渡动画：外层裁剪切边，内层固定宽度，避免动画过程中文字被挤压换行
-    <aside
-      className="relative h-full shrink-0 overflow-hidden transition-[width] duration-200 ease-out"
-      style={{ width: open ? sidebarWidth : 0 }}
-      aria-hidden={!open}
-    >
-      <div
-        // macOS 窗口带 vibrancy：侧栏用 glass-sidebar（透明度与模糊半径由外观设置控制），让桌面壁纸透出来
+    <>
+      {/* 窄屏抽屉：遮罩盖住主内容区，点击关闭 */}
+      {overlayMode && open && (
+        <div
+          className="fixed inset-0 z-30 bg-black/30"
+          onClick={onCloseOverlay}
+          aria-hidden="true"
+        />
+      )}
+      {/* 展开/收起做宽度过渡动画：外层裁剪切边，内层固定宽度，避免动画过程中文字被挤压换行 */}
+      <aside
+        ref={asideRef}
         className={cn(
-          "relative flex h-full flex-col",
-          isMacPlatform && glassEnabled
-            ? "glass-sidebar"
-            : "border-r border-sidebar-border bg-sidebar",
-          !open && "pointer-events-none",
+          "app-sidebar-panel h-full shrink-0 overflow-hidden",
+          !resizing && "transition-[width] duration-200 ease-out",
+          overlayMode
+            ? "app-sidebar-overlay fixed inset-y-0 left-0 z-40"
+            : "relative",
+          overlayMode && open && "shadow-xl",
+          overlayMode && !open && "pointer-events-none",
         )}
-        style={{ width: sidebarWidth }}
+        style={{ width: open ? contentWidth : 0 }}
+        aria-hidden={!open}
       >
+        <div
+          ref={surfaceRef}
+          // macOS 窗口带 vibrancy：侧栏用 glass-sidebar（透明度与模糊半径由外观设置控制），让桌面壁纸透出来
+          className={cn(
+            "app-sidebar-surface relative flex h-full flex-col",
+            isMacPlatform && glassEnabled
+              ? "glass-sidebar"
+              : "border-r border-sidebar-border bg-sidebar",
+            !open && "pointer-events-none",
+          )}
+          style={{ width: contentWidth }}
+        >
       {/* 顶部拖拽条：避开窗口左上角红黄绿控制按钮，同时提供拖动窗口的热区；右侧为收起侧栏按钮 */}
       <div className="flex h-12 shrink-0 items-center justify-end px-2 [-webkit-app-region:drag]">
         <Button
@@ -667,7 +751,7 @@ export default function AppSidebar({
           className="text-muted-foreground hover:text-foreground [-webkit-app-region:no-drag]"
           aria-label="收起左边栏"
           title="收起左边栏"
-          onClick={onToggleSidebar}
+          onClick={overlayMode ? (onCloseOverlay ?? onToggleSidebar) : onToggleSidebar}
         >
           <PanelLeft />
         </Button>
@@ -757,7 +841,7 @@ export default function AppSidebar({
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              <FolderKanban className="h-3 w-3" />
+              <Folder className="h-3 w-3" />
             </button>
           </div>
         </div>
@@ -772,8 +856,12 @@ export default function AppSidebar({
             ) : (
               workspaceGroups.map((group) => {
                 const collapsed = collapsedWorkspaceGroups.has(group.key);
-                // 未分类/无工作空间分组用收件箱图标，与工作空间的文件夹图标区分
-                const GroupIcon = group.workspaceId ? Folder : Inbox;
+                // 收起显示闭合文件夹，展开显示打开文件夹；未分类/无工作空间分组仍用收件箱图标
+                const GroupIcon = group.workspaceId
+                  ? collapsed
+                    ? Folder
+                    : FolderOpen
+                  : Inbox;
                 return (
                   <div key={group.key} className="space-y-0.5 pt-1">
                     {/* 分组头：样式与展开/收起交互与资料库文件夹树一致，悬停时文件夹图标切换为箭头 */}
@@ -809,7 +897,7 @@ export default function AppSidebar({
                           onClick={() =>
                             handleNewSessionInWorkspace(group.workspaceId as string)
                           }
-                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-[opacity,background-color,color] group-hover/ws:opacity-100 focus-visible:opacity-100 hover:bg-accent hover:text-foreground"
                         >
                           <Plus className="h-3.5 w-3.5" />
                         </button>
@@ -920,18 +1008,30 @@ export default function AppSidebar({
         }}
       />
 
-      {/* 右侧拖动条：拖动改变侧栏宽度 */}
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="拖动调整左侧栏宽度"
-        title="拖动调整左侧栏宽度"
-        onMouseDown={beginResize}
-        className="group absolute inset-y-0 -right-[3px] z-20 w-[6px] cursor-col-resize"
-      >
-        <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition-colors group-hover:bg-muted-foreground/40 group-active:bg-muted-foreground/60" />
-      </div>
       </div>
     </aside>
+      {/* 右侧拖动条：固定在主内容区左边缘，拖动改变侧栏宽度；窄屏抽屉浮层不提供拖拽调宽 */}
+      {!overlayMode && open && (
+        <div
+          ref={handleRef}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="拖动调整左侧栏宽度"
+          title="拖动调整左侧栏宽度"
+          onMouseDown={beginResize}
+          className={cn(
+            "group fixed z-30 w-[6px] cursor-col-resize [-webkit-app-region:no-drag]",
+            !resizing && "transition-[left] duration-200 ease-out",
+          )}
+          style={{
+            left: sidebarWidth + (pageRounded ? 9 : -3),
+            top: pageRounded ? 6 : 0,
+            bottom: pageRounded ? 6 : 0,
+          }}
+        >
+          <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition-colors group-hover:bg-muted-foreground/40 group-active:bg-muted-foreground/60" />
+        </div>
+      )}
+    </>
   );
 }

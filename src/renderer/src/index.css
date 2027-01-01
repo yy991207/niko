@@ -162,6 +162,87 @@
   }
 }
 
+/* 页面圆角（外观设置 -> 页面圆角）：开启后侧栏、对话区/资料库、预览面板各自成为带间隙的圆角卡片。
+   外壳间隙用比面板更暗的主题色，浅色/米色/深色下都能看出面板之间的分隔；macOS 外壳保持透明以透出毛玻璃。 */
+:root[data-page-radius='1'] {
+  --page-gap: 0 0% 90%;
+}
+:root[data-page-radius='1'][data-theme='dark'] {
+  --page-gap: 0 0% 3%;
+}
+:root[data-page-radius='1'][data-theme='beige'] {
+  --page-gap: 40 16% 88%;
+}
+
+/* 外壳：窗口四周与面板之间各留 6px 间隙，底色从间隙透出 */
+:root[data-page-radius='1'] .app-shell {
+  padding: 6px;
+  gap: 6px;
+  background-color: hsl(var(--page-gap));
+}
+
+/* macOS 窗口背景由系统 vibrancy 绘制：外壳保持透明，不用实色盖掉毛玻璃 */
+:root[data-page-radius='1'][data-platform='mac'] .app-shell {
+  background-color: transparent;
+}
+
+/* 主区域与页面容器只负责排版：透明后让外壳底色从面板间隙透出 */
+:root[data-page-radius='1'] .app-main-region,
+:root[data-page-radius='1'] .app-content-root {
+  background-color: transparent;
+}
+
+/* 通用面板卡片：圆角 + 卡片底色 + 1px 内描边，浅色主题下白底也能看清卡片边界 */
+:root[data-page-radius='1'] .app-content-panel {
+  border-radius: 12px;
+  overflow: hidden;
+  background-color: hsl(var(--background));
+  box-shadow: inset 0 0 0 1px hsl(var(--border) / 0.6);
+}
+
+/* 侧栏面板：独立圆角卡片，右侧原分割线在圆角模式下隐藏，避免与外间隙形成双边框 */
+:root[data-page-radius='1'] .app-sidebar-panel {
+  border-radius: 12px;
+  overflow: hidden;
+}
+:root[data-page-radius='1'] .app-sidebar-panel > .app-sidebar-surface {
+  border-right-width: 0;
+  border-radius: 12px;
+}
+
+/* 设置页左侧栏与主内容：同样使用圆角卡片并隐藏原有的右侧分割线 */
+:root[data-page-radius='1'] .app-settings-sidebar {
+  border-right-width: 0;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+/* 设置页内容区不画左侧卡片描边，靠圆角与间隙和侧栏区分 */
+:root[data-page-radius='1'] .app-settings-content {
+  box-shadow: none;
+}
+
+/* 窄屏抽屉浮层：留出外边距并保持圆角，不被 fixed inset-y-0 left-0 拉成贴边直角；
+   h-full 搭配 margin 会把底边顶出视口，这里按视口高度减去上下外边距 */
+:root[data-page-radius='1'] .app-sidebar-overlay {
+  margin: 6px;
+  height: calc(100% - 12px);
+  max-width: calc(100% - 12px);
+}
+
+/* 面板分隔条：圆角模式下不画常驻实线，间隙交给外壳底色，仅悬停/拖动时显示提示线 */
+:root[data-page-radius='1'] .app-panel-divider {
+  left: 0;
+  transform: none;
+  background-color: transparent;
+}
+:root[data-page-radius='1'] .group:hover .app-panel-divider {
+  background-color: hsl(var(--muted-foreground) / 0.4);
+}
+:root[data-page-radius='1'] .group:active .app-panel-divider {
+  background-color: hsl(var(--muted-foreground) / 0.6);
+}
+
 /* 全应用唯一一套滚动条：原生细滚动条，默认透明隐藏，滚动时由 lib/scrollbar.ts 打上 data-scrolling 才显示滑块 */
 *::-webkit-scrollbar {
   width: 6px;

@@ -15,6 +15,10 @@
         if (localStorage.getItem('app.boldText') === '1') {
           document.documentElement.dataset.bold = '1'
         }
+        // 页面圆角会改变外壳内边距，首帧前打标记避免先按默认布局闪一下
+        if (localStorage.getItem('app.pageRounded') === '1') {
+          document.documentElement.dataset.pageRadius = '1'
+        }
       } catch (error) {}
     </script>
   </head>

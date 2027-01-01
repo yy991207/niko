@@ -17,7 +17,7 @@ export default function LibraryPage({
   onToggleSidebar,
 }: Props): ReactElement {
   return (
-    <main className="flex min-h-0 flex-1 bg-background">
+    <main className="app-content-root flex min-h-0 flex-1 bg-background">
       <ArtifactsPage
         onOpenConversation={onOpenConversation}
         sidebarOpen={sidebarOpen}

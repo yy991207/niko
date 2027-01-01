@@ -27,6 +27,8 @@ export default function AppearancePanel(): ReactElement {
   const setBold = useThemeStore((s) => s.setBold);
   const dockEffect = useThemeStore((s) => s.dockEffect);
   const setDockEffect = useThemeStore((s) => s.setDockEffect);
+  const pageRounded = useThemeStore((s) => s.pageRounded);
+  const setPageRounded = useThemeStore((s) => s.setPageRounded);
   const sidebarGlass = useThemeStore((s) => s.sidebarGlass);
   const setSidebarGlass = useThemeStore((s) => s.setSidebarGlass);
   const sidebarGlassEnabled = useThemeStore((s) => s.sidebarGlassEnabled);
@@ -119,7 +121,7 @@ export default function AppearancePanel(): ReactElement {
           />
           <SettingsRow
             title="侧栏模糊度"
-            description="调节左侧边栏的通透与模糊程度：数值越大越透明、背景越模糊"
+            description="0 为不透明，100 为完全透明，数值越大背景越模糊"
             control={
               <div
                 className={cn(
@@ -144,6 +146,20 @@ export default function AppearancePanel(): ReactElement {
           />
         </>
       )}
+    </SettingsSection>
+    {/* 页面分区：面板圆角卡片外观 */}
+    <SettingsSection title="页面">
+      <SettingsRow
+        title="页面圆角"
+        description="开启后侧栏、对话区/资料库与预览面板使用圆角卡片样式并留出间隙"
+        control={
+          <Switch
+            checked={pageRounded}
+            onCheckedChange={setPageRounded}
+            aria-label="页面圆角"
+          />
+        }
+      />
     </SettingsSection>
     {/* 主页面分区：新会话页推荐提问的编辑入口 */}
     <SettingsSection title="主页面">

@@ -14,6 +14,7 @@ import { useComposerDraftStore } from '../stores/useComposerDraftStore'
 import { useThemeStore } from '../stores/useThemeStore'
 import { cn } from '@renderer/lib/utils'
 import { useDockList } from '@renderer/lib/useDockList'
+import { useIsNarrow } from '@renderer/lib/useIsNarrow'
 import { Button } from '../components/ui/button'
 import ConfirmDialog from '../components/common/ConfirmDialog'
 import ChatComposer from '../components/chat/ChatComposer'
@@ -44,8 +45,6 @@ interface Props {
   onToggleSidebar: () => void
   // 左侧栏是否展开：收起后左上角需要给 macOS 红黄绿控制按钮留出空间
   sidebarOpen: boolean
-  // 独立会话窗口：无侧栏且不显示展开侧栏按钮
-  standalone?: boolean
 }
 
 const CHAT_MAX_LENGTH = 10000
@@ -82,8 +81,8 @@ export default function StudyPage({
   onOpenSettings,
   onToggleSidebar,
   sidebarOpen,
-  standalone = false,
 }: Props): ReactElement {
+  const isNarrow = useIsNarrow()
   const sessionId = useLessonStore((s) => s.sessionId)
   const workspaceId = useLessonStore((s) => s.workspaceId)
   const selectWorkspace = useLessonStore((s) => s.selectWorkspace)
@@ -150,8 +149,12 @@ export default function StudyPage({
     },
     [draftKey]
   )
-  // 每个会话待发送附件注入：按 draftKey 记录注入 token，切换会话时只注入目标会话的 File[]
-  const [injectedFiles, setInjectedFiles] = useState<{ token: number; files: File[] } | null>(null)
+  // 待发送附件注入：记录来源 draftKey 与自增 token，只对所属会话生效，避免切换会话时旧附件注入到新会话
+  const [injectedFiles, setInjectedFiles] = useState<{
+    draftKey: string
+    token: number
+    files: File[]
+  } | null>(null)
   const injectionTokenRef = useRef(0)
   // 点击加号选择本地文件/资料库附件时，同步写入当前会话草稿，切走再切回仍保留
   const handleDraftFilesChange = (files: File[]): void => {
@@ -161,7 +164,7 @@ export default function StudyPage({
   // 切换会话时按目标会话草稿恢复附件：草稿 key 变化时把存储的 File[] 注入输入框，避免串台
   useEffect(() => {
     injectionTokenRef.current += 1
-    setInjectedFiles({ token: injectionTokenRef.current, files: draft.files })
+    setInjectedFiles({ draftKey, token: injectionTokenRef.current, files: draft.files })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey])
 
@@ -169,7 +172,7 @@ export default function StudyPage({
   const clearDraftAfterSend = (): void => {
     useComposerDraftStore.getState().clearDraft(draftKey)
     injectionTokenRef.current += 1
-    setInjectedFiles({ token: injectionTokenRef.current, files: [] })
+    setInjectedFiles({ draftKey, token: injectionTokenRef.current, files: [] })
   }
   // /btw 空问题等本地校验提示，显示在输入框底部提示行
   const [btwNotice, setBtwNotice] = useState<string | null>(null)
@@ -530,11 +533,12 @@ export default function StudyPage({
       const files = await loadMessageImageFiles(images)
       if (files.length > 0) {
         setDraftFiles(() => files)
-        setInjectedFiles((prev) => ({ token: (prev?.token ?? 0) + 1, files }))
+        injectionTokenRef.current += 1
+        setInjectedFiles({ draftKey, token: injectionTokenRef.current, files })
       }
       inputRef.current?.focus()
     },
-    [setInput, setDraftFiles]
+    [setInput, setDraftFiles, draftKey]
   )
 
   // 编辑用户消息：回填原文与图片并记录目标消息 id 与编辑态，发送时再确认截断范围
@@ -589,7 +593,7 @@ export default function StudyPage({
         ? '排队已满（3/3）：等待当前回复或先删除排队消息'
         : `AI 回复中：按 Enter 发送会加入排队（${conversationQueue.length}/3）`
     }
-    return '内容由 AI 生成，请核实重要信息'
+    return 'AI 生成内容仅供参考'
   })()
 
   // 新会话创建前后还没有写入章节字段时，用首条有效用户发言作为标题兜底
@@ -608,11 +612,17 @@ export default function StudyPage({
   const sessionTitle = chapterInput || firstUserTitle || '新会话'
   // 默认会话页：无会话、无消息且未在生成中，展示居中的引导首页
   const isDefaultPage = !sessionId && messages.length === 0 && !chatThinking
+  // 只把属于当前 draftKey 的注入交给输入框：ChatComposer 重挂载首帧拿不到切会话前的旧附件
+  const activeInjectedFiles =
+    injectedFiles && injectedFiles.draftKey === draftKey ? injectedFiles : null
 
   return (
     <div className="flex min-h-0 flex-1">
       {/* 对话区：消息列表 + 底部输入框 */}
-      <section ref={chatSectionRef} className="relative flex min-w-0 flex-1 flex-col bg-background">
+      <section
+        ref={chatSectionRef}
+        className="app-content-panel relative flex min-w-0 flex-1 flex-col bg-background"
+      >
         {/* 顶部标题栏：默认会话页只保留左上角侧栏按钮，其余状态显示会话标题 */}
         {isDefaultPage ? (
           <header
@@ -621,7 +631,7 @@ export default function StudyPage({
               !sidebarOpen && 'pl-20'
             )}
           >
-            {!sidebarOpen && !standalone && (
+            {!sidebarOpen && (
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -637,12 +647,12 @@ export default function StudyPage({
         ) : (
           <header
             className={cn(
-              'flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-4 pr-36 transition-[padding] duration-200 ease-out [-webkit-app-region:drag]',
+              'flex h-12 shrink-0 items-center justify-between gap-2 px-4 pr-36 transition-[padding] duration-200 ease-out [-webkit-app-region:drag]',
               !sidebarOpen && 'pl-20'
             )}
           >
             <div className="flex min-w-0 items-center gap-2">
-              {!sidebarOpen && !standalone && (
+              {!sidebarOpen && (
                 <Button
                   variant="ghost"
                   size="icon-sm"
@@ -704,7 +714,7 @@ export default function StudyPage({
         </div>
 
         {/* 底部输入区：新会话页在输入框上方展示推荐提问胶囊 */}
-        <div className="shrink-0 px-6 pb-4 pt-2">
+        <div className="shrink-0 px-6 pb-4 pt-2 max-md:px-3 max-md:pb-3">
           <div className="mx-auto w-full max-w-[760px]">
             {isDefaultPage && (
               <div className="mb-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5">
@@ -750,7 +760,7 @@ export default function StudyPage({
               queue={conversationQueue}
               onRemoveQueued={(itemId) => void removeQueuedMessage(itemId)}
               onClearQueue={() => void clearConversationQueue()}
-              injectedFiles={injectedFiles}
+              injectedFiles={activeInjectedFiles}
               maxLength={CHAT_MAX_LENGTH}
               textareaRef={inputRef}
               sessionId={sessionId}
@@ -766,8 +776,8 @@ export default function StudyPage({
         </div>
       </section>
 
-      {/* 对话区与右侧预览之间的拖动条：拖动改变预览面板宽度 */}
-      {previewArtifact && (
+      {/* 对话区与右侧预览之间的拖动条：窄屏覆盖预览不并排，不显示拖动条 */}
+      {previewArtifact && !isNarrow && (
         <div
           role="separator"
           aria-orientation="vertical"
@@ -776,11 +786,11 @@ export default function StudyPage({
           onMouseDown={beginResizePreview}
           className="group relative w-[5px] shrink-0 cursor-col-resize"
         >
-          <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-muted-foreground/40 group-active:bg-muted-foreground/60" />
+          <div className="app-panel-divider absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-muted-foreground/40 group-active:bg-muted-foreground/60" />
         </div>
       )}
 
-      {/* 产物在当前页面内右侧预览，替代跳转资料库 */}
+      {/* 产物在当前页面内预览：宽屏右侧并排，窄屏改为全屏覆盖层 */}
       {previewArtifact && (
         <ArtifactPreviewPanel
           artifacts={previewPanelArtifacts}
@@ -790,9 +800,14 @@ export default function StudyPage({
             setPreviewArtifactId(null)
             setExternalPreviewArtifact(null)
           }}
-          width={previewWidth || undefined}
+          overlay={isNarrow}
+          width={isNarrow ? undefined : previewWidth || undefined}
           className={
-            previewWidth ? 'shrink-0' : 'w-[min(720px,46%)] min-w-[360px] shrink-0'
+            isNarrow
+              ? undefined
+              : previewWidth
+                ? 'shrink-0'
+                : 'w-[min(720px,46%)] min-w-[360px] shrink-0'
           }
         />
       )}

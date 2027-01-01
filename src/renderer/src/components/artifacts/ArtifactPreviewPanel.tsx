@@ -36,6 +36,8 @@ interface Props {
   // 标题栏右侧额外操作（如资料库的重命名/删除菜单）
   extraActions?: ReactNode;
   className?: string;
+  // 窄屏覆盖模式：直接铺满窗口（fixed inset-0），替代右侧并排布局
+  overlay?: boolean;
 }
 
 interface DetailState {
@@ -55,6 +57,7 @@ export default function ArtifactPreviewPanel({
   width,
   extraActions,
   className,
+  overlay = false,
 }: Props): ReactElement {
   const [tabIds, setTabIds] = useState<string[]>(() =>
     initialTabIds && initialTabIds.length > 0 ? initialTabIds : [activeId],
@@ -178,11 +181,12 @@ export default function ArtifactPreviewPanel({
   const closedIds = new Set(tabIds);
   const addable = artifacts.filter((item) => !closedIds.has(item.id));
 
+  const cover = overlay || fullscreen;
   const header = (
     <header
       className={cn(
         "flex h-12 shrink-0 items-center gap-2 px-2.5",
-        fullscreen && "pl-20",
+        cover && "pl-20",
       )}
     >
       <div className="relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
@@ -292,17 +296,19 @@ export default function ArtifactPreviewPanel({
       </div>
       <div className="flex shrink-0 items-center gap-1">
         {extraActions}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={fullscreen ? "退出全屏预览" : "全屏预览"}
-          aria-pressed={fullscreen}
-          title={fullscreen ? "退出全屏预览（Esc）" : "全屏预览"}
-          onClick={() => setFullscreen((prev) => !prev)}
-        >
-          {fullscreen ? <Minimize2 /> : <Maximize2 />}
-        </Button>
+        {!overlay && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={fullscreen ? "退出全屏预览" : "全屏预览"}
+            aria-pressed={fullscreen}
+            title={fullscreen ? "退出全屏预览（Esc）" : "全屏预览"}
+            onClick={() => setFullscreen((prev) => !prev)}
+          >
+            {fullscreen ? <Minimize2 /> : <Maximize2 />}
+          </Button>
+        )}
         <Button
           type="button"
           variant="ghost"
@@ -341,10 +347,10 @@ export default function ArtifactPreviewPanel({
     </div>
   );
 
-  if (fullscreen) {
+  if (cover) {
     return (
-      // 全屏层盖住顶部拖拽标题栏，需声明 no-drag，否则顶部按钮点击会被窗框拖拽吞掉
-      <div className="fixed inset-0 z-50 flex min-h-0 flex-col bg-background [-webkit-app-region:no-drag]">
+      // 全屏/窄屏覆盖层盖住顶部拖拽标题栏，需声明 no-drag，否则顶部按钮点击会被窗框拖拽吞掉
+      <div className="fixed inset-0 z-50 flex min-h-0 w-full flex-col bg-background [-webkit-app-region:no-drag]">
         {header}
         {body}
       </div>
@@ -354,7 +360,7 @@ export default function ArtifactPreviewPanel({
   return (
     <aside
       className={cn(
-        "flex min-h-0 min-w-0 flex-col bg-background",
+        "app-content-panel flex min-h-0 min-w-0 flex-col bg-background",
         !width && !className && "flex-1",
         className,
       )}
