@@ -310,3 +310,25 @@
     </ul>
     <h2>提交文案</h2>
     <p><code style(Sidebar): 修复会话三点按钮与状态图标超出条目高亮边框</code></p>
+
+    <hr />
+    <h1>追加：会话三点图标去掉边框与悬停底色</h1>
+    <h2>改动背景</h2>
+    <p>用户要求会话条目的三点图标不显示边框/焦点框。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：三点按钮 className 增加 <code>border-0 hover:bg-transparent focus-visible:ring-0</code>，只保留图标本身。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无新增异常分支。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层侧栏组件。</p>
+    <h2>影响范围</h2>
+    <p>仅影响会话条目三点按钮的视觉（无边框、无悬停底色），点击与菜单功能不变。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：运行态下悬停/点击三点图标的视觉。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <p><code>style(Sidebar): 会话三点图标去掉边框与悬停底色</code></p>
