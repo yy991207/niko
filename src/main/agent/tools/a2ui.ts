@@ -2,7 +2,7 @@ import type { ToolDefinition } from '@earendil-works/pi-coding-agent'
 
 // A2UI 工具：模型通过调用该工具输出声明式界面消息，前端按现有 A2UI 渲染器展示
 // 工具描述即提示词协议，Pi 会自动把描述注入系统提示；A2UI 开关关闭时不注册该工具
-const A2UI_DESCRIPTION = `渲染 A2UI 声明式界面。根据展示内容的需要决定选择 Markdown 格式或 A2UI 格式：普通讲解、推导和文字内容直接以 Markdown 写在回复正文里；需要结构化表格、卡片清单或让用户填写/选择的交互表单时调用本工具。
+const A2UI_DESCRIPTION = `渲染 A2UI 声明式界面。根据展示内容的需要决定选择 Markdown 格式或 A2UI 格式：同一份结构化内容二选一，不要既写 Markdown 又调用本工具；普通讲解、推导和文字内容直接以 Markdown 写在回复正文里；需要结构化表格、卡片清单或让用户填写/选择的交互表单时调用本工具。
 
 参数 messages 是 A2UI v1.0 协议消息数组，每条是一个完整 JSON 对象，必须带 "version": "1.0"。调用时参数必须是 {"messages": [ ... ]}：messages 为 JSON 对象数组，不要把 messages 或其中任何一条消息序列化成 JSON 字符串。仅支持以下命令：
 - createSurface：创建新界面，必须带唯一 surfaceId 与 catalogId（固定为 "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"），components 中须有 id 为 "root" 的根组件；可附带 dataModel 作为初始数据。
@@ -29,7 +29,8 @@ const A2UI_DESCRIPTION = `渲染 A2UI 声明式界面。根据展示内容的需
 要求：
 1. messages 中每条必须是可独立 JSON.parse 的完整 JSON 对象；字符串值内不得出现未转义换行或控制字符，长文本用 \\n 转义。
 2. 围栏或工具输出内只放 JSON 消息，不写解释文字；普通说明写在回复正文里。
-3. 不要输出 theme、@call、functionCall、sendDataModel 或上面未列出的组件，这些在当前渲染端不生效。`
+3. 不要输出 theme、@call、functionCall、sendDataModel 或上面未列出的组件，这些在当前渲染端不生效。
+4. 调用本工具后，正文不要再以 Markdown 表格或清单重复输出同一份表格/卡片内容；正文只写简短说明或结论，结构化内容只由本工具呈现一次。`
 
 interface A2uiToolParams {
   messages: Record<string, unknown>[]
