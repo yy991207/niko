@@ -202,6 +202,10 @@ export function initDatabase(): AppDb {
   ensureColumn(sqlite, 'learning_sessions', 'quiz_state_json', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'learning_sessions', 'quiz_ui_json', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'learning_sessions', 'checkpoint_block_id', "TEXT NOT NULL DEFAULT ''")
+  // 旧库补列：工作空间最近一次被选为当前会话工作空间的时间（毫秒时间戳）
+  ensureColumn(sqlite, 'workspaces', 'last_used_at', 'INTEGER NOT NULL DEFAULT 0')
+  // 存量工作空间没有使用记录，回填为创建时间，保证按最近使用排序时顺序稳定
+  sqlite.exec('UPDATE workspaces SET last_used_at = created_at WHERE last_used_at = 0')
   ensureColumn(sqlite, 'artifacts', 'owner_id', "TEXT NOT NULL DEFAULT ''")
   // 产物路径寻址：类型、格式、虚拟路径、文档正文；会话与产物卡片消息同步保存路径
   ensureColumn(sqlite, 'artifacts', 'kind', "TEXT NOT NULL DEFAULT 'lesson'")

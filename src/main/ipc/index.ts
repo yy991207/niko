@@ -42,7 +42,12 @@ import {
   moveArtifactToFolder,
   renameChatSession,
 } from '../services/library'
-import { createWorkspace, listWorkspaces, setSessionWorkspace } from '../services/workspaces'
+import {
+  createWorkspace,
+  deleteWorkspace,
+  listWorkspaces,
+  setSessionWorkspace,
+} from '../services/workspaces'
 import {
   createAccount,
   deleteAccount,
@@ -329,6 +334,11 @@ export function registerIpcHandlers(): void {
   handle(IpcInvoke.workspaceCreate, (_event, raw) => {
     const input = IpcSchemas.workspaceCreate.parse(raw)
     return createWorkspace(input.name, input.path)
+  })
+  handle(IpcInvoke.workspacesDelete, (_event, raw) => {
+    const input = IpcSchemas.workspaceDelete.parse(raw)
+    deleteWorkspace(input.id)
+    return { success: true }
   })
   handle(IpcInvoke.sessionMessages, (_event, id) => listSessionMessages(String(id)))
   handle(IpcInvoke.sessionUsage, (_event, id) => {

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, sql } from 'drizzle-orm'
 import { getDb } from '../database'
 import { learningSessions, workspaces } from '../database/schema'
 import { requireAccountId } from './auth'
@@ -10,19 +10,22 @@ import type { WorkspaceDTO } from '@shared/schemas/ipc'
 
 // 工作空间（本地项目目录）：直接绑定机器上已有的文件夹，不自动创建目录
 export const WORKSPACE_NAME_MAX = 60
+// 单账户最多保留的项目数
+export const WORKSPACE_LIMIT = 10
 
 function toDTO(row: typeof workspaces.$inferSelect): WorkspaceDTO {
   return { id: row.id, name: row.name, path: row.path, created_at: row.createdAt }
 }
 
-// 列出当前账户的全部工作空间（新建的排在前面）
+// 列出当前账户最新使用的项目（按最近使用时间倒序，最多返回 WORKSPACE_LIMIT 条）
 export function listWorkspaces(): WorkspaceDTO[] {
   const ownerId = requireAccountId()
   return getDb()
     .select()
     .from(workspaces)
     .where(eq(workspaces.ownerId, ownerId))
-    .orderBy(desc(workspaces.createdAt))
+    .orderBy(desc(workspaces.lastUsedAt), desc(workspaces.createdAt))
+    .limit(WORKSPACE_LIMIT)
     .all()
     .map(toDTO)
 }
@@ -45,6 +48,15 @@ export function createWorkspace(name: string, folderPath: string): WorkspaceDTO 
   }
   if (!isDirectory) throw new LessonError('UNKNOWN', '所选文件夹不存在或不是目录')
   const db = getDb()
+  // 上限在创建时强制校验，不静默淘汰用户已有项目
+  const total = db
+    .select({ total: sql<number>`count(*)` })
+    .from(workspaces)
+    .where(eq(workspaces.ownerId, ownerId))
+    .get()?.total ?? 0
+  if (total >= WORKSPACE_LIMIT) {
+    throw new LessonError('UNKNOWN', '最多保留 10 个项目，请先删除不用的项目')
+  }
   const duplicatedName = db
     .select({ id: workspaces.id })
     .from(workspaces)
@@ -57,12 +69,14 @@ export function createWorkspace(name: string, folderPath: string): WorkspaceDTO 
     .where(and(eq(workspaces.ownerId, ownerId), eq(workspaces.path, targetPath)))
     .get()
   if (duplicatedPath) throw new LessonError('UNKNOWN', '该文件夹已作为项目使用')
+  const now = Date.now()
   const row = {
     id: randomUUID(),
     ownerId,
     name: trimmed,
     path: targetPath,
-    createdAt: Date.now(),
+    createdAt: now,
+    lastUsedAt: now,
   }
   db.insert(workspaces).values(row).run()
   return toDTO(row)
@@ -104,6 +118,39 @@ export function setSessionWorkspace(sessionId: string, workspaceId: string): voi
     .set({ workspaceId })
     .where(and(eq(learningSessions.id, sessionId), eq(learningSessions.ownerId, ownerId)))
     .run()
+  // 选中即视为使用，刷新该项目的最近使用时间
+  if (workspaceId) {
+    getDb()
+      .update(workspaces)
+      .set({ lastUsedAt: Date.now() })
+      .where(and(eq(workspaces.id, workspaceId), eq(workspaces.ownerId, ownerId)))
+      .run()
+  }
+}
+
+// 删除项目记录（不删磁盘文件夹）：同事务内先解绑会话为未分类，再删除记录
+export function deleteWorkspace(workspaceId: string): void {
+  const ownerId = requireAccountId()
+  const db = getDb()
+  const ws = db
+    .select({ ownerId: workspaces.ownerId })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .get()
+  if (!ws || ws.ownerId !== ownerId) {
+    throw new LessonError('UNKNOWN', '工作空间不存在或无权访问')
+  }
+  db.transaction((tx) => {
+    tx.update(learningSessions)
+      .set({ workspaceId: '' })
+      .where(
+        and(eq(learningSessions.workspaceId, workspaceId), eq(learningSessions.ownerId, ownerId))
+      )
+      .run()
+    tx.delete(workspaces)
+      .where(and(eq(workspaces.id, workspaceId), eq(workspaces.ownerId, ownerId)))
+      .run()
+  })
 }
 
 // 解析会话的工作目录：未绑定或目录已不存在时返回 null，由调用方回落到默认工作区

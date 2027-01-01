@@ -81,6 +81,8 @@ export const workspaces = sqliteTable('workspaces', {
   // 本地绝对路径（应用数据目录下 pi-agent/workspaces/<目录名>）
   path: text('path').notNull(),
   createdAt: integer('created_at').notNull(),
+  // 最近一次被选为当前会话工作空间的时间（毫秒时间戳），用于按最近使用排序
+  lastUsedAt: integer('last_used_at').notNull().default(0),
 })
 
 // 章节学习进度（会话）

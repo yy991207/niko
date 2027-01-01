@@ -142,6 +142,7 @@ export const IpcInvoke = {
   sessionSetWorkspace: 'sessions:set-workspace',
   workspacesList: 'workspaces:list',
   workspaceCreate: 'workspaces:create',
+  workspacesDelete: 'workspaces:delete',
   workspacePickFolder: 'workspaces:pick-folder',
   sessionMessages: 'sessions:messages',
   sessionUsage: 'sessions:usage',
@@ -430,6 +431,8 @@ export interface TutorBridgeApi {
   listWorkspaces: () => Promise<WorkspaceDTO[]>
   pickWorkspaceFolder: () => Promise<string>
   createWorkspace: (input: { name: string; path: string }) => Promise<WorkspaceDTO>
+  // 删除项目记录（不删磁盘文件夹），绑定它的会话自动变为未分类
+  deleteWorkspace: (id: string) => Promise<{ success: boolean }>
   listSessionMessages: (sessionId: string) => Promise<ChatMessageDTO[]>
   // 会话级 token 用量统计（底部输入框下方展示）
   getSessionUsage: (sessionId: string) => Promise<SessionTokenUsage>
@@ -480,6 +483,10 @@ export const SetSessionWorkspaceInputSchema = z.object({
 export const WorkspaceCreateInputSchema = z.object({
   name: z.string().trim().min(1).max(60),
   path: z.string().trim().min(1).max(1000),
+})
+
+export const WorkspaceDeleteInputSchema = z.object({
+  id: z.string().min(1),
 })
 
 export const ArtifactPathInputSchema = z.object({
@@ -536,6 +543,7 @@ export const IpcSchemas = {
   sessionRename: RenameSessionInputSchema,
   sessionSetWorkspace: SetSessionWorkspaceInputSchema,
   workspaceCreate: WorkspaceCreateInputSchema,
+  workspaceDelete: WorkspaceDeleteInputSchema,
   artifactPath: ArtifactPathInputSchema,
   batchDelete: BatchDeleteInputSchema,
   artifactFolderCreate: ArtifactFolderNameInputSchema,
