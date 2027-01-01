@@ -43,6 +43,8 @@ interface Props {
   onToggleSidebar: () => void
   // 左侧栏是否展开：收起后左上角需要给 macOS 红黄绿控制按钮留出空间
   sidebarOpen: boolean
+  // 独立会话窗口：无侧栏且不显示展开侧栏按钮
+  standalone?: boolean
 }
 
 const CHAT_MAX_LENGTH = 10000
@@ -75,7 +77,12 @@ async function loadMessageImageFiles(images?: ChatImageMeta[]): Promise<File[]> 
   return files.filter((file): file is File => file !== null)
 }
 
-export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen }: Props): ReactElement {
+export default function StudyPage({
+  onOpenSettings,
+  onToggleSidebar,
+  sidebarOpen,
+  standalone = false,
+}: Props): ReactElement {
   const sessionId = useLessonStore((s) => s.sessionId)
   const workspaceId = useLessonStore((s) => s.workspaceId)
   const selectWorkspace = useLessonStore((s) => s.selectWorkspace)
@@ -603,7 +610,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
               !sidebarOpen && 'pl-20'
             )}
           >
-            {!sidebarOpen && (
+            {!sidebarOpen && !standalone && (
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -624,7 +631,7 @@ export default function StudyPage({ onOpenSettings, onToggleSidebar, sidebarOpen
             )}
           >
             <div className="flex min-w-0 items-center gap-2">
-              {!sidebarOpen && (
+              {!sidebarOpen && !standalone && (
                 <Button
                   variant="ghost"
                   size="icon-sm"

@@ -78,6 +78,7 @@ import {
 } from '../services/skills'
 import { logger } from '../logger'
 import { listOpenWays, openFileWithApp } from '../services/localOpenWays'
+import { createSessionWindow } from '../windows'
 import { existsSync } from 'node:fs'
 
 function authState(): AuthState {
@@ -418,5 +419,12 @@ export function registerIpcHandlers(): void {
     if (!path || !existsSync(path)) return { success: false, error: '文件不存在' }
     shell.showItemInFolder(path)
     return { success: true }
+  })
+  // 把会话开成独立窗口：先校验会话归属当前账户，同一会话已开窗口时聚焦已有窗口
+  handle(IpcInvoke.sessionWindowOpen, (_event, raw) => {
+    const sessionId = String(raw ?? '')
+    if (!sessionId) throw new Error('缺少会话 ID')
+    assertSessionOwned(sessionId)
+    return createSessionWindow(sessionId)
   })
 }

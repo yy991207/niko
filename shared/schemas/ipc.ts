@@ -168,6 +168,8 @@ export const IpcInvoke = {
   localFileOpenWith: 'local-file:open-with',
   // 在系统文件管理器中定位该本机文件（文件夹中打开）
   localFileReveal: 'local-file:reveal',
+  // 把会话开成独立窗口（同一会话已开窗口时聚焦已有窗口）
+  sessionWindowOpen: 'session-window:open',
 } as const
 
 // ========== 下行语音载荷（主对话朗读） ==========
@@ -468,6 +470,8 @@ export interface TutorBridgeApi {
   openLocalFileWith: (path: string, appPath: string) => Promise<{ success: boolean; error?: string }>
   // 在系统文件管理器中显示该本机文件
   revealLocalFile: (path: string) => Promise<{ success: boolean; error?: string }>
+  // 把指定会话开成独立窗口（同一会话已开窗口时聚焦已有窗口）
+  openSessionWindow: (sessionId: string) => Promise<{ success: boolean }>
 }
 
 // 可打开某文件的单个应用：icon 为空串表示未取到图标

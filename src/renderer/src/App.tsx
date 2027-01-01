@@ -21,6 +21,7 @@ import type {
   SessionUsageEventPayload,
 } from '@shared/schemas/agent.schema'
 import { TooltipProvider } from './components/ui/tooltip'
+import { isSessionWindow } from './utils/windowParams'
 
 // 应用外壳：登录门禁 + 侧栏导航 + 主工作区（设置页整窗接管）
 export default function App(): ReactElement {
@@ -160,30 +161,44 @@ export default function App(): ReactElement {
       <div
         className={`flex h-screen w-screen overflow-hidden text-foreground ${isMacPlatform ? 'bg-transparent' : 'bg-background'}`}
       >
-        {/* 侧栏常驻挂载，展开/收起由组件内部宽度过渡完成动画 */}
-        <AppSidebar
-          view={view}
-          onNavigate={setView}
-          onOpenSettings={() => setModalOpen(true)}
-          account={account}
-          onLogout={handleLogout}
-          onToggleSidebar={toggleSidebar}
-          open={sidebarOpen}
-        />
+        {/* 侧栏常驻挂载，展开/收起由组件内部宽度过渡完成动画；独立会话窗口不显示侧栏 */}
+        {!isSessionWindow && (
+          <AppSidebar
+            view={view}
+            onNavigate={setView}
+            onOpenSettings={() => setModalOpen(true)}
+            account={account}
+            onLogout={handleLogout}
+            onToggleSidebar={toggleSidebar}
+            open={sidebarOpen}
+          />
+        )}
         <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-          {view === 'study' && (
+          {isSessionWindow ? (
+            // 独立会话窗口：固定展示 URL 指定的会话，不提供会话列表与页面切换
             <StudyPage
+              standalone
               onOpenSettings={() => setModalOpen(true)}
               onToggleSidebar={toggleSidebar}
-              sidebarOpen={sidebarOpen}
+              sidebarOpen={false}
             />
-          )}
-          {view === 'library' && (
-            <LibraryPage
-              onOpenConversation={() => setView('study')}
-              sidebarOpen={sidebarOpen}
-              onToggleSidebar={toggleSidebar}
-            />
+          ) : (
+            <>
+              {view === 'study' && (
+                <StudyPage
+                  onOpenSettings={() => setModalOpen(true)}
+                  onToggleSidebar={toggleSidebar}
+                  sidebarOpen={sidebarOpen}
+                />
+              )}
+              {view === 'library' && (
+                <LibraryPage
+                  onOpenConversation={() => setView('study')}
+                  sidebarOpen={sidebarOpen}
+                  onToggleSidebar={toggleSidebar}
+                />
+              )}
+            </>
           )}
         </main>
       </div>

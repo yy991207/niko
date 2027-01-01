@@ -10,6 +10,7 @@ import { isModelCallErrorCode } from '@shared/schemas/ipc'
 import type { ChatImage } from '@shared/schemas/event.schema'
 import type { ChatAttachmentPayload } from '../utils/chatAttachments'
 import { audioQueue } from '../audio/audioQueue'
+import { initialSessionId, isSessionWindow } from '../utils/windowParams'
 import {
   readTraceOpen,
   writeTraceOpen,
@@ -300,6 +301,8 @@ async function fetchSessionMessages(sessionId: string): Promise<ChatMessage[] | 
 // 当前打开的会话 ID 记入本地，页面刷新后自动恢复
 const ACTIVE_SESSION_KEY = 'study.activeSessionId'
 function rememberSession(id: string | null): void {
+  // 独立会话窗口不写主窗口的最近会话记录，避免污染主窗口的恢复逻辑
+  if (isSessionWindow) return
   try {
     if (id) localStorage.setItem(ACTIVE_SESSION_KEY, id)
     else localStorage.removeItem(ACTIVE_SESSION_KEY)
@@ -536,6 +539,15 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
 
     restoreActiveSession: async () => {
       if (get().sessionId) return
+      // 独立会话窗口：固定打开 URL 指定的会话，不读取主窗口记录的最近会话
+      if (isSessionWindow) {
+        const pinnedId = initialSessionId
+        if (!pinnedId) return
+        await get().loadSessions()
+        if (!get().sessions.some((s) => s.id === pinnedId)) return
+        await get().loadSession(pinnedId)
+        return
+      }
       let id: string | null = null
       try {
         id = localStorage.getItem(ACTIVE_SESSION_KEY)

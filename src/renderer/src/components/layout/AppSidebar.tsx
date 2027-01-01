@@ -14,6 +14,7 @@ import {
   Clock3,
   Download,
   EllipsisVertical,
+  ExternalLink,
   FolderKanban,
   Inbox,
   Loader2,
@@ -420,6 +421,32 @@ export default function AppSidebar({
               return (
                 <div
                   key={session.id}
+                  draggable={!batchMode}
+                  onDragStart={
+                    batchMode
+                      ? undefined
+                      : (event) => {
+                          // 拖动会话项：写入文本数据满足浏览器拖拽协议，松手在窗外时开独立窗口
+                          event.dataTransfer.setData("text/plain", session.id);
+                          event.dataTransfer.effectAllowed = "copy";
+                        }
+                  }
+                  onDragEnd={
+                    batchMode
+                      ? undefined
+                      : (event) => {
+                          // 松手位置落在窗口外（或系统未给出坐标的 0,0）时，把该会话开成独立窗口
+                          const outside =
+                            event.screenX < window.screenX ||
+                            event.screenX > window.screenX + window.outerWidth ||
+                            event.screenY < window.screenY ||
+                            event.screenY > window.screenY + window.outerHeight ||
+                            (event.screenX === 0 && event.screenY === 0);
+                          if (outside) {
+                            void window.tutorApi.openSessionWindow(session.id);
+                          }
+                        }
+                  }
                   onClick={
                     batchMode ? () => toggleSelect(session.id) : undefined
                   }
@@ -520,6 +547,13 @@ export default function AppSidebar({
                             onSelect={() => void handleExportSession(session)}
                           >
                             <Download /> 导出会话记录
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onSelect={() =>
+                              void window.tutorApi.openSessionWindow(session.id)
+                            }
+                          >
+                            <ExternalLink /> 在新窗口打开
                           </DropdownMenuItem>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem
