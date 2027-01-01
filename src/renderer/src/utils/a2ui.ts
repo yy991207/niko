@@ -16,9 +16,9 @@ export interface A2uiActionPayload {
 
 // 把 A2UI 交互动作拼成一条用户发言：模型据此判题/继续对话
 // 格式与提示词里的约定一致：以「[A2UI 界面操作]」开头，后接包含 action.name / action.context 的 JSON
+// userMessage 只是可读前缀，不能替代 JSON：否则模型只能看到一句提交通知，拿不到用户填写/选择的数据（context）
 export function formatA2uiActionMessage(action: A2uiActionPayload): string {
   const userMessage = typeof action.userMessage === 'string' ? action.userMessage.trim() : ''
-  if (userMessage) return userMessage
   const payload = {
     version: '1.0',
     action: {
@@ -27,7 +27,8 @@ export function formatA2uiActionMessage(action: A2uiActionPayload): string {
       context: action.context ?? {},
     },
   }
-  return `[A2UI 界面操作]\n${JSON.stringify(payload)}`
+  const jsonBlock = `[A2UI 界面操作]\n${JSON.stringify(payload)}`
+  return userMessage ? `${userMessage}\n\n${jsonBlock}` : jsonBlock
 }
 
 const FENCE_OPEN = /```a2ui[^\n]*\n/g
