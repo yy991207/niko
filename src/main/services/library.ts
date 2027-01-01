@@ -373,14 +373,13 @@ export function appendChatMessage(
   kind: 'text' | 'artifact' | 'compact' = 'text',
   timeline?: ChatTimelineSnapshot | null,
   artifactPath = '',
-  metrics?: ChatReplyMetrics,
-  createdAt?: number
+  metrics?: ChatReplyMetrics
 ): string {
   const timelineItems = timeline?.items ?? []
   if (!content.trim() && timelineItems.length === 0) return ''
   // 兼容旧字段 trace_json：从时间线中过滤出思考/工具项，供旧版本与导出逻辑继续读取
   const traceItems = timelineItems.filter((item): item is TraceItem => item.kind !== 'text')
-  const now = createdAt ?? Date.now()
+  const now = Date.now()
   const id = randomUUID()
   getDb()
     .insert(chatMessages)
