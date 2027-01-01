@@ -43,6 +43,7 @@ import type {
   ConversationQueuePayload,
   QueueMessage,
 } from '@shared/schemas/agent.schema'
+import { INTERRUPTED_TRACE_MESSAGE } from '@shared/schemas/agent.schema'
 import type { ChatImage } from '@shared/schemas/event.schema'
 import { isModelCallErrorCode } from '@shared/schemas/ipc'
 import type { SubagentTracePatch, TraceRecorder, TraceSnapshot } from '../services/trace'
@@ -290,6 +291,13 @@ function composeTurnText(turn: Pick<TurnState, 'text' | 'lastAssistantText' | 'a
   return turn.a2uiBlocks.length
     ? `${baseText}${baseText.trim() ? '\n\n' : ''}\`\`\`a2ui\n${turn.a2uiBlocks.join('\n')}\n\`\`\``
     : baseText
+}
+
+// 分段是否可以落库：正文非空，或时间线里有除占位 step 之外的实际内容（思考/工具/进度/子 agent 等）
+// 只有占位「组织回复内容」step 的空段不落库，避免写出空助手消息
+function hasSegmentContent(segmentText: string, segmentTimeline?: TraceSnapshot): boolean {
+  if (segmentText.trim()) return true
+  return Boolean(segmentTimeline?.items.some((item) => item.kind !== 'step'))
 }
 
 // 压缩结果记录：手动 /compact 与 Pi 自动压缩（阈值/溢出）统一通过该结构回调
@@ -875,7 +883,7 @@ async function ensureChatSession(sessionId: string, config: ChatConfig): Promise
           // 保证消息顺序为「旧回复 -> 新用户发言」，不会把旧回复排到新发言后面
           const segmentText = composeTurnText(turn)
           const segmentTimeline = turn.trace?.snapshot()
-          if (segmentText.trim()) {
+          if (hasSegmentContent(segmentText, segmentTimeline)) {
             turn.onSegmentComplete?.({
               text: segmentText,
               ...(turn.currentMetrics ? { metrics: turn.currentMetrics } : {}),
@@ -1263,6 +1271,10 @@ export async function promptChatSession(
     // 未走到 message_end 的失败（超时、网络异常等）也在这里补记一条，已有同名错误则不重复记
     if (isModelCallErrorCode(mapped.code) && turn.trace && !turn.trace.hasError('模型调用失败')) {
       turn.trace.error('模型调用失败', mapped.message)
+    }
+    // 用户中断不是模型错误：写入固定中断项供渲染层显示「处理被中断」（已存在同名则不重复记）
+    if (mapped.code === 'INTERRUPTED' && turn.trace && !turn.trace.hasError(INTERRUPTED_TRACE_MESSAGE)) {
+      turn.trace.error(INTERRUPTED_TRACE_MESSAGE)
     }
     // 中断/报错/超时时把已生成的部分正文带出去，供调用方落库
     if (!mapped.partialText) mapped.partialText = composeFinalText()

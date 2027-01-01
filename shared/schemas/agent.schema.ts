@@ -140,6 +140,9 @@ export const TraceItemSchema = z.discriminatedUnion('kind', [
 ])
 export type TraceItem = z.infer<typeof TraceItemSchema>
 
+// 用户中断回复时写入思考过程的固定错误项文案：渲染层据此把结束状态显示为「处理被中断」
+export const INTERRUPTED_TRACE_MESSAGE = '已打断当前回答'
+
 // 助手回复时间线条目：正文文本段与思考/工具项按实际发生顺序交错保存
 export const ChatTimelineTextSchema = z.object({
   kind: z.literal('text'),
