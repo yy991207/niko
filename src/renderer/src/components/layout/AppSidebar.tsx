@@ -520,9 +520,12 @@ export default function AppSidebar({
                       )}
                       <span className="truncate">{sessionTitle(session)}</span>
                     </span>
-                    <span className="truncate text-[11px] leading-4 text-muted-foreground">
-                      {formatMonthDayTime(session.updated_at)}
-                    </span>
+                    {/* 仅按时间视图展示会话时间；按工作空间分组视图只保留标题与分支标记 */}
+                    {sessionView === "time" && (
+                      <span className="truncate text-[11px] leading-4 text-muted-foreground">
+                        {formatMonthDayTime(session.updated_at)}
+                      </span>
+                    )}
                   </button>
                   {!batchMode && (
                     <>
