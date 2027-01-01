@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import type { PluginConfigDTO } from '@shared/schemas/settings.schema'
 import { Switch } from '../ui/switch'
-import { SettingsFeedback, SettingsRow, SettingsSection } from './SettingsLayout'
+import { SettingsRow, SettingsSection } from './SettingsLayout'
 
 // 设置页「插件配置」：开关随应用安装的 Pi 扩展包，切换即保存，下一次对话生效
 export default function PluginsPanel(): ReactElement {
@@ -40,12 +40,13 @@ export default function PluginsPanel(): ReactElement {
   }
 
   return (
-    <SettingsSection title="插件">
-      <SettingsRow
-        title="插件开关"
-        description="开启或关闭插件，修改后在下一次对话生效"
-        control={<SettingsFeedback msg={msg} />}
-      />
+    // 保存失败提示放在分组标题下，避免占用单独的开关行
+    <SettingsSection
+      title="插件"
+      description={msg ? (
+        <span className={msg.ok ? 'text-success' : 'text-destructive'}>{msg.text}</span>
+      ) : undefined}
+    >
       {plugins.map((item) => (
         <SettingsRow
           key={item.id}

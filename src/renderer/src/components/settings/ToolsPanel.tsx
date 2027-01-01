@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import type { ToolConfigDTO } from '@shared/schemas/settings.schema'
 import { Switch } from '../ui/switch'
-import { SettingsFeedback, SettingsRow, SettingsSection } from './SettingsLayout'
+import { SettingsRow, SettingsSection } from './SettingsLayout'
 
 // 设置页「工具」：开关内置工具，切换即保存生效
 export default function ToolsPanel(): ReactElement {
@@ -36,12 +36,13 @@ export default function ToolsPanel(): ReactElement {
   }
 
   return (
-    <SettingsSection title="工具">
-      <SettingsRow
-        title="内置工具"
-        description="开启或关闭工具，修改后立即生效"
-        control={<SettingsFeedback msg={msg} />}
-      />
+    // 保存失败提示放在分组标题下，避免占用单独的工具行
+    <SettingsSection
+      title="工具"
+      description={msg ? (
+        <span className={msg.ok ? 'text-success' : 'text-destructive'}>{msg.text}</span>
+      ) : undefined}
+    >
       {tools.map((item) => (
         <SettingsRow
           key={item.name}
