@@ -149,3 +149,27 @@
     </ul>
     <h2>提交文案</h2>
     <p><code>fix(chat): 打开方式菜单改用应用真实图标并去掉分体按钮竖线、收窄下拉宽度</code></p>
+
+    <hr />
+    <h1>追加：思考面板增加「处理被中断」状态</h1>
+    <h2>改动背景</h2>
+    <p>用户要求在三态基础上增加「处理被中断」：用户点停止打断当前回复后，思考面板标题应显示为被中断而不是「处理完毕」或「处理失败」。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>shared/schemas/agent.schema.ts</code>：导出常量 <code>INTERRUPTED_TRACE_MESSAGE = '已打断当前回答'</code>，作为中断项固定文案。</li>
+      <li><code>src/main/agent/chatSession.ts</code>：<code>promptChatSession</code> 的 catch 中，错误码为 <code>INTERRUPTED</code> 时向 trace 写入固定 error 项「已打断当前回答」（同名不重复记）；中断项随 trace 落库，历史消息同样可识别。</li>
+      <li><code>src/renderer/src/components/chat/ChatTrace.tsx</code>：标题四态——进行中「正在处理...」、结束后且含中断项「处理被中断」（优先于失败判断）、含其它 error 项「处理失败」、否则「处理完毕」；被中断时图标用 <code>CircleSlash</code> 且不标红。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>中断项写入前检查同名项避免重复；未中断的失败路径（模型/超时错误）判定不变。</p>
+    <h2>涉及模块</h2>
+    <p>共享 schema、主进程对话会话 trace 记录、渲染层思考面板组件。</p>
+    <h2>影响范围</h2>
+    <p>仅影响思考面板标题/图标判定与中断时 trace 末尾多一条「已打断当前回答」记录；工具/子 agent 执行、正文落库与发送流程不变。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 与 <code>npm run build</code> 通过。</li>
+      <li>未验证项：Electron 运行态（需重启主进程加载 chatSession 改动）下生成中点停止，确认标题为「处理被中断」且展开能看到中断项。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <p><code>feat(ChatTrace): 思考面板新增处理被中断状态并记录中断项</code></p>
