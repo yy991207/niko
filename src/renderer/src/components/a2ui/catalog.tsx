@@ -20,9 +20,9 @@ const TableComponent = createComponentImplementation(TableApi, ({ props }) => {
   const caption = typeof props.caption === 'string' ? props.caption : ''
   if (columns.length === 0) return null
   return (
-    <div className="my-3 overflow-hidden rounded-lg border border-border">
+    <div className="my-2 overflow-hidden rounded-lg border border-border">
       {caption && (
-        <div className="border-b border-border bg-muted/40 px-3 py-2 text-xs font-medium text-foreground">
+        <div className="border-b border-border bg-muted/40 px-2.5 py-1.5 text-xs font-medium text-foreground">
           {caption}
         </div>
       )}
@@ -33,7 +33,7 @@ const TableComponent = createComponentImplementation(TableApi, ({ props }) => {
               {columns.map((column, index) => (
                 <th
                   key={`${column}-${index}`}
-                  className="whitespace-nowrap border-b border-border px-3 py-2 font-medium text-foreground"
+                  className="whitespace-nowrap border-b border-border px-2.5 py-1.5 font-medium text-foreground"
                 >
                   {column}
                 </th>
@@ -46,7 +46,7 @@ const TableComponent = createComponentImplementation(TableApi, ({ props }) => {
                 {columns.map((_, cellIndex) => (
                   <td
                     key={cellIndex}
-                    className="border-r border-border px-3 py-2 align-top text-foreground last:border-r-0"
+                    className="border-r border-border px-2.5 py-1.5 align-top text-foreground last:border-r-0"
                   >
                     {row[cellIndex] ?? ''}
                   </td>

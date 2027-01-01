@@ -9,6 +9,7 @@ import {
   type SurfaceModel,
 } from '@a2ui/web_core/v1_0'
 import { chatCatalog } from './catalog'
+import './a2ui.css'
 import type { A2uiActionPayload } from '@renderer/utils/a2ui'
 
 // 全局只初始化一次基础样式与 markdown 渲染器

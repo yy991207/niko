@@ -1,0 +1,400 @@
+/* A2UI 紧凑密度覆盖：只调整字号、间距、控件高度、圆角、阴影强度等尺寸比例，配色一律沿用官方变量。
+   覆盖范围限定在 .a2ui-surfaces 内；官方样式注入 document.adoptedStyleSheets（源顺序晚于本文件），
+   因此这里统一用 .a2ui-surfaces 前缀提高优先级来压过作用域化后的官方选择器。 */
+
+.a2ui-surfaces {
+  font-size: 13px;
+  line-height: 1.55;
+
+  /* 字号阶梯：正文 13px、标签 12px、说明 11px；标题 18/16/15/14/13/12。
+     官方在 :root 上用 var() 声明的派生变量（spacing/font-size）在声明处就已求值，
+     继承下来的是旧值，所以这里把派生变量全部显式重写 */
+  --a2ui-font-size: 13px;
+  --a2ui-font-size-m: 13px;
+  --a2ui-font-size-s: 12px;
+  --a2ui-font-size-xs: 11px;
+  --a2ui-font-size-l: 15px;
+  --a2ui-font-size-xl: 16px;
+  --a2ui-font-size-2xl: 18px;
+  --a2ui-line-height-body: 1.55;
+  --a2ui-line-height-headings: 1.35;
+
+  /* 间距网格：xs 2 / s 4 / m 6 / l 10 / xl 16 */
+  --a2ui-grid-base: 6px;
+  --a2ui-spacing-xs: 2px;
+  --a2ui-spacing-s: 4px;
+  --a2ui-spacing-m: 6px;
+  --a2ui-spacing-l: 10px;
+  --a2ui-spacing-xl: 16px;
+
+  /* 圆角与边框粗细 */
+  --a2ui-border-radius: 10px;
+  --a2ui-border-width: 1px;
+
+  /* 标签文字：12px / 500，与项目表单 Label 一致 */
+  --a2ui-label-font-size: 12px;
+  --a2ui-label-font-weight: 500;
+
+  /* 布局容器：默认 gap 8px 收窄到 6px */
+  --a2ui-column-gap: 6px;
+  --a2ui-row-gap: 6px;
+
+  /* 卡片：内边距 12、圆角对齐项目 --radius、更轻的阴影；去掉自带外边距，改由容器 gap 控制 */
+  --a2ui-card-padding: 12px;
+  --a2ui-card-border-radius: 10px;
+  --a2ui-card-box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --a2ui-card-margin: 0;
+
+  /* 按钮：高约 30px、圆角 8px，去掉默认外边距 */
+  --a2ui-button-padding: 6px 12px;
+  --a2ui-button-border-radius: 8px;
+  --a2ui-button-margin: 0;
+  --a2ui-button-font-weight: 500;
+  --a2ui-button-box-shadow: none;
+
+  /* 输入框：字号 13px、内边距 6px 10px、圆角 8px */
+  --a2ui-textfield-padding: 6px 10px;
+  --a2ui-textfield-border-radius: 8px;
+  --a2ui-textfield-label-font-size: 12px;
+  --a2ui-textfield-label-font-weight: 500;
+
+  /* 单选 / 复选 / chips：控件 13-14px，选项间距 6px */
+  --a2ui-choicepicker-gap: 6px;
+  --a2ui-choicepicker-padding: 0;
+  --a2ui-choicepicker-checkbox-size: 13px;
+  --a2ui-choicepicker-label-font-size: 13px;
+  --a2ui-choicepicker-label-font-weight: 500;
+  --a2ui-choicepicker-filter-padding: 5px 8px;
+  --a2ui-choicepicker-filter-margin-bottom: 4px;
+  --a2ui-choicepicker-chip-padding: 3px 10px;
+  --a2ui-choicepicker-chip-font-size: 12px;
+  --a2ui-checkbox-size: 14px;
+  --a2ui-checkbox-gap: 6px;
+  --a2ui-checkbox-margin: 0;
+  --a2ui-checkbox-label-font-size: 13px;
+  --a2ui-checkbox-label-font-weight: 400;
+  --a2ui-checkbox-border-radius: 4px;
+
+  /* 分割线、列表 */
+  --a2ui-divider-spacing: 6px;
+  --a2ui-list-padding: 10px;
+  --a2ui-list-gap: 4px;
+
+  /* 图标与媒体尺寸 */
+  --a2ui-icon-size: 18px;
+  --a2ui-image-border-radius: 8px;
+  --a2ui-image-icon-size: 18px;
+  --a2ui-image-avatar-size: 32px;
+  --a2ui-image-small-feature-size: 88px;
+  --a2ui-image-large-feature-size: 280px;
+  --a2ui-image-header-size: 160px;
+  --a2ui-video-border-radius: 8px;
+  --a2ui-audioplayer-border-radius: 8px;
+  --a2ui-audioplayer-padding: 0;
+
+  /* Tabs：下边框 2px 收窄到 1px，内容区上下留白收紧 */
+  --a2ui-tabs-border: 1px solid var(--a2ui-color-border);
+  --a2ui-tabs-content-padding: 8px 0;
+
+  /* Slider / DateTimeInput / Modal */
+  --a2ui-slider-margin: 0;
+  --a2ui-slider-label-font-size: 12px;
+  --a2ui-slider-label-font-weight: 500;
+  --a2ui-datetimeinput-padding: 5px 8px;
+  --a2ui-datetimeinput-border-radius: 8px;
+  --a2ui-datetimeinput-label-font-size: 12px;
+  --a2ui-datetimeinput-label-font-weight: 500;
+  --a2ui-modal-padding: 16px;
+  --a2ui-modal-border-radius: 12px;
+  --a2ui-modal-box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+
+/* 官方只给部分自定义元素声明了块级/弹性宿主，其余仍是 inline 宿主包着块级内容；
+   统一块级化，避免行内盒被内部块级元素拆开产生额外行盒 */
+.a2ui-surfaces a2ui-card,
+.a2ui-surfaces a2ui-divider,
+.a2ui-surfaces a2ui-list,
+.a2ui-surfaces a2ui-tabs,
+.a2ui-surfaces a2ui-slider,
+.a2ui-surfaces a2ui-datetimeinput,
+.a2ui-surfaces a2ui-video,
+.a2ui-surfaces a2ui-audioplayer,
+.a2ui-surfaces a2ui-image,
+.a2ui-surfaces a2ui-basic-button {
+  display: block;
+}
+
+/* Text：官方把 .a2ui-text 渲染成行内 span，内部 Markdown 的 p/h1/ul 等块级元素又全被清零外边距，
+   块级元素落在行内盒里会被拆成匿名块、行高按继承字号算，标题更容易压到上一行；
+   这里改为块级并补齐内部 Markdown 排版 */
+.a2ui-surfaces .a2ui-text {
+  display: block;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.a2ui-surfaces .a2ui-text.a2ui-text-caption {
+  font-size: var(--a2ui-font-size-xs);
+  line-height: 1.45;
+}
+
+/* 首尾块元素不额外撑开外部间距，间距交给容器 gap 控制 */
+.a2ui-surfaces .a2ui-text > :first-child {
+  margin-top: 0;
+}
+.a2ui-surfaces .a2ui-text > :last-child {
+  margin-bottom: 0;
+}
+
+.a2ui-surfaces .a2ui-text p {
+  margin: 0 0 6px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* Markdown 标题：行高 1.35（官方 1.2 小于苹方字身高度，字形会溢出到上一行），字重对齐项目 Markdown */
+.a2ui-surfaces .a2ui-text h1,
+.a2ui-surfaces .a2ui-text h2,
+.a2ui-surfaces .a2ui-text h3,
+.a2ui-surfaces .a2ui-text h4,
+.a2ui-surfaces .a2ui-text h5,
+.a2ui-surfaces .a2ui-text h6 {
+  margin: 8px 0 4px;
+  font-family: var(--a2ui-font-family-title, inherit);
+  font-weight: 600;
+  line-height: var(--a2ui-line-height-headings);
+}
+.a2ui-surfaces .a2ui-text h1 {
+  font-size: 18px;
+}
+.a2ui-surfaces .a2ui-text h2 {
+  font-size: 16px;
+}
+.a2ui-surfaces .a2ui-text h3 {
+  font-size: 15px;
+}
+.a2ui-surfaces .a2ui-text h4 {
+  font-size: 14px;
+}
+.a2ui-surfaces .a2ui-text h5 {
+  font-size: 13px;
+}
+.a2ui-surfaces .a2ui-text h6 {
+  font-size: 12px;
+}
+
+.a2ui-surfaces .a2ui-text ul,
+.a2ui-surfaces .a2ui-text ol {
+  margin: 0 0 6px;
+  padding-inline-start: 18px;
+}
+.a2ui-surfaces .a2ui-text ul {
+  list-style: disc outside;
+}
+.a2ui-surfaces .a2ui-text ol {
+  list-style: decimal outside;
+}
+.a2ui-surfaces .a2ui-text li {
+  margin: 2px 0;
+  line-height: 1.55;
+}
+.a2ui-surfaces .a2ui-text li > p {
+  margin: 2px 0;
+}
+.a2ui-surfaces .a2ui-text li > ul,
+.a2ui-surfaces .a2ui-text li > ol {
+  margin: 2px 0;
+}
+
+.a2ui-surfaces .a2ui-text blockquote {
+  margin: 6px 0;
+  padding-left: 10px;
+  border-left: 3px solid var(--a2ui-color-border);
+}
+
+.a2ui-surfaces .a2ui-text code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--a2ui-color-secondary) 55%, transparent);
+  font-family: var(--a2ui-font-family-monospace, monospace);
+  font-size: 12px;
+}
+.a2ui-surfaces .a2ui-text pre {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  overflow-x: auto;
+  background: color-mix(in oklab, var(--a2ui-color-secondary) 55%, transparent);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.a2ui-surfaces .a2ui-text pre code {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font-size: inherit;
+}
+
+.a2ui-surfaces .a2ui-text a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.a2ui-surfaces .a2ui-text strong {
+  font-weight: 600;
+}
+.a2ui-surfaces .a2ui-text table {
+  width: 100%;
+  margin: 6px 0;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.a2ui-surfaces .a2ui-text th,
+.a2ui-surfaces .a2ui-text td {
+  padding: 4px 8px;
+  border: 1px solid var(--a2ui-color-border);
+  text-align: left;
+  vertical-align: top;
+}
+.a2ui-surfaces .a2ui-text th {
+  font-weight: 600;
+}
+.a2ui-surfaces .a2ui-text hr {
+  margin: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--a2ui-color-border);
+}
+.a2ui-surfaces .a2ui-text img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+
+/* ChoicePicker：去掉单选/复选的浏览器默认外边距，选项换行时行高 1.45 并与首行文字对齐 */
+.a2ui-surfaces a2ui-choicepicker > label {
+  font-size: 12px;
+  line-height: 1.4;
+}
+.a2ui-surfaces .a2ui-option-label {
+  align-items: flex-start;
+  font-weight: 400;
+  line-height: 1.45;
+}
+.a2ui-surfaces .a2ui-option-input {
+  flex: none;
+  /* 去掉浏览器默认外边距，3px 让 13px 控件与首行文字（行高 1.45）垂直居中 */
+  margin: 3px 0 0;
+}
+.a2ui-surfaces .a2ui-chip {
+  line-height: 1.4;
+}
+
+/* CheckBox：同样去掉浏览器默认外边距 */
+.a2ui-surfaces label.a2ui-checkbox {
+  line-height: 1.45;
+}
+.a2ui-surfaces a2ui-checkbox input {
+  flex: none;
+  margin: 0;
+}
+
+/* TextField：标签与输入框间距 4px，多行文本域限制默认高度 */
+.a2ui-surfaces a2ui-basic-textfield {
+  gap: 4px;
+}
+.a2ui-surfaces a2ui-basic-textfield label {
+  line-height: 1.4;
+}
+.a2ui-surfaces input.a2ui-textfield {
+  font-size: 13px;
+  line-height: 1.4;
+}
+.a2ui-surfaces textarea.a2ui-textfield {
+  min-height: 48px;
+  max-height: 180px;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/* Button：内部 Text 的 Markdown 段落不撑高按钮；默认态自带 1px 边框，上下内边距减 1px 与主按钮等高 */
+.a2ui-surfaces .a2ui-button {
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.a2ui-surfaces .a2ui-button.a2ui-button-default {
+  padding-block: 5px;
+}
+.a2ui-surfaces .a2ui-button .a2ui-text,
+.a2ui-surfaces .a2ui-button .a2ui-text p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* ChoicePicker 过滤输入框字号与正文一致 */
+.a2ui-surfaces .a2ui-filter-input {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* List：带标记的列表给序号/圆点留出缩进，避免紧凑间距下被裁切 */
+.a2ui-surfaces ol.a2ui-list,
+.a2ui-surfaces ul.a2ui-list {
+  padding-inline-start: 1.5em;
+}
+
+/* Tabs：官方写死 2px 下边框与字重，按紧凑比例微调内边距与字号 */
+.a2ui-surfaces .a2ui-tab-bar {
+  gap: 4px;
+}
+.a2ui-surfaces .a2ui-tab-button {
+  padding: 5px 8px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+/* Modal：官方写死 min-width 300px 与关闭按钮 24px 字号 */
+.a2ui-surfaces .a2ui-modal-content {
+  min-width: 280px;
+  max-width: min(520px, 80vw);
+  max-height: 80vh;
+}
+.a2ui-surfaces .a2ui-modal-close {
+  top: 6px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1;
+}
+
+/* Slider / DateTimeInput：标签与输入区间距收紧 */
+.a2ui-surfaces .a2ui-slider-container {
+  gap: 4px;
+}
+.a2ui-surfaces .a2ui-slider-header {
+  line-height: 1.4;
+}
+.a2ui-surfaces .a2ui-slider {
+  height: 18px;
+}
+.a2ui-surfaces .a2ui-date-time-container {
+  gap: 4px;
+}
+.a2ui-surfaces .a2ui-date-time-label {
+  line-height: 1.4;
+}
+.a2ui-surfaces .a2ui-date-time-input {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* 校验错误提示行高与选项间距对齐 */
+.a2ui-surfaces .a2ui-error-message {
+  line-height: 1.4;
+}
