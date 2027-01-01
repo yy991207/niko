@@ -131,7 +131,6 @@ export default function AppSidebar({
   const sessionId = useLessonStore((s) => s.sessionId);
   const loadSessions = useLessonStore((s) => s.loadSessions);
   // 外观设置里的侧栏磨砂开关：关闭后侧栏用实色背景
-  const glassEnabled = useThemeStore((s) => s.sidebarGlassEnabled);
   const pageRounded = useThemeStore((s) => s.pageRounded);
   const loadSession = useLessonStore((s) => s.loadSession);
   const deleteSession = useLessonStore((s) => s.deleteSession);
@@ -736,7 +735,7 @@ export default function AppSidebar({
           // macOS 窗口带 vibrancy：侧栏用 glass-sidebar（透明度与模糊半径由外观设置控制），让桌面壁纸透出来
           className={cn(
             "app-sidebar-surface relative flex h-full flex-col",
-            isMacPlatform && glassEnabled
+            isMacPlatform
               ? "glass-sidebar"
               : "border-r border-sidebar-border bg-sidebar",
             !open && "pointer-events-none",

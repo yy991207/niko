@@ -31,10 +31,6 @@ export default function AppearancePanel(): ReactElement {
   const setPageRounded = useThemeStore((s) => s.setPageRounded);
   const sidebarGlass = useThemeStore((s) => s.sidebarGlass);
   const setSidebarGlass = useThemeStore((s) => s.setSidebarGlass);
-  const sidebarGlassEnabled = useThemeStore((s) => s.sidebarGlassEnabled);
-  const setSidebarGlassEnabled = useThemeStore(
-    (s) => s.setSidebarGlassEnabled,
-  );
   const showFolderCount = useThemeStore((s) => s.showFolderCount);
   const setShowFolderCount = useThemeStore((s) => s.setShowFolderCount);
   const showFileDate = useThemeStore((s) => s.showFileDate);
@@ -105,46 +101,27 @@ export default function AppearancePanel(): ReactElement {
           />
         }
       />
-      {/* 侧栏毛玻璃：仅 macOS 窗口带 vibrancy，开关控制是否启用，强度控制底色透明度与背景模糊半径 */}
+      {/* 侧栏磨砂：仅 macOS 窗口带 vibrancy，滑块直接控制底色不透明到完全透明的范围與模糊半径 */}
       {isMacPlatform && (
-        <>
-          <SettingsRow
-            title="侧栏磨砂"
-            description="开启后左侧边栏透出桌面背景并做模糊；关闭后侧栏使用实色背景"
-            control={
-              <Switch
-                checked={sidebarGlassEnabled}
-                onCheckedChange={setSidebarGlassEnabled}
-                aria-label="侧栏磨砂"
+        <SettingsRow
+          title="侧栏模糊度"
+          description="0 为不透明，100 为完全透明，数值越大背景越模糊"
+          control={
+            <div className="flex w-[180px] items-center gap-2">
+              <Slider
+                min={0}
+                max={100}
+                step={1}
+                value={[sidebarGlass]}
+                onValueChange={([value]) => setSidebarGlass(value)}
+                aria-label="侧栏模糊度"
               />
-            }
-          />
-          <SettingsRow
-            title="侧栏模糊度"
-            description="0 为不透明，100 为完全透明，数值越大背景越模糊"
-            control={
-              <div
-                className={cn(
-                  "flex w-[180px] items-center gap-2",
-                  !sidebarGlassEnabled && "pointer-events-none opacity-40",
-                )}
-              >
-                <Slider
-                  min={0}
-                  max={100}
-                  step={1}
-                  disabled={!sidebarGlassEnabled}
-                  value={[sidebarGlass]}
-                  onValueChange={([value]) => setSidebarGlass(value)}
-                  aria-label="侧栏模糊度"
-                />
-                <span className="w-8 shrink-0 text-right text-[12px] tabular-nums text-muted-foreground">
-                  {sidebarGlass}
-                </span>
-              </div>
-            }
-          />
-        </>
+              <span className="w-8 shrink-0 text-right text-[12px] tabular-nums text-muted-foreground">
+                {sidebarGlass}
+              </span>
+            </div>
+          }
+        />
       )}
     </SettingsSection>
     {/* 页面分区：面板圆角卡片外观 */}

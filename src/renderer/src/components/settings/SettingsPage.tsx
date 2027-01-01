@@ -81,7 +81,6 @@ export default function SettingsPage({ onClose, account }: Props): ReactElement 
   // 设置页左侧分类栏宽度与主界面左侧栏共用同一持久化宽度，避免打开/关闭设置页宽度跳变
   const [sidebarWidth] = useState<number>(() => readSidebarWidth())
   // 侧栏磨砂开关：决定设置页左侧栏是否使用毛玻璃风格
-  const sidebarGlassEnabled = useThemeStore((s) => s.sidebarGlassEnabled)
   const [query, setQuery] = useState('')
 
   // Esc 关闭设置页；子级对话框已处理时不再响应
@@ -111,7 +110,7 @@ export default function SettingsPage({ onClose, account }: Props): ReactElement 
       <aside
         className={cn(
           'app-settings-sidebar flex shrink-0 flex-col border-r border-border/70',
-          isMacPlatform && sidebarGlassEnabled ? 'glass-sidebar' : 'bg-sidebar',
+          isMacPlatform ? 'glass-sidebar' : 'bg-sidebar',
         )}
         style={{ width: sidebarWidth }}
       >

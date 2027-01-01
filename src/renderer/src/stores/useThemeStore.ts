@@ -7,7 +7,6 @@ const BOLD_STORAGE_KEY = "app.boldText";
 const DOCK_STORAGE_KEY = "app.dockEffect";
 const PAGE_ROUNDED_STORAGE_KEY = "app.pageRounded";
 const GLASS_STORAGE_KEY = "app.sidebarGlass";
-const GLASS_ENABLED_STORAGE_KEY = "app.sidebarGlassEnabled";
 const SHOW_FOLDER_COUNT_KEY = "app.library.showFolderCount";
 const SHOW_FILE_DATE_KEY = "app.library.showFileDate";
 const RECOMMENDED_QUESTIONS_KEY = "app.home.recommendedQuestions";
@@ -106,16 +105,6 @@ function readInitialGlass(): number {
   }
 }
 
-// 侧栏磨砂风格开关：默认开启，仅 macOS 生效；关闭后侧栏改用实色底
-function readInitialGlassEnabled(): boolean {
-  try {
-    return parseEnabled(localStorage.getItem(GLASS_ENABLED_STORAGE_KEY));
-  } catch {
-    // 读取失败按默认开启处理
-    return true;
-  }
-}
-
 function readInitialRecommendedQuestions(): string[] {
   try {
     return parseRecommendedQuestions(localStorage.getItem(RECOMMENDED_QUESTIONS_KEY));
@@ -189,7 +178,6 @@ const initialPageRounded = readInitialPageRounded();
 applyPageRounded(initialPageRounded);
 const initialGlass = readInitialGlass();
 applyGlass(initialGlass);
-const initialGlassEnabled = readInitialGlassEnabled();
 const initialShowFolderCount = readInitialShowFolderCount();
 const initialShowFileDate = readInitialShowFileDate();
 const initialRecommendedQuestions = readInitialRecommendedQuestions();
@@ -208,9 +196,6 @@ interface ThemeState {
   // 侧栏毛玻璃强度（0-100）：仅 macOS 生效，控制底色透明度与背景模糊半径
   sidebarGlass: number;
   setSidebarGlass: (sidebarGlass: number) => void;
-  // 是否开启侧栏磨砂风格：关闭后侧栏使用实色背景
-  sidebarGlassEnabled: boolean;
-  setSidebarGlassEnabled: (enabled: boolean) => void;
   // 资料库列表：是否显示文件夹右侧的产物计数
   showFolderCount: boolean;
   setShowFolderCount: (visible: boolean) => void;
@@ -259,16 +244,6 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     }
     broadcastAppearance(BOLD_STORAGE_KEY, bold ? "1" : "0");
     set({ bold });
-  },
-  sidebarGlassEnabled: initialGlassEnabled,
-  setSidebarGlassEnabled: (enabled) => {
-    try {
-      localStorage.setItem(GLASS_ENABLED_STORAGE_KEY, enabled ? "1" : "0");
-    } catch {
-      // 忽略持久化失败
-    }
-    broadcastAppearance(GLASS_ENABLED_STORAGE_KEY, enabled ? "1" : "0");
-    set({ sidebarGlassEnabled: enabled });
   },
   sidebarGlass: initialGlass,
   setSidebarGlass: (sidebarGlass) => {
@@ -384,12 +359,6 @@ function applyExternalAppearance(key: string, raw: string | null): void {
       if (state.sidebarGlass === sidebarGlass) return;
       applyGlass(sidebarGlass);
       useThemeStore.setState({ sidebarGlass });
-      break;
-    }
-    case GLASS_ENABLED_STORAGE_KEY: {
-      const sidebarGlassEnabled = parseEnabled(raw);
-      if (state.sidebarGlassEnabled === sidebarGlassEnabled) return;
-      useThemeStore.setState({ sidebarGlassEnabled });
       break;
     }
     case SHOW_FOLDER_COUNT_KEY: {
