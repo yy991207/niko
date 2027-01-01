@@ -228,7 +228,7 @@ export const BUILTIN_TOOLS = [
   { name: 'save_artifact', label: '生成文档产物' },
   { name: 'read_artifact', label: '查询资料库产物' },
   { name: 'artifact_folder', label: '资料库文件夹归类' },
-  { name: 'workspace_create', label: '创建工作空间' },
+  { name: 'workspace_manage', label: '管理工作空间' },
   { name: 'office_read', label: 'office文件读写' },
   { name: 'skill_install', label: '安装技能' },
   { name: 'mcp_install', label: '安装 MCP' },

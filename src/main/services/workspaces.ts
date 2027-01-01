@@ -153,7 +153,71 @@ export function deleteWorkspace(workspaceId: string): void {
   })
 }
 
-// 解析会话的工作目录：未绑定或目录已不存在时返回 null，由调用方回落到默认工作区
+// 校验新路径是机器上已存在的目录：与 createWorkspace 的文件夹校验保持一致
+function resolveExistingDirectory(folderPath: string): string {
+  const trimmed = folderPath.trim()
+  const targetPath = resolve(trimmed)
+  let isDirectory = false
+  try {
+    isDirectory = Boolean(trimmed) && existsSync(targetPath) && statSync(targetPath).isDirectory()
+  } catch {
+    isDirectory = false
+  }
+  if (!isDirectory) throw new LessonError('UNKNOWN', '所选文件夹不存在或不是目录')
+  return targetPath
+}
+
+// 按工作空间 id 或项目名称（精确匹配，先按 id 再按 name）查当前账户的项目
+export function findWorkspace(key: string): { id: string; name: string; path: string } | null {
+  const ownerId = requireAccountId()
+  const trimmed = key.trim()
+  if (!trimmed) return null
+  const db = getDb()
+  const byId = db
+    .select({ id: workspaces.id, name: workspaces.name, path: workspaces.path })
+    .from(workspaces)
+    .where(and(eq(workspaces.id, trimmed), eq(workspaces.ownerId, ownerId)))
+    .get()
+  if (byId) return byId
+  const byName = db
+    .select({ id: workspaces.id, name: workspaces.name, path: workspaces.path })
+    .from(workspaces)
+    .where(and(eq(workspaces.name, trimmed), eq(workspaces.ownerId, ownerId)))
+    .get()
+  return byName ?? null
+}
+
+// 重定位工作空间：只改记录里的路径，不搬动磁盘文件，也不校验新旧路径是否相同
+export function relocateWorkspace(key: string, newPath: string): WorkspaceDTO {
+  const ownerId = requireAccountId()
+  const target = findWorkspace(key)
+  if (!target) throw new LessonError('UNKNOWN', '工作空间不存在或无权访问')
+  const targetPath = resolveExistingDirectory(newPath)
+  const db = getDb()
+  // 同一账户下同一路径只能对应一个项目（允许该路径本来就是本项目自己的记录）
+  const occupied = db
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(and(eq(workspaces.ownerId, ownerId), eq(workspaces.path, targetPath)))
+    .get()
+  if (occupied && occupied.id !== target.id) {
+    throw new LessonError('UNKNOWN', '该文件夹已被其它项目使用')
+  }
+  db.update(workspaces)
+    .set({ path: targetPath })
+    .where(and(eq(workspaces.id, target.id), eq(workspaces.ownerId, ownerId)))
+    .run()
+  const updated = db
+    .select()
+    .from(workspaces)
+    .where(and(eq(workspaces.id, target.id), eq(workspaces.ownerId, ownerId)))
+    .get()
+  if (!updated) throw new LessonError('UNKNOWN', '工作空间不存在或无权访问')
+  return toDTO(updated)
+}
+
+// 解析会话的工作目录：返回记录中的项目路径，不校验磁盘存在性
+// 未绑定 / 非本账户 / 记录已被删除时返回 null，由调用方回落到默认工作区
 export function resolveSessionWorkspacePath(sessionId: string): string | null {
   const ownerId = requireAccountId()
   const session = getDb()
@@ -167,6 +231,6 @@ export function resolveSessionWorkspacePath(sessionId: string): string | null {
     .from(workspaces)
     .where(and(eq(workspaces.id, session.workspaceId), eq(workspaces.ownerId, ownerId)))
     .get()
-  if (!ws || !ws.path || !existsSync(ws.path)) return null
+  if (!ws || !ws.path) return null
   return ws.path
 }

@@ -25,7 +25,7 @@ import { mcpInstallTool } from './tools/mcpInstall'
 import { createSaveArtifactTool } from './tools/saveArtifact'
 import { readArtifactTool } from './tools/readArtifact'
 import { artifactFolderTool } from './tools/artifactFolder'
-import { workspaceCreateTool } from './tools/workspaceCreate'
+import { workspaceManageTool } from './tools/workspaceManage'
 import { resolveSessionWorkspacePath } from '../services/workspaces'
 import { syncMcpServersToPiAdapter } from '../services/mcp'
 import { resolveEnabledPluginExtensions } from './plugins'
@@ -690,7 +690,7 @@ function buildCustomTools(sessionId: string) {
     ...(enabledTools.includes('save_artifact') ? [createSaveArtifactTool(sessionId)] : []),
     ...(enabledTools.includes('read_artifact') ? [readArtifactTool] : []),
     ...(enabledTools.includes('artifact_folder') ? [artifactFolderTool] : []),
-    ...(enabledTools.includes('workspace_create') ? [workspaceCreateTool] : []),
+    ...(enabledTools.includes('workspace_manage') ? [workspaceManageTool] : []),
     ...(enabledTools.includes('office_read') ? [officeReadTool] : []),
     ...(enabledTools.includes('skill_install') ? [skillInstallTool] : []),
     ...(enabledTools.includes('mcp_install') ? [mcpInstallTool] : []),
@@ -701,7 +701,8 @@ function buildCustomTools(sessionId: string) {
 async function ensureChatSession(sessionId: string, config: ChatConfig): Promise<ChatSessionEntry> {
   const pi = await import('@earendil-works/pi-coding-agent')
   const { agentDir, cwd: defaultCwd } = getPiDirs()
-  // 会话绑定工作空间时用其目录作为 Pi 工作目录，未绑定回落到默认工作区
+  // 会话绑定项目时用项目记录里的 path，未绑定才用默认工作区；
+  // 目录不存在时保持该路径，让文件工具自然报错，由模型在正文提示用户，不静默切换到默认工作区
   const cwd = resolveSessionWorkspacePath(sessionId) ?? defaultCwd
   const agentSettings = getAgentSettings()
   // 该会话实际生效的思考等级（开关关闭时为全局值），同时进签名：变化后重建 Pi 会话

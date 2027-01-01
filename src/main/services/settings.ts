@@ -78,7 +78,12 @@ export function getEnabledTools(): string[] {
     const parsed = JSON.parse(raw) as unknown
     if (!Array.isArray(parsed)) return BUILTIN_TOOLS.map((tool) => tool.name)
     const names = new Set(BUILTIN_TOOLS.map((tool) => tool.name))
-    return parsed.filter((item): item is string => typeof item === 'string' && names.has(item as never))
+    // 旧工具名 workspace_create 已改名为 workspace_manage，先把老账户已保存的开关映射成新名再过滤（去重），
+    // 否则旧名会被当作未知工具静默丢弃，用户的启用/禁用选择失效
+    const migrated = parsed
+      .filter((item): item is string => typeof item === 'string')
+      .map((name) => (name === 'workspace_create' ? 'workspace_manage' : name))
+    return [...new Set(migrated.filter((name) => names.has(name as never)))]
   } catch {
     return BUILTIN_TOOLS.map((tool) => tool.name)
   }
