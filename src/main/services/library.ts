@@ -61,6 +61,7 @@ export function listSessions(): LearningSessionDTO[] {
     parent_session_id: row.parentSessionId ?? '',
     branch_from_message_id: row.branchFromMessageId ?? '',
     pinned_at: row.pinnedAt ?? 0,
+    unread_at: row.unreadAt ?? 0,
   }))
 }
 
@@ -233,6 +234,7 @@ export function getSession(id: string): LearningSessionDetailDTO | null {
     parent_session_id: row.parentSessionId ?? '',
     branch_from_message_id: row.branchFromMessageId ?? '',
     pinned_at: row.pinnedAt ?? 0,
+    unread_at: row.unreadAt ?? 0,
     artifacts: sessionArtifactList,
   }
 }
@@ -394,6 +396,26 @@ export function setSessionPinned(id: string, pinned: boolean): void {
     .update(learningSessions)
     .set({ pinnedAt: pinned ? Date.now() : 0 })
     .where(and(eq(learningSessions.id, id), eq(learningSessions.ownerId, ownerId)))
+    .run()
+}
+
+// 回复处理结束后标记会话未读（侧栏显示未读小点，重启后仍保留）
+export function markSessionUnread(sessionId: string): void {
+  const ownerId = requireAccountId()
+  getDb()
+    .update(learningSessions)
+    .set({ unreadAt: Date.now() })
+    .where(and(eq(learningSessions.id, sessionId), eq(learningSessions.ownerId, ownerId)))
+    .run()
+}
+
+// 打开会话后清未读（未读小点消失）
+export function markSessionRead(sessionId: string): void {
+  const ownerId = requireAccountId()
+  getDb()
+    .update(learningSessions)
+    .set({ unreadAt: 0 })
+    .where(and(eq(learningSessions.id, sessionId), eq(learningSessions.ownerId, ownerId)))
     .run()
 }
 

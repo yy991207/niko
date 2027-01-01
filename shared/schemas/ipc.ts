@@ -176,6 +176,8 @@ export const IpcInvoke = {
   sessionSetPinned: 'sessions:set-pinned',
   // 产物置顶/取消置顶
   artifactSetPinned: 'artifacts:set-pinned',
+  // 会话标记已读（清未读提示）
+  sessionMarkRead: 'sessions:mark-read',
 } as const
 
 // ========== 下行语音载荷（主对话朗读） ==========
@@ -243,6 +245,7 @@ export const LearningSessionDTOSchema = z.object({
   parent_session_id: z.string(), // 父会话 id（分支会话指向来源会话），空串表示顶层普通会话
   branch_from_message_id: z.string(), // 分叉点消息 id，空串表示非分支会话
   pinned_at: z.number(), // 置顶时间戳（毫秒），0 表示未置顶
+  unread_at: z.number(), // 未读时间戳（毫秒），0 表示已读；回复结束后写入，打开会话后清零
 })
 export type LearningSessionDTO = z.infer<typeof LearningSessionDTOSchema>
 
@@ -489,6 +492,8 @@ export interface TutorBridgeApi {
   setSessionPinned: (id: string, pinned: boolean) => Promise<{ success: boolean }>
   // 产物置顶/取消置顶（置顶项在资料库列表与文件夹分组内排最前）
   setArtifactPinned: (id: string, pinned: boolean) => Promise<{ success: boolean }>
+  // 标记会话已读（清未读提示）
+  markSessionRead: (id: string) => Promise<{ success: boolean }>
 }
 
 // 可打开某文件的单个应用：icon 为空串表示未取到图标
@@ -604,6 +609,7 @@ export const IpcSchemas = {
   sessionBranch: SessionBranchInputSchema,
   sessionSetPinned: SetPinnedInputSchema,
   artifactSetPinned: SetPinnedInputSchema,
+  sessionMarkRead: z.string().min(1),
   sessionSetWorkspace: SetSessionWorkspaceInputSchema,
   workspaceCreate: WorkspaceCreateInputSchema,
   workspaceDelete: WorkspaceDeleteInputSchema,

@@ -380,6 +380,8 @@ export default function AppSidebar({
                   ? selectedIds.has(session.id)
                   : sessionId === session.id);
               const selected = selectedIds.has(session.id);
+              // 未读小点：回复已处理结束且不是当前打开的会话（打开后即清未读）
+              const unreadDot = session.unread_at > 0 && !active;
               // 该项的操作菜单展开时也视为选中，与当前会话同一种高亮
               const highlighted =
                 view === "study" &&
@@ -543,8 +545,9 @@ export default function AppSidebar({
                   </button>
                   {!batchMode && (
                     <>
-                      {/* 未悬停时只展示进行中/失败的状态 icon（成功不再显图标）；鼠标悬停/聚焦/菜单打开时让位给三点操作按钮 */}
+                      {/* 右侧状态位（未悬停时显示）：进行中转圈 > 未读小点 > 失败感叹号；悬停/聚焦时让位三点按钮 */}
                       {(session.replyState === "ing" ||
+                        unreadDot ||
                         session.replyState === "error") && (
                         <span
                           aria-hidden="true"
@@ -552,6 +555,8 @@ export default function AppSidebar({
                         >
                           {session.replyState === "ing" ? (
                             <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : unreadDot ? (
+                            <span className="h-2 w-2 rounded-full bg-blue-500" />
                           ) : (
                             <CircleAlert className="h-4 w-4" />
                           )}

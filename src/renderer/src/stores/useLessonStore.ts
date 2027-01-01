@@ -567,7 +567,12 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
 
     onSessionUpdated: (payload) => {
       const state = get()
-      if (!state.sessionId || payload.session_id !== state.sessionId) return
+      if (!state.sessionId) return
+      if (payload.session_id !== state.sessionId) {
+        // 后台会话处理结束：刷新会话列表以更新未读标记（侧栏未读小点）
+        void get().loadSessions()
+        return
+      }
       const sid = payload.session_id
       const seq = turnSeq
       // 本轮已收口：回拉完成前的残留增量不再拼接，避免落库后流式气泡复活
@@ -604,6 +609,13 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
         }
         void get().loadSessions()
         void get().refreshSessionArtifacts()
+        // 当前会话已在眼前：清除未读标记（库内与本地列表同步清零，侧栏不显示未读点）
+        void window.tutorApi.markSessionRead(sid).catch(() => undefined)
+        set((prev) => ({
+          sessions: prev.sessions.map((item) =>
+            item.id === sid && item.unread_at !== 0 ? { ...item, unread_at: 0 } : item,
+          ),
+        }))
       })()
     },
 
@@ -782,6 +794,15 @@ const buildLessonStore = () => create<LessonState>((set, get) => {
           tokenUsage,
         })
         rememberSession(detail.id)
+        // 打开会话即视为已读：清库内未读并同步本地列表（去掉侧栏未读点）
+        if (detail.unread_at > 0) {
+          void window.tutorApi.markSessionRead(detail.id).catch(() => undefined)
+          set((state) => ({
+            sessions: state.sessions.map((item) =>
+              item.id === detail.id ? { ...item, unread_at: 0 } : item,
+            ),
+          }))
+        }
         // 会话切换完成后拉取该会话的旁路问答历史
         void get().loadBtwMessages(detail.id)
         // 恢复进行中的回复等待态（刷新页后继续接收思考过程事件、等待后台回复完成）

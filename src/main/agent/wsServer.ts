@@ -37,6 +37,7 @@ import {
 import { loadChatConfigForSession } from '../services/models'
 import {
   appendChatMessage,
+  markSessionUnread,
   assertSessionOwned,
   createChatSession,
   getArtifactByPath,
@@ -405,6 +406,8 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
           )
           assistantSaved = true
           trace.finish()
+          // 回复处理结束：标记会话未读（侧栏显示未读小点，打开会话后清除）
+          markSessionUnread(sid)
           const response: ConversationReply = {
             intent: 'CHAT',
             sessionId: sid,
@@ -438,6 +441,8 @@ async function routeMessage(ws: WebSocket, raw: string): Promise<void> {
             )
             if (messageId) {
               assistantSaved = true
+              // 失败/中断也属于处理结束：同样标记未读，等用户点开查看
+              markSessionUnread(sid)
               broadcastSessionUpdated(sid)
             }
           }

@@ -105,6 +105,7 @@ const api: TutorBridgeApi = {
     ipcRenderer.invoke(IpcInvoke.sessionSetPinned, { id, pinned }),
   setArtifactPinned: (id, pinned) =>
     ipcRenderer.invoke(IpcInvoke.artifactSetPinned, { id, pinned }),
+  markSessionRead: (id) => ipcRenderer.invoke(IpcInvoke.sessionMarkRead, id),
 }
 
 contextBridge.exposeInMainWorld('tutorApi', api)

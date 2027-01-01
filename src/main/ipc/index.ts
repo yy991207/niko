@@ -44,6 +44,7 @@ import {
   renameChatSession,
   setSessionPinned,
   setArtifactPinned,
+  markSessionRead,
 } from '../services/library'
 import {
   createWorkspace,
@@ -454,6 +455,13 @@ export function registerIpcHandlers(): void {
   handle(IpcInvoke.artifactSetPinned, (_event, raw) => {
     const input = IpcSchemas.artifactSetPinned.parse(raw)
     setArtifactPinned(input.id, input.pinned)
+    return { success: true }
+  })
+  // 会话标记已读：清未读时间戳（侧栏未读小点消失）
+  handle(IpcInvoke.sessionMarkRead, (_event, raw) => {
+    const id = IpcSchemas.sessionMarkRead.parse(raw)
+    assertSessionOwned(id)
+    markSessionRead(id)
     return { success: true }
   })
 }

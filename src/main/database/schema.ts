@@ -111,6 +111,8 @@ export const learningSessions = sqliteTable('learning_sessions', {
   branchFromMessageId: text('branch_from_message_id').notNull().default(''),
   // 置顶时间戳（毫秒），0 表示未置顶；置顶会话在列表与工作空间分组里排最前
   pinnedAt: integer('pinned_at').notNull().default(0),
+  // 未读时间戳（毫秒），0 表示已读：回复处理结束后写入，用户打开会话后清零
+  unreadAt: integer('unread_at').notNull().default(0),
   // 最近一次 AI 回复运行状态：idle / ing / success / error（左侧列表未悬停时展示）
   replyState: text('reply_state').notNull().default('idle'),
   // 答题进度（服务端运行时状态，JSON），刷新/重启后恢复

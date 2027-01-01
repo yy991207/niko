@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS learning_sessions (
   parent_session_id TEXT NOT NULL DEFAULT '',
   branch_from_message_id TEXT NOT NULL DEFAULT '',
   pinned_at INTEGER NOT NULL DEFAULT 0,
+  unread_at INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 ,
@@ -227,6 +228,8 @@ export function initDatabase(): AppDb {
   // 旧库补列：会话与产物的置顶时间戳（0 表示未置顶）
   ensureColumn(sqlite, 'learning_sessions', 'pinned_at', 'INTEGER NOT NULL DEFAULT 0')
   ensureColumn(sqlite, 'artifacts', 'pinned_at', 'INTEGER NOT NULL DEFAULT 0')
+  // 旧库补列：会话未读时间戳（0 表示已读）
+  ensureColumn(sqlite, 'learning_sessions', 'unread_at', 'INTEGER NOT NULL DEFAULT 0')
   ensureColumn(sqlite, 'chat_messages', 'artifact_path', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(sqlite, 'app_settings', 'current_account_id', "TEXT NOT NULL DEFAULT ''")
   // 旧库补列：设置页「提示词」配置的全局系统提示词
