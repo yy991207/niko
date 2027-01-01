@@ -10,6 +10,7 @@ import {
 import { PanelLeft } from 'lucide-react'
 import type { ArtifactDTO, ChatImageMeta } from '@shared/schemas/ipc'
 import { useLessonStore } from '../stores/useLessonStore'
+import { useComposerDraftStore } from '../stores/useComposerDraftStore'
 import { useThemeStore } from '../stores/useThemeStore'
 import { cn } from '@renderer/lib/utils'
 import { useDockList } from '@renderer/lib/useDockList'
@@ -127,34 +128,25 @@ export default function StudyPage({
   const btwPending = useLessonStore((s) => s.btwMessages.some((item) => item.status === 'pending'))
   const sendBtw = useLessonStore((s) => s.sendBtw)
 
-  // 当前会话草稿（含未发送文字与图片/文件附件）按会话 id 隔离存储；新会话使用 '__new__' 草稿 key
+  // 当前会话草稿（含未发送文字与图片/文件附件）按会话 id 隔离存在全局草稿 store：
+  // 切到资料库/设置等整页后输入框卸载重建仍能恢复，后续新增全屏页面也不会丢；新会话使用 '__new__' 草稿 key
   const draftKey = sessionId ?? '__new__'
-  interface ComposerDraft {
-    text: string
-    files: File[]
-  }
-  const [drafts, setDrafts] = useState<Record<string, ComposerDraft>>({})
+  const drafts = useComposerDraftStore((s) => s.drafts)
   const draft = drafts[draftKey] ?? { text: '', files: [] }
   const input = draft.text
   // 草稿写入口用 useCallback 固定引用，保证依赖它们的消息区回调（编辑回填）在打字时不失效
   const setInput = useCallback(
     (value: string): void => {
-      setDrafts((prev) => {
-        const current = prev[draftKey] ?? { text: '', files: [] }
-        if (current.text === value) return prev
-        return { ...prev, [draftKey]: { ...current, text: value } }
-      })
+      useComposerDraftStore.getState().setDraftText(draftKey, value)
     },
     [draftKey]
   )
   const setDraftFiles = useCallback(
     (updater: (files: File[]) => File[]): void => {
-      setDrafts((prev) => {
-        const current = prev[draftKey] ?? { text: '', files: [] }
-        const nextFiles = updater(current.files)
-        if (nextFiles === current.files) return prev
-        return { ...prev, [draftKey]: { ...current, files: nextFiles } }
-      })
+      const current = useComposerDraftStore.getState().drafts[draftKey]?.files ?? []
+      const nextFiles = updater(current)
+      if (nextFiles === current) return
+      useComposerDraftStore.getState().setDraftFiles(draftKey, nextFiles)
     },
     [draftKey]
   )
@@ -175,11 +167,7 @@ export default function StudyPage({
 
   // 发送成功后清空当前会话草稿（文字与附件），避免已发送附件残留在输入框
   const clearDraftAfterSend = (): void => {
-    setDrafts((prev) => {
-      const current = prev[draftKey]
-      if (!current || (current.text === '' && current.files.length === 0)) return prev
-      return { ...prev, [draftKey]: { text: '', files: [] } }
-    })
+    useComposerDraftStore.getState().clearDraft(draftKey)
     injectionTokenRef.current += 1
     setInjectedFiles({ token: injectionTokenRef.current, files: [] })
   }
