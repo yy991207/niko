@@ -232,6 +232,10 @@ export default function ChatComposer({
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const dragDepthRef = useRef(0)
   const [files, setFiles] = useState<File[]>([])
+  // 已同步给父组件的附件引用：null 表示尚未同步过（首次挂载空列表不回调）
+  const syncedFilesRef = useRef<File[] | null>(null)
+  // 已消费的注入 token：同一 token 只追加一次，避免 StrictMode/重挂载重复追加
+  const lastInjectedTokenRef = useRef<number | null>(null)
   const [previewImage, setPreviewImage] = useState<{ src: string; title: string } | null>(null)
   const [fileError, setFileError] = useState('')
   const [isDragging, setIsDragging] = useState(false)
@@ -361,15 +365,6 @@ export default function ChatComposer({
     onCompact?.()
   }
 
-  // 附件状态统一通过更新器变更，变更后同步给父组件保存草稿
-  const updateFiles = (updater: (prev: File[]) => File[]): void => {
-    setFiles((prev) => {
-      const next = updater(prev)
-      if (next !== prev) onFilesChange?.(next)
-      return next
-    })
-  }
-
   const triggerSend = (): void => {
     if (isCompactCommand) {
       runCompact()
@@ -377,7 +372,7 @@ export default function ChatComposer({
     }
     if (!canSend) return
     const snapshot = files
-    updateFiles(() => [])
+    setFiles([])
     setFileError('')
     // 发送后回到默认两行高度
     setExpanded(false)
@@ -451,15 +446,28 @@ export default function ChatComposer({
         }
         accepted.push(file)
       }
-      if (accepted.length > 0) updateFiles((prev) => [...prev, ...accepted])
+      if (accepted.length > 0) setFiles((prev) => [...prev, ...accepted])
       setFileError(error)
     },
     [files.length]
   )
 
-  // 父组件注入附件（历史消息图片回填）：与手动上传走同一套数量校验，token 不变时不重复追加
+  // 附件变化后单独同步给父组件保存草稿：首次挂载的空列表不回调，发送清空时仍会同步
+  useEffect(() => {
+    if (syncedFilesRef.current === files) return
+    if (syncedFilesRef.current === null && files.length === 0) {
+      syncedFilesRef.current = files
+      return
+    }
+    syncedFilesRef.current = files
+    onFilesChange?.(files)
+  }, [files, onFilesChange])
+
+  // 父组件注入附件（历史消息图片回填）：与手动上传走同一套数量校验，同一 token 只消费一次
   useEffect(() => {
     if (!injectedFiles || injectedFiles.files.length === 0) return
+    if (lastInjectedTokenRef.current === injectedFiles.token) return
+    lastInjectedTokenRef.current = injectedFiles.token
     addFiles(injectedFiles.files)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [injectedFiles?.token])
@@ -519,7 +527,7 @@ export default function ChatComposer({
   }
 
   const removeFile = (index: number): void => {
-    updateFiles((prev) => prev.filter((_, i) => i !== index))
+    setFiles((prev) => prev.filter((_, i) => i !== index))
     setFileError('')
   }
 
@@ -540,7 +548,7 @@ export default function ChatComposer({
     }, 400)
     setLibraryMenuOpen(true)
     if (selectedLibraryIds.has(artifact.id)) {
-      updateFiles((prev) => prev.filter((file) => getLibraryAttachment(file)?.id !== artifact.id))
+      setFiles((prev) => prev.filter((file) => getLibraryAttachment(file)?.id !== artifact.id))
       setFileError('')
       return
     }
@@ -770,7 +778,7 @@ export default function ChatComposer({
           >
             {expanded ? <Minimize2 /> : <Maximize2 />}
           </InputGroupButton>
-          <InputGroupAddon align="block-end">
+          <InputGroupAddon align="block-end" className="max-md:gap-1 max-md:px-2">
             {/* 加号菜单：上传本地文件 / 从资料库选择产物 */}
             <DropdownMenu
               modal={false}
@@ -864,8 +872,9 @@ export default function ChatComposer({
             <ChatWorkspaceMenu
               workspaceId={workspaceId}
               onSelect={onSelectWorkspace}
+              className="max-md:max-w-[112px] max-md:px-1.5"
             />
-            <ChatModelMenu className="ml-auto" sessionId={sessionId} />
+            <ChatModelMenu className="ml-auto max-md:min-w-0 max-md:shrink" sessionId={sessionId} />
             {isCompactCommand ? (
               <InputGroupButton
                 type="button"
@@ -918,7 +927,7 @@ export default function ChatComposer({
       {(!hideHint || showCounter || fileError || hasTokenUsage) && (
         <div
           className={cn(
-            'mt-1 flex items-center gap-2 px-2 text-[11px] leading-4 text-muted-foreground',
+            'mt-1 flex items-center gap-2 px-2 text-[11px] leading-4 text-muted-foreground max-md:gap-1.5 max-md:px-1',
             hintCentered && !hasTokenUsage && !fileError && !showCounter
               ? 'justify-center'
               : 'justify-between'
@@ -926,23 +935,25 @@ export default function ChatComposer({
         >
           <span className="min-w-0 truncate">{hideHint ? '' : hintText}</span>
           {(hasTokenUsage || fileError || showCounter) && (
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex min-w-0 shrink items-center gap-3 max-md:gap-2">
             {hasTokenUsage && tokenUsageView && (
               <span
-                className="whitespace-nowrap tabular-nums"
+                className="flex min-w-0 items-center tabular-nums"
                 title={tokenUsageView.tooltip}
               >
-                {tokenUsageView.prefix && <span>{tokenUsageView.prefix}</span>}
-                {tokenUsageView.prefix && tokenUsageView.context && ' '}
-                {tokenUsageView.context && (
-                  <span className={tokenUsageView.contextTone}>{tokenUsageView.context}</span>
-                )}
+                <span className="min-w-0 truncate">
+                  {tokenUsageView.prefix && <span>{tokenUsageView.prefix}</span>}
+                  {tokenUsageView.prefix && tokenUsageView.context && ' '}
+                  {tokenUsageView.context && (
+                    <span className={tokenUsageView.contextTone}>{tokenUsageView.context}</span>
+                  )}
+                </span>
                 {tokenUsageView.compactThreshold !== null && (
                   <span
-                    className="ml-1 inline-flex items-center gap-0.5 text-muted-foreground"
+                    className="ml-1 inline-flex shrink-0 items-center gap-0.5 text-muted-foreground"
                     title={`自动压缩阈值 ${tokenUsageView.compactThreshold}%`}
                   >
-                    <Shrink className="size-3" aria-hidden="true" />
+                    <Shrink className="size-3 shrink-0" aria-hidden="true" />
                     {tokenUsageView.compactThreshold}%
                   </span>
                 )}

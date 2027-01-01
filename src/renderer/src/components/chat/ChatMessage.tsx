@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react'
 import {
   Check,
   Copy,
+  Ellipsis,
   GitBranch,
   ImageIcon,
   Loader2,
@@ -36,6 +37,12 @@ import { Message, MessageContent, MessageFooter } from '../ui/message'
 import { Bubble, BubbleContent } from '../ui/bubble'
 import { Button } from '../ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../ui/dropdown-menu'
 import { THINKING_LEVELS } from '@shared/schemas/settings.schema'
 
 type FeedbackValue = 'like' | 'dislike' | null
@@ -575,72 +582,96 @@ export function ChatMessageActions({
 
   return (
         <MessageFooter>
-          {createdAt && (
-            <span className="px-1 text-xs tabular-nums text-muted-foreground">
-              {formatClock(createdAt)}
-            </span>
-          )}
           <MessageAction label="复制" onClick={() => void handleCopy()}>
             {copied ? <Check /> : <Copy />}
           </MessageAction>
-          {canSpeak && (
-            <MessageAction label={speakTitle} onClick={onSpeak}>
-              {speakPhase === 'loading' ? (
-                <Loader2 className="animate-spin" />
-              ) : (
-                <Volume2 className={cn(speakPhase === 'playing' && 'animate-pulse')} />
+          {/* 其余操作收进「更多」菜单，底栏只保留复制与三点按钮 */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="更多"
+                title="更多"
+                className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground"
+              >
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="min-w-[11rem]">
+              {canSpeak && (
+                <DropdownMenuItem onSelect={() => onSpeak?.()}>
+                  {speakPhase === 'loading' ? (
+                    <Loader2 className="animate-spin" />
+                  ) : (
+                    <Volume2 className={cn(speakPhase === 'playing' && 'animate-pulse')} />
+                  )}
+                  {speakTitle}
+                </DropdownMenuItem>
               )}
-            </MessageAction>
-          )}
-          <MessageAction
-            label="赞"
-            active={feedback === 'like'}
-            aria-pressed={feedback === 'like'}
-            onClick={() => toggleFeedback('like')}
-          >
-            <ThumbsUp className={feedback === 'like' ? 'fill-current' : undefined} />
-          </MessageAction>
-          <MessageAction
-            label="踩"
-            active={feedback === 'dislike'}
-            aria-pressed={feedback === 'dislike'}
-            onClick={() => toggleFeedback('dislike')}
-          >
-            <ThumbsDown className={feedback === 'dislike' ? 'fill-current' : undefined} />
-          </MessageAction>
-          {onBranch && (
-            <MessageAction label="从此处开始新对话" disabled={actionsBusy} onClick={onBranch}>
-              <GitBranch />
-            </MessageAction>
-          )}
-          {onRetry && (
-            <MessageAction label="重试" disabled={actionsBusy} onClick={onRetry}>
-              <RefreshCw />
-            </MessageAction>
-          )}
-          {metricsText && (
-            <span
-              className="px-1.5 text-xs tabular-nums text-muted-foreground"
-              title={metricsTitle}
-            >
-              {metricsText}
-            </span>
-          )}
-          {modelName && (
-            <span
-              className="px-1 text-xs text-muted-foreground"
-              title={`本条回复由 ${modelName} 生成`}
-            >
-              {modelName}
-            </span>
-          )}
-          {thinkingLabel && (
-            <span
-              className="px-1 text-xs text-muted-foreground"
-              title={`本条回复思考等级：${thinkingLabel}`}
-            >
-              {thinkingLabel}
-            </span>
+              <DropdownMenuItem
+                aria-pressed={feedback === 'like'}
+                className={cn(feedback === 'like' && 'bg-accent text-foreground')}
+                onSelect={() => toggleFeedback('like')}
+              >
+                <ThumbsUp className={feedback === 'like' ? 'fill-current' : undefined} />
+                赞
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                aria-pressed={feedback === 'dislike'}
+                className={cn(feedback === 'dislike' && 'bg-accent text-foreground')}
+                onSelect={() => toggleFeedback('dislike')}
+              >
+                <ThumbsDown className={feedback === 'dislike' ? 'fill-current' : undefined} />
+                踩
+              </DropdownMenuItem>
+              {onBranch && (
+                <DropdownMenuItem disabled={actionsBusy} onSelect={() => onBranch()}>
+                  <GitBranch />
+                  从此处开始新对话
+                </DropdownMenuItem>
+              )}
+              {onRetry && (
+                <DropdownMenuItem disabled={actionsBusy} onSelect={() => onRetry()}>
+                  <RefreshCw />
+                  重试
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {/* 时间与性能/模型信息默认隐藏，鼠标悬停该条消息时显示 */}
+          {(createdAt || metricsText || modelName || thinkingLabel) && (
+            <div className="flex min-w-0 items-center gap-1 opacity-0 transition-opacity group-hover/message:opacity-100">
+              {createdAt && (
+                <span className="shrink-0 whitespace-nowrap px-1 text-xs tabular-nums text-muted-foreground">
+                  {formatClock(createdAt)}
+                </span>
+              )}
+              {metricsText && (
+                <span
+                  className="px-1.5 text-xs tabular-nums text-muted-foreground"
+                  title={metricsTitle}
+                >
+                  {metricsText}
+                </span>
+              )}
+              {modelName && (
+                <span
+                  className="px-1 text-xs text-muted-foreground"
+                  title={`本条回复由 ${modelName} 生成`}
+                >
+                  {modelName}
+                </span>
+              )}
+              {thinkingLabel && (
+                <span
+                  className="px-1 text-xs text-muted-foreground"
+                  title={`本条回复思考等级：${thinkingLabel}`}
+                >
+                  {thinkingLabel}
+                </span>
+              )}
+            </div>
           )}
         </MessageFooter>
   )

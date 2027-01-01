@@ -14,6 +14,7 @@ const ScrollArea = React.forwardRef<
   <div ref={ref} className={cn('relative overflow-hidden', className)} {...props}>
     <div
       ref={viewportRef}
+      data-slot="scroll-area-viewport"
       // max-h-[inherit]：外层只写了 max-height 时，滚动视口也必须被同样限高才会形成滚动容器
       className={cn(
         'h-full max-h-[inherit] w-full rounded-[inherit]',

@@ -215,7 +215,7 @@ function ChatMessageList({
       <MessageScroller>
         <TraceAutoScroll messageTick={messageTick} userMessageCount={userMessageCount} active />
         <MessageScrollerViewport>
-          <MessageScrollerContent className="mx-auto w-full max-w-[760px] gap-6 px-6 py-6">
+          <MessageScrollerContent className="mx-auto w-full max-w-[760px] gap-6 px-6 py-6 max-md:gap-4 max-md:px-4 max-md:py-4">
             {/* 错误提示条 */}
             {error && (
               <StatusBanner

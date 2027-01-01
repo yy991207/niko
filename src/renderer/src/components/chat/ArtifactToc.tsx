@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { useLayoutEffect, useState, type ReactElement } from "react";
 import type { ArtifactDTO } from "@shared/schemas/ipc";
 import { cn } from "@renderer/lib/utils";
 import { useDockList } from "@renderer/lib/useDockList";
+import { useTocPopupAnchor } from "@renderer/lib/useTocPopupAnchor";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
 import ArtifactFormatIcon from "../artifacts/ArtifactFormatIcon";
@@ -26,7 +27,11 @@ export default function ArtifactToc({
   const [expanded, setExpanded] = useState(false);
   // 展开态列表项跟随指针的 Dock 式缩放/景深
   const dock = useDockList();
-  const navRef = useRef<HTMLElement | null>(null);
+  // 弹出列表跟随悬停刻度位置显示，不再固定垂直居中
+  const { navRef, popupRef, top, capturePointer } = useTocPopupAnchor(
+    expanded,
+    items.length,
+  );
   // 当前锚点：与发言目录用同一套规则，取顶部已越过预览区的最后一份产物；
   // 这样跳转滚动过程中高亮会随经过的产物逐条移动，不会在卡片间隙里退回最后一项
   const [scrollActiveId, setScrollActiveId] = useState<string | null>(null);
@@ -103,23 +108,36 @@ export default function ArtifactToc({
     <nav
       ref={navRef}
       aria-label="产物目录"
-      onMouseEnter={() => setExpanded(true)}
+      onMouseEnter={(event) => {
+        capturePointer(event.clientY);
+        setExpanded(true);
+      }}
+      onMouseMove={(event) => capturePointer(event.clientY)}
       onMouseLeave={() => {
         setExpanded(false);
         dock.reset();
       }}
-      onFocus={() => setExpanded(true)}
+      onFocus={(event) => {
+        const rect = event.target.getBoundingClientRect();
+        capturePointer(rect.top + rect.height / 2);
+        setExpanded(true);
+      }}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null))
           setExpanded(false);
       }}
       className={cn(
-        "absolute top-1/2 z-10 flex -translate-y-1/2 justify-start",
+        "absolute z-10 flex justify-start",
+        top === null && "top-1/2 -translate-y-1/2",
         expanded ? "left-3 w-[304px]" : "left-1.5",
       )}
+      style={top === null ? undefined : { top }}
     >
       {expanded ? (
-        <div className="w-full overflow-hidden rounded-[14px] border border-border bg-card/90 shadow-[0_6px_24px_rgba(0,0,0,0.06)] backdrop-blur-md duration-150 animate-in fade-in-0 zoom-in-95">
+        <div
+          ref={popupRef}
+          className="w-full overflow-hidden rounded-[14px] border border-border bg-card/90 shadow-[0_6px_24px_rgba(0,0,0,0.06)] backdrop-blur-md duration-150 animate-in fade-in-0 zoom-in-95"
+        >
           <ScrollArea className="max-h-[46vh]" viewportClassName="max-h-[46vh]">
             <div
               ref={dock.listRef}
@@ -132,6 +150,7 @@ export default function ArtifactToc({
                 return (
                   <Button
                     key={item.id}
+                    data-toc-id={item.id}
                     ref={dock.registerItem(index)}
                     type="button"
                     variant="ghost"
@@ -171,6 +190,7 @@ export default function ArtifactToc({
             return (
               <button
                 key={item.id}
+                data-toc-id={item.id}
                 type="button"
                 title={title}
                 aria-label={title}

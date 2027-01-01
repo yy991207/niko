@@ -6,7 +6,7 @@ import {
   type ReactElement,
   type SyntheticEvent,
 } from 'react'
-import { Check, FolderKanban, FolderOpen, Plus, Search, X } from 'lucide-react'
+import { Check, Folder, FolderOpen, Plus, Search, X } from 'lucide-react'
 import type { WorkspaceDTO } from '@shared/schemas/ipc'
 import { cn } from '@renderer/lib/utils'
 import { Button } from '../ui/button'
@@ -170,14 +170,14 @@ export default function ChatWorkspaceMenu({
             size="sm"
             variant="ghost"
             className={cn(
-              'h-7 max-w-[220px] gap-1.5 rounded-full border-0 bg-transparent px-2 text-xs text-muted-foreground shadow-none hover:bg-transparent hover:text-foreground',
+              'h-7 min-w-0 max-w-[220px] gap-1.5 rounded-full border-0 bg-transparent px-2 text-xs text-muted-foreground shadow-none hover:bg-transparent hover:text-foreground',
               className
             )}
             aria-label="选择项目"
             title="选择项目"
           >
-            <FolderKanban className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{current?.name || '选择项目'}</span>
+            <Folder className="h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0 truncate">{current?.name || '选择项目'}</span>
           </InputGroupButton>
         </PopoverTrigger>
       </span>
@@ -194,7 +194,7 @@ export default function ChatWorkspaceMenu({
         {creating ? (
           <div className="space-y-1.5">
             <div className="flex items-center gap-1.5">
-              <FolderKanban className="ml-1 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              <Folder className="ml-1 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               <Input
                 autoFocus
                 value={newName}

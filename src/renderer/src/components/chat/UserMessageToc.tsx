@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { cn } from "@renderer/lib/utils";
+import { useTocPopupAnchor } from "@renderer/lib/useTocPopupAnchor";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
 import {
@@ -27,6 +28,11 @@ export default function UserMessageToc({ items }: Props): ReactElement | null {
   const [expanded, setExpanded] = useState(false);
   // 展开态列表项跟随指针的 Dock 式缩放/景深
   const dock = useDockList();
+  // 弹出列表跟随悬停刻度位置显示，不再固定垂直居中
+  const { navRef, popupRef, top, capturePointer } = useTocPopupAnchor(
+    expanded,
+    items.length,
+  );
   // 上一次有效高亮：视口内暂时没有用户发言时沿用，避免回落到最新一条造成高亮乱跳
   const lastActiveRef = useRef<string | null>(null);
   // 当前高亮：消息项已不再打 scrollAnchor，库的 currentAnchorId 恒为 null，
@@ -58,24 +64,38 @@ export default function UserMessageToc({ items }: Props): ReactElement | null {
 
   return (
     <nav
+      ref={navRef}
       aria-label="用户发言目录"
-      onMouseEnter={() => setExpanded(true)}
+      onMouseEnter={(event) => {
+        capturePointer(event.clientY);
+        setExpanded(true);
+      }}
+      onMouseMove={(event) => capturePointer(event.clientY)}
       onMouseLeave={() => {
         setExpanded(false);
         dock.reset();
       }}
-      onFocus={() => setExpanded(true)}
+      onFocus={(event) => {
+        const rect = event.target.getBoundingClientRect();
+        capturePointer(rect.top + rect.height / 2);
+        setExpanded(true);
+      }}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null))
           setExpanded(false);
       }}
       className={cn(
-        "absolute top-1/2 z-10 flex -translate-y-1/2 justify-end",
+        "absolute z-10 flex justify-end",
+        top === null && "top-1/2 -translate-y-1/2",
         expanded ? "right-3 w-[296px]" : "right-1.5",
       )}
+      style={top === null ? undefined : { top }}
     >
       {expanded ? (
-        <div className="w-full overflow-hidden rounded-[14px] border border-border bg-card/90 shadow-[0_6px_24px_rgba(0,0,0,0.06)] backdrop-blur-md duration-150 animate-in fade-in-0 zoom-in-95">
+        <div
+          ref={popupRef}
+          className="w-full overflow-hidden rounded-[14px] border border-border bg-card/90 shadow-[0_6px_24px_rgba(0,0,0,0.06)] backdrop-blur-md duration-150 animate-in fade-in-0 zoom-in-95"
+        >
           <ScrollArea className="max-h-[46vh]" viewportClassName="max-h-[46vh]">
             <div
               ref={dock.listRef}
@@ -89,6 +109,7 @@ export default function UserMessageToc({ items }: Props): ReactElement | null {
                 return (
                   <Button
                     key={item.id}
+                    data-toc-id={item.id}
                     ref={dock.registerItem(index)}
                     type="button"
                     variant="ghost"
@@ -137,6 +158,7 @@ export default function UserMessageToc({ items }: Props): ReactElement | null {
             return (
               <button
                 key={item.id}
+                data-toc-id={item.id}
                 type="button"
                 title={title}
                 aria-label={title}

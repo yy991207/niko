@@ -142,16 +142,16 @@ export default function ChatModelMenu({
           if (open) void reload();
         }}
       >
-        <span dir="ltr" className="inline-flex max-w-[260px]">
+        <span dir="ltr" className="inline-flex min-w-0 max-w-[260px] max-md:max-w-full">
           <DropdownMenuTrigger asChild>
             <InputGroupButton
               size="sm"
               variant="ghost"
-              className="max-w-[260px] gap-1.5 rounded-full border-0 bg-transparent text-xs text-muted-foreground shadow-none hover:bg-transparent"
+              className="min-w-0 max-w-[260px] max-md:max-w-full gap-1.5 rounded-full border-0 bg-transparent text-xs text-muted-foreground shadow-none hover:bg-transparent"
               aria-label="选择模型与思考等级"
               title="选择模型与思考等级"
             >
-              <span className="truncate">
+              <span className="min-w-0 truncate">
                 {current
                   ? current.displayName || current.modelId
                   : "未配置模型"}
