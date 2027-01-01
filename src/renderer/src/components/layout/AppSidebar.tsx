@@ -558,7 +558,7 @@ export default function AppSidebar({
                             variant="ghost"
                             size="icon-sm"
                             aria-label="更多操作"
-                            className="absolute right-1 top-1/2 h-6 w-6 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-0"
+                            className="absolute right-1 top-1/2 h-6 w-6 -translate-y-1/2 border-0 opacity-0 transition-opacity hover:bg-transparent focus-visible:ring-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-0"
                           >
                             <EllipsisVertical />
                           </Button>
