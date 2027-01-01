@@ -330,7 +330,7 @@ export default function StudyPage({
     window.addEventListener('mouseup', onUp)
   }
 
-  // 切换会话后退出编辑态并聚焦输入框（消息滚动跟随由 MessageScroller 处理）；草稿由 draftKey 自动切换
+  // 切换会话/重新挂载后退出编辑态并聚焦输入框（消息滚动跟随由 MessageScroller 处理）；草稿由 draftKey 自动切换
   useEffect(() => {
     setEditingMessageId(null)
     setConfirmEditOpen(false)
@@ -338,7 +338,12 @@ export default function StudyPage({
     setPreviewArtifactId(null)
     setExternalPreviewArtifact(null)
     setBtwNotice(null)
-    inputRef.current?.focus()
+    const el = inputRef.current
+    if (!el) return
+    el.focus()
+    // 恢复草稿后光标落到文本末尾，避免从设置/资料库返回时停在开头
+    const end = el.value.length
+    el.setSelectionRange(end, end)
   }, [sessionId])
 
   // 统一发送入口：所有用户发言都走普通对话（Pi Agent，带 save_artifact 等工具），已有会话直接续在当前会话里
