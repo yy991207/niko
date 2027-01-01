@@ -332,3 +332,59 @@
     </ul>
     <h2>提交文案</h2>
     <p><code>style(Sidebar): 会话三点图标去掉边框与悬停底色</code></p>
+
+    <hr />
+    <h1>追加：会话与产物支持置顶</h1>
+    <h2>改动背景</h2>
+    <p>用户要求侧栏会话与资料库产物都加上置顶逻辑。置顶项排最前（置顶区按置顶时间倒序，其余保持原排序），菜单可切换置顶/取消置顶，标题前显示图钉图标。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/main/database/schema.ts</code>、<code>src/main/database/index.ts</code>：<code>learning_sessions</code> 与 <code>artifacts</code> 各新增 <code>pinned_at</code>（INTEGER NOT NULL DEFAULT 0，建表 SQL + ensureColumn 旧库补列）。</li>
+      <li><code>shared/schemas/ipc.ts</code>：<code>LearningSessionDTOSchema</code> 与 <code>ArtifactDTOSchema</code> 增加 <code>pinned_at</code>；新增 <code>sessions:set-pinned</code>、<code>artifacts:set-pinned</code> 通道、<code>SetPinnedInputSchema</code>、桥接方法 <code>setSessionPinned</code> / <code>setArtifactPinned</code>。</li>
+      <li><code>src/main/services/library.ts</code>：新增 <code>setSessionPinned</code>、<code>setArtifactPinned</code>（只改 pinned_at，不动 updated_at）；<code>listSessions</code> / <code>listArtifacts</code> / <code>listArtifactsPage</code> 排序改为置顶优先（<code>pinned_at &gt; 0</code> 倒序、置顶时间倒序、其余更新时间倒序）；各 DTO 映射补 <code>pinned_at</code>（含 <code>ARTIFACT_META_COLUMNS</code> 与详情 DTO）。</li>
+      <li><code>src/main/ipc/index.ts</code>、<code>src/preload/index.ts</code>：注册两个通道并暴露桥接方法。</li>
+      <li><code>src/renderer/src/stores/useLessonStore.ts</code>：新增 <code>setSessionPinned</code>（成功后刷新会话列表）。</li>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：<code>sortedSessions</code> 改为置顶优先排序；会话菜单顶部新增置顶/取消置顶项；标题前显示图钉图标。</li>
+      <li><code>src/renderer/src/pages/ArtifactsPage.tsx</code>、<code>src/renderer/src/components/common/ListItem.tsx</code>：产物菜单新增置顶/取消置顶；<code>ListItem</code> 支持 <code>pinned</code> 属性在标题前显示图钉。</li>
+      <li><code>PRD.md</code> 5.4、<code>TDD.md</code> 5.4/5.5/6.1/6.3：同步置顶规则、字段与通道说明。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <ul>
+      <li>会话置顶前校验会话归属；产物置顶更新语句按账户过滤；失败不改变现有排序。</li>
+      <li>置顶不修改 updated_at，不影响未置顶区的时间排序。</li>
+    </ul>
+    <h2>涉及模块</h2>
+    <p>主进程数据库 schema/补列、会话与产物服务、IPC 与 preload、渲染层侧栏与资料库列表。</p>
+    <h2>影响范围</h2>
+    <p>新增置顶能力；会话/产物原有排序（置顶区之外）与其它操作不变。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 与 <code>npm run build</code> 通过。</li>
+      <li>未验证项：Electron 运行态（需重启主进程）下会话/产物置顶后的排序、图标与菜单文案切换。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <p><code>feat(pin): 会话与产物支持置顶（置顶优先排序、菜单切换与图钉标识）</code></p>
+
+    <hr />
+    <h1>追加：输入框草稿改为全局保存（切页/重启不丢）</h1>
+    <h2>改动背景</h2>
+    <p>用户在输入框输入内容后切到设置/资料库页面会丢失：原草稿 <code>drafts</code> 是 StudyPage 组件内 state，切整页时 StudyPage 卸载、草稿随之清空；后续还会新增全屏页面，需要应用级保存。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/stores/useComposerDraftStore.ts</code>（新增）：按会话 key（<code>__new__</code> 表示新会话）保存文字与附件 File 的全局 zustand store；文字变更同步写 localStorage <code>composer.drafts.v1</code>（重启恢复），附件 File 对象留在运行内存（跨页面切换不丢），<code>clearDraft</code> 同时清内存与 localStorage。</li>
+      <li><code>src/renderer/src/pages/StudyPage.tsx</code>：移除组件内 <code>drafts</code> state，改为读写全局草稿 store；<code>setInput</code> / <code>setDraftFiles</code> / <code>clearDraftAfterSend</code> 改用 store actions，其余调用处不变。</li>
+      <li><code>PRD.md</code> 5.2：补充「输入框草稿保存」规则。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>localStorage 读写失败时静默忽略（草稿仍保留在当前运行内存）；持久化数据格式异常时回退为空草稿。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层新建草稿 store、对话页输入框草稿读写。</p>
+    <h2>影响范围</h2>
+    <p>草稿行为（按会话隔离、发送后清空、编辑回填）不变；新增切页返回与重启后文字恢复；附件跨页面切换保留（重启不保留 File 对象）。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 与 <code>npm run build</code> 通过。</li>
+      <li>未验证项：运行态下输入文字切资料库/设置再返回是否保留、重启后文字草稿恢复、附件跨页面保留与发送后清空。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <p><code>fix(composer): 输入框草稿改为全局保存并持久化文字，切页与重启不丢失</code></p>
