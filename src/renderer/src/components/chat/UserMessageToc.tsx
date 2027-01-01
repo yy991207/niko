@@ -7,10 +7,12 @@ import {
   useMessageScrollerVisibility,
 } from "../ui/message-scroller";
 import { useDockList } from "@renderer/lib/useDockList";
+import { formatClock } from "@renderer/utils/time";
 
 export interface UserMessageTocItem {
   id: string;
   text: string;
+  createdAt?: number;
 }
 
 interface Props {
@@ -69,7 +71,7 @@ export default function UserMessageToc({ items }: Props): ReactElement | null {
       }}
       className={cn(
         "absolute top-1/2 z-10 flex -translate-y-1/2 justify-end",
-        expanded ? "right-3 w-[264px]" : "right-1.5",
+        expanded ? "right-3 w-[296px]" : "right-1.5",
       )}
     >
       {expanded ? (
@@ -82,6 +84,8 @@ export default function UserMessageToc({ items }: Props): ReactElement | null {
             >
               {items.map((item, index) => {
                 const active = item.id === activeId;
+                const time = item.createdAt ? formatClock(item.createdAt) : "";
+                const title = time ? `${time} ${item.text}` : item.text;
                 return (
                   <Button
                     key={item.id}
@@ -89,7 +93,7 @@ export default function UserMessageToc({ items }: Props): ReactElement | null {
                     type="button"
                     variant="ghost"
                     size="sm"
-                    title={item.text}
+                    title={title}
                     aria-current={active ? "true" : undefined}
                     onClick={() => jumpTo(item.id)}
                     style={dock.itemStyle(index)}
@@ -100,6 +104,11 @@ export default function UserMessageToc({ items }: Props): ReactElement | null {
                         : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
                     )}
                   >
+                    {time && (
+                      <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                        {time}
+                      </span>
+                    )}
                     <span className="min-w-0 flex-1 truncate text-left">
                       {item.text}
                     </span>
@@ -114,12 +123,14 @@ export default function UserMessageToc({ items }: Props): ReactElement | null {
         <div className="flex flex-col items-end gap-[7px] py-2 pl-3 pr-1">
           {items.map((item) => {
             const active = item.id === activeId;
+            const time = item.createdAt ? formatClock(item.createdAt) : "";
+            const title = time ? `${time} ${item.text}` : item.text;
             return (
               <button
                 key={item.id}
                 type="button"
-                title={item.text}
-                aria-label={item.text}
+                title={title}
+                aria-label={title}
                 aria-current={active ? "true" : undefined}
                 onClick={() => jumpTo(item.id)}
                 className="flex h-[10px] w-4 items-center justify-end transition-transform duration-150 hover:scale-125 focus-visible:outline-none"

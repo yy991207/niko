@@ -92,7 +92,11 @@ function ChatMessageList({
             m.text.trim() !== '' &&
             m.text !== '我来看看…'
         )
-        .map((m) => ({ id: m.id, text: m.text.replace(/\s+/g, ' ').trim() })),
+        .map((m) => ({
+          id: m.id,
+          text: m.text.replace(/\s+/g, ' ').trim(),
+          createdAt: m.createdAt,
+        })),
     [messages]
   )
 
