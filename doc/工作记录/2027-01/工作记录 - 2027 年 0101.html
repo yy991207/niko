@@ -53,3 +53,26 @@
     <p><code>feat(chat): 本地附件新增打开方式选择（枚举可用应用并支持指定应用打开与文件夹中定位）</code></p>
   </body>
 </html>
+
+    <hr />
+    <h1>追加：修复 A2UI 动作回传只带 userMessage 导致模型拿不到提交内容</h1>
+    <h2>改动背景</h2>
+    <p>用户反馈 A2UI 交互卡片选中后点提交，模型只收到一句提交通知、拿不到提交的选择/输入。排查发现 <code>src/renderer/src/utils/a2ui.ts</code> 的 <code>formatA2uiActionMessage</code> 在动作带 <code>userMessage</code> 时直接返回该文本，丢掉了 <code>action.name</code> 与 <code>action.context</code>；而 <code>a2ui</code> 工具描述鼓励模型在 event 里设置 <code>userMessage</code>，导致回传内容只剩话术。web_core 的 <code>dispatchAction</code> 本身已把 <code>@path</code> 解析进 <code>context</code>，数据并未丢失。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/utils/a2ui.ts</code>：<code>formatA2uiActionMessage</code> 始终输出 <code>[A2UI 界面操作]</code> 加带 <code>name</code> / <code>surfaceId</code> / <code>context</code> 的 JSON；<code>userMessage</code> 存在时作为可读前缀保留在 JSON 前，不再提前返回。</li>
+      <li><code>PRD.md</code> 4.4：补充 A2UI 回传规则（必须带 JSON 数据，<code>userMessage</code> 仅作前缀）。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无新增异常分支；<code>context</code> 缺省时按空对象输出，文本仍非空可发送。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层 A2UI 工具函数与 PRD 文档。</p>
+    <h2>影响范围</h2>
+    <p>仅影响 A2UI 交互动作回传给模型的文本内容；隐藏消息发送流程、卡片渲染与其它消息不受影响。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：Electron 运行态下重新提交 A2UI 表单，确认模型收到 <code>name</code> 与 <code>context</code>。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <p><code>fix(a2ui): 修复动作回传带 userMessage 时丢失 name 与 context</code></p>
