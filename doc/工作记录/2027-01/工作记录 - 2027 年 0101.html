@@ -388,3 +388,25 @@
     </ul>
     <h2>提交文案</h2>
     <p><code>fix(composer): 输入框草稿改为全局保存并持久化文字，切页与重启不丢失</code></p>
+
+    <hr />
+    <h1>追加：侧栏不再显示成功状态图标，未分类分组改用收件箱图标</h1>
+    <h2>改动背景</h2>
+    <p>用户要求会话条目不显示回复成功 icon；未分类分组 icon 与工作空间（文件夹）icon 区分，选用收件箱 Inbox 图标。</p>
+    <h2>主要修改点</h2>
+    <ul>
+      <li><code>src/renderer/src/components/layout/AppSidebar.tsx</code>：会话条目回复状态图标只保留进行中（Loader2 旋转）与失败（CircleAlert），不再显示 success 的 CircleCheck；工作空间分组按 <code>group.workspaceId</code> 选择图标（有工作空间用 Folder，未分类/其他工作空间用 Inbox），悬停切换箭头逻辑不变。</li>
+    </ul>
+    <h2>异常处理</h2>
+    <p>无新增异常分支。</p>
+    <h2>涉及模块</h2>
+    <p>渲染层侧栏组件。</p>
+    <h2>影响范围</h2>
+    <p>仅影响侧栏会话状态图标显示与未分类分组图标；排序、折叠、其它交互不变。</p>
+    <h2>测试或检查情况</h2>
+    <ul>
+      <li><code>npx tsc --noEmit</code> 通过。</li>
+      <li>未验证项：运行态下回复完成后无状态图标、未分类分组显示收件箱图标。</li>
+    </ul>
+    <h2>提交文案</h2>
+    <p><code>style(Sidebar): 隐藏回复成功图标，未分类分组改用收件箱图标</code></p>
