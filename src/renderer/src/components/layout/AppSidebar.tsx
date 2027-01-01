@@ -9,15 +9,16 @@ import {
 import {
   ChevronsUpDown,
   Check,
+  ChevronRight,
   CircleAlert,
   CircleCheck,
   Clock3,
   Download,
   EllipsisVertical,
   ExternalLink,
+  Folder,
   FolderKanban,
   GitBranch,
-  Inbox,
   Loader2,
   ListChecks,
   LogOut,
@@ -141,6 +142,18 @@ export default function AppSidebar({
     readSidebarSessionView,
   );
   const [workspaces, setWorkspaces] = useState<WorkspaceDTO[]>([]);
+  // 按工作空间分组视图里折叠的分组 key：折叠交互与资料库文件夹树一致
+  const [collapsedWorkspaceGroups, setCollapsedWorkspaceGroups] = useState<
+    Set<string>
+  >(() => new Set());
+  const toggleWorkspaceGroup = (key: string): void => {
+    setCollapsedWorkspaceGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
   // 会话内联重命名：与资料库一致，在原条目位置显示输入框
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renamingTitle, setRenamingTitle] = useState("");
@@ -718,34 +731,57 @@ export default function AppSidebar({
             {sessionView === "time" ? (
               sortedSessions.map((session) => renderSession(session))
             ) : (
-              workspaceGroups.map((group) => (
-                <div key={group.key} className="space-y-0.5 pt-1">
-                  <div className="group/ws flex h-6 items-center gap-1.5 px-2.5 text-[11px] font-medium text-muted-foreground">
-                    {group.key === "ws:none" ? (
-                      <Inbox className="h-3.5 w-3.5 shrink-0" />
-                    ) : (
-                      <FolderKanban className="h-3.5 w-3.5 shrink-0" />
-                    )}
-                    <span className="min-w-0 flex-1 truncate">{group.label}</span>
-                    {group.workspaceId && (
+              workspaceGroups.map((group) => {
+                const collapsed = collapsedWorkspaceGroups.has(group.key);
+                return (
+                  <div key={group.key} className="space-y-0.5 pt-1">
+                    {/* 分组头：样式与展开/收起交互与资料库文件夹树一致，悬停时文件夹图标切换为箭头 */}
+                    <div className="group/ws flex h-8 items-center gap-1 rounded-md px-1.5 text-[13px] font-semibold text-foreground/85 hover:bg-accent/60">
                       <button
                         type="button"
-                        aria-label={`在 ${group.label} 中新建会话`}
-                        title="在该工作空间新建会话"
-                        onClick={() =>
-                          handleNewSessionInWorkspace(group.workspaceId as string)
-                        }
-                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                        aria-expanded={!collapsed}
+                        onClick={() => toggleWorkspaceGroup(group.key)}
                       >
-                        <Plus className="h-3.5 w-3.5" />
+                        <span className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center">
+                          <ChevronRight
+                            className={cn(
+                              "h-3.5 w-3.5 text-muted-foreground transition-transform",
+                              !collapsed && "rotate-90",
+                              "opacity-0 group-hover/ws:opacity-100",
+                            )}
+                          />
+                          <Folder
+                            className={cn(
+                              "absolute h-[18px] w-[18px] text-foreground/75 transition-opacity",
+                              "opacity-100 group-hover/ws:opacity-0",
+                            )}
+                          />
+                        </span>
+                        <span className="min-w-0 truncate">{group.label}</span>
                       </button>
+                      {group.workspaceId && (
+                        <button
+                          type="button"
+                          aria-label={`在 ${group.label} 中新建会话`}
+                          title="在该工作空间新建会话"
+                          onClick={() =>
+                            handleNewSessionInWorkspace(group.workspaceId as string)
+                          }
+                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    {!collapsed && (
+                      <div className="space-y-0.5" style={{ paddingLeft: 12 }}>
+                        {group.sessions.map((session) => renderSession(session))}
+                      </div>
                     )}
                   </div>
-                  <div className="space-y-0.5">
-                    {group.sessions.map((session) => renderSession(session))}
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         )}
